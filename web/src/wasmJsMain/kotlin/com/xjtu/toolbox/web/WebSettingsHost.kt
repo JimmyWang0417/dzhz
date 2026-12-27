@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.web
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -33,14 +36,8 @@ import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.SettingsHost
 import com.xjtu.toolbox.settings.SettingsRow
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.ArrowPreference
 
 /** Web 设置页宿主。 */
 internal class WebSettingsHost(
@@ -61,6 +58,7 @@ internal class WebSettingsHost(
         add(SettingsRow.HOME_SETTINGS)
         add(SettingsRow.DEFAULT_TAB)
         add(SettingsRow.NAV_STYLE)
+        add(SettingsRow.WIDE_NAVIGATION)
         if (serveMode) add(SettingsRow.SCHEDULE_ATTENDANCE)
     }
 
@@ -151,16 +149,16 @@ internal fun WebDataPrivacySection(
         visibleRefreshError?.let {
             Text(
                 it,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.error,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.danger,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
         archive.status?.let {
             Text(
                 it,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
@@ -173,13 +171,9 @@ internal fun WebDataPrivacySection(
 /** 设置页分组卡片的外壳（与共享屏的私有 `SettingsCard` 一致）。 */
 @Composable
 private fun WebSettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        cornerRadius = 16.dp,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-    ) {
+            .padding(horizontal = 16.dp, vertical = 4.dp)) {
         Column(content = content)
     }
 }

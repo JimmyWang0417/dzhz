@@ -1,13 +1,13 @@
 package com.xjtu.toolbox.profile
 
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.runtime.Composable
@@ -19,15 +19,12 @@ import com.xjtu.toolbox.account.ProfileMenuGroup
 import com.xjtu.toolbox.account.ProfileMenuRow
 import com.xjtu.toolbox.home.EnrollmentCertificate
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.CouiSectionDivider
-import com.xjtu.toolbox.ui.components.LocalPageVisible
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.ReportScrollPosition
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 /**
  * 一张证明材料：去哪开（[route]），一行说明（[subtitle]）。
@@ -112,13 +109,12 @@ fun CertificatesScreen(
     onNavigate: (AppRoute) -> Unit,
 ) {
     val visible = LocalPageVisible.current
-    val scroll = rememberCouiTopAppBarScrollBehavior()
+    val scroll = rememberGlassTopAppBarScrollBehavior()
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scroll)
     PageScaffold(title = "证明材料", onBack = onBack, scrollBehavior = scroll) { page ->
-        LazyColumn(
+        PageList(
             state = listState,
-            modifier = Modifier.fillMaxSize().overScrollVertical(),
             contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -129,22 +125,21 @@ fun CertificatesScreen(
                     // 分组名就是标题；需要额外条件的（学信网要另注册账号）跟一个短词
                     Text(
                         listOfNotNull(group.title, group.hint).joinToString(" · "),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
                 item(key = "${group.title}-group") {
                     ProfileMenuGroup {
                         items.forEachIndexed { index, item ->
-                            if (index > 0) CouiSectionDivider()
+                            if (index > 0) SectionDivider()
                             ProfileMenuRow(
                                 Icons.Default.Description,
-                                MiuixTheme.colorScheme.primary,
+                                DzhzTheme.colors.accent,
                                 item.title,
                                 subtitle = item.subtitle,
                                 onClick = { onNavigate(item.route) },
-                                trailingIcon = if (group.external) Icons.AutoMirrored.Filled.OpenInNew
-                                else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                trailingIcon = if (group.external) Icons.AutoMirrored.Filled.OpenInNew else null,
                             )
                             if (onOpenExternal != null) publicCertificateUrl(item.route)?.let { url ->
                                 TextLink(
@@ -161,8 +156,8 @@ fun CertificatesScreen(
                 if (accountType == AccountType.POSTGRADUATE) {
                     Text(
                         "在读证明、学籍证明暂只支持本科生",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
             }

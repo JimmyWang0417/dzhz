@@ -66,7 +66,7 @@ class JudgeViewModel<Q>(
                 if (e is SessionExpiredFailure) authExpiredChannel.send(Unit)
                 // 手上已有列表时（下拉刷新）只提示一句，别把整页换成错误页（#1026）
                 else if (unfinished.isNotEmpty() || finished.isNotEmpty()) {
-                    com.xjtu.toolbox.platform.showBriefMessage(FriendlyError.of(e, "刷新"))
+                    com.xjtu.toolbox.platform.showFailure(FriendlyError.of(e, "刷新"))
                 } else errorMessage = FriendlyError.of(e, "加载")
             } finally {
                 isLoading = false
@@ -121,11 +121,11 @@ class JudgeViewModel<Q>(
             try {
                 val error = undo(q)
                 // 撤回失败只提示，列表留着（#1026）
-                if (error == null) load(silent = true) else com.xjtu.toolbox.platform.showBriefMessage("撤回失败: $error")
+                if (error == null) load(silent = true) else com.xjtu.toolbox.platform.showFailure("撤回失败: $error")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                com.xjtu.toolbox.platform.showBriefMessage(FriendlyError.of(e, "撤回"))
+                com.xjtu.toolbox.platform.showFailure(FriendlyError.of(e, "撤回"))
             } finally {
                 undoingKey = null
             }

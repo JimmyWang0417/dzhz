@@ -17,7 +17,7 @@ import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ScheduleScreen
-import com.xjtu.toolbox.zyxf.CouiZyxfSearchHeader
+import com.xjtu.toolbox.zyxf.ZyxfSearchHeader
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
 import com.xjtu.toolbox.zyxf.androidZyxfHost
@@ -134,7 +134,7 @@ internal fun AndroidZyxfRoutePage(onBack: () -> Unit, onLocateDownload: (String)
     ZyxfRoutePage(onBack) { frame ->
         ZyxfBrowseScreen(
             vm = vm,
-            searchField = { q, change, search -> CouiZyxfSearchHeader(q, change, search) },
+            searchField = { q, change, search -> ZyxfSearchHeader(q, change, search) },
             contentPadding = PaddingValues(bottom = frame.bottomPadding),
             scrollBehavior = frame.scrollBehavior,
             contentTopPadding = frame.topPadding,

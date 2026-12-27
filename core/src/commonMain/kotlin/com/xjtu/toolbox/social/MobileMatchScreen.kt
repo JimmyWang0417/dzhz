@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.social
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,17 +24,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.qrlogin.QrCamera
-import com.xjtu.toolbox.ui.components.LocalPageVisible
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Camera and picker results belong to one uninterrupted visit to the page. */
 internal class MobileMatchScanner(
@@ -132,19 +131,19 @@ private fun MatchCameraOverlay(camera: QrCamera, onResult: (String) -> Unit, onC
                     granted == true -> "对准对方屏幕上的二维码"
                     else -> "得先允许用一下相机"
                 },
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 color = Color.White,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(12.dp))
             if (granted == false) {
-                TextButton(
+                PillButton(
                     text = "允许使用相机", onClick = { attempts++ },
-                    modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.fillMaxWidth(), primary = true,
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            TextButton(text = "取消", onClick = onClose, modifier = Modifier.fillMaxWidth())
+            PillButton(text = "取消", onClick = onClose, modifier = Modifier.fillMaxWidth())
         }
     }
 }

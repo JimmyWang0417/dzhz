@@ -1,9 +1,17 @@
 package com.xjtu.toolbox.qrlogin
 
-import com.xjtu.toolbox.ui.components.enterOnce
+import androidx.compose.foundation.layout.Row
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.NamePlate
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.motion.enterOnce
 import android.Manifest
 import android.content.pm.PackageManager
-import com.xjtu.toolbox.platform.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -16,10 +24,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,28 +41,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.FullScreenOverlay
+import io.github.dzhz.ui.overlay.FullScreenOverlay
 import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.library.LibrarySeatQr
 import com.xjtu.toolbox.library.parseLibrarySeatQr
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.glass.GlassPageTopAppBar
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.ThemedLoader
+import io.github.dzhz.ui.feedback.ThemedLoader
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private sealed class UiState {
     object NeedPermission : UiState()
@@ -162,8 +160,6 @@ private fun QrLoginContent(
         }
     }
 
-    BackHandler(onBack = onBack)
-
     val scanning = state is UiState.Scanning
 
     // 取景时小白条压在暗的取景画面上，换成浅色才看得清；离开时还原。状态栏在实色标题栏上，跟随主题不动
@@ -186,7 +182,7 @@ private fun QrLoginContent(
         Modifier
             .fillMaxSize()
             .background(
-                if (scanning) Color.Black else MiuixTheme.colorScheme.background
+                if (scanning) Color.Black else DzhzTheme.colors.card
             ),
     ) {
         // 取景画面铺到屏幕底边（小白条后面也是），顶部被实色标题栏盖住。
@@ -201,20 +197,20 @@ private fun QrLoginContent(
             // COUI 原版 TopAppBar（pinned = true）就是钉死在折叠态的版本。
             // 外面再套一层同色底：标题栏先让出状态栏再画自己的底色，状态栏那一段要靠这层补上，
             // 状态栏和标题栏才连成一块；标题也不会压在取景画面上看不清。
-            Box(Modifier.fillMaxWidth().background(MiuixTheme.colorScheme.background)) {
+            Box(Modifier.fillMaxWidth().background(DzhzTheme.colors.card)) {
                 // 取景画面是相机流，录不进 COUI 的页面采样层：顶栏照原版钉死小标题的版式，
                 // 按钮材质采的是这层不透明顶栏底色（没有页面采样源时也不会崩）。
-                CouiPageTopAppBar(
+                GlassPageTopAppBar(
                     title = "扫一扫",
-                    color = MiuixTheme.colorScheme.background,
-                    titleColor = MiuixTheme.colorScheme.onSurface,
+                    color = DzhzTheme.colors.card,
+                    titleColor = DzhzTheme.colors.ink,
                     pinned = true,
                     navigationIcon = {
-                        CouiToolbarActionButton(onClick = onBack) {
+                        GlassToolbarActionButton(onClick = onBack) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "返回",
-                                tint = MiuixTheme.colorScheme.onSurface,
+                                tint = DzhzTheme.colors.ink,
                             )
                         }
                     },
@@ -232,52 +228,39 @@ private fun QrLoginContent(
                     is UiState.Notifying -> CenterCard {
                         ThemedLoader()
                         Spacer(Modifier.height(16.dp))
-                        Text("已扫到，正在通知电脑…", color = MiuixTheme.colorScheme.onSurface)
+                        Text("已扫到，正在通知电脑…", color = DzhzTheme.colors.ink)
                     }
 
                     is UiState.Confirm -> CenterCard {
-                        StatusIcon(Icons.Filled.QrCodeScanner, MiuixTheme.colorScheme.primary)
+                        StatusIcon(Icons.Filled.QrCodeScanner, DzhzTheme.colors.accent)
                         Spacer(Modifier.height(16.dp))
                         Text(
                             "确认登录",
                             fontWeight = FontWeight.Bold,
-                            color = MiuixTheme.colorScheme.onSurface,
+                            color = DzhzTheme.colors.ink,
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
                             "确认后，电脑将以此账号登录",
                             textAlign = TextAlign.Center,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            color = DzhzTheme.colors.muted,
                         )
                         // 把"用哪个账号"摆出来。这是一次授权操作，而原来的文案只说
                         // "将用当前账号登录"——多账号的人根本无从判断当前是哪个。
                         accountLabel?.let { label ->
                             Spacer(Modifier.height(12.dp))
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f),
-                            ) {
-                                Text(
-                                    label,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                    style = MiuixTheme.textStyles.body2,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MiuixTheme.colorScheme.primary,
-                                )
-                            }
+                            NamePlate(label)
                         }
                         Spacer(Modifier.height(20.dp))
-                        Button(
+                        PillButton("确认登录", 
                             onClick = { runAuthorize(s.scan) },
                             modifier = Modifier.fillMaxWidth(),
                             // 默认 buttonColors 是中性灰，配 onPrimary 的白字几乎看不清，
                             // 看着还像禁用。主操作要用活力色。
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                        ) {
-                            Text("确认登录", color = MiuixTheme.colorScheme.onPrimary)
-                        }
+                            primary = true,
+                        )
                         Spacer(Modifier.height(8.dp))
-                        TextButton(
+                        PillButton(
                             text = "取消",
                             onClick = { state = UiState.Scanning },
                             modifier = Modifier.fillMaxWidth(),
@@ -287,7 +270,7 @@ private fun QrLoginContent(
                     is UiState.Authorizing -> CenterCard {
                         ThemedLoader()
                         Spacer(Modifier.height(16.dp))
-                        Text("正在授权登录…", color = MiuixTheme.colorScheme.onSurface)
+                        Text("正在授权登录…", color = DzhzTheme.colors.ink)
                     }
 
                     is UiState.Success -> CenterCard {
@@ -298,82 +281,42 @@ private fun QrLoginContent(
                             onBack()
                         }
                         // 对勾沿路径画出、外圈弹一下；文字随后依次上浮
-                        com.xjtu.toolbox.ui.components.DrawCheckmark(size = 72.dp)
+                        io.github.dzhz.ui.motion.DrawCheckmark(size = 72.dp)
                         Spacer(Modifier.height(16.dp))
                         Text(
                             "登录成功",
                             fontWeight = FontWeight.Bold,
-                            color = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.enterOnce(2),
+                            color = DzhzTheme.colors.ink,
+                            modifier = Modifier.enterOnce(),
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
                             "电脑端已完成登录。",
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.enterOnce(3),
+                            color = DzhzTheme.colors.muted,
+                            modifier = Modifier.enterOnce(),
                         )
                         Spacer(Modifier.height(20.dp))
-                        Button(
+                        PillButton(
+                            text = "完成",
                             onClick = onBack,
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                        ) {
-                            Text("完成", color = MiuixTheme.colorScheme.onPrimary)
-                        }
+                            primary = true,
+                        )
                     }
 
                     is UiState.Error -> CenterCard {
-                        StatusIcon(Icons.Filled.ErrorOutline, Color(0xFFFF3B30))
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            s.title,
-                            fontWeight = FontWeight.Bold,
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            s.message,
-                            textAlign = TextAlign.Center,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                        Spacer(Modifier.height(20.dp))
-                        if (s.canRescan) {
-                            Button(
-                                onClick = { state = UiState.Scanning },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColorsPrimary(),
-                            ) {
-                                Text("重新扫描", color = MiuixTheme.colorScheme.onPrimary)
+                        ErrorState(s.message, title = s.title, compact = true, secondaryAction = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                PillButton("返回", onBack, Modifier.weight(1f))
+                                if (s.canRescan) PillButton("重新扫描", { state = UiState.Scanning }, Modifier.weight(1f), primary = true)
                             }
-                            Spacer(Modifier.height(8.dp))
-                            com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = onBack)
-                        } else {
-                            Button(
-                                onClick = onBack,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColorsPrimary(),
-                            ) {
-                                Text("返回", color = MiuixTheme.colorScheme.onPrimary)
-                            }
-                        }
+                        })
                     }
 
                     is UiState.PermissionDenied -> CenterCard {
-                        Text(
-                            "需要相机权限才能扫码",
-                            fontWeight = FontWeight.Bold,
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.height(20.dp))
-                        Button(
-                            onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                        ) {
-                            Text("重新授权", color = MiuixTheme.colorScheme.onPrimary)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = onBack)
+                        ErrorState("需要相机权限才能扫码", compact = true, secondaryAction = {
+                            DialogButtons("重新授权", { permissionLauncher.launch(Manifest.permission.CAMERA) }, cancel = "返回", onCancel = onBack)
+                        })
                     }
 
                     is UiState.NeedPermission -> { }
@@ -459,12 +402,7 @@ private fun ScanningContent(onResult: (String) -> Unit) {
 private fun CenterCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         // 页面底色是 background，卡片再用默认色就几乎看不出边界。
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(
-                color = MiuixTheme.colorScheme.surface,
-            ),
-        ) {
+        SolidCard(Modifier.fillMaxWidth(), color = DzhzTheme.colors.page) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

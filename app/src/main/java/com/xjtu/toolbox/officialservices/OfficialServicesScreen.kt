@@ -1,8 +1,25 @@
 package com.xjtu.toolbox.officialservices
 
-import com.xjtu.toolbox.ui.input.appCombinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.controls.AppTile
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.onClick
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.lists.FieldRow
+import androidx.compose.material.icons.filled.Phone
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -18,16 +35,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,8 +58,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,31 +72,23 @@ import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.rememberPhoneDialer
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppChipTabRow
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.components.appTonalButtonColors
-import com.xjtu.toolbox.ui.components.enterOnce
+import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.fields.SearchField
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.motion.enterOnce
 import com.xjtu.toolbox.R
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import com.xjtu.toolbox.util.searchRanked
 import com.xjtu.toolbox.util.toDialableTel
 import com.xjtu.toolbox.util.withXianAreaCode
 import com.xjtu.toolbox.webvpn.WebVpnUtil
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.overlay.RoundSheet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -179,7 +182,7 @@ fun OfficialServicesScreen(
     }
     val showDetail: (OfficialService) -> Unit = { s -> zone = null; detail = s }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 顶栏走统一入口 PageScaffold（#833 之后全仓唯一画顶栏的地方）：这一页原来自己拼 Scaffold + GlassTopAppBar，
     // 采样、上报滚动位置这些后来在骨架里修的都没吃到，下滑时顶栏的模糊就丢了
     PageScaffold(
@@ -189,7 +192,7 @@ fun OfficialServicesScreen(
         actions = {
             // 齿轮：直接进移动交大（superapp）。走 openUrl 才会先等统一认证补新、再由内置浏览器
             // 注入 TGC，登录态有效时免密进移动交大；宫格之外的入口（专区、临时活动）在这里自己找。
-            CouiToolbarActionButton(onClick = { openUrl(SUPERAPP_HOME_URL) }) {
+            GlassToolbarActionButton(onClick = { openUrl(SUPERAPP_HOME_URL) }) {
                 // 交大齿轮（18 齿，res/drawable/ic_superapp_gear.xml）：校徽主体就是齿轮环绕铁砧铁锤链条与书籍，
                 // 顶栏这一颗只取齿轮圈，比通用 Material 齿轮更有「学校」味。用 Icon 才会跟主题变色，矢量里的白色只是占位
                 Icon(
@@ -203,8 +206,8 @@ fun OfficialServicesScreen(
         val glassTop = page.top
         // 两个 Overlay 都放在这一层 Box 里
         Box(Modifier.fillMaxSize()) {
-            AppPullToRefresh(
-                isRefreshing = vm.refreshing,
+            DropRefresh(
+                refreshing = vm.refreshing,
                 onRefresh = vm::refresh,
                 scrollBehavior = scrollBehavior,
                 topPadding = glassTop,
@@ -217,13 +220,7 @@ fun OfficialServicesScreen(
                     loaded == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
                         SkeletonList(Modifier.fillMaxSize(), rows = 5, rowHeight = 120.dp)
                     }
-                    else -> LazyColumn(
-                        Modifier.fillMaxSize().overScrollVertical(),
-                        // 实际滚动位置报给顶栏（下拉刷新那层提供的接收方），顶栏的雾和折叠都按它走
-                        state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
-                        contentPadding = PaddingValues(top = glassTop + 8.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
+                    else -> PageList(contentPadding = PaddingValues(top = glassTop + 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         officialServiceItems(
                             allCategories = categories,
                             categories = shown,
@@ -241,13 +238,12 @@ fun OfficialServicesScreen(
                 }
             }
 
-        // miuix 的 Overlay 只有 Scaffold 提供宿主，必须放在内容里
         ZoneServicesSheet(zone, onDismiss = { zone = null }, onOpen = open, onDetail = showDetail)
         ServiceInfoSheet(
             detail,
-            favored = detail?.let { favorites.has(it) } == true,
+            favored = { favorites.has(it) },
             onToggleFavorite = { favorites.toggle(it) },
-            autoVpn = detail?.let { it.campusOnly && offCampus() } == true,
+            autoVpn = { it.campusOnly && offCampus() },
             onDismiss = { detail = null },
             // 详情里的「打开」是用户看过提示后的决定：直接开，不再绕回详情
             onOpen = openDirect,
@@ -275,7 +271,7 @@ private fun LazyListScope.officialServiceItems(
     onDetail: (OfficialService) -> Unit,
 ) {
     item(key = "search") {
-        AppSearchBar(
+        SearchField(
             query = query,
             onQueryChange = onQueryChange,
             label = "搜索 $serviceCount 项服务",
@@ -305,7 +301,7 @@ private fun LazyListScope.officialServiceItems(
             )
         }
         itemsIndexed(categories, key = { i, c -> "$i-${c.name}" }) { i, c ->
-            SectionCard(title = c.name, count = c.services.size, modifier = Modifier.enterOnce(i)) {
+            SectionCard(title = c.name, count = c.services.size, modifier = Modifier.enterOnce()) {
                 ServiceGrid(c.services, onOpen, onDetail)
             }
         }
@@ -313,8 +309,8 @@ private fun LazyListScope.officialServiceItems(
     item(key = "note-login") {
         Text(
             "服务在内置浏览器里打开，统一认证的登录态有效时免密进入；进入本页时会先确认登录态，必要时重新登录。校内服务在校外自动走 WebVPN。",
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
         )
     }
@@ -323,9 +319,9 @@ private fun LazyListScope.officialServiceItems(
 /** 专区子服务弹层：条目多时（如 40 个四列排十行）会超出高度，必须能滚到底。 */
 @Composable
 private fun ZoneServicesSheet(zone: OfficialService?, onDismiss: () -> Unit, onOpen: (OfficialService) -> Unit, onDetail: (OfficialService) -> Unit) {
-    OverlayBottomSheet(show = zone != null, title = zone?.name.orEmpty(), onDismissRequest = onDismiss) {
+    RoundSheet(zone, onDismiss, title = { it.name }) { shown ->
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp).verticalScroll(rememberScrollState())) {
-            zone?.let { ServiceGrid(it.children, { s -> onDismiss(); onOpen(s) }, onDetail) }
+            ServiceGrid(shown.children, { s -> onDismiss(); onOpen(s) }, onDetail)
         }
     }
 }
@@ -334,24 +330,22 @@ private fun ZoneServicesSheet(zone: OfficialService?, onDismiss: () -> Unit, onO
 @Composable
 private fun ServiceInfoSheet(
     detail: OfficialService?,
-    favored: Boolean,
+    favored: (OfficialService) -> Boolean,
     onToggleFavorite: (OfficialService) -> Unit,
-    autoVpn: Boolean,
+    autoVpn: (OfficialService) -> Boolean,
     onDismiss: () -> Unit,
     onOpen: (OfficialService) -> Unit,
     onOpenAlt: (OfficialService) -> Unit,
 ) {
-    OverlayBottomSheet(show = detail != null, title = detail?.name.orEmpty(), onDismissRequest = onDismiss) {
-        detail?.let {
-            ServiceDetail(
-                it,
-                favored = favored,
-                onToggleFavorite = { onToggleFavorite(it) },
-                autoVpn = autoVpn,
-                onOpen = { onDismiss(); onOpen(it) },
-                onOpenAlt = { onDismiss(); onOpenAlt(it) },
-            )
-        }
+    RoundSheet(detail, onDismiss, title = { it.name }) {
+        ServiceDetail(
+            it,
+            favored = favored(it),
+            onToggleFavorite = { onToggleFavorite(it) },
+            autoVpn = autoVpn(it),
+            onOpen = { onDismiss(); onOpen(it) },
+            onOpenAlt = { onDismiss(); onOpenAlt(it) },
+        )
     }
 }
 
@@ -359,18 +353,11 @@ private fun ServiceInfoSheet(
 /** 一个分类：标题、数量和服务宫格，装在一张圆角卡片里。 */
 @Composable
 private fun SectionCard(title: String, count: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(AppCardColor)
-            .padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 6.dp),
-    ) {
+    SolidCard(modifier.fillMaxWidth().padding(horizontal = 16.dp), padding = PaddingValues(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)) {
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+            Text(title, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(6.dp))
-            Text("$count", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text("$count", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         }
         Spacer(Modifier.height(6.dp))
         content()
@@ -393,34 +380,18 @@ private fun ServiceGrid(services: List<OfficialService>, onClick: (OfficialServi
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ServiceTile(s: OfficialService, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(14.dp))
-            .appCombinedClickable(onClickLabel = "打开", onLongClickLabel = "服务详情", onLongClick = onLongClick, onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box {
-            ServiceIcon(s, 46.dp)
-            // 专区：右上角标出里面有几项
-            if (s.isZone) Box(
-                Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-5).dp).size(18.dp).clip(CircleShape).background(MiuixTheme.colorScheme.primary),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("${s.children.size}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onPrimary)
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            s.name,
-            style = MiuixTheme.textStyles.footnote1,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            minLines = 2,
-            overflow = TextOverflow.Ellipsis,
+    Box(modifier) {
+        AppTile(
+            SoftIcons.Link.outline, s.name, onClick,
+            Modifier.fillMaxWidth().semantics {
+                this.onClick("打开", null)
+                this.onLongClick("服务详情", null)
+                if (s.isZone) stateDescription = "${s.children.size} 项"
+            },
+            onLongClick = onLongClick,
+            art = { ServiceIcon(s, 48.dp) },
         )
     }
 }
@@ -433,11 +404,8 @@ private fun ServiceTile(s: OfficialService, modifier: Modifier, onClick: () -> U
 @Composable
 private fun ServiceIcon(s: OfficialService, size: Dp) {
     var loaded by remember(s.icon) { mutableStateOf(false) }
-    val dark = com.xjtu.toolbox.ui.theme.LocalIsDarkTheme.current
-    Box(
-        Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(if (dark) ICON_PLATE_DARK else ICON_PLATE),
-        contentAlignment = Alignment.Center,
-    ) {
+    val dark = io.github.dzhz.ui.theme.LocalIsDarkTheme.current
+    IconTile(DzhzTheme.colors.muted, size = size) {
         if (!loaded) Text(s.name.take(1), fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.SemiBold,
             color = if (dark) ICON_FALLBACK_DARK else ICON_FALLBACK)
         if (s.icon != null) AsyncImage(
@@ -490,9 +458,7 @@ private class ServiceFavorites {
     private companion object { const val KEY = "keys" }
 }
 
-private val ICON_PLATE = Color(0xFFEFF3F9)
 private val ICON_FALLBACK = Color(0xFF2F6BD8)
-private val ICON_PLATE_DARK = Color(0xFF262A31)
 
 /**
  * 深色模式的图标滤镜：`invert(1) hue-rotate(180deg)`（CSS 滤镜规范里的矩阵）合成一个颜色矩阵。
@@ -540,63 +506,54 @@ private fun ServiceDetail(
                 ServiceIcon(s, 56.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    if (s.department.isNotBlank()) Text(s.department, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                    if (s.department.isNotBlank()) Text(s.department, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
                     val meta = listOfNotNull(
                         "校内服务".takeIf { s.campusOnly },
                         "${s.children.size} 项服务".takeIf { s.isZone },
                         "${formatUses(s.clicks)} 次使用".takeIf { s.clicks > 0 },
                     ).joinToString(" · ")
-                    if (meta.isNotEmpty()) Text(meta, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    if (meta.isNotEmpty()) Text(meta, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 }
-                top.yukonga.miuix.kmp.basic.IconButton(onClick = onToggleFavorite) {
-                    top.yukonga.miuix.kmp.basic.Icon(
+                AppIconButton(onClick = onToggleFavorite) {
+                    io.github.dzhz.ui.controls.Icon(
                         if (favored) androidx.compose.material.icons.Icons.Filled.Star else androidx.compose.material.icons.Icons.Filled.StarBorder,
                         contentDescription = if (favored) "取消收藏" else "收藏",
-                        tint = if (favored) Color(0xFFF5B400) else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        tint = if (favored) Color(0xFFF5B400) else DzhzTheme.colors.muted,
                     )
                 }
             }
             s.openIssue?.let { issue ->
                 Spacer(Modifier.height(14.dp))
-                Text(issue, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error)
+                NoticeBar(issue, tone = NoticeTone.Danger)
             }
             if (s.description.isNotBlank()) {
                 Spacer(Modifier.height(14.dp))
-                Text(s.description, style = MiuixTheme.textStyles.body2)
+                Text(s.description, style = DzhzTheme.type.small)
             }
             if (s.contact.isNotBlank()) {
                 val shown = s.contact.withXianAreaCode()
-                // 取不出号码时就不把号码画成可点的蓝色（toDialableTel 的约定）。
+                // 取不出号码时就不给拨号图标、也不能点（toDialableTel 的约定）。
                 val first = firstDialableTel(s.contact)
                 Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("联系电话", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.width(64.dp))
-                    Text(
-                        shown,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = if (first != null) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                        modifier = if (first != null) Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "拨打") { dial(first) } else Modifier,
-                    )
-                }
+                FieldRow(
+                    "联系电话", shown,
+                    if (first != null) Modifier.clip(ContinuousRoundedShape(Corners.Block)).clickable(onClickLabel = "拨打") { dial(first) } else Modifier,
+                    trailing = if (first == null) null else ({
+                        Icon(androidx.compose.material.icons.Icons.Filled.Phone, null, Modifier.size(18.dp), tint = DzhzTheme.colors.accent)
+                    }),
+                )
             }
         }
         Spacer(Modifier.height(18.dp))
-        Button(onClick = onOpen, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-            Text(
-                when {
+        PillButton(when {
                     s.isZone -> "查看专区"
                     autoVpn -> "经 WebVPN 打开"
                     else -> "打开"
-                },
-                color = MiuixTheme.colorScheme.onPrimary,
-            )
-        }
+                }, onClick = onOpen, modifier = Modifier.fillMaxWidth(), primary = true)
         if (!s.isZone) {
             Spacer(Modifier.height(10.dp))
             // 和上面相反的那条路：校园网判错了也有退路
-            Button(onClick = onOpenAlt, modifier = Modifier.fillMaxWidth(), colors = appTonalButtonColors()) {
-                Text(if (autoVpn) "直接打开（已连校园网）" else "通过 WebVPN 打开（校外）")
-            }
+            PillButton(if (autoVpn) "直接打开（已连校园网）" else "通过 WebVPN 打开（校外）", onClick = onOpenAlt, modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
         }
     }
 }

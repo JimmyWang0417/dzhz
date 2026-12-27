@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.sharedview
 
+import io.github.dzhz.ui.nav.rememberPageStack
+import io.github.dzhz.ui.glass.glassBarSupported
+import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.nav.PageHost
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -46,7 +50,7 @@ import com.xjtu.toolbox.main.AndroidRouterHost
 import com.xjtu.toolbox.main.androidNavigator
 import com.xjtu.toolbox.nav.AppPageDeps
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.ExpandOriginPopOverlay
+import com.xjtu.toolbox.nav.allowsSwipeBack
 import com.xjtu.toolbox.nav.appPageEntries
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.refreshHomeAfterLeaving
@@ -54,8 +58,6 @@ import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.nav.core.NavDisplay
-import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 
 /**
  * 「一镜到底」的通用页面宿主：ROM 声明支持金标联盟 SharedViewKit 时，卡片点开后由
@@ -151,7 +153,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
     val exit by rememberUpdatedState(onExit)
     val handOffExit by rememberUpdatedState(onHandOff)
 
-    val backStack = rememberNavBackStack<AppRoute>(initialRoute)
+    val backStack = rememberPageStack<AppRoute>(initialRoute)
     val topRoute by remember(backStack) { derivedStateOf { backStack.lastOrNull() as? AppRoute ?: initialRoute } }
     LocalActivity.current?.window?.let { window ->
         val wallpaper = rememberSharedPageWallpaper().forRoute(topRoute)
@@ -176,7 +178,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         if (backStack.size > 1) navigator.popBackStack() else exit()
     }
 
-    val originScope = remember { com.xjtu.toolbox.nav.ExpandOrigins.newScope() }
+    val originScope = remember { io.github.dzhz.ui.nav.ExpandOrigins.newScope() }
     val window = remember(router) { AppWindow(windowId, router, originScope) { topRoute } }
     RegisterAppWindow(window)
     WindowLifetime(window, loginState, router, topRoute = { topRoute })
@@ -191,9 +193,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         }
     }
 
-    val navStyle by AppearanceSettings.get(context).navBarStyle.collectAsStateWithLifecycle()
     val screenCornerPx = com.xjtu.toolbox.nav.rememberScreenCornerPx()
-    val expand = com.xjtu.toolbox.nav.rememberExpandTransitions(screenCornerPx)
 
     androidx.compose.runtime.CompositionLocalProvider(
         LocalAppLoginState provides loginState,
@@ -210,7 +210,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
             }
         },
     ) {
-    com.xjtu.toolbox.main.ProvideMobileWindow(router, glassStyle = navStyle == CredentialStore.NAV_STYLE_FLOATING) {
+    com.xjtu.toolbox.main.ProvideMobileWindow(router, glassStyle = glassBarSupported) {
         // 全应用唯一的 MFA 弹窗 / 排行榜弹窗，在独立窗口里也要有（页面里补登录会用到）。
         MfaDialogHost(loginState.sessionManager?.mfaCoordinator)
         LeaderboardHost()
@@ -228,13 +228,10 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
             }
         }
         com.xjtu.toolbox.main.ProvidePidaiStage(pidaiStage) {
-            Box(
-                Modifier.fillMaxSize().feedPidaiTouch(),
-            ) {
-                NavDisplay(backStack = backStack, onBack = back) {
+            Box(Modifier.fillMaxSize().feedPidaiTouch()) {
+                PageHost(backStack, back, screenCornerPx = screenCornerPx, canSwipeBack = backStack::allowsSwipeBack) { expand ->
                     appPageEntries(deps, back, expand)
                 }
-                ExpandOriginPopOverlay(screenCornerPx)
                 // 在这个窗口里打开的插件页（教材 PDF 的插件工具等）画在这里
                 com.xjtu.toolbox.plugin.PluginPageOverlayHost(windowId)
             }
@@ -250,7 +247,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         com.xjtu.toolbox.main.ClipboardLinkBarHost(onOpen = { link ->
             com.xjtu.toolbox.main.openClipboardLink(link, collapsePidai = { pidaiStage.hover = false }) { route -> router.open(route) }
         })
-        com.xjtu.toolbox.nav.TrackSystemMotion()
+        io.github.dzhz.ui.motion.TrackSystemMotion()
         WindowOverlays(window, loginState)
         PasswordInvalidatedHost(window, loginState, router)
         // 网络切换后的重判与重登：每个窗口都挂，只有前台那个动手（进程回收后只恢复了这个窗口时也有人管）
@@ -299,7 +296,7 @@ private fun releaseWindowState(windowId: String, loginState: com.xjtu.toolbox.au
 private fun PasswordInvalidatedHost(window: AppWindow, loginState: com.xjtu.toolbox.auth.AppLoginState, router: AppRouter) {
     com.xjtu.toolbox.main.WatchPasswordInvalidated(loginState)
     if (!loginState.passwordInvalidatedDialogVisible || !com.xjtu.toolbox.main.AppWindows.isActive(window.id)) return
-    top.yukonga.miuix.kmp.basic.Scaffold(containerColor = Color.Transparent) {
+    AppPageScaffold(containerColor = Color.Transparent) {
         com.xjtu.toolbox.main.WindowPasswordInvalidatedDialog(loginState, window.id) { router.open(AppRoute.Settings) }
     }
 }

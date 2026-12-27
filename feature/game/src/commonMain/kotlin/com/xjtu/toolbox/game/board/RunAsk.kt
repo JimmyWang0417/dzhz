@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.game.board
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,12 +14,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.overlay.MorphDialog
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
 
 /**
  * 「这一局要不要上传」的持有者。一个游戏页面一个。
@@ -77,7 +75,7 @@ fun rememberRunAsker(game: String): RunAsker {
 @Composable
 fun RunAskDialog(asker: RunAsker) {
     val pending = asker.offer ?: return
-    MorphDialog(
+    RoundDialog(
         show = true,
         onDismissRequest = { asker.answer(upload = false) },
         title = when (pending.end) {
@@ -94,22 +92,21 @@ fun RunAskDialog(asker: RunAsker) {
         },
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
+            PillButton(
+                text = "上传到全服榜",
                 onClick = { asker.answer(upload = true) },
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                primary = true,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("上传到全服榜", color = MiuixTheme.colorScheme.onPrimary)
-            }
-            TextButton(
+            )
+            PillButton(
                 text = "不上传",
                 onClick = { asker.answer(upload = false) },
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
                 "只上传分数和名字，不含账号、学号。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
         }
     }

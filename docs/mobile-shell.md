@@ -11,7 +11,7 @@
 | 窗口 | `main/MobileWindow.kt` | 导航、小岱、短提示的上下顺序；宽屏判断和界面风格往下传 |
 | 导航 | `nav/MobileNavHost.kt` | 返回栈、放大转场、页面进退场时的遮挡和触摸、登录门禁、壁纸 |
 | 跳转 | `main/AppRouter.kt` | 打开一页的唯一入口：切底栏、压栈还是弹付款码。能不能开的判断在 `shared/navigation` 的 `MobileRoutePolicy` |
-| 主界面 | `main/MobileMainScreen.kt` | 底栏、顶栏、首页搜索、扫一扫浮层、小岱球、返回键 |
+| 主界面 | `main/MobileMainScreen.kt` | 底栏、顶栏、首页搜索、小岱球、返回键 |
 | 移出底栏的页 | `main/StandalonePages.kt` | 日程、小岱、学辅压栈打开时的顶栏和留白 |
 | 登录门禁 | `main/LoginGate.kt` | 要登录的页先进，在页面里等登录 |
 | 公告 | `main/LaunchBulletins.kt` | 首页公告条、启动弹框、投票，和消息收纳对账 |
@@ -26,7 +26,7 @@
 | `MobilePageHost` | 上一条，加上是不是演示账号 | `AppPageDeps`（`app/.../nav/AppNavHost.kt`） |
 | `mobilePage<路由>` | 登记这一端打得开的子页，只写页面内容 | `appPageEntries`（同上） |
 | `MobileTabPages` | 底栏五格的内容 | `app/.../main/MainScreen.kt` |
-| `MobileSearchHost`、`MobileScan` | 搜索里的 WebVPN 和插件入口、扫码页 | 同上 |
+| `MobileSearchHost` | 搜索里的 WebVPN 和插件入口 | 同上 |
 | `LaunchUpdateHost` | 应用更新 | `app/.../main/LaunchNotices.kt` |
 | `HomeHost` | 首页数据 | `app/.../home/AppHomeHost.kt` |
 | `PidaiStageEnv` | 小岱读界面文字、截图 | `app/.../main/AndroidPidaiStage.kt` |

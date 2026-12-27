@@ -92,9 +92,9 @@ class LmsExtrasUiTest {
 
         source.failing += "corrections"
         openExtra("我的错题本")
-        assertShown("加载失败，点击重试")
+        assertShown("加载失败")
         source.failing.clear()
-        click("加载失败，点击重试")
+        click("重试")
         assertShown("第 2 题")
     }
 

@@ -1,23 +1,41 @@
 package com.xjtu.toolbox.ui.components
 
+import androidx.compose.foundation.layout.fillMaxSize
+import io.github.dzhz.ui.controls.Switch
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.controls.PictureChoices
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.media.ScreenPreview
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.foundation.layout.heightIn
+import io.github.dzhz.ui.head.headInk
+import io.github.dzhz.ui.head.HeadPainting
+import io.github.dzhz.ui.head.HeadImage
+import io.github.dzhz.ui.background.ImageCropContent
+import io.github.dzhz.ui.background.drawHeroCard
+import io.github.dzhz.ui.background.drawHeroGuide
+import io.github.dzhz.ui.background.encodeHeroImage
+import io.github.dzhz.ui.background.heroFadeMask
+import io.github.dzhz.ui.controls.AppColorPicker
+import io.github.dzhz.ui.controls.AppFilterChip
+import io.github.dzhz.ui.controls.AppSlider
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.fields.TextField
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -30,7 +48,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -38,18 +55,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.decodeImage
-import com.xjtu.toolbox.platform.decodeImageSize
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.settings.SettingsStore
+import io.github.dzhz.ui.overlay.RoundSheet
 import com.xjtu.toolbox.ui.skin.AppSkins
-import com.xjtu.toolbox.ui.skin.SkinHero
-import com.xjtu.toolbox.ui.skin.skinHeroSubject
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.skin.skinHeroSubject
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.util.singletonState
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -58,12 +73,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDateTime
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 import kotlin.math.roundToInt
 
 /** 首页头卡的外观，落盘在 [SettingsStore] 的 `hero_*` 几项；默认值就是随时间和主题变化的自动外观。 */
@@ -73,7 +82,7 @@ data class HeroAppearance(
      * 纯色模式的底色（`#RRGGBB`）；**空串 = 跟随主题色**。
      *
      * 2026-11 维护者要求纯色默认就是主题色：以前这里写死 `#2F7CFF`，选了「纯色」却拿到一个
-     * 跟主题毫无关系的蓝。现在没挑过色就跟着 `MiuixTheme.colorScheme.primary` 走，
+     * 跟主题毫无关系的蓝。现在没挑过色就跟着 `DzhzTheme.colors.accent` 走，
      * 挑过（取色器拖动或填 Hex）才用它；「跟随主题色」按钮把它清回空串。
      */
     val colorHex: String = "",
@@ -95,19 +104,11 @@ data class HeroAppearance(
     /**
      * 纯色模式实际铺的底色：挑过就用挑的，没挑过就是 [primary]（主题色）。
      *
-     * 写成「外面把主题色传进来」而不是在类里读 `MiuixTheme`：这个类要能被单测直接构造，
+     * 写成「外面把主题色传进来」而不是在类里读 `DzhzTheme`：这个类要能被单测直接构造，
      * 而且 [applyTo] 那套液体配色也在纯函数里算，读 CompositionLocal 会把它绑死在组合上。
      */
     fun solidColorOn(primary: Color): Color = pickedSolidColor ?: primary
 
-    /**
-     * 头卡上该用的字色：纯色底按**实际铺的那个底色**的亮度决定黑字还是白字，其余背景一律白字。
-     *
-     * 判据沿用原来的 0.179 亮度门（比 WCAG 的 4.5:1 更保守，浅色底上黑字立得住）。
-     */
-    fun contentColorOn(primary: Color): Color =
-        if (background == "solid" && solidColorOn(primary).luminance() > SOLID_BLACK_TEXT_MIN_LUMINANCE) Color.Black
-        else Color.White
 
     /** 当前样式：[background]，或主题自带的 `skin`。 */
     val style: String get() = if (skin) "skin" else background
@@ -139,12 +140,6 @@ data class HeroAppearance(
     }
 
     companion object {
-        /**
-         * 纯色底亮度超过它就改黑字。取的是「黑字在白底上看着够沉」的那条线，
-         * 比 WCAG 4.5:1 更保守一点，浅色自定义色上不会出现白字糊成一片。
-         */
-        private const val SOLID_BLACK_TEXT_MIN_LUMINANCE = 0.179f
-
         fun read(store: SettingsStore, dark: Boolean) = HeroAppearance(
             palette = store.heroPalette,
             colorHex = store.heroColorHex(dark),
@@ -154,7 +149,7 @@ data class HeroAppearance(
             imageData = store.heroImageData,
             imageBlur = store.heroImageBlur,
             imageBrightness = store.heroImageBrightness,
-            skin = store.skinHero && AppSkins.current?.hero != null,
+            skin = store.skinHero && AppSkins.current?.look?.hero != null,
         )
     }
 }
@@ -204,7 +199,8 @@ fun HeroAppearanceDialog(
     var imageBusy by remember { mutableStateOf(false) }
     var imageError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val mood = rememberLiquidMood(nextStartAt, examSoon, draft)
+    val skinHero = AppSkins.current?.look?.hero
+    val image = rememberHeadImage(draft, skinHero.takeIf { draft.skin }, nextStartAt, examSoon)
     val pickImage = rememberHeroImagePicker { bytes ->
         scope.launch {
             imageBusy = true
@@ -216,7 +212,8 @@ fun HeroAppearanceDialog(
             if (bitmap != null) cropSource = bitmap else imageError = "这张图片读不出来"
         }
     }
-    WindowDialog(
+    RoundSheet(
+        halfFirst = false,
         show = true,
         title = if (cropSource != null) "截取头图" else "首页头图",
         onDismissRequest = onDismiss,
@@ -225,7 +222,7 @@ fun HeroAppearanceDialog(
         if (source != null) {
             // 裁的过程中框不能变，否则手上的位置会跳
             val frame = remember(source) { HeroFrames.current }
-            val page = MiuixTheme.colorScheme.surface
+            val page = DzhzTheme.colors.page
             ImageCropContent(
                 image = source,
                 busy = imageBusy,
@@ -258,38 +255,27 @@ fun HeroAppearanceDialog(
                 // 放在标题下：长按卡片后手指就在上半屏，不用再够到底部
                 if (onOpenHomeSettings != null) {
                     Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            "打开主页设置",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onOpenHomeSettings)
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
+                        TextLink("打开主页设置", onOpenHomeSettings)
                     }
                 }
                 Column(
-                    Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("样式", style = MiuixTheme.textStyles.body2)
-                    val skinHero = AppSkins.current?.hero
+                    HeroPreview(draft, image)
                     val styles = listOfNotNull(("skin" to "主题").takeIf { skinHero != null }, "liquid" to "液体", "pixel" to "像素", "forest" to "森林", "solid" to "纯色", "custom" to "自定义", "none" to "无")
-                    AppSegmentedTabs(
-                        tabs = styles.map { it.second },
-                        selectedTabIndex = styles.indexOfFirst { it.first == draft.style }.coerceAtLeast(0),
-                        onTabSelected = { draft = if (styles[it].first == "skin") draft.copy(skin = true) else draft.copy(background = styles[it].first, skin = false) },
-                        compact = true,
-                    )
-                    HeroPreview(draft, mood, skinHero.takeIf { draft.skin })
+                    fun styled(key: String) = if (key == "skin") draft.copy(skin = true) else draft.copy(background = key, skin = false)
+                    PictureChoices(styles.map { it.second }, styles.indexOfFirst { it.first == draft.style }, { draft = styled(styles[it].first) }) {
+                        val one = styled(styles[it].first)
+                        HeadPainting(rememberHeadImage(one, skinHero.takeIf { one.skin }, nextStartAt, examSoon), Modifier.fillMaxSize())
+                    }
                     if (draft.style == "custom") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("自定义图片", style = MiuixTheme.textStyles.body2)
+                            Text("自定义图片", style = DzhzTheme.type.small)
                             Text(
                                 imageError.orEmpty(),
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.error,
+                                style = DzhzTheme.type.note,
+                                color = DzhzTheme.colors.danger,
                                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                             )
                             TextLink(
@@ -299,40 +285,14 @@ fun HeroAppearanceDialog(
                             )
                         }
                         if (draft.imageData.isNotEmpty()) {
-                            Text("模糊程度", style = MiuixTheme.textStyles.body2)
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Slider(
-                                    value = draft.imageBlur.toFloat(),
-                                    onValueChange = { draft = draft.copy(imageBlur = it.roundToInt()) },
-                                    valueRange = SettingsStore.HERO_IMAGE_BLUR_MIN.toFloat()..SettingsStore.HERO_IMAGE_BLUR_MAX.toFloat(),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    if (draft.imageBlur == 0) "无" else "${draft.imageBlur} dp",
-                                    style = MiuixTheme.textStyles.footnote2,
-                                    modifier = Modifier.padding(start = 8.dp).width(48.dp),
-                                )
-                            }
-                            Text("亮度", style = MiuixTheme.textStyles.body2)
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Slider(
-                                    value = draft.imageBrightness.toFloat(),
-                                    onValueChange = { draft = draft.copy(imageBrightness = it.roundToInt()) },
-                                    valueRange = SettingsStore.HERO_IMAGE_BRIGHTNESS_MIN.toFloat()..SettingsStore.HERO_IMAGE_BRIGHTNESS_MAX.toFloat(),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    "${draft.imageBrightness}%",
-                                    style = MiuixTheme.textStyles.footnote2,
-                                    modifier = Modifier.padding(start = 8.dp).width(48.dp),
-                                )
-                            }
+                            HeroSlider("模糊程度", if (draft.imageBlur == 0) "无" else "${draft.imageBlur} dp", draft.imageBlur, SettingsStore.HERO_IMAGE_BLUR_MIN, SettingsStore.HERO_IMAGE_BLUR_MAX) { draft = draft.copy(imageBlur = it) }
+                            HeroSlider("亮度", "${draft.imageBrightness}%", draft.imageBrightness, SettingsStore.HERO_IMAGE_BRIGHTNESS_MIN, SettingsStore.HERO_IMAGE_BRIGHTNESS_MAX) { draft = draft.copy(imageBrightness = it) }
                         }
                     }
                     if (draft.style == "liquid" || draft.style == "solid") {
                         Text(
                             if (dark) "颜色 · 深色模式" else "颜色 · 浅色模式",
-                            style = MiuixTheme.textStyles.body2,
+                            style = DzhzTheme.type.small,
                         )
                     }
                     if (draft.style == "liquid") {
@@ -351,12 +311,12 @@ fun HeroAppearanceDialog(
                             label = "跟随主题色",
                         )
                         AppColorPicker(
-                            color = draft.solidColorOn(MiuixTheme.colorScheme.primary),
+                            color = draft.solidColorOn(DzhzTheme.colors.accent),
                             onColorChanged = { draft = draft.copy(colorHex = CourseColors.toHex(it)) },
                         )
                         HeroHexField(
                             hex = draft.colorHex,
-                            fallback = MiuixTheme.colorScheme.primary,
+                            fallback = DzhzTheme.colors.accent,
                             onHex = { draft = draft.copy(colorHex = it) },
                         )
                     }
@@ -367,84 +327,80 @@ fun HeroAppearanceDialog(
                         )
                     }
                     if (draft.style == "liquid") {
-                        Text("流动方式", style = MiuixTheme.textStyles.body2)
-                        val motions = listOf("auto" to "自动", "gentle" to "轻柔", "flowing" to "舒缓", "lively" to "活跃", "still" to "静止")
-                        AppSegmentedTabs(
-                            tabs = motions.map { it.second },
-                            selectedTabIndex = motions.indexOfFirst { it.first == draft.motion }.coerceAtLeast(0),
-                            onTabSelected = { draft = draft.copy(motion = motions[it].first) },
-                            compact = true,
-                        )
-                        Text("纹理形状", style = MiuixTheme.textStyles.body2)
-                        AppSegmentedTabs(
-                            tabs = listOf("每天自动换", "随机并固定"),
-                            selectedTabIndex = if (draft.seed < 0) 0 else 1,
-                            onTabSelected = {
-                                // 再点「随机并固定」就再换一种，固定到下一次主动修改
-                                draft = if (it == 0) draft.copy(seed = -1)
-                                else draft.copy(seed = (draft.seed.coerceAtLeast(0) + Random.nextInt(1, 10000)) % 10000)
-                            },
-                            compact = true,
-                            reselectable = true,
-                        )
+                        val motions = listOf("still" to "静止", "gentle" to "轻柔", "flowing" to "舒缓", "lively" to "活跃")
+                        val auto = draft.motion == "auto"
+                        HeroSwitch("流动方式随时间变化", auto, { draft = draft.copy(motion = if (it) "auto" else "flowing") })
+                        if (!auto) AppSlider(motions.map { it.second }, motions.indexOfFirst { it.first == draft.motion }.coerceAtLeast(0), { draft = draft.copy(motion = motions[it].first) }, title = "流动方式")
+                        // 关掉就把此刻的纹理固定下来，「换一种」再抽一次
+                        fun another() = (draft.seed.coerceAtLeast(0) + Random.nextInt(1, 10000)) % 10000
+                        HeroSwitch("纹理每天更换", draft.seed < 0, { draft = draft.copy(seed = if (it) -1 else another()) })
+                        if (draft.seed >= 0) PillButton("换一种纹理", { draft = draft.copy(seed = another()) }, small = true)
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                    TextButton(
-                        // 「跟随主题色」时 colorHex 是空串，那不是非法输入，不该把确定按钮卡住
-                        text = "确定",
-                        enabled = (draft.style != "custom" || draft.imageData.isNotEmpty()) &&
-                            (draft.colorHex.isEmpty() || CourseColors.parseHex(draft.colorHex) != null),
-                        onClick = { onApply(draft) },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                }
+                // 「跟随主题色」时 colorHex 是空串，那不是非法输入，不该把确定按钮卡住
+                DialogButtons(
+                    "确定", { onApply(draft) }, cancel = "取消", onCancel = onDismiss,
+                    enabled = (draft.style != "custom" || draft.imageData.isNotEmpty()) && (draft.colorHex.isEmpty() || CourseColors.parseHex(draft.colorHex) != null),
+                )
             }
         }
     }
 }
 
+@Composable
+private fun HeroSwitch(title: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Text(title, Modifier.weight(1f), style = DzhzTheme.type.small)
+    Switch(on, onChange)
+}
+
+@Composable
+private fun HeroSlider(title: String, figure: String, value: Int, min: Int, max: Int, onChange: (Int) -> Unit) = Column {
+    Row(Modifier.fillMaxWidth()) {
+        Text(title, Modifier.weight(1f), style = DzhzTheme.type.small)
+        Text(figure, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
+    }
+    AppSlider(value.toFloat(), { onChange(it.roundToInt()) }, valueRange = min.toFloat()..max.toFloat())
+}
+
 /** 预览：照首页此刻的样子缩小画一遍，比例、底部渐隐、大卡的位置都一致。 */
 @Composable
-private fun HeroPreview(draft: HeroAppearance, mood: LiquidMood, skin: SkinHero?) {
+private fun HeroPreview(draft: HeroAppearance, image: HeadImage) {
+    val skin = (image as? HeadImage.Skin)?.hero
     val frame = HeroFrames.current
     val dark = LocalIsDarkTheme.current
-    val ink = heroInk(draft, skin)
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val width = minOf(maxWidth, 200.dp * frame.aspect)
-        val full = LocalDensity.current
-        // 主题的图案和主体按固定大小画，跟着预览一起缩才是首页上的样子
-        val small = remember(full, width, frame.width) { Density(full.density * (width / frame.width), full.fontScale) }
-        Box(Modifier.width(width).aspectRatio(frame.aspect).clip(RoundedCornerShape(20.dp)).background(MiuixTheme.colorScheme.surface)) {
-            CompositionLocalProvider(LocalDensity provides if (skin != null) small else full) {
-                HeroPicture(
-                    draft, mood, skin = skin,
-                    modifier = Modifier
-                        .matchParentSize()
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(heroFadeMask(size.height * frame.fadeStart, size.height), blendMode = BlendMode.DstIn)
-                        },
-                )
-                // 缩小后的密度下，首页上的 dp 原样能用：主体站在和首页同一个位置的大卡上
-                if (skin != null && !frame.card.isEmpty) Spacer(
-                    Modifier
-                        .offset(frame.width * frame.card.left, frame.width / frame.aspect * frame.card.top)
-                        .width(frame.width * frame.card.width)
-                        .skinHeroSubject(skin, dark),
-                )
-            }
+    val ink = headInk(image)
+    val full = LocalDensity.current
+    Box(Modifier.fillMaxWidth(), Alignment.Center) {
+        // 主题的图案和主体按固定大小画，跟着预览一起缩才是首页上的样子；别的头图不缩
+        ScreenPreview(Modifier.heightIn(max = 200.dp), DpSize(frame.width, frame.width / frame.aspect), shrink = skin != null) {
+            HeadPainting(
+                image,
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(heroFadeMask(size.height * frame.fadeStart, size.height), blendMode = BlendMode.DstIn)
+                    },
+            )
+            // 缩小后的密度下，首页上的 dp 原样能用：主体站在和首页同一个位置的大卡上
+            if (skin != null && !frame.card.isEmpty) Spacer(
+                Modifier
+                    .offset(frame.width * frame.card.left, frame.width / frame.aspect * frame.card.top)
+                    .width(frame.width * frame.card.width)
+                    .skinHeroSubject(skin, dark),
+            )
+        
+            CompositionLocalProvider(LocalDensity provides full) {
             Spacer(Modifier.matchParentSize().drawBehind { drawHeroCard(frame, ink) })
             val note = when {
                 draft.style == "none" -> "不显示头图，露出整页背景"
                 draft.style == "custom" && draft.imageData.isEmpty() -> "还没选图片"
                 else -> null
             }
-            if (note != null) Text(note, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), color = ink, style = MiuixTheme.textStyles.footnote1)
+            if (note != null) Text(note, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), color = ink, style = DzhzTheme.type.note)
+            }
         }
     }
 }
@@ -492,6 +448,6 @@ private fun HeroHexField(
         modifier = Modifier.fillMaxWidth(),
     )
     if (!valid) {
-        Text("这个 Hex 认不出来，格式是 #RRGGBB", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.error)
+        Text("这个 Hex 认不出来，格式是 #RRGGBB", style = DzhzTheme.type.note, color = DzhzTheme.colors.danger)
     }
 }

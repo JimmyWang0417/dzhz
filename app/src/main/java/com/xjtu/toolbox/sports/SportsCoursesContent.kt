@@ -1,16 +1,15 @@
 package com.xjtu.toolbox.sports
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.lists.ListRow
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import com.xjtu.toolbox.fitness.*
-import com.xjtu.toolbox.ui.components.EmptyState
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.controls.PillButton
 
 internal fun LazyListScope.sportsCourseFilters(termId: String, target: SportsDestination.Courses, vm: CampusSportsViewModel) {
     val lists = SportsCourseList.entries
@@ -36,7 +35,6 @@ internal fun LazyListScope.sportsCourses(page: SportsCourses, target: SportsDest
             row.name.ifBlank { "体育课程" },
             listOf(row.teacher, row.time, row.address, row.quota).filter { it.isNotBlank() }.joinToString("\n"),
             { vm.open(SportsDestination.Course(row.id, page.termId)) }, enabled = row.id.isNotBlank() && !vm.busy,
-            icon = Icons.AutoMirrored.Outlined.MenuBook,
         )
     }
 }
@@ -52,18 +50,16 @@ internal fun LazyListScope.sportsCourse(page: SportsCourseDetail, vm: CampusSpor
     item { SportsSectionTitle("课程办理") }
     item {
         SportsCard {
-            if (page.canSubmit && page.buttonName.isNotBlank()) TextButton(
+            if (page.canSubmit && page.buttonName.isNotBlank()) PillButton(
                 page.buttonName, { vm.confirmCourse(page, SportsCourseAction.ENROLLMENT) },
                 enabled = !vm.busy && !vm.writeUncertain, modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
-            if (page.canFavorite) TextButton(
+            if (page.canFavorite) PillButton(
                 if (page.favorite) "取消收藏" else "收藏课程", { vm.confirmCourse(page, SportsCourseAction.FAVORITE) },
                 enabled = !vm.busy && !vm.writeUncertain, modifier = Modifier.fillMaxWidth(),
-                colors = appTonalTextButtonColors(),
             )
-            TextButton("课程成绩", { vm.open(SportsDestination.CourseScore(page.course.id, page.termId)) }, enabled = !vm.busy,
-                modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+            ListRow("课程成绩", chevron = true, enabled = !vm.busy, contentPadding = PaddingValues(0.dp)) { vm.open(SportsDestination.CourseScore(page.course.id, page.termId)) }
         }
     }
 }

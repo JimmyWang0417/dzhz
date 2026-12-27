@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.nav.rememberPageStack
+import io.github.dzhz.ui.glass.glassBarSupported
 import com.xjtu.toolbox.demo.AccountPageScope
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.dev.DemoOptions
@@ -53,7 +55,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.onboarding.OnboardingStore
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import com.xjtu.toolbox.shell.forRoute
-import com.xjtu.toolbox.ui.components.ThemedLoader
+import io.github.dzhz.ui.feedback.ThemedLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +66,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 import kotlin.coroutines.resume
 
 /**
@@ -130,7 +131,7 @@ private fun AppSessionContent(
     LaunchedEffect(loginState.accountId) {
         // 插件页可能显示上一账号的校园数据：切号先关掉，避免串号
         com.xjtu.toolbox.plugin.PluginOverlay.close()
-        com.xjtu.toolbox.nav.ExpandOrigins.clear()
+        io.github.dzhz.ui.nav.ExpandOrigins.clear()
         if (demo == null) {
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.cancel(context)
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestForegroundRefresh(context)
@@ -138,8 +139,8 @@ private fun AppSessionContent(
     }
 
     // 类型参数必须写父类型，否则推断成 AppRoute.Main，存盘时序列化失败
-    val backStack = if (demo == null) rememberNavBackStack<AppRoute>(AppRoute.Main)
-    else remember { top.yukonga.miuix.kmp.nav.core.navBackStackOf(AppRoute.Main) }
+    val backStack = if (demo == null) rememberPageStack<AppRoute>(AppRoute.Main)
+    else remember { io.github.dzhz.ui.nav.pageStackOf(AppRoute.Main) }
     val hostView = LocalView.current
     val navigator = remember(backStack, hostView) { androidNavigator(backStack, hostView) }
     val tabs = rememberMainTabs({ credentialStore.defaultTab }, { credentialStore.bottomTabs }, demo != null)
@@ -149,7 +150,7 @@ private fun AppSessionContent(
     }
 
     val restore = rememberSessionRestore(loginState, demo, onReady)
-    val mainWindow = remember(router, navigator) { AppWindow(AppWindow.MAIN, router, com.xjtu.toolbox.nav.ExpandOrigins.mainScope) { navigator.current } }
+    val mainWindow = remember(router, navigator) { AppWindow(AppWindow.MAIN, router, io.github.dzhz.ui.nav.ExpandOrigins.mainScope) { navigator.current } }
     RegisterAppWindow(mainWindow)
     // 栈顶子页（栈底主界面为 null）：子页上放悬浮小岱球，小岱也据此知道没登记快照的页叫什么
     val topRoute by rememberTopSubRoute(backStack)
@@ -170,7 +171,7 @@ private fun AppSessionContent(
     // 用户协议：同意前不渲染主界面
     var eulaAccepted by remember { mutableStateOf(credentialStore.isEulaAccepted()) }
     if (eulaAccepted && demo == null) {
-        com.xjtu.toolbox.ui.VisiblePageEffect {
+        io.github.dzhz.ui.page.VisiblePageEffect {
             com.xjtu.toolbox.weather.CampusWeatherStore.refresh()
         }
         val weather by com.xjtu.toolbox.weather.CampusWeatherStore.snapshots.collectAsStateWithLifecycle()
@@ -217,7 +218,6 @@ private fun AppSessionContent(
 
     val openWithWebVpn = rememberWebVpnOpener(loginState, router)
 
-    val navStyle by AppearanceSettings.get(context).navBarStyle.collectAsStateWithLifecycle()
     // 全应用的「从这一块打开某页」：ROM 支持就走一镜到底，否则照常压路由（见 seamlessOpener）
     val seamlessOpen = remember(router, loginState) {
         com.xjtu.toolbox.sharedview.seamlessOpener(context, loginState, router::landsOnBar, router::open)
@@ -229,7 +229,7 @@ private fun AppSessionContent(
             loginState.handleAuthExpired(route, onBack)
         },
     ) {
-    ProvideMobileWindow(router, glassStyle = navStyle == CredentialStore.NAV_STYLE_FLOATING) {
+    ProvideMobileWindow(router, glassStyle = glassBarSupported) {
         // 小游戏排行榜与启动公告挂在导航外层、ProvideMobileWindow 内，确保 MorphSheet 进同窗口浮层宿主。
         if (demo == null) LeaderboardHost()
         if (notices != null && !(topRoute == AppRoute.Accounts && !loginState.hasCredentials)) {
@@ -263,8 +263,7 @@ private fun AppSessionContent(
             }
             ClipboardLinkWatcher(bubbleSlotReady = { bubbleSlotReady.value })
         }
-        val qrLoginOverlay = remember { mutableStateOf(false) }
-        MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
+        MainWallpaperEffect(tabs, topRoute, pidaiStage)
         MobileWindowLayers(
             router = router,
             tabs = tabs,
@@ -275,7 +274,6 @@ private fun AppSessionContent(
                     MainScreen(
                         router = router,
                         tabs = tabs,
-                        onQrLoginOverlayChanged = { qrLoginOverlay.value = it },
                         pageDeps = pageDeps,
                         loginState = loginState,
                         credentialStore = credentialStore,
@@ -515,7 +513,6 @@ private fun MainWallpaperEffect(
     tabs: MainTabState,
     topRoute: AppRoute?,
     pidaiStage: PidaiStage,
-    qrLoginOverlay: androidx.compose.runtime.State<Boolean>,
 ) {
     val window = LocalActivity.current?.window ?: return
     val shared = rememberSharedPageWallpaper()
@@ -527,8 +524,7 @@ private fun MainWallpaperEffect(
             selectedTab != null && shared.forRoute(selectedTab.route)?.system == true
     }
     val pidaiShown by remember(pidaiStage) { androidx.compose.runtime.derivedStateOf { pidaiStage.hoverShown } }
-    val legacyOverlay = com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch.current &&
-        (qrLoginOverlay.value || pidaiShown)
+    val legacyOverlay = com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch.current && pidaiShown
     val wanted = pageUsesWallpaper && !legacyOverlay && com.xjtu.toolbox.plugin.PluginOverlay.current == null
     ApplySystemWallpaperAfterTransition(window, wanted)
 }
@@ -541,7 +537,7 @@ private fun MainWallpaperEffect(
 internal fun ApplySystemWallpaperAfterTransition(window: android.view.Window, wanted: Boolean) {
     var held by remember { androidx.compose.runtime.mutableStateOf(wanted) }
     androidx.compose.runtime.LaunchedEffect(wanted) {
-        if (!wanted) kotlinx.coroutines.delay(900)
+        if (!wanted) com.xjtu.toolbox.nav.awaitWindowSettled()
         held = wanted
     }
     ApplySystemWallpaper(window, wanted || held)

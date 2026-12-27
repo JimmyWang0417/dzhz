@@ -1,72 +1,62 @@
 package com.xjtu.toolbox.profile
 
-import com.xjtu.toolbox.ui.effect.PrivacyKind
-import com.xjtu.toolbox.ui.effect.PrivacyVeilPrefs
-import com.xjtu.toolbox.ui.effect.PrivateContent
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.FieldRow
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.controls.Avatar
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.surface.SolidCard
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.Tag
+import com.xjtu.toolbox.ui.PrivateThings
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.account.PROFILE_RADIUS
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.demo.DemoStudent
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.hello.HelloProfileStore
-import com.xjtu.toolbox.platform.copyOnLongPress
+import io.github.dzhz.ui.input.copyOnLongPress
 import com.xjtu.toolbox.platform.rememberCopyText
 import com.xjtu.toolbox.platform.rememberPhoneDialer
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.AppDropdownMenuItem
-import com.xjtu.toolbox.ui.components.AppPageScaffold
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.glass.GlassTopAppBar
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.glass.rememberReportedScrollState
 import com.xjtu.toolbox.util.toDialableTels
 import com.xjtu.toolbox.util.withXianAreaCode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
  * 个人档案页（#857）。两个来源合成一份：hello.xjtu.edu.cn 给身份与老师，学工系统「基本信息」给其余字段（#721）。
@@ -116,7 +106,7 @@ fun StudentInfoScreen(
     }
 
     val glass = rememberPageGlass()
-    val scroll = rememberCouiTopAppBarScrollBehavior()
+    val scroll = rememberGlassTopAppBarScrollBehavior()
     AppPageScaffold(topBar = { GlassTopAppBar("个人档案", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
         Column(
             Modifier
@@ -130,18 +120,18 @@ fun StudentInfoScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (p != null) {
-                IdentityCard(p, Modifier.enterOnce(0))
-                if (p.hasMentor()) MentorCard(p, Modifier.enterOnce(1))
+                IdentityCard(p, Modifier.enterOnce())
+                if (p.hasMentor()) MentorCard(p, Modifier.enterOnce())
             }
             when {
                 sections != null -> {
                     if (sections.public.isNotEmpty()) {
-                        InfoCard("学籍", Modifier.enterOnce(2)) { FieldGrid(sections.public, copyable = true) }
+                        InfoCard("学籍", Modifier.enterOnce()) { FieldGrid(sections.public, copyable = true) }
                     }
                     if (sections.personal.isNotEmpty()) {
-                        InfoCard("联系方式", Modifier.enterOnce(3)) { sections.personal.forEach { MaskedLine(it) } }
+                        InfoCard("联系方式", Modifier.enterOnce()) { sections.personal.forEach { MaskedLine(it) } }
                     }
-                    if (sections.hasSensitive) SensitiveCard(sections, ss, Modifier.enterOnce(4))
+                    if (sections.hasSensitive) SensitiveCard(sections, ss, Modifier.enterOnce())
                 }
                 ss.loading -> InfoCard(null) { LoadingState("正在读取学工档案…", compact = true) }
                 ss.error != null -> InfoCard(null) {
@@ -174,44 +164,29 @@ private fun HelloProfile.mentorLines(): List<String> = buildList {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IdentityCard(p: HelloProfile, modifier: Modifier) {
-    val cs = MiuixTheme.colorScheme
-    Column(
-        modifier
-            .fillMaxWidth()
-            .squircleClip(PROFILE_RADIUS)
-            .background(AppCardColor)
-            .background(Brush.linearGradient(listOf(cs.primary.copy(alpha = 0.22f), cs.primary.copy(alpha = 0.04f))))
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    val cs = DzhzTheme.colors
+    SolidCard(modifier.fillMaxWidth(), padding = PaddingValues(18.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(52.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
-                Text(p.name.take(1).ifBlank { "?" }, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, color = cs.onPrimary)
-            }
+            Avatar(p.name.ifBlank { "?" }, size = 52.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                if (p.name.isNotBlank()) Text(p.name, style = MiuixTheme.textStyles.title2, fontWeight = FontWeight.Bold, color = cs.onSurface)
-                if (p.sno.isNotBlank()) Text(p.sno, style = MiuixTheme.textStyles.body2, color = cs.onSurfaceVariantSummary)
+                if (p.name.isNotBlank()) Text(p.name, style = DzhzTheme.type.large, fontWeight = FontWeight.Bold, color = cs.ink)
+                if (p.sno.isNotBlank()) Text(p.sno, style = DzhzTheme.type.small, color = cs.muted)
             }
         }
         val major = listOf(p.departmentName, p.professionName).filter(String::isNotBlank).joinToString(" · ")
-        if (major.isNotBlank()) Text(major, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = cs.onSurface)
+        if (major.isNotBlank()) Text(major, style = DzhzTheme.type.body, fontWeight = FontWeight.Medium, color = cs.ink)
         val chips = listOf(p.gradeLine(), p.className, p.academyName, p.campusName).filter(String::isNotBlank)
         if (chips.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 chips.forEach { chip ->
-                    Text(
-                        chip,
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = FontWeight.Medium,
-                        color = cs.primary,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(cs.primary.copy(alpha = 0.12f))
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
+                    Tag(chip)
                 }
             }
         }
     }
+}
 }
 
 @Composable
@@ -228,34 +203,28 @@ private fun InfoCard(
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .squircleClip(PROFILE_RADIUS)
-            .background(AppCardColor)
-            .animateContentSize()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (title != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    title,
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.weight(1f),
-                )
-                trailing?.invoke()
+    SolidCard(modifier.fillMaxWidth().animateContentSize(), padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (title != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title,
+                        style = DzhzTheme.type.note,
+                        fontWeight = FontWeight.Medium,
+                        color = DzhzTheme.colors.muted,
+                        modifier = Modifier.weight(1f),
+                    )
+                    trailing?.invoke()
+                }
             }
+            content()
         }
-        content()
     }
 }
 
 @Composable
 private fun StatusText(text: String) =
-    Text(text, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    Text(text, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
 
 /**
  * 字段排成格子：栏目名小字在上、值在下。短值两两并排，长值独占一行（纯排版，不按名字判断）。
@@ -291,55 +260,20 @@ private const val SHORT_VALUE = 10
 private const val SHORT_CAPTION = 6
 
 @Composable
-private fun FieldCell(field: StudentInfoField, copyable: Boolean, modifier: Modifier) {
-    val copy = rememberCopyText()
-    Column(if (copyable) modifier.copyOnLongPress(field.value, copy) else modifier) {
-        Text(field.caption, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        Spacer(Modifier.height(2.dp))
-        val value = @Composable {
-            Text(field.value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
-        }
-        // 敏感信息里的证件号、电话
-        if (!copyable && field.value.count(Char::isDigit) >= 7) PrivateContent(PrivacyKind.IDENTITY, field.caption, content = value) else value()
-    }
-}
+private fun FieldCell(field: StudentInfoField, copyable: Boolean, modifier: Modifier) = FieldRow(
+    field.caption, field.value, modifier, stacked = true,
+    copy = if (copyable) rememberCopyText() else null,
+    // 敏感信息里的证件号、电话
+    veil = if (!copyable && field.value.count(Char::isDigit) >= 7) PrivateThings.Identity else null,
+)
 
 /** 个人级一行：默认打码，点一下看全（淡入淡出切换），再点收起。 */
 @Composable
-private fun MaskedLine(field: StudentInfoField) {
-    if (PrivacyVeilPrefs.hides(PrivacyKind.IDENTITY)) {
-        // 设置里开了「隐藏手机号和证件号」：整个值用颗粒遮住，不再露头尾几位
-        Column(Modifier.fillMaxWidth()) {
-            Text(field.caption, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            Spacer(Modifier.height(2.dp))
-            PrivateContent(PrivacyKind.IDENTITY, field.caption) {
-                Text(field.value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
-            }
-        }
-        return
-    }
-    var shown by remember(field) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clickable { shown = !shown }, verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(field.caption, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            Spacer(Modifier.height(2.dp))
-            AnimatedContent(shown, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "masked") { open ->
-                Text(
-                    if (open) field.value else StudentInfoPrivacy.maskValue(field.value),
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-            }
-        }
-        Icon(
-            if (shown) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-            contentDescription = if (shown) "隐藏" else "显示",
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
+private fun MaskedLine(field: StudentInfoField) = FieldRow(
+    field.caption, field.value, Modifier.fillMaxWidth(), stacked = true,
+    // 设置里开了「隐藏手机号和证件号」时整个值用颗粒遮住，不露头尾几位
+    veil = PrivateThings.Identity, masked = StudentInfoPrivacy.maskValue(field.value),
+)
 
 /**
  * 老师一行：身份小字、姓名，下面办公室和号码；有能拨的号码时右边一颗拨号钮（多个号码先选）。
@@ -348,7 +282,7 @@ private fun MaskedLine(field: StudentInfoField) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MentorRow(role: String, name: String, office: String, phone: String) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val dial = rememberPhoneDialer()
     val copy = rememberCopyText()
     val numbers = remember(phone) { phone.toDialableTels() }
@@ -356,12 +290,12 @@ private fun MentorRow(role: String, name: String, office: String, phone: String)
     var choosing by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(role, style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
+            Text(role, style = DzhzTheme.type.note, color = cs.muted)
             Text(
                 name,
-                style = MiuixTheme.textStyles.body1,
+                style = DzhzTheme.type.body,
                 fontWeight = FontWeight.SemiBold,
-                color = cs.onSurface,
+                color = cs.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.copyOnLongPress(name, copy),
@@ -370,31 +304,18 @@ private fun MentorRow(role: String, name: String, office: String, phone: String)
             if (sub.isNotBlank()) {
                 Text(
                     sub,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = cs.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = cs.muted,
                     modifier = Modifier.copyOnLongPress(shownPhone.ifBlank { office }, copy),
                 )
             }
         }
         if (numbers.isNotEmpty()) {
             Box {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(cs.primary.copy(alpha = 0.12f))
-                        .appCombinedClickable(
-                            onClickLabel = if (numbers.size == 1) "拨打 ${numbers[0]}" else "选择号码拨打",
-                            onLongClickLabel = "复制号码",
-                            onLongClick = { copy(shownPhone) },
-                        ) { if (numbers.size == 1) dial(numbers[0]) else choosing = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Default.Call, contentDescription = "拨打$role", tint = cs.primary, modifier = Modifier.size(20.dp))
-                }
+                PillButton("拨打", { if (numbers.size == 1) dial(numbers[0]) else choosing = true }, small = true, tonal = true, icon = Icons.Default.Call, onLongClick = { copy(shownPhone) })
                 AppDropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                     numbers.forEach { number ->
-                        AppDropdownMenuItem(text = { Text("拨打 $number") }, onClick = { choosing = false; dial(number) })
+                        option("拨打 $number") { dial(number) }
                     }
                 }
             }
@@ -409,7 +330,7 @@ private fun MentorRow(role: String, name: String, office: String, phone: String)
 @Composable
 private fun SensitiveCard(sections: StudentInfoSections, ss: StudentInfoState, modifier: Modifier) {
     val context = LocalContext.current
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val revealed = ss.revealedAt != null
     var left by remember(ss.revealedAt) { mutableIntStateOf(REVEAL_SECONDS) }
     LaunchedEffect(ss.revealedAt) {
@@ -440,39 +361,31 @@ private fun SensitiveCard(sections: StudentInfoSections, ss: StudentInfoState, m
         title = "敏感信息",
         modifier = modifier,
         trailing = {
-            if (revealed) Text("$left 秒后隐藏", style = MiuixTheme.textStyles.footnote2, color = cs.onSurfaceVariantSummary)
-            else Icon(Icons.Default.Lock, contentDescription = null, tint = cs.onSurfaceVariantSummary, modifier = Modifier.size(16.dp))
+            if (revealed) Text("$left 秒后隐藏", style = DzhzTheme.type.note, color = cs.muted)
+            else Icon(Icons.Default.Lock, contentDescription = null, tint = cs.muted, modifier = Modifier.size(16.dp))
         },
     ) {
         if (revealed) {
-            Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)).background(cs.onSurface.copy(alpha = 0.08f))) {
-                Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(RoundedCornerShape(50)).background(cs.primary))
-            }
+            ProgressLine(progress, Modifier.fillMaxWidth(), height = 3.dp)
             if (sections.sensitive.isNotEmpty()) FieldGrid(sections.sensitive, copyable = false)
             sections.restricted.forEach { part ->
-                Text(part.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+                Text(part.title, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, color = cs.ink)
                 part.rows.forEach { row ->
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.onSurface.copy(alpha = 0.05f)).padding(12.dp),
-                    ) { FieldGrid(row, copyable = false) }
+                    SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(12.dp)) { FieldGrid(row, copyable = false) }
                 }
             }
-            Text("显示期间本页禁止截图", style = MiuixTheme.textStyles.footnote2, color = cs.onSurfaceVariantSummary)
+            Text("显示期间本页禁止截图", style = DzhzTheme.type.note, color = cs.muted)
         } else {
-            // 占位条：只示意「这里有内容」，宽度固定，不泄露任何长度
-            listOf(0.72f, 0.5f, 0.86f).forEach { w ->
-                Box(Modifier.fillMaxWidth(w).height(12.dp).clip(RoundedCornerShape(6.dp)).background(cs.onSurface.copy(alpha = 0.07f)))
-            }
             Text(
                 "证件、出生与住址" + sections.restricted.joinToString("") { "、${it.title}" } + "，系统验证后显示 $REVEAL_SECONDS 秒",
-                style = MiuixTheme.textStyles.footnote1,
-                color = cs.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = cs.muted,
             )
-            ss.error?.let { Text(it, style = MiuixTheme.textStyles.footnote1, color = cs.error) }
+            ss.error?.let { NoticeBar(it, tone = NoticeTone.Danger) }
             if (keyguardMissing) {
-                Text("这台手机没设置锁屏密码或指纹，无法验证；请先在系统里设置锁屏", style = MiuixTheme.textStyles.footnote1, color = cs.error)
+                NoticeBar("手机未设置锁屏密码或指纹，请先在系统设置中设置", tone = NoticeTone.Danger)
             }
-            TextButton(
+            PillButton(
                 text = "验证后查看",
                 onClick = {
                     val km = context.getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
@@ -483,7 +396,7 @@ private fun SensitiveCard(sections: StudentInfoSections, ss: StudentInfoState, m
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }

@@ -1,8 +1,15 @@
 package com.xjtu.toolbox.browser
 
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.PillButton
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
@@ -26,14 +33,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.glass.CouiIconMenu
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.glass.GlassIconMenu
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 
 /** The browser chrome stays in Compose. The host handles renderer and system operations. */
 @Composable
@@ -58,13 +59,13 @@ fun MobileBrowserToolbar(
 ) {
     val host = remember(currentUrl, vpn) { browserDisplayHost(currentUrl, vpn) }
     var menuOpen by remember { mutableStateOf(false) }
-    Surface(color = MiuixTheme.colorScheme.surface) {
+    Box(Modifier.background(DzhzTheme.colors.page), propagateMinConstraints = true) {
         Column(Modifier.statusBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CouiToolbarActionButton(onClick = onClose) {
+                GlassToolbarActionButton(onClick = onClose) {
                     Icon(Icons.Default.Close, contentDescription = "关闭")
                 }
                 Column(
@@ -73,7 +74,7 @@ fun MobileBrowserToolbar(
                 ) {
                     Text(
                         title,
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -82,32 +83,25 @@ fun MobileBrowserToolbar(
                         if (currentUrl.startsWith("https://")) {
                             Icon(
                                 Icons.Default.Lock, contentDescription = null,
-                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                tint = DzhzTheme.colors.muted,
                                 modifier = Modifier.size(11.dp),
                             )
                             Spacer(Modifier.width(3.dp))
                         }
                         Text(
                             host,
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
                             maxLines = 1,
                         )
                         if (isWebVpn) {
                             Spacer(Modifier.width(4.dp))
-                            Text(
-                                "WebVPN",
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 4.dp),
-                            )
+                            Tag("WebVPN")
                         }
                     }
                 }
                 Box {
-                    CouiIconMenu(
+                    GlassIconMenu(
                         expanded = menuOpen,
                         onExpandedChange = { menuOpen = it; onMenuExpandedChange(it) },
                         icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
@@ -138,12 +132,7 @@ fun MobileBrowserToolbar(
             // Reserve the same height when loading finishes to avoid shifting the webpage.
             Box(Modifier.fillMaxWidth().height(2.dp)) {
                 if (progress != null) {
-                    LinearProgressIndicator(
-                        progress = progress.coerceIn(0f, 1f),
-                        modifier = Modifier.fillMaxWidth(),
-                        height = 2.dp,
-                        colors = ProgressIndicatorDefaults.progressIndicatorColors(backgroundColor = Color.Transparent),
-                    )
+                    ProgressLine(progress.coerceIn(0f, 1f), Modifier.fillMaxWidth(), height = 2.dp, trackColor = Color.Transparent)
                 }
             }
         }
@@ -152,13 +141,10 @@ fun MobileBrowserToolbar(
 
 @Composable
 fun BrowserLeaveDialog(show: Boolean, message: String?, stay: () -> Unit, leave: () -> Unit) {
-    top.yukonga.miuix.kmp.overlay.OverlayDialog(
+    io.github.dzhz.ui.overlay.RoundDialog(
         show = show, title = "确认离开？", summary = message, onDismissRequest = stay,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            top.yukonga.miuix.kmp.basic.TextButton("留在页面", { stay() }, modifier = Modifier.fillMaxWidth())
-            top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { leave() }, modifier = Modifier.fillMaxWidth())
-        }
+        DialogButtons("离开", leave, cancel = "留在页面", onCancel = stay, danger = true)
     }
 }
 
@@ -171,10 +157,10 @@ fun MobileBrowserError(
     openOriginal: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    com.xjtu.toolbox.ui.components.ErrorState(
+    io.github.dzhz.ui.feedback.ErrorState(
         message, retry, modifier,
         secondaryAction = if (openOriginal == null) null else {
-            { top.yukonga.miuix.kmp.basic.Button(onClick = openOriginal) { Text(OPEN_ORIGINAL) } }
+            { PillButton(OPEN_ORIGINAL, openOriginal) }
         },
     )
 }

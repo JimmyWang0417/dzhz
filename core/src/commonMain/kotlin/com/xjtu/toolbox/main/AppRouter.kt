@@ -9,7 +9,7 @@ import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.demo.isAvailableInDemo
 import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.ExpandOrigins
+import io.github.dzhz.ui.nav.ExpandOrigins
 import com.xjtu.toolbox.nav.MobileRoutePolicy
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -126,7 +126,7 @@ class AppRouter(
     }
 
     private fun selectBarTab(id: String) {
-        tabs.selectedId = id
+        tabs.jumpTo(id)
         if (navigator.backStack.size > 1) {
             ExpandOrigins.clear() // 首页格子不在原处了，返回动画别再往那儿缩
             navigator.popUntil { it == AppRoute.Main }

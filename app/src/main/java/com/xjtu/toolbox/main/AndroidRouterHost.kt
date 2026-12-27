@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.nav.PageStack
 import android.content.Context
 import android.util.Log
 import android.view.View
@@ -10,7 +11,6 @@ import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.sharedview.isOnline
-import top.yukonga.miuix.kmp.nav.core.NavBackStack
 
 /** 公共跳转入口 [AppRouter] 在安卓上的那几件事：账号、网络、记次数。 */
 internal class AndroidRouterHost(
@@ -29,7 +29,7 @@ internal class AndroidRouterHost(
 }
 
 /** 这个窗口的返回栈操作：出栈前先收走内嵌 View 的焦点。 */
-internal fun androidNavigator(backStack: NavBackStack, hostView: View) = AppNavigator(backStack) { dropEmbeddedFocus(hostView) }
+internal fun androidNavigator(backStack: PageStack, hostView: View) = AppNavigator(backStack) { dropEmbeddedFocus(hostView) }
 
 /**
  * 出栈前拿走内嵌 View（WebView 等）的焦点。它带着焦点被移除时，Android 会在 Compose 应用变更的途中

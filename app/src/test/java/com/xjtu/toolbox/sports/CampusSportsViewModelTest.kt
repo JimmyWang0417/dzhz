@@ -21,7 +21,7 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 class CampusSportsViewModelTest {
     private val briefs = mutableListOf<String>()
-    @Before fun captureBriefs() { BriefMessages.sink = { briefs += it } }
+    @Before fun captureBriefs() { BriefMessages.sink = { briefs += it.text } }
     @After fun releaseBriefs() { BriefMessages.sink = null }
 
     private fun until(check: () -> Boolean) {

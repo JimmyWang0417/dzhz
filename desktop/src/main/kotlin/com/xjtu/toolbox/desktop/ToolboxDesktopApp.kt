@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.glass.glassBarSupported
+import com.xjtu.toolbox.ui.show
+import com.xjtu.toolbox.settings.SettingsStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.AgentConfig
@@ -135,19 +140,19 @@ import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPidaiAccessory
 import com.xjtu.toolbox.shell.ShellPidaiBarBubble
 import com.xjtu.toolbox.shell.ShellPidaiHost
-import com.xjtu.toolbox.shell.ShellPidaiRailBubble
+import com.xjtu.toolbox.shell.ShellPidaiSideBubble
 import com.xjtu.toolbox.shell.ShellPidaiSettings
 import com.xjtu.toolbox.shell.ShellProactiveLoop
 import com.xjtu.toolbox.shell.ShellProactiveSource
 import com.xjtu.toolbox.shell.rememberShellPidaiStage
-import com.xjtu.toolbox.ui.glass.LocalContainerTopInset
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.LocalContainerTopInset
 import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellTarget
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
-import com.xjtu.toolbox.ui.glass.GlassWindow
-import com.xjtu.toolbox.ui.glass.glassNavStyle
-import com.xjtu.toolbox.ui.theme.ThemeReveal
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.calculateIsWideLayout
+import io.github.dzhz.ui.glass.GlassWindow
+import io.github.dzhz.ui.theme.ThemeReveal
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import com.xjtu.toolbox.library.LibraryScreen
 import com.xjtu.toolbox.account.AccountManagerScreen
@@ -166,12 +171,8 @@ import com.xjtu.toolbox.webvpn.WebVpnUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.xjtu.toolbox.legal.EulaScreen
 import com.xjtu.toolbox.platform.BriefMessages
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 桌面外壳（窗口模式）。 */
 @Composable
@@ -242,8 +243,6 @@ internal fun ToolboxDesktopApp(
         }
     }
     val dynamicColor = remember(appearanceTick) { desktopSettings.dynamicColor }
-    // 界面风格（`nav_bar_style`）：与深色模式同一条路 —— 设置页改完走 `onAppearanceChanged`（appearanceTick++）重读
-    val navBarStyle = remember(appearanceTick) { desktopSettings.navBarStyle }
 
     val customColorHex = remember(appearanceTick) { desktopSettings.themeSeedHex(dark = false) }
     val customDarkColorHex = remember(appearanceTick) { desktopSettings.themeSeedHex(dark = true) }
@@ -254,17 +253,14 @@ internal fun ToolboxDesktopApp(
         customColorHex = customColorHex,
         customDarkColorHex = customDarkColorHex,
     ) {
-    GlassWindow(
-        glass = glassNavStyle(navBarStyle, isWide = false),
-        reducedEffects = remember(appearanceTick) { desktopSettings.effectiveReducedEffects },
-    ) {
+    GlassWindow(glass = glassBarSupported, reducedEffects = remember(appearanceTick) { desktopSettings.reducedEffects }) {
 
     // 共享屏的 showBriefMessage 在桌面落到这里（没挂时只打到标准输出，用户看不到）
-    val toast = remember { com.xjtu.toolbox.ui.components.AppToastState() }
-    // 提示要落在浮着的底栏上方；登录页没有底栏，页面离开时清零
+    val banner = remember { io.github.dzhz.ui.overlay.BannerState() }
+    // 撤销条要落在浮着的底栏上方；登录页没有底栏，页面离开时清零
     val messageClearance = remember { mutableStateOf(0.dp) }
-    DisposableEffect(toast) {
-        BriefMessages.sink = { message -> scope.launch { toast.show(message) } }
+    DisposableEffect(banner) {
+        BriefMessages.sink = { brief -> scope.launch { banner.show(brief) } }
         onDispose { BriefMessages.sink = null }
     }
     var eulaAccepted by remember { mutableStateOf(desktopSettings.eulaAccepted) }
@@ -284,17 +280,17 @@ internal fun ToolboxDesktopApp(
             eulaAccepted = true
         })
     } else if (demo == null && auth.addingAccount) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { com.xjtu.toolbox.ui.components.ThemedLoader() }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { io.github.dzhz.ui.feedback.ThemedLoader() }
     } else if (demo == null && !auth.loggedIn) {
         DesktopGuestContent(auth, options, accounts, guestRoute) { appearanceTick++ }
     } else AccountPageScope(account, demo != null) {
-        DesktopMainShell(auth, options, demo, audience, appearanceTick, navBarStyle, target, backTarget,
+        DesktopMainShell(auth, options, demo, audience, appearanceTick, target, backTarget,
             bulletins, agent, messageClearance, { appearanceTick++ }, ::navigate, { target = it })
     }
 
     if (demo == null) DesktopSessionDialogs(auth, bulletins)
     }
-    com.xjtu.toolbox.ui.components.AppToastHost(toast, bottomPadding = messageClearance.value + 24.dp)
+    io.github.dzhz.ui.overlay.BannerHost(banner, bottomPadding = messageClearance.value + 24.dp)
     }
 }
 }
@@ -332,7 +328,6 @@ private fun DesktopMainShell(
     demo: DemoScheduleHost?,
     audience: AccountType,
     appearanceTick: Int,
-    navBarStyle: String,
     target: DesktopTarget,
     backTarget: DesktopTarget,
     bulletins: DesktopBulletins,
@@ -388,13 +383,14 @@ private fun DesktopMainShell(
                 ShellPidaiAccessory(pidai, navState, form, demo != null) { openRoute(AppRoute.Agent) }
             },
             barBubble = { ShellPidaiBarBubble(pidai, navState, it, openRoute) },
-            railOverlay = { ShellPidaiRailBubble(pidai, navState, it, openRoute) },
+            sideOverlay = { ShellPidaiSideBubble(pidai, navState, it, openRoute) },
             barAnchor = pidai.dockAnchor,
             // 这一端的导航模型是**路由表**⇒ 只画当前这一页，
             // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
             pageHost = ShellPageHost.CURRENT_ONLY,
                 // 真读设置里的界面风格（与 `:app` 同一个键）：不宽屏时是玻璃胶囊底栏，选「经典」就是今天这一套
-                glassStyle = glassNavStyle(navBarStyle, wideLayout),
+                glassStyle = glassBarSupported,
+                sideOnRight = remember(appearanceTick) { SettingsStore().wideNavigationOnRight },
             // 没有系统栏、没有刘海：窗口 chrome 全是 0（壳那边于是只剩底栏本体）
             bottomInset = 0.dp,
             contentWindowInsets = WindowInsets(0),
@@ -425,7 +421,7 @@ private fun DesktopMainShell(
                         },
                         onLogout = {
                             if (demo == null) auth.logout()
-                            else if (!options.leave()) com.xjtu.toolbox.platform.showBriefMessage("保存失败，请重试")
+                            else if (!options.leave()) com.xjtu.toolbox.platform.showFailure("保存失败，请重试")
                         },
                     )
                     null -> Unit
@@ -603,10 +599,10 @@ private fun DesktopSiteGate(
 
     when {
         ready && site != null -> content(site)
-        failure != null -> com.xjtu.toolbox.ui.components.ErrorState(
+        failure != null -> io.github.dzhz.ui.feedback.ErrorState(
             title = "${siteName}登录失败", message = failure.orEmpty(), onRetry = { attempt++ }, modifier = Modifier.fillMaxSize(),
         )
-        else -> com.xjtu.toolbox.ui.components.LoadingState("正在登录$siteName…", Modifier.fillMaxSize())
+        else -> io.github.dzhz.ui.feedback.LoadingState("正在登录$siteName…", Modifier.fillMaxSize())
     }
 }
 
@@ -700,7 +696,7 @@ private fun DesktopTipsPage(
             )
         }
     } else {
-        com.xjtu.toolbox.platform.BackHandler(onBack = navigation::closeNotice)
+        io.github.dzhz.ui.platform.BackHandler(onBack = navigation::closeNotice)
         NoticeDetailScreen(
             notice = notice,
             onBack = navigation::closeNotice,
@@ -1102,8 +1098,8 @@ private fun DesktopInboxPage(auth: DesktopAuth, back: () -> Unit, onNavigate: (D
         failure?.let { msg ->
             Text(
                 msg,
-                color = MiuixTheme.colorScheme.error,
-                fontSize = 12.sp,
+                color = DzhzTheme.colors.danger,
+                fontSize = TextSizes.Note,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
@@ -1314,8 +1310,8 @@ private fun DesktopAgentScreen(host: AgentHost, demo: Boolean, bottomPadding: Dp
             navIcon?.invoke()
             Text(
                 title,
-                color = MiuixTheme.colorScheme.onSurface,
-                fontSize = 17.sp,
+                color = DzhzTheme.colors.ink,
+                fontSize = TextSizes.Body,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 12.dp),
             )
@@ -1352,20 +1348,21 @@ private fun HostUnavailableScreen(
     lines: List<String>,
     onNavigate: (DesktopTarget) -> Unit,
 ) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     Column(
         // 自己画底：离屏渲染没有窗口底色，深色下会变成浅字透明底
-        modifier = Modifier.fillMaxSize().background(cs.background).padding(24.dp),
+        modifier = Modifier.fillMaxSize().background(cs.card).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(title, color = cs.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(title, color = cs.ink, fontSize = TextSizes.Title, fontWeight = FontWeight.Bold)
         lines.forEach { line ->
-            Text(line, color = cs.onBackgroundVariant, fontSize = 13.sp)
+            Text(line, color = cs.muted, fontSize = TextSizes.Note)
         }
-        Button(
+        PillButton(
+            text = "返回",
             onClick = { onNavigate(DesktopTarget.App(AppRoute.Main)) },
-            colors = ButtonDefaults.buttonColorsPrimary(),
-        ) { Text("返回", color = cs.onPrimary) }
+            primary = true,
+        )
     }
 }
 

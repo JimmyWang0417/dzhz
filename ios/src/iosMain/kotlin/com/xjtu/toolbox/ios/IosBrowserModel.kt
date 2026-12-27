@@ -28,6 +28,7 @@ import com.xjtu.toolbox.campus.iosWebVpn
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.network.APP_UA
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.webvpn.BrowserContinuation
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -354,7 +355,7 @@ internal class IosBrowserModel(
         downloading = false
         if (closed) return
         viewModelScope.launch {
-            if (path != null && !shareIosFile(path)) showBriefMessage("无法打开系统分享面板")
+            if (path != null && !shareIosFile(path)) showFailure("无法打开系统分享面板")
             if (!shown) onClose()
         }
     }

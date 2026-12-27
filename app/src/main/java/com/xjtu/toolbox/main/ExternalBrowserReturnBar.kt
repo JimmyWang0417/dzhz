@@ -13,7 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import com.xjtu.toolbox.browser.launchExternalBrowser
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.BottomDock
+import io.github.dzhz.ui.page.BottomDock
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**

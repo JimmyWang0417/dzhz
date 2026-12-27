@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import androidx.compose.ui.graphics.ImageBitmap
-import com.xjtu.toolbox.ui.markdown.MarkdownImageLoader
+import io.github.dzhz.ui.markdown.MarkdownImageLoader
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow

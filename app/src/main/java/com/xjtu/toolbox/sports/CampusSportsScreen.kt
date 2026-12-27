@@ -1,22 +1,38 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.controls.ChoiceTile
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.lists.FieldRow
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.glass.GlassIconMenu
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberReportedLazyListState
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.motion.drillSeeThrough
+import io.github.dzhz.ui.page.DockedPageTabs
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import com.xjtu.toolbox.ui.components.drillTransform
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.motion.drillTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,19 +40,13 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.background
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -44,14 +54,8 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.*
-import com.xjtu.toolbox.ui.glass.*
-import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
-import com.xjtu.toolbox.ui.overlay.MorphDialog
-import com.xjtu.toolbox.ui.overlay.morphSource
-import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.overlay.RoundDialog
 
 private data class SportsNavigationFrame(
     val destination: SportsDestination,
@@ -112,7 +116,7 @@ fun CampusSportsScreen(
     // Capture the holder with the destination: outgoing pages retain their own visit state.
     val frame = SportsNavigationFrame(target, vm.navigationDepth + if (liveRun) 1 else 0, if (directory) 0 else vm.moduleVisit,
         if (directory) directoryStates else moduleStates, liveRun)
-    val seeThrough = com.xjtu.toolbox.ui.components.drillSeeThrough()
+    val seeThrough = io.github.dzhz.ui.motion.drillSeeThrough()
     AnimatedContent(frame, modifier = Modifier.fillMaxSize(), transitionSpec = {
         if (initialState.liveRun || targetState.liveRun) {
             // Alpha transitions around a WebGL WebView can expose an unpainted surface.
@@ -151,8 +155,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
     var schoolRecordsChecked by remember(vm, releaseCandidate) { mutableStateOf(false) }
     var releaseRiskAccepted by remember(vm, releaseCandidate) { mutableStateOf(false) }
     // 「解除本地限制」确认框从点它的那个按钮长出来、关掉时缩回去
-    val releaseAnchor = rememberElementAnchor()
-    val scroll = rememberCouiTopAppBarScrollBehavior()
+    val scroll = rememberGlassTopAppBarScrollBehavior()
     val listState = if (target is SportsDestination.Run) {
         val lists = key(runTerm) { rememberLazyListState() to rememberLazyListState() }
         (if (target.records) lists.second else lists.first).also { ReportScrollPosition(it, scroll) }
@@ -170,12 +173,12 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
         title = target.title(), onBack = { vm.back(onBack) }, scrollBehavior = scroll,
         subtitle = com.xjtu.toolbox.cache.savedSubtitle(state.savedAt, updating = state.loading, normal = terms.firstOrNull { it.id == selectedTerm }?.name),
         actions = {
-            if (target is SportsDestination.Run) CouiToolbarActionButton(onClick = { vm.open(SportsDestination.RunRules) }) {
+            if (target is SportsDestination.Run) GlassToolbarActionButton(onClick = { vm.open(SportsDestination.RunRules) }) {
                 Icon(Icons.Outlined.Info, contentDescription = "学校乐跑规则")
             }
             if (terms.size > 1) {
                 var termMenuOpen by remember { mutableStateOf(false) }
-                CouiIconMenu(expanded = termMenuOpen, onExpandedChange = { termMenuOpen = it },
+                GlassIconMenu(expanded = termMenuOpen, onExpandedChange = { termMenuOpen = it },
                     icon = { Icon(Icons.Outlined.DateRange, contentDescription = "切换学期") }) {
                     terms.forEach { term ->
                         option(term.name, selected = term.id == selectedTerm, enabled = !vm.busy) {
@@ -200,33 +203,24 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
         } else null,
     ) { page ->
         val top = page.top
-        AppPullToRefresh(
-            isRefreshing = state.loading && !state.loadingMore && state.data != null && state.savedAt == null,
+        DropRefresh(
+            refreshing = state.loading && !state.loadingMore && state.data != null && state.savedAt == null,
             onRefresh = { vm.load(refresh = true) },
             scrollBehavior = scroll, topPadding = top,
             modifier = Modifier.fillMaxSize(),
         ) {
-            LazyColumn(
+            PageList(
                 state = listState,
-                modifier = Modifier.fillMaxSize().overScrollVertical(),
-                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = top + 12.dp, bottom = 24.dp)),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (vm.writeUncertain) item("pending-write") {
-                    SportsCard {
-                        Text("上次操作结果尚未确认", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            if (vm.unknownWrite) "未能获取办理状态，学校可能仍在处理中，请以学校平台记录为准，勿重复提交。"
-                            else "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
-                            style = MiuixTheme.textStyles.body2,
-                        )
-                        if (vm.writeReleaseCandidate != null) TextLink(
-                            if (vm.unknownWrite) "恢复损坏日志" else "手动解除本地限制",
-                            { releaseCandidate = vm.writeReleaseCandidate },
-                            modifier = Modifier.fillMaxWidth().morphSource(releaseAnchor, cornerRadius = TextLinkDefaults.CornerRadius),
-                            contentPadding = TextLinkDefaults.TouchPadding,
-                        )
-                    }
+                    NoticeBar(
+                        if (vm.unknownWrite) "未能获取办理状态，学校可能仍在处理中，请以学校平台记录为准，勿重复提交。"
+                        else "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
+                        title = "上次操作结果尚未确认", tone = NoticeTone.Warning,
+                        trailing = vm.writeReleaseCandidate?.let { candidate -> { PillButton(if (vm.unknownWrite) "恢复日志" else "解除限制", { releaseCandidate = candidate }, small = true) } },
+                    )
                 }
                 if (target == SportsDestination.Home) {
                     item("live-run") { SportsStartRunButton(onStartRun) { vm.busy } }
@@ -260,35 +254,27 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
             }
         }
         SportsConfirmationDialog(vm)
-        MorphDialog(show = releaseCandidate != null, title = "解除本机办理限制？", anchor = releaseAnchor,
+        RoundDialog(show = releaseCandidate != null, title = "解除本机办理限制？",
             onDismissRequest = { releaseCandidate = null }) {
             Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (vm.unknownWrite) "原办理标识无法恢复，请在学校平台核对课程与收藏记录，必要时联系学校。"
                     else "请先核对学校记录，必要时联系学校确认。")
                 Text("这只解除本机限制，不代表学校已确认结果或停止处理。再次办理可能重复提交；本次解除不会自动重试。")
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Checkbox(state = if (schoolRecordsChecked) ToggleableState.On else ToggleableState.Off,
-                        onClick = { schoolRecordsChecked = !schoolRecordsChecked })
-                    Text("我已在学校平台核对相关记录，或联系学校核实",
-                        modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Checkbox(state = if (releaseRiskAccepted) ToggleableState.On else ToggleableState.Off,
-                        onClick = { releaseRiskAccepted = !releaseRiskAccepted })
-                    Text("我理解学校仍可能处理中，再次办理可能重复",
-                        modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton("继续核对", { releaseCandidate = null }, modifier = Modifier.weight(1f))
-                    TextButton("解除本机限制", {
+                ChoiceTile("已在学校平台核对相关记录，或联系学校核实", schoolRecordsChecked, multiple = true, onClick = { schoolRecordsChecked = !schoolRecordsChecked })
+                ChoiceTile("已了解学校可能仍在处理，再次办理可能重复", releaseRiskAccepted, multiple = true, onClick = { releaseRiskAccepted = !releaseRiskAccepted })
+                DialogButtons(
+                    "解除本机限制",
+                    {
                         val candidate = releaseCandidate
                         releaseCandidate = null
                         vm.confirmReviewedWrite(candidate, recoverUnknown = candidate?.kind == "unknown")
-                    }, enabled = schoolRecordsChecked && releaseRiskAccepted && !vm.busy,
-                        colors = appDangerTextButtonColors(),
-                        modifier = Modifier.weight(1f))
-                }
+                    },
+                    cancel = "继续核对",
+                    onCancel = { releaseCandidate = null },
+                    danger = true,
+                    enabled = schoolRecordsChecked && releaseRiskAccepted && !vm.busy,
+                )
             }
         }
     }
@@ -296,34 +282,18 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
 
 @Composable
 internal fun SportsCard(content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), cornerRadius = 24.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
 
 @Composable
 internal fun SportsChoice(title: String, summary: String = "", onClick: () -> Unit, enabled: Boolean = true, icon: ImageVector? = null) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable(enabled = enabled, onClick = onClick), cornerRadius = 24.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = .12f)),
-                    contentAlignment = Alignment.Center) {
-                    Icon(icon, null, Modifier.size(22.dp), tint = MiuixTheme.colorScheme.primary)
-                }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                if (summary.isNotBlank()) Text(summary, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
-            if (enabled) Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        }
+    SolidCard(Modifier.fillMaxWidth(), onClick = onClick.takeIf { enabled }) {
+        ListRow(
+            title, note = summary, chevron = enabled, titleLines = Int.MAX_VALUE, noteLines = Int.MAX_VALUE,
+            leading = if (icon == null) null else ({ IconTile(icon, DzhzTheme.colors.accent, size = 40.dp) }),
+        )
     }
 }
 
@@ -331,17 +301,10 @@ internal fun SportsChoice(title: String, summary: String = "", onClick: () -> Un
 internal fun SportsFields(fields: List<SportsField>, title: String = "") {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (title.isNotBlank()) SportsSectionTitle(title)
-        Card(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), cornerRadius = 24.dp,
-            colors = CardDefaults.defaultColors(color = AppCardColor)) {
+        SolidCard(Modifier.fillMaxWidth()) {
             Column {
-                if (fields.isEmpty()) Text("学校暂未返回可展示的信息", Modifier.padding(16.dp), style = MiuixTheme.textStyles.body2)
-                fields.forEachIndexed { index, field ->
-                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(field.label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        Text(field.value, style = MiuixTheme.textStyles.body2)
-                    }
-                }
+                if (fields.isEmpty()) Text("学校暂未返回可展示的信息", Modifier.padding(16.dp), style = DzhzTheme.type.small)
+                fields.forEach { FieldRow(it.label, it.value, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), stacked = true) }
             }
         }
     }
@@ -353,27 +316,27 @@ private fun SportsConfirmationDialog(vm: CampusSportsViewModel) {
     val favorite = selected.action == SportsCourseAction.FAVORITE
     val title = if (favorite) { if (selected.detail.favorite) "取消收藏" else "收藏课程" } else selected.detail.buttonName
     var passCode by remember(selected) { mutableStateOf("") }
-    MorphDialog(show = true, title = title, onDismissRequest = vm::dismissConfirmation) {
+    RoundDialog(show = true, title = title, onDismissRequest = vm::dismissConfirmation) {
         Column(Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // 说明可能很长：只让正文滚动，按钮始终留在可视区
             Column(Modifier.weight(1f, fill = false).heightIn(max = 310.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(selected.detail.course.name)
                 if (!favorite) {
-                    Text(selected.detail.buttonDescription.ifBlank { "确认办理该课程？" }, style = MiuixTheme.textStyles.body2)
+                    Text(selected.detail.buttonDescription.ifBlank { "确认办理该课程？" }, style = DzhzTheme.type.small)
                     if (selected.detail.requiresPassCode) TextField(
                         value = passCode, onValueChange = { passCode = it }, label = "课程口令",
                         singleLine = true, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                vm.confirmError?.let { Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2) }
+                vm.confirmError?.let { Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.small) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton("取消", vm::dismissConfirmation, enabled = !vm.busy, modifier = Modifier.weight(1f))
-                TextButton(
+                PillButton("取消", vm::dismissConfirmation, enabled = !vm.busy, modifier = Modifier.weight(1f))
+                PillButton(
                     if (vm.busy) "正在办理…" else "确认", { vm.submit(passCode) },
                     enabled = !vm.busy && !vm.writeUncertain,
-                    modifier = Modifier.weight(1f), colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f), primary = true,
                 )
             }
         }

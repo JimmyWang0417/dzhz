@@ -20,7 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.card.shareImage
-import com.xjtu.toolbox.ui.hapticsAllowed
+import io.github.dzhz.ui.hapticsAllowed
 import com.xjtu.toolbox.util.recoverFromRendererGone
 
 /** 手账页在安卓上的那几件事：WebView、背景音乐、截图存相册。页面本身在 `:feature:termreport`。 */

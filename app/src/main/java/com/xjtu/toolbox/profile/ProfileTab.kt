@@ -1,16 +1,24 @@
 package com.xjtu.toolbox.profile
 
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.lists.SettingsIcon
+import io.github.dzhz.ui.lists.PreferenceItem
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.surface.SolidCard
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.AppIconButton
 import com.xjtu.toolbox.demo.DemoStudent
 import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.platform.BackHandler
+import com.xjtu.toolbox.platform.showFailure
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -26,38 +34,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import com.xjtu.toolbox.ui.sensitive
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.*
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.BuildNotice
-import com.xjtu.toolbox.ui.components.LocalBuildNotices
-import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
-import com.xjtu.toolbox.ui.components.enterOnce
+import io.github.dzhz.ui.motion.enterOnce
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.error.FriendlyError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.account.PROFILE_GAP
-import com.xjtu.toolbox.account.PROFILE_RADIUS
 import com.xjtu.toolbox.account.ProfileAccountsRow
 import com.xjtu.toolbox.account.ProfileDownloadsRow
 import com.xjtu.toolbox.account.ProfileFeedbackRow
@@ -69,16 +62,14 @@ import com.xjtu.toolbox.account.AccountActivation
 import com.xjtu.toolbox.account.applyDetectedAccountType
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.ywtb.YwtbApi
-import com.xjtu.toolbox.account.profilePressOverlay
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.components.BuildNotice
+import com.xjtu.toolbox.ui.components.LocalBuildNotices
 
 // ══════════════════════════════════════════
 //  Tab 4 — 我的（含统一登录）
 // ══════════════════════════════════════════
 
-/** 同一组菜单行之间的细线：直接用设置页那条共享的实现（1px、从文字起点开始）。 */
-@Composable
-private fun MenuDivider() = com.xjtu.toolbox.ui.components.CouiSectionDivider()
 
 // 图标配色与设置页同一套固定色板，不跟主题色走：主题色可能被设成黑色这类极端色，
 // 跟着它走时有的图标底块看得见、有的看不见，一页里就不齐了
@@ -94,7 +85,7 @@ internal fun ProfileTab(
     accountManager: com.xjtu.toolbox.account.AccountManager,
     onNavigate: (AppRoute) -> Unit,
     demo: DemoStudent? = null,
-    scrollBehavior: CouiTopBarScrollBehavior? = null,
+    scrollBehavior: GlassTopBarScrollBehavior? = null,
     /** 悬浮底栏的总占位高度（= MainScreen 的 floatingBarReserve）：底栏浮在内容之上，页面末尾得自己留出来。 */
     extraBottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
     onWarmupRequest: () -> Unit = {},
@@ -118,7 +109,7 @@ internal fun ProfileTab(
     // 全程不阻塞 UI，也不显示加载态——拿不到就退回原有的 YWTB 基础信息。
     val ctx = LocalContext.current
     // 只在副作用里等它变真，组合里不读（读了整页每次切底栏都重组）
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     var helloProfile by remember(loginState.accountId) {
         mutableStateOf(if (demo != null) com.xjtu.toolbox.hello.HelloProfile(
             name = demo.name, sno = demo.studentId, departmentName = demo.department,
@@ -261,7 +252,7 @@ internal fun ProfileTab(
     // ── 换头像弹窗 ──
     if (showAvatarSheet) {
         BackHandler { if (!avatarSaving) showAvatarSheet = false }
-        OverlayDialog(
+        RoundDialog(
             show = true,
             title = "更换头像",
             summary = if (hasCustomAvatar) "只保存在本机，不会修改学校系统里的照片。可重新选择，或恢复为证件照。"
@@ -269,7 +260,7 @@ internal fun ProfileTab(
             onDismissRequest = { if (!avatarSaving) showAvatarSheet = false }
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(
+                PillButton(
                     text = if (avatarSaving) "处理中…" else "从相册选择",
                     onClick = {
                         if (!avatarSaving) {
@@ -279,15 +270,12 @@ internal fun ProfileTab(
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
+                    primary = true
                 )
                 if (hasCustomAvatar) {
-                    TextButton(
+                    PillButton(
                         text = "恢复默认头像",
-                        colors = ButtonDefaults.textButtonColors(
-                            color = MiuixTheme.colorScheme.error.copy(alpha = 0.10f),
-                            textColor = MiuixTheme.colorScheme.error,
-                        ),
+                        danger = true, tonal = true,
                         onClick = {
                             if (!avatarSaving) {
                                 com.xjtu.toolbox.hello.HelloProfileStore.clearCustomAvatar(ctx)
@@ -302,7 +290,7 @@ internal fun ProfileTab(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                TextButton(
+                PillButton(
                     text = "取消",
                     onClick = { if (!avatarSaving) showAvatarSheet = false },
                     modifier = Modifier.fillMaxWidth()
@@ -362,7 +350,7 @@ internal fun ProfileTab(
     }
 
     // ── UI ──
-    val scroll = com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)
+    val scroll = io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)
     Column(
         Modifier
             .fillMaxSize()
@@ -402,25 +390,18 @@ internal fun ProfileTab(
                     )
                 },
                 onClick = { onNavigate(AppRoute.Accounts) },
-                modifier = Modifier.enterOnce(0),
+                modifier = Modifier.enterOnce(),
             )
             Spacer(Modifier.height(PROFILE_GAP))
 
             if (!isLoggedIn) {
                 // ━━ 未登录 → 登录表单 ━━
-                Column(
-                    Modifier
-                        .enterOnce(1)
-                        .fillMaxWidth()
-                        .squircleClip(PROFILE_RADIUS)
-                        .background(AppCardColor)
-                        .padding(20.dp)
-                ) {
-                    Text("统一身份认证", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold)
+                SolidCard(Modifier.enterOnce().fillMaxWidth(), padding = PaddingValues(20.dp)) {
+                    Text("统一身份认证", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
                     Text(
                         "用学号（或手机号）和统一认证密码登录",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted
                     )
                     BuildNotice(LocalBuildNotices.current.login, Modifier.padding(top = 12.dp))
                     Spacer(Modifier.height(18.dp))
@@ -445,7 +426,7 @@ internal fun ProfileTab(
                         visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         trailingIcon = {
-                            IconButton(onClick = { passwordVisible = !passwordVisible }, modifier = Modifier.padding(end = 8.dp)) {
+                            AppIconButton(onClick = { passwordVisible = !passwordVisible }, modifier = Modifier.padding(end = 8.dp)) {
                                 Icon(
                                     if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                                     contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
@@ -455,74 +436,42 @@ internal fun ProfileTab(
                     )
                     if (loginError != null) {
                         Spacer(Modifier.height(6.dp))
-                        Text(loginError!!, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1, modifier = Modifier.padding(start = 4.dp))
+                        Text(loginError!!, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note, modifier = Modifier.padding(start = 4.dp))
                     }
                     Spacer(Modifier.height(18.dp))
-                    Button(
-                        onClick = {
-                            if (username.isBlank() || password.isBlank()) {
-                                loginError = "请输入学号和密码"
-                                return@Button
-                            }
-                            loginAllSystems(username, password)
+                    PillButton(
+                        "登录",
+                        {
+                            if (username.isBlank() || password.isBlank()) loginError = "请输入学号和密码"
+                            else loginAllSystems(username, password)
                         },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        enabled = !isLoggingIn,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) {
-                        if (isLoggingIn) {
-                            CircularProgressIndicator(
-                                size = 20.dp,
-                                colors = ProgressIndicatorDefaults.progressIndicatorColors(
-                                    foregroundColor = MiuixTheme.colorScheme.onPrimary
-                                ),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(loginStage, color = MiuixTheme.colorScheme.onPrimary)
-                        } else {
-                            Text("登录", style = MiuixTheme.textStyles.subtitle, color = MiuixTheme.colorScheme.onPrimary)
-                        }
-                    }
-                    if (isLoggingIn) {
-                        Spacer(Modifier.height(14.dp))
-                        val animatedProgress by animateFloatAsState(
-                            targetValue = loginProgress,
-                            animationSpec = tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                            label = "loginProgress"
-                        )
-                        LinearProgressIndicator(
-                            progress = animatedProgress,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ProgressIndicatorDefaults.progressIndicatorColors(
-                                backgroundColor = MiuixTheme.colorScheme.surfaceVariant
-                            )
-                        )
-                    }
+                        Modifier.fillMaxWidth(), primary = true,
+                        phase = if (isLoggingIn) ButtonPhase.Busy else ButtonPhase.Idle, progress = { loginProgress }, busyText = loginStage,
+                    )
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f))
+                        Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = DzhzTheme.colors.muted.copy(alpha = 0.6f))
                         Spacer(Modifier.width(4.dp))
                         Text(
                             "密码加密保存在本机，只发往学校统一认证",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted.copy(alpha = 0.6f),
                             textAlign = TextAlign.Center,
                         )
                     }
                 }
                 Spacer(Modifier.height(PROFILE_GAP))
                 // 没登录的多半是新人：小贴士单独一组放在最前
-                ProfileMenuGroup(Modifier.enterOnce(2)) { ProfileTipsRow(TINT_ORANGE, onNavigate) }
+                ProfileMenuGroup(Modifier.enterOnce()) { ProfileTipsRow(TINT_ORANGE, onNavigate) }
 
                 Spacer(Modifier.height(PROFILE_GAP))
-                ProfileMenuGroup(Modifier.enterOnce(2)) {
+                ProfileMenuGroup(Modifier.enterOnce()) {
                     ProfileFeedbackRow(TINT_BLUE, onNavigate)
                 }
             } else {
                 // ━━ 已登录 ━━
                 // #857：个人档案是独立功能页，这里只留入口
-                ProfileMenuGroup(Modifier.enterOnce(1)) {
+                ProfileMenuGroup(Modifier.enterOnce()) {
                     ProfileMenuRow(
                         Icons.Default.School, TINT_BLUE, "个人档案",
                         onClick = { onNavigate(AppRoute.StudentInfo) },
@@ -534,80 +483,48 @@ internal fun ProfileTab(
 
                 // #720：在读证明收进首页「证明材料」，这里不再单列
 
-                ProfileMenuGroup(Modifier.enterOnce(3)) {
+                ProfileMenuGroup(Modifier.enterOnce()) {
                     ProfileAccountsRow(TINT_INDIGO, accountCount, onNavigate)
-                    MenuDivider()
                     ProfileDownloadsRow(TINT_ORANGE, downloadSummary, onNavigate)
-                    MenuDivider()
                     ProfileMenuRow(
                         Icons.Default.Extension, TINT_TEAL, "插件",
                         onClick = { onNavigate(AppRoute.Plugins) },
                         subtitle = "安装与管理功能扩展",
                         route = AppRoute.Plugins,
                     )
-                    MenuDivider()
                     ProfileTipsRow(TINT_ORANGE, onNavigate)
                 }
                 Spacer(Modifier.height(PROFILE_GAP))
-                ProfileMenuGroup(Modifier.enterOnce(4)) {
+                ProfileMenuGroup(Modifier.enterOnce()) {
                     ProfileFeedbackRow(TINT_BLUE, onNavigate)
                 }
                 Spacer(Modifier.height(PROFILE_GAP))
 
                 // 退出登录单独一张：危险操作不和日常入口挤在一组里
                 val showLogoutDialog = remember { mutableStateOf(false) }
-                ProfileMenuGroup(Modifier.enterOnce(5)) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = CouiPreferenceSpec.rowMinHeight)
-                            .profilePressOverlay { showLogoutDialog.value = true },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.Logout,
-                                null,
-                                Modifier.size(CouiPreferenceSpec.iconSize),
-                                tint = MiuixTheme.colorScheme.error,
-                            )
-                            Spacer(Modifier.width(CouiPreferenceSpec.iconSpacing))
-                            Text(
-                                "退出登录",
-                                fontSize = CouiPreferenceSpec.titleSize,
-                                fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.error,
-                            )
-                        }
-                    }
+                ProfileMenuGroup(Modifier.enterOnce()) {
+                    PreferenceItem("退出登录", icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) }, danger = true, onClick = { showLogoutDialog.value = true })
                 }
 
                 if (showLogoutDialog.value) {
                     BackHandler { showLogoutDialog.value = false }
-                    OverlayDialog(
+                    RoundDialog(
                         show = showLogoutDialog.value,
                         title = "确认退出",
                         summary = "账号和缓存会保留，之后可在「账号管理」一键切回。",
                         onDismissRequest = { showLogoutDialog.value = false }
                     ) {
-                        Row(Modifier.fillMaxWidth()) {
-                            TextButton(
-                                text = "取消",
-                                onClick = { showLogoutDialog.value = false },
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(Modifier.width(20.dp))
-                            TextButton(
-                                text = "退出登录",
-                                onClick = {
-                                    showLogoutDialog.value = false
-                                    if (demo == null) scope.launch { accountManager.logoutCurrent() }
-                                    else if (!DemoOptions.exit(ctx)) showBriefMessage("保存失败，请重试")
-                                },
-                                modifier = Modifier.weight(1f),
-                                colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors()
-                            )
-                        }
+                        DialogButtons(
+                            "退出登录",
+                            {
+                                showLogoutDialog.value = false
+                                if (demo == null) scope.launch { accountManager.logoutCurrent() }
+                                else if (!DemoOptions.exit(ctx)) showFailure("保存失败，请重试")
+                            },
+                            cancel = "取消",
+                            onCancel = { showLogoutDialog.value = false },
+                            danger = true,
+                        )
                     }
                 }
             }

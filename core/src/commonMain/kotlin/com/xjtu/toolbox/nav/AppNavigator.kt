@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.nav
 
-import top.yukonga.miuix.kmp.nav.core.NavBackStack
+import io.github.dzhz.ui.nav.PageStack
+import io.github.dzhz.ui.nav.ExpandOrigins
 
 /**
  * miuix-nav 返回栈上的三个操作：压栈、出栈、退到某一页。
@@ -9,7 +10,7 @@ import top.yukonga.miuix.kmp.nav.core.NavBackStack
  * 统一在 [com.xjtu.toolbox.main.AppRouter.open] 里决定，别处不要直接调这里的 [navigate]。
  */
 class AppNavigator(
-    val backStack: NavBackStack,
+    val backStack: PageStack,
     /** 每次出栈之前调一次；安卓在这里收走内嵌 View 的焦点。 */
     private val beforePop: () -> Unit = {},
 ) {

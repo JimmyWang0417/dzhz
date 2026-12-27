@@ -3,6 +3,7 @@ package com.xjtu.toolbox.desktop
 import androidx.compose.ui.graphics.asSkiaBitmap
 import com.xjtu.toolbox.card.MealReportExport
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.EncodedImageFormat
@@ -22,5 +23,5 @@ val DesktopMealReportExport = MealReportExport("保存图片") { image ->
             ?: error("PNG 编码失败")
         withContext(Dispatchers.IO) { target.writeBytes(png) }
     }.isSuccess
-    showBriefMessage(if (ok) "已保存到 ${target.path}" else "图片没存下来，再试一次")
+    if (ok) showBriefMessage("已保存到 ${target.path}") else showFailure("图片没存下来，再试一次")
 }

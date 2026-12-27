@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,18 +47,14 @@ import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.SettingsHost
 import com.xjtu.toolbox.settings.SettingsRow
 import com.xjtu.toolbox.settings.SettingsStore
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.SwitchPreference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.system.exitProcess
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.ArrowPreference
 
 /** 桌面端的设置偏好存储（进程一份）。 */
 internal val desktopSettings: SettingsStore by lazy {
@@ -82,6 +81,7 @@ internal class DesktopSettingsHost(
         SettingsRow.DEFAULT_TAB,
         SettingsRow.SCHEDULE_ATTENDANCE,
         SettingsRow.NAV_STYLE,
+        SettingsRow.WIDE_NAVIGATION,
         SettingsRow.QUICK_ACTIONS,
         SettingsRow.BOTTOM_TABS,
         SettingsRow.NETWORK_MODE,
@@ -219,8 +219,8 @@ private fun DesktopNoticeSection() {
     }
     Text(
         "提醒只在岱宗盒子运行时检查（关掉应用就不会提醒）；图书馆签到/返座提醒仍只在手机上。" + macNotificationHint(),
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        style = DzhzTheme.type.note,
+        color = DzhzTheme.colors.muted,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
@@ -381,8 +381,8 @@ internal fun DesktopDataPrivacySection(
         status?.let {
             Text(
                 it,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
@@ -453,13 +453,9 @@ internal fun planOutcomeText(path: File, plan: DesktopArchivePlanOutcome): Strin
 /** 设置页分组卡片的外壳（与共享屏的私有 `SettingsCard` 一致）。 */
 @Composable
 private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        cornerRadius = 16.dp,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-    ) {
+            .padding(horizontal = 16.dp, vertical = 4.dp)) {
         Column(content = content)
     }
 }

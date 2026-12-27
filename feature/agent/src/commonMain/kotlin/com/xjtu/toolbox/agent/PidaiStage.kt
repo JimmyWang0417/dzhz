@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.ui.overlay.CoverWhile
+import io.github.dzhz.ui.surface.BubbleTail
+import io.github.dzhz.ui.feedback.Bubble
+import io.github.dzhz.ui.overlay.DockDetent
+import io.github.dzhz.ui.motion.smoother
+import io.github.dzhz.ui.overlay.CoverWhile
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -11,8 +15,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
@@ -22,8 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -125,7 +125,7 @@ class PidaiStage(
         }
 
     /** 开着，或者还没收完。 */
-    val hoverShown: Boolean get() = hovering || panel.open.value > 0f || panel.fly.value > 0f
+    val hoverShown: Boolean get() = hovering || panel.sheet.open.value > 0f || panel.fly.value > 0f
 
     /**
      * 边上那只该扒着探头了：没开着，或者正往回跳。一起跳就开始摆，落地前姿势才变得完（素材里要将近 300 毫秒）。
@@ -139,13 +139,13 @@ class PidaiStage(
      * 底栏那颗球的元素锚点：报告它在窗口里的位置（子页悬浮球在它和停靠点之间走、气泡对着它冒），
      * 悬浮球接手时由锚点把它整颗藏起（见 [PidaiStageHost]）。
      */
-    val barAnchor = com.xjtu.toolbox.ui.overlay.ElementAnchor()
+    val barAnchor = io.github.dzhz.ui.overlay.ElementAnchor()
 
     /** 底栏本体的位置：小岱的输入框从这里长出来。 */
-    val dockAnchor = com.xjtu.toolbox.ui.overlay.ElementAnchor()
+    val dockAnchor = io.github.dzhz.ui.overlay.ElementAnchor()
 
     /** 子页边上那只的位置，用处同 [barAnchor]。 */
-    val edgeAnchor = com.xjtu.toolbox.ui.overlay.ElementAnchor()
+    val edgeAnchor = io.github.dzhz.ui.overlay.ElementAnchor()
 
     /** 底栏那只的身体。 */
     val barMotion = PidaiMotion()
@@ -302,14 +302,7 @@ private class OrbRouteTrack(var last: AppRoute?) {
 }
 
 /** 球的位移曲线（转场进度 0..1 → 走了多少）：两头缓、中间快，起步和落位都不突兀。 */
-private fun orbCurve(t: Float): Float = smooth(t)
-
-/** 0..1 的平滑台阶，两端速度和加速度都为 0。 */
-private fun smooth(x: Float): Float {
-    val t = x.coerceIn(0f, 1f)
-    return t * t * t * (t * (t * 6f - 15f) + 10f)
-}
-
+private fun orbCurve(t: Float): Float = smoother(t)
 
 /**
  * 在底栏和边上之间走的时候，是朝哪头去的。跟手的返回手势会来回拖：往回走过 [TURN] 才算掉头，手抖不会来回换姿势。
@@ -413,8 +406,6 @@ fun PidaiStageHost(
     val onMain = androidx.compose.runtime.rememberUpdatedState(top == null && !demo)
     with(stage.barAnchor) { CoverWhile { covering() || onMain.value && stage.hoverShown } }
     with(stage.edgeAnchor) { CoverWhile { !demo && stage.hoverShown } }
-    // 卡片盖严了底栏才藏，同一帧换手；没盖严的那一小段两样叠着
-    with(stage.dockAnchor) { CoverWhile { onMain.value && stage.panel.open.value > PANEL_COVERS_DOCK } }
     // 跳回底栏，落地。不看 handing：它和 away 同一刻变，谁先谁后不一定
     LaunchedEffect(stage) {
         var jumped = false
@@ -469,9 +460,9 @@ fun PidaiStageHost(
     LaunchedEffect(session.id) {
         if (session.id == 0) return@LaunchedEffect
         when {
-            session.panel != null -> stage.panel.moveTo(PidaiDetent.SHEET)
+            session.panel != null -> stage.panel.sheet.moveTo(DockDetent.Half)
             AgentPendingPrompt.waiting || AgentPushFocus.pending != null ||
-                AgentThinkingHost.isThinking -> stage.panel.moveTo(PidaiDetent.SHEET)
+                AgentThinkingHost.isThinking -> stage.panel.sheet.moveTo(DockDetent.Half)
             else -> wantsKeyboard = true
         }
     }
@@ -488,13 +479,14 @@ fun PidaiStageHost(
     if (!shown) return
     val figureMotion = remember { PidaiMotion() }
     // 有底栏就踩底栏；子页和侧栏没有，从边上掉下来，歪着的身子路上正过来
-    val bar: () -> Rect? = { if (top == null) stage.dockAnchor.boundsInWindow else null }
+    val docked by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.dockAnchor.boundsInWindow != null } }
+    val bar = stage.dockAnchor.takeIf { top == null && docked }
     val home: () -> Rect? = { if (top == null) stage.barAnchor.boundsInWindow else stage.edgeAnchor.boundsInWindow }
     val width = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
-    val onLeft = remember(session.id) { bar() == null && (home()?.center?.x ?: width.toFloat()) < width / 2f }
+    val onLeft = remember(session.id) { bar == null && (home()?.center?.x ?: width.toFloat()) < width / 2f }
     // 跳回边上的后半程就摆好扒着的样子
-    LaunchedEffect(session.id, onLeft) {
-        androidx.compose.runtime.snapshotFlow { bar() == null && stage.clinging }.collect { figureMotion.edge = if (!it) 0f else if (onLeft) -1f else 1f }
+    LaunchedEffect(session.id, onLeft, bar == null) {
+        androidx.compose.runtime.snapshotFlow { bar == null && stage.clinging }.collect { figureMotion.edge = if (!it) 0f else if (onLeft) -1f else 1f }
     }
     val plain = PidaiAppearanceHost.plain
     val figureScope = rememberCoroutineScope()
@@ -515,7 +507,7 @@ fun PidaiStageHost(
             if (wantsKeyboard) stage.panel.agent.focusRequested = true
             figureScope.launch { figureMotion.land(depth = 0.14f) }
         },
-        floor = if (session.panel != null && !chatting) PidaiDetent.SHEET else PidaiDetent.BAR,
+        floor = if (session.panel != null && !chatting) DockDetent.Half else DockDetent.Bar,
         onDismiss = { stage.hover = false },
         figure = { room ->
             PidaiOrb(
@@ -525,14 +517,14 @@ fun PidaiStageHost(
                 onPokeAt = { at ->
                     if (!plain) {
                         figureScope.launch { figureMotion.shove(at) }
-                        figureScope.launch { stage.panel.sink(unit, force = 0.5f) }
+                        figureScope.launch { stage.panel.sheet.sink(unit, force = 0.5f) }
                     }
                 },
                 onCombo = {
                     figureScope.launch {
                         stage.panel.fallOver()
                         launch { figureMotion.land() }
-                        stage.panel.sink(unit)
+                        stage.panel.sheet.sink(unit)
                     }
                 },
                 nudge = nudge,
@@ -935,40 +927,23 @@ private fun PageHintBubble(stage: PidaiStage, onOpen: () -> Unit, onRight: () ->
             exit = fadeOut(androidx.compose.animation.core.tween(160)) +
                 scaleOut(targetScale = 0.8f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (right) 1f else 0f, 1f)),
         ) {
-            val accent = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
-            val shape = androidx.compose.foundation.shape.RoundedCornerShape(
-                topStart = 18.dp, topEnd = 18.dp,
-                bottomStart = if (right) 18.dp else 4.dp, bottomEnd = if (right) 4.dp else 18.dp,
-            )
+            val accent = io.github.dzhz.ui.theme.DzhzTheme.colors.accent
             // 弹层是单独的窗口，窗口外面不画：气泡四周留一圈透明的地方给阴影，不然阴影在窗口边上被齐刷刷切掉。
             // 这圈放在出场动画的里面，动画图层也一样大，淡入缩放时阴影同样不被裁
             androidx.compose.foundation.layout.Box(Modifier.padding(BUBBLE_SHADOW_ROOM)) {
-                androidx.compose.foundation.layout.Row(
-                    Modifier
-                        .widthIn(max = 250.dp)
-                        .shadow(12.dp, shape)
-                        .clip(shape)
-                        .background(top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surfaceContainerHigh)
-                        .clickable {
-                            state.targetState = false
-                            stage.ask(content.second, onOpen)
-                        }
-                        .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                Bubble(
+                    Modifier.widthIn(max = 250.dp), if (right) BubbleTail.BottomEnd else BubbleTail.BottomStart, floating = true,
+                    padding = androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+                    onClick = {
+                        state.targetState = false
+                        stage.ask(content.second, onOpen)
+                    },
                 ) {
-                    top.yukonga.miuix.kmp.basic.Text(
-                        content.second,
-                        style = top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles.body2,
-                        color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
-                    top.yukonga.miuix.kmp.basic.Icon(
-                        androidx.compose.material.icons.Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        io.github.dzhz.ui.controls.Text(content.second, Modifier.weight(1f, fill = false), style = io.github.dzhz.ui.theme.DzhzTheme.type.small)
+                        androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                        io.github.dzhz.ui.controls.Icon(androidx.compose.material.icons.Icons.Default.ChevronRight, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }

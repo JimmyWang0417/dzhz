@@ -44,7 +44,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.home.MobileHomeTab
 import com.xjtu.toolbox.main.HomeTabFrame
-import com.xjtu.toolbox.ui.components.LocalPageVisible
+import io.github.dzhz.ui.page.LocalPageVisible
 import kotlinx.coroutines.flow.filter
 
 /** iOS 的首页：界面在公共层。先画本机缓存里的，露出来时再静默刷新余额、预约这几格。 */

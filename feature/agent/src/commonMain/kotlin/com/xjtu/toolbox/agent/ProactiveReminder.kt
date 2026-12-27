@@ -1,30 +1,14 @@
 package com.xjtu.toolbox.agent
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import io.github.dzhz.ui.controls.AppSlider
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -33,10 +17,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 /**
  * 小岱主动提醒：定时用本地缓存算一条提醒塞进 [ProactiveBubbleHost]，不发请求。
@@ -76,63 +56,10 @@ private suspend fun evaluate(source: ProactiveSource) {
 fun ProactiveLevelPicker(summary: (ProactiveLevel) -> String, onPicked: () -> Unit = {}) {
     val current = ProactiveRules.proactiveLevel
     LaunchedEffect(Unit) { ProactiveRules.loadProactiveLevel() }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            "主动提醒",
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        // 三选一，不给用户填分钟数——普通人不会去算冷却时长该设多少。
-        for ((level, title) in listOf(ProactiveLevel.OFF to "关", ProactiveLevel.LOW to "少", ProactiveLevel.STANDARD to "标准")) {
-            ProactiveLevelRow(title, summary(level), selected = current == level) {
-                ProactiveRules.setProactiveLevel(level)
-                onPicked()
-            }
-        }
-    }
-}
-
-/** 「主动提醒」三选一里的一行：单选样式，选中态是一个实心圆点。 */
-@Composable
-private fun ProactiveLevelRow(
-    title: String,
-    summary: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
-                onClick = onClick,
-            )
-            .semantics { this.selected = selected; contentDescription = "主动提醒：$title" }
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val ringColor = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.outline
-        Box(
-            Modifier
-                .size(18.dp)
-                .squircleBorder(width = { 1.5.dp }, color = { ringColor }, cornerRadius = 9.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) {
-                Box(
-                    Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(MiuixTheme.colorScheme.primary)
-                )
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MiuixTheme.textStyles.body2, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-            Text(summary, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        }
+    // 三选一，不给用户填分钟数——普通人不会去算冷却时长该设多少。
+    val levels = listOf(ProactiveLevel.OFF to "关", ProactiveLevel.LOW to "少", ProactiveLevel.STANDARD to "标准")
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AppSlider(levels.map { it.second }, levels.indexOfFirst { it.first == current }, { ProactiveRules.setProactiveLevel(levels[it].first); onPicked() }, title = "主动提醒")
+        Text(summary(current), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
     }
 }

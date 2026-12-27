@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.faculty
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import com.xjtu.toolbox.network.HttpClients
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -31,9 +32,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.concurrent.TimeUnit
 
 /**
@@ -121,7 +119,7 @@ fun FacultyPhoto(member: FacultyMember, modifier: Modifier) {
     Image(
         bitmap = photo.asImageBitmap(),
         contentDescription = null,
-        modifier = modifier.background(MiuixTheme.colorScheme.surfaceContainer),
+        modifier = modifier.background(DzhzTheme.colors.card),
         contentScale = ContentScale.Crop,
         // 证件照的脸在上半：裁剪时对齐顶部，不把头顶裁掉
         alignment = Alignment.TopCenter,

@@ -16,8 +16,8 @@ import com.xjtu.toolbox.prwatch.PrPackage
 import com.xjtu.toolbox.prwatch.PrWatchHost
 import com.xjtu.toolbox.prwatch.PrWatchScreen
 import com.xjtu.toolbox.prwatch.PullRequest
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
 import com.xjtu.toolbox.update.AppUpdateInfo
 import com.xjtu.toolbox.update.AutoUpdateDialog
 import com.xjtu.toolbox.update.PrBuild
@@ -32,7 +32,7 @@ internal fun DeveloperOptionsScreen(onBack: () -> Unit) {
     }
     DeveloperOptions(remember(context) { DemoOptions.settings(context) }, forced = DemoOptions.ALWAYS_ON, onBack = onBack) {
         // 正式版和测试版不列：装 PR 测试包、盯 CI 是 Dev 应用的事
-        if (DemoOptions.ALWAYS_ON) CouiSettingsCard {
+        if (DemoOptions.ALWAYS_ON) SettingsCard {
             ArrowPreference(
                 title = "PR 与 CI",
                 summary = "看检查过没过，装某个 PR 的测试包",

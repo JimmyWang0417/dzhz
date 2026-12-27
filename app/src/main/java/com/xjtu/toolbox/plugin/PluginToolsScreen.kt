@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.plugin
 
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -27,29 +29,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.CouiPreferenceItem
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
-import com.xjtu.toolbox.ui.glass.reportScrollToTopBar
-import com.xjtu.toolbox.ui.glass.withoutTop
+import io.github.dzhz.ui.lists.PreferenceItem
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.glass.reportScrollToTopBar
+import io.github.dzhz.ui.glass.withoutTop
+import io.github.dzhz.ui.input.appSinkFeedback
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import com.xjtu.toolbox.ui.components.Switch
-import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
-import com.xjtu.toolbox.ui.components.overScrollVertical
-import com.xjtu.toolbox.ui.glass.toPaddingValues
+import io.github.dzhz.ui.controls.Switch
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.feedback.overScrollVertical
+import io.github.dzhz.ui.glass.toPaddingValues
 
 /**
  * 「允许小岱调用」的二级页：上面一个总开关，下面每个工具一行（长按看 definition）。
@@ -66,7 +66,7 @@ internal fun PluginToolsScreen(
     val scope = rememberCoroutineScope()
     val manager = remember { PluginManager.get(context) }
     val glass = rememberPageGlass()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     var preview by remember { mutableStateOf<PluginToolManifest?>(null) }
 
     val record = (if (demo) demoRecords() else manager.records).firstOrNull { it.id == pluginId }
@@ -86,7 +86,7 @@ internal fun PluginToolsScreen(
             return@PageScaffold
         }
         // 位置要报给顶栏：只靠嵌套滚动估，往下滑时估计值先归零，内容还压在顶栏下面模糊就没了
-        val scrollState = com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)
+        val scrollState = io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -95,7 +95,7 @@ internal fun PluginToolsScreen(
                 .overScrollVertical()
                 .padding(top = page.top + 6.dp, bottom = 24.dp),
         ) {
-            CouiSettingsCard {
+            SettingsCard {
                 SwitchPreference(
                     title = "允许小岱调用",
                     summary = "关掉后下面每个工具都不生效；单项设置会留着",
@@ -112,7 +112,7 @@ internal fun PluginToolsScreen(
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut(),
             ) {
-                CouiSettingsCard(Modifier.padding(top = 8.dp)) {
+                SettingsCard(Modifier.padding(top = 8.dp)) {
                     record.manifest.tools.forEach { tool ->
                         ToolRow(
                             tool = tool,
@@ -153,13 +153,13 @@ private fun ToolRow(
 ) {
     val description = tool.definition["function"]?.jsonObject
         ?.get("description")?.jsonPrimitive?.content.orEmpty()
-    CouiPreferenceItem(
+    PreferenceItem(
         title = tool.name,
         summary = description,
-        // CouiPreferenceItem 的 onClick 不带长按，自己挂 combinedClickable，按压反馈照它用下沉
+        // PreferenceItem 的 onClick 不带长按，自己挂 combinedClickable，按压反馈照它用下沉
         modifier = Modifier.appCombinedClickable(
             interactionSource = remember { MutableInteractionSource() },
-            indication = SinkFeedback(),
+            indication = appSinkFeedback(),
             onClick = onToggle,
             onLongClick = onLongPress,
         ),
@@ -173,10 +173,10 @@ private fun ToolRow(
 /** 工具的 definition 原文：只读输入框，方便选中复制。 */
 @Composable
 private fun ToolDefinitionSheet(tool: PluginToolManifest, onDismiss: () -> Unit) {
-    OverlayBottomSheet(
+    RoundSheet(
+        halfFirst = false,
         show = true,
         title = tool.name,
-        backgroundColor = MiuixTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
     ) {
         Column(
@@ -188,8 +188,8 @@ private fun ToolDefinitionSheet(tool: PluginToolManifest, onDismiss: () -> Unit)
         ) {
             Text(
                 text = "长按文本可以选中复制",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
             Spacer(Modifier.height(12.dp))
             TextField(

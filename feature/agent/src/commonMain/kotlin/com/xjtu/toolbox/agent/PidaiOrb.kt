@@ -1,9 +1,13 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.ui.effect.StreamingText
-import com.xjtu.toolbox.ui.overlay.elementAnchor
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.VoicePill
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.controls.HoldPhase
+import io.github.dzhz.ui.controls.CornerMark
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import io.github.dzhz.ui.overlay.elementAnchor
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -16,40 +20,23 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -58,7 +45,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -69,11 +55,9 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.layout.fillMaxSize
-import com.xjtu.toolbox.ui.components.LocalPageSettling
-import com.xjtu.toolbox.ui.components.LocalPageVisible
+import io.github.dzhz.ui.page.LocalPageSettling
+import io.github.dzhz.ui.page.LocalPageVisible
 import kotlin.math.roundToInt
 
 /**
@@ -99,7 +83,7 @@ fun PidaiOrb(
     /** 整只的淡出（子页滚动时缩到边上变淡）。 */
     fade: () -> Float = { 1f },
     /** 底栏那只的元素锚点（见 `ElementAnchor`）：子页上的那只接手时这只整只藏起、同一帧换手（#952）。 */
-    anchor: com.xjtu.toolbox.ui.overlay.ElementAnchor? = null,
+    anchor: io.github.dzhz.ui.overlay.ElementAnchor? = null,
     motion: PidaiMotion = remember { PidaiMotion() },
     /** 闲着时踱步。侧栏里没有地方走，扒在边上的也不走。 */
     strolls: Boolean = false,
@@ -175,7 +159,7 @@ fun PidaiOrb(
         ) {
             // 声波纹画在小岱后面，滑到取消区变红
             if (phase != VoicePhase.IDLE) {
-                val hue = if (armed) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
+                val hue = if (armed) DzhzTheme.colors.danger else DzhzTheme.colors.accent
                 VoiceRipples(phase, level = { voice?.level ?: 0f }, color = hue, modifier = Modifier.size(FIGURE_WIDTH + 8.dp))
             }
             PidaiNavButton(
@@ -186,7 +170,7 @@ fun PidaiOrb(
                 excited = excited,
                 thinking = thinking,
                 diameter = figure.diameter,
-                paper = MiuixTheme.colorScheme.surface,
+                paper = DzhzTheme.colors.page,
                 ink = style.ink,
                 cast = style.cast,
                 shape = style.shape,
@@ -194,7 +178,7 @@ fun PidaiOrb(
                 stance = motion.stance,
                 aim = { motion.aim },
                 gait = { motion.gait },
-                outline = MiuixTheme.colorScheme.surface,
+                outline = DzhzTheme.colors.page,
                 voicePhase = phase,
                 voiceLevel = { voice?.level ?: 0f },
                 onHoldStart = if (voice == null) null else {
@@ -283,25 +267,10 @@ private const val STROLL_GAP_MAX_MS = 40_000L
 
 /** 小岱头顶那颗小星标：主色小圆、白星，外圈一道底色描边和身体分开。 */
 @Composable
-private fun PanelMark(modifier: Modifier) {
-    val primary = MiuixTheme.colorScheme.primary
-    Box(
-        modifier
-            .size(16.dp)
-            .border(1.5.dp, MiuixTheme.colorScheme.surface, androidx.compose.foundation.shape.CircleShape)
-            .padding(1.5.dp)
-            .clip(androidx.compose.foundation.shape.CircleShape)
-            .background(primary),
-        contentAlignment = Alignment.Center,
-    ) {
-        top.yukonga.miuix.kmp.basic.Icon(
-            androidx.compose.material.icons.Icons.Filled.AutoAwesome,
-            contentDescription = "这一页有小岱面板",
-            tint = androidx.compose.ui.graphics.Color.White,
-            modifier = Modifier.size(9.dp),
-        )
-    }
-}
+private fun PanelMark(modifier: Modifier) = CornerMark(
+    true, modifier.semantics { contentDescription = "这一页有小岱面板" }, size = 16.dp,
+    mark = { io.github.dzhz.ui.controls.Icon(SoftIcons.Spark.solid, null, Modifier.size(10.dp)) },
+) { Spacer(Modifier.size(8.dp)) }
 
 /** 语音胶囊四周给投影留的余量。 */
 private val VoiceCapsuleBleed = 28.dp
@@ -319,72 +288,8 @@ private class AboveAnchor(private val bleed: Int) : PopupPositionProvider {
 
 /** 按住说话时的胶囊：在听 = 波形 + 「正在听，上滑取消」；取消区 = 红色「松手取消」；转写 = 三点跳动。 */
 @Composable
-private fun VoiceCapsule(phase: VoicePhase, armed: Boolean, level: () -> Float) {
-    val accent = MiuixTheme.colorScheme.primary
-    val danger = MiuixTheme.colorScheme.error
-    val tint by animateColorAsState(if (armed) danger else accent, tween(160), label = "voiceTint")
-    // 最近一段的音量，画成从右往左滚的波形
-    val history = remember { FloatArray(WAVE_BARS) }
-    var frame by remember { mutableIntStateOf(0) }
-    LaunchedEffect(phase) {
-        if (phase != VoicePhase.RECORDING) return@LaunchedEffect
-        history.fill(0f)
-        while (true) {
-            history.copyInto(history, 0, 1, WAVE_BARS)
-            history[WAVE_BARS - 1] = level()
-            frame++
-            delay(55)
-        }
-    }
-    Column(
-        Modifier
-            .shadow(12.dp, RoundedCornerShape(22.dp))
-            .clip(RoundedCornerShape(22.dp))
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        AnimatedContent(
-            targetState = phase == VoicePhase.TRANSCRIBING,
-            transitionSpec = { (fadeIn(tween(180)) + scaleIn(initialScale = 0.9f)) togetherWith (fadeOut(tween(120)) + scaleOut(targetScale = 0.9f)) },
-            label = "voiceCapsule",
-        ) { transcribing ->
-            if (transcribing) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TranscribingDots(accent)
-                    StreamingText("正在转成文字…", style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium), color = MiuixTheme.colorScheme.onSurface)
-                }
-            } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Canvas(Modifier.width(168.dp).height(30.dp)) {
-                        // 读一下帧号：波形每 55ms 往左滚一格时重画
-                        if (frame < 0) return@Canvas
-                        val gap = size.width / WAVE_BARS
-                        val w = gap * 0.55f
-                        for (i in 0 until WAVE_BARS) {
-                            // 中间高两边低一点，没声音时留一条细线
-                            val shape = 0.55f + 0.45f * kotlin.math.sin(kotlin.math.PI * (i + 0.5) / WAVE_BARS).toFloat()
-                            val h = (size.height * (0.12f + 0.88f * history[i] * shape)).coerceAtLeast(3f)
-                            drawRoundRect(
-                                color = tint.copy(alpha = 0.35f + 0.65f * (i + 1f) / WAVE_BARS),
-                                topLeft = Offset(i * gap + (gap - w) / 2, (size.height - h) / 2),
-                                size = Size(w, h),
-                                cornerRadius = CornerRadius(w / 2, w / 2),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        if (armed) "松手取消" else "正在听，上滑取消",
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = FontWeight.Medium,
-                        color = if (armed) danger else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
-        }
-    }
-}
+private fun VoiceCapsule(phase: VoicePhase, armed: Boolean, level: () -> Float) =
+    VoicePill(if (phase == VoicePhase.TRANSCRIBING) HoldPhase.Working else HoldPhase.Listening, armed, level)
 
 /**
  * 按住说话时小岱身后的声波纹：在听时三圈往外扩，音量越大扩得越远越亮，贴着还有一圈
@@ -429,20 +334,3 @@ private fun VoiceRipples(phase: VoicePhase, level: () -> Float, color: Color, mo
     }
 }
 
-@Composable
-private fun TranscribingDots(color: androidx.compose.ui.graphics.Color) {
-    val phase = com.xjtu.toolbox.ui.components.rememberLoopPhase(900)
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (k in 0..2) {
-            Box(
-                Modifier
-                    .size(7.dp)
-                    .graphicsLayer { alpha = com.xjtu.toolbox.ui.components.breath(phase.value, low = 0.25f, offset = k * 0.18f) }
-                    .clip(CircleShape)
-                    .background(color),
-            )
-        }
-    }
-}
-
-private const val WAVE_BARS = 24

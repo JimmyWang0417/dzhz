@@ -19,7 +19,7 @@ class ThemePackageTest {
 
     @Test
     fun twoColorsAreEnough() {
-        val skin = readTheme(theme())
+        val skin = readTheme(theme()).look
         assertEquals("海", skin.name)
         assertEquals(Color(0xFF3366FF), skin.light.accent)
         assertNull(skin.hero)
@@ -41,7 +41,7 @@ class ThemePackageTest {
                 "art": {"sad": {"box": [0, 0, 10, 10], "shapes": [{"use": "dot", "at": [10, 20], "scale": 3}, {"d": "M0 0L5 5", "stroke": "#80000000", "width": 1}]}},
                 "states": {"error": "sad"}""",
             ),
-        )
+        ).look
         val (dot, line) = assertNotNull(skin.error).shapes
         assertEquals(Triple(13f, 26f, 6f), Triple(dot.dx, dot.dy, dot.scale))
         assertEquals(Color(0x80000000), line.stroke)
@@ -73,7 +73,7 @@ class ThemePackageTest {
     fun picturesComeFromThePackage() {
         val webp = assertNotNull(Surface.makeRasterN32Premul(32, 20).makeImageSnapshot().encodeToData(EncodedImageFormat.WEBP)).bytes
         val json = theme(""""hero": {"image": "bg.webp", "lightText": true}, "wallpaper": {"image": "bg.webp"}""")
-        val skin = readTheme(json) { if (it == "bg.webp") webp else null }
+        val skin = readTheme(json) { if (it == "bg.webp") webp else null }.look
         assertNotNull(skin.hero?.image)
         assertEquals(skin.hero!!.image, skin.hero!!.imageDark)
         assertTrue(skin.hero!!.lightText)
@@ -91,8 +91,7 @@ class ThemePackageTest {
 
     @Test
     fun textsFallBackToTheApps() {
-        val copy = readTheme(theme(""""copy": {"loading": " 起网中… ", "greeting": {"night": "潮落了"}}""")).copy
-        assertEquals("起网中…", copy.loading)
+        val copy = readTheme(theme(""""copy": {"loading": " 起网中… ", "greeting": {"night": "潮落了"}}""")).also { assertEquals("起网中…", it.look.loadingText) }.copy
         assertEquals(mapOf("night" to "潮落了"), copy.greeting)
         assertNull(copy.freeDay)
     }
@@ -100,7 +99,7 @@ class ThemePackageTest {
     @Test
     fun loaderReadsItsNumbers() {
         val art = """"art": {"a": {"box": [0, 0, 9, 9], "shapes": [{"d": "M0 0h1", "fill": "#000000"}]}}"""
-        val loader = assertNotNull(readTheme(theme("""$art, "states": {"loading": {"still": "a", "spin": "a", "center": [1, 2], "spinWidth": 5}}""")).loader)
+        val loader = assertNotNull(readTheme(theme("""$art, "states": {"loading": {"still": "a", "spin": "a", "center": [1, 2], "spinWidth": 5}}""")).look.loader)
         assertEquals(Offset(1f, 2f), loader.center)
     }
 }

@@ -1,30 +1,47 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.input.cardShowsIndication
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
-import com.xjtu.toolbox.ui.components.sharedText
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.lists.StatItem
+import io.github.dzhz.ui.lists.StatTiles
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.lists.EntryCard
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.lists.QuoteBlock
+import io.github.dzhz.ui.theme.SemanticColors
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.media.PictureViewer
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.motion.sharedText
+import io.github.dzhz.ui.glass.PageScaffold
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.automirrored.filled.ScreenShare
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.Comment
-import androidx.compose.material.icons.automirrored.filled.TrendingDown
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -33,32 +50,24 @@ import androidx.compose.runtime.*
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import com.xjtu.toolbox.platform.decodeImageForWidth
+import io.github.dzhz.ui.platform.decodeImageForWidth
 import kotlin.math.roundToLong
 import kotlin.time.Clock
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.xjtu.toolbox.ui.components.rememberRetainedLazyListState
-import com.xjtu.toolbox.ui.adaptive.readableWidth
+import io.github.dzhz.ui.lists.rememberRetainedLazyListState
+import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.html.HtmlContent
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.media.DownloadedFilesHost
 import com.xjtu.toolbox.media.VideoPlayRequest
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 private const val TAG = "LmsScreen"
 
@@ -173,7 +182,7 @@ internal fun ActivityDetailPage(
                 showBriefMessage(if (n > 0) "已加入下载队列" else "本端不支持排队下载")
             }.onFailure {
                 Log.e(TAG, "enqueue lms download failed", it)
-                showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "加入下载"))
+                showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "加入下载"))
             }
         }
     }
@@ -207,7 +216,7 @@ internal fun ActivityDetailPage(
     }
 
     // 进页面：没缓存就正常加载，有缓存就后台刷新；从别的页面（如学堂网页）回到这里时也刷新一次
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     LaunchedEffect(Unit) {
         var wasVisible = false
         androidx.compose.runtime.snapshotFlow { pageVisible.value }.collect { visible ->
@@ -238,7 +247,7 @@ internal fun ActivityDetailPage(
         lessonReplay = siblings.firstOrNull { it.type == LmsActivityType.LESSON }
     }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt；
     // 播放器另开全屏页（本函数外的 VideoPlayer 分支），不在这里，不受影响。
     PageScaffold(
@@ -253,11 +262,11 @@ internal fun ActivityDetailPage(
             ) {
                 // 书本图标而不是四个字（#380）：顶栏右侧和小岱按钮并排，图标更整齐
                 if (onOpenCourse != null) {
-                    com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = onOpenCourse) {
-                        top.yukonga.miuix.kmp.basic.Icon(
+                    io.github.dzhz.ui.glass.GlassToolbarActionButton(onClick = onOpenCourse) {
+                        io.github.dzhz.ui.controls.Icon(
                             Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = "打开课程",
-                            tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurface,
+                            tint = io.github.dzhz.ui.theme.DzhzTheme.colors.ink,
                         )
                     }
                 }
@@ -301,12 +310,11 @@ internal fun ActivityDetailPage(
                         "Referer" to "${source.siteUrl}/",
                     )
                     val enqueueReplay = if (source.supportsVideoQueue) ::enqueueDownload else null
-                    com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
-                    LazyColumn(
+                    io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
+                    PageList(
+                        modifier = Modifier.readableWidth(),
                         state = listState,
-                        // 活动详情是一篇从上往下读的内容，宽屏限宽居中，不拉满整个平板
-                        modifier = Modifier.fillMaxSize().readableWidth(),
-                        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp))
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp),
                     ) {
                         // 基本信息卡
                         item(key = "info") { ActivityInfoCard(d, course.name) }
@@ -319,7 +327,7 @@ internal fun ActivityDetailPage(
                             item(key = "desc") {
                                 // 正文（富文本 HTML 原生渲染；配图走 `LmsSource.imageBytes` 带登录态）
                                 SectionHeader(if (d.type == LmsActivityType.HOMEWORK) "作业描述" else "内容")
-                                Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                SolidCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                     HtmlContent(
                                         html = desc,
                                         imageLoader = rememberLmsImageLoader(source),
@@ -333,15 +341,13 @@ internal fun ActivityDetailPage(
                         // 附件
                         if (d.uploads.isNotEmpty()) {
                             item(key = "uploads_header") { SectionHeader("附件 (${d.uploads.size})") }
-                            items(d.uploads, key = { "upload_${it.id}" }) { upload ->
-                                UploadCard(upload, uploadSource, activityClosed = d.isClosed, files = files)
+                            item(key = "uploads") {
+                                UploadList(d.uploads) { UploadRow(it, uploadSource, activityClosed = d.isClosed, files = files) }
                             }
                         }
 
                         // 作业信息 + 提交记录
                         if (d.type == LmsActivityType.HOMEWORK) {
-                            item(key = "hw_meta") { HomeworkMetaCard(d) }
-
                             // 「去提交作业」：只把学堂官方的 h5 提交页打开，本 App 不实现提交本身
                             // （选附件、填正文、点提交都在官方页里）。活动已结束时不给这个入口 ——
                             // 学堂自己在那一侧也会拒，画一个点了只会报错的按钮没有任何意义。
@@ -349,7 +355,7 @@ internal fun ActivityDetailPage(
                             if (source.supportsLocalSubmission && !d.isClosed && d.userSubmitCount == 0) {
                                 item(key = "hw_submit") {
                                     var submitting by remember { mutableStateOf(false) }
-                                    Button(enabled = !submitting, onClick = {
+                                    PillButton("提交演示作业", enabled = !submitting, onClick = {
                                         submitting = true
                                         scope.launch {
                                             try {
@@ -358,12 +364,12 @@ internal fun ActivityDetailPage(
                                             } catch (e: kotlinx.coroutines.CancellationException) {
                                                 throw e
                                             } catch (e: Exception) {
-                                                showBriefMessage(e.message ?: "提交失败")
+                                                showFailure(e.message ?: "提交失败")
                                             } finally {
                                                 submitting = false
                                             }
                                         }
-                                    }) { Text("提交演示作业") }
+                                    })
                                 }
                             } else if (openUrl != null && !d.isClosed) {
                                 item(key = "hw_submit") {
@@ -412,7 +418,7 @@ internal fun ActivityDetailPage(
                                 item(key = "live_play_btn") {
                                     val instrStream = d.liveStreams.find { it.isInstructor }
                                     val encStream = d.liveStreams.find { it.isEncoder }
-                                    Button(
+                                    PillButton(
                                         onClick = {
                                             onPlayVideo(VideoPlayRequest(
                                                 title = d.title,
@@ -423,12 +429,12 @@ internal fun ActivityDetailPage(
                                                 startInDual = true,
                                             ))
                                         },
-                                        colors = ButtonDefaults.buttonColorsPrimary(),
+                                        primary = true,
                                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                                     ) {
-                                        Icon(Icons.Default.LiveTv, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onPrimary)
+                                        Icon(Icons.Default.LiveTv, null, Modifier.size(18.dp), tint = DzhzTheme.colors.onAccent)
                                         Spacer(Modifier.width(6.dp))
-                                        Text("多机位观看直播", color = MiuixTheme.colorScheme.onPrimary)
+                                        Text("多机位观看直播", color = DzhzTheme.colors.onAccent)
                                     }
                                 }
                                 // 单独的流列表
@@ -487,22 +493,17 @@ internal fun ActivityDetailPage(
                                     }
                                     if (forumPaging != null && forumPaging.first < forumPaging.second) {
                                         item(key = "forum_more") {
-                                            Box(
-                                                Modifier.fillMaxWidth()
-                                                    .clickable(enabled = !isForumLoading) { loadForumTopics(more = true) }
-                                                    .padding(16.dp),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(
-                                                    when {
-                                                        isForumLoading -> "加载中…"
-                                                        forumErrorMsg != null -> "没加载出来，点这里重试"
-                                                        else -> "加载更多帖子"
-                                                    },
-                                                    fontSize = 14.sp,
-                                                    color = MiuixTheme.colorScheme.primary,
-                                                )
-                                            }
+                                            TextLink(
+                                                when {
+                                                    isForumLoading -> "加载中…"
+                                                    forumErrorMsg != null -> "没加载出来，点这里重试"
+                                                    else -> "加载更多帖子"
+                                                },
+                                                { loadForumTopics(more = true) },
+                                                Modifier.fillMaxWidth(),
+                                                enabled = !isForumLoading,
+                                                contentPadding = TextLinkDefaults.TouchPadding,
+                                            )
                                         }
                                     }
                                 }
@@ -527,100 +528,91 @@ internal fun ActivityDetailPage(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
-    val (icon, color) = activityTypeVisual(activity.type)
-    val cs = MiuixTheme.colorScheme
-    Column(
+    val color = activityTypeVisual(activity.type).second
+    val cs = DzhzTheme.colors
+    SolidCard(
         Modifier.fillMaxWidth().padding(vertical = 4.dp)
             // 活动列表里那张卡长成的（一镜到底）
-            .lmsShared(activityCardKey(activity.id), RoundedCornerShape(22.dp))
-            .clip(RoundedCornerShape(22.dp))
-            .background(com.xjtu.toolbox.ui.components.AppCardColor)
-            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(color.copy(alpha = 0.16f), Color.Transparent)))
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .lmsShared(activityCardKey(activity.id), RoundedCornerShape(Corners.Card)),
     ) {
-        // 学堂自动生成的标题（课名 + 教室 + 日期 + 时间段）拆开摆：大标题写日期和时间段，教室做成标签，
-        // 下面那行时间就不再重复
-        val parts = lmsTitleParts(activity.title, courseName)
-        val timed = parts.range != null && parts.month != null && parts.day != null
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Pill(activity.type.displayName(), color, icon)
-            activityStatus(activity)?.let { (text, c) -> Pill(text, c) }
-            if (timed && parts.rest.isNotEmpty() && activity.liveRoomName.isNullOrBlank()) {
-                Pill(parts.rest, cs.onSurfaceVariantSummary, Icons.Default.MeetingRoom)
-            }
-        }
-        Text(
-            if (timed) "${parts.month} 月 ${parts.day} 日 · ${parts.range}"
-            else lmsShortTitle(activity.title, courseName, activity.type.displayName()),
-            fontSize = 20.sp, fontWeight = FontWeight.Bold, color = cs.onSurface,
-            // 活动卡上的标题飞到这里（一镜到底）
-            modifier = Modifier.sharedText(activityTitleKey(activity.id)),
-        )
-        val timeLine = lmsActivityTimeLine(activity)
-        if (timeLine.isNotEmpty() && !timed) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Schedule, null, Modifier.size(15.dp), tint = cs.onSurfaceVariantSummary)
-                Spacer(Modifier.width(6.dp))
-                Text(timeLine, fontSize = 13.sp, color = cs.onSurfaceVariantSummary)
-            }
-        }
-        val facts = buildList {
-            activity.liveRoomName?.takeIf { it.isNotBlank() }?.let { add(it to Icons.Default.MeetingRoom) }
-            activity.liveInstructorNames.takeIf { it.isNotEmpty() }?.let { add(it.joinToString("、") to Icons.Default.Person) }
-            if (activity.type == LmsActivityType.HOMEWORK) {
-                if (activity.submitByGroup) add("小组提交" to Icons.Default.Group)
-                if (activity.userSubmitCount > 0) add("已提交 ${activity.userSubmitCount} 次" to Icons.Default.CheckCircle)
-                activity.hasScoreCount?.let { add("已批阅 $it 人" to Icons.Default.People) }
-                activity.averageScore?.let { add("平均 ${formatScore1f(it)}" to Icons.Default.Analytics) }
-                activity.highestScore?.let { add("最高 ${formatScore1f(it)}" to Icons.AutoMirrored.Filled.TrendingUp) }
-                activity.lowestScore?.let { add("最低 ${formatScore1f(it)}" to Icons.AutoMirrored.Filled.TrendingDown) }
-            }
-        }
-        if (facts.isNotEmpty()) {
+        Column(
+            Modifier.fillMaxWidth()
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(color.copy(alpha = 0.16f), Color.Transparent)))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // 学堂自动生成的标题（课名 + 教室 + 日期 + 时间段）拆开摆：大标题写日期和时间段，教室做成标签，
+            // 下面那行时间就不再重复
+            val parts = lmsTitleParts(activity.title, courseName)
+            val timed = parts.range != null && parts.month != null && parts.day != null
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                facts.forEach { (text, factIcon) -> Pill(text, cs.onSurfaceVariantSummary, factIcon) }
+                Tag(activity.type.displayName())
+                activityStatus(activity)?.let { (text, c) -> Tag(text, color = c) }
+                if (timed && parts.rest.isNotEmpty() && activity.liveRoomName.isNullOrBlank()) {
+                    Tag(parts.rest)
+                }
+            }
+            Text(
+                if (timed) "${parts.month} 月 ${parts.day} 日 · ${parts.range}"
+                else lmsShortTitle(activity.title, courseName, activity.type.displayName()),
+                fontSize = TextSizes.Title, fontWeight = FontWeight.Bold, color = cs.ink,
+                // 活动卡上的标题飞到这里（一镜到底）
+                modifier = Modifier.sharedText(activityTitleKey(activity.id)),
+            )
+            val timeLine = lmsActivityTimeLine(activity)
+            if (activity.type == LmsActivityType.HOMEWORK) HomeworkDue(activity)
+            if (timeLine.isNotEmpty() && !timed && activity.type != LmsActivityType.HOMEWORK) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Schedule, null, Modifier.size(15.dp), tint = cs.muted)
+                    Spacer(Modifier.width(6.dp))
+                    Text(timeLine, fontSize = TextSizes.Note, color = cs.muted)
+                }
+            }
+            val facts = listOfNotNull(
+                activity.liveRoomName?.takeIf { it.isNotBlank() },
+                activity.liveInstructorNames.takeIf { it.isNotEmpty() }?.joinToString("、"),
+                "小组提交".takeIf { activity.type == LmsActivityType.HOMEWORK && activity.submitByGroup },
+            )
+            if (facts.isNotEmpty()) Text(facts.joinToString("，"), style = DzhzTheme.type.small, color = cs.muted)
+            if (activity.type == LmsActivityType.HOMEWORK) {
+                val scores = listOfNotNull(
+                    activity.averageScore?.let { StatItem("平均", formatScore1f(it)) },
+                    activity.highestScore?.let { StatItem("最高", formatScore1f(it)) },
+                    activity.lowestScore?.let { StatItem("最低", formatScore1f(it)) },
+                    activity.hasScoreCount?.let { StatItem("已批阅", "$it 人") },
+                )
+                if (scores.isNotEmpty()) StatTiles(scores, Modifier.fillMaxWidth(), plain = true)
             }
         }
-    }
-}
-
-/** 圆角小标签：底色是同色的浅版。 */
-@Composable
-internal fun Pill(text: String, color: Color, icon: ImageVector? = null) {
-    Row(
-        Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(color.copy(alpha = 0.13f))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) {
-            Icon(icon, null, Modifier.size(14.dp), tint = color)
-            Spacer(Modifier.width(4.dp))
-        }
-        Text(text, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = color, maxLines = 1)
     }
 }
 
 /** 顶部状态标签：直播按学校口径（见 [liveStatusText]），作业看交没交，其余只说结束没有。 */
 @Composable
 private fun activityStatus(activity: LmsActivity): Pair<String, Color>? {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     return when {
         activity.type == LmsActivityType.LECTURE_LIVE -> liveStatusText(activity)?.let { text ->
             text to when (activity.liveStatus) {
                 "live_in_progress" -> Color(0xFFC62828)
-                "replay_unpublished" -> if (activity.liveReplayVideos.any(LmsReplayPlayback::playable)) cs.primary else cs.onSurfaceVariantSummary
-                else -> cs.onSurfaceVariantSummary
+                "replay_unpublished" -> if (activity.liveReplayVideos.any(LmsReplayPlayback::playable)) cs.accent else cs.muted
+                else -> cs.muted
             }
         }
         activity.type == LmsActivityType.HOMEWORK && activity.userSubmitCount > 0 -> "已提交" to Color(0xFF16A34A)
-        activity.isClosed -> "已结束" to cs.onSurfaceVariantSummary
+        activity.isClosed -> "已结束" to cs.muted
         else -> null
     }
 }
 
+/** 一组附件一张卡，里面每个附件一行 [UploadRow]。 */
 @Composable
-internal fun UploadCard(
+internal fun UploadList(uploads: List<LmsUpload>, row: @Composable (LmsUpload) -> Unit) =
+    SolidCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(vertical = 4.dp)) { uploads.forEach { androidx.compose.runtime.key(it.id) { row(it) } } } }
+
+/** 一个附件：点整行预览、下载，下过的直接打开。 */
+@Composable
+internal fun UploadRow(
     upload: LmsUpload,
     /** 取数与落盘。 */
     source: LmsSource? = null,
@@ -634,6 +626,7 @@ internal fun UploadCard(
      * 打开走的正是「我的-下载管理」里那一格的同一条路。
      */
     files: DownloadedFilesHost? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
 ) {
     val isImage = upload.type.startsWith("image", ignoreCase = true)
     var previewBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -662,7 +655,7 @@ internal fun UploadCard(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(e, what))
+                showFailure(com.xjtu.toolbox.error.FriendlyError.of(e, what))
             } finally {
                 isDownloading = false
             }
@@ -679,192 +672,107 @@ internal fun UploadCard(
     }
 
     // 图片预览：全屏、可缩放，底部能直接保存
-    previewBitmap?.let { bitmap ->
-        UploadImagePreview(
-            bitmap = bitmap,
-            name = upload.name,
-            canSave = source?.supportsDownload == true && saved == null,
-            saving = isDownloading,
-            onSave = ::save,
-            onDismiss = { previewBitmap = null },
-        )
-    }
+    UploadImagePreview(
+        bitmap = previewBitmap,
+        name = upload.name,
+        canSave = source?.supportsDownload == true && saved == null,
+        saving = isDownloading,
+        onSave = ::save,
+        onDismiss = { previewBitmap = null },
+    )
 
-    Card(
-        onClick = {
+    val done = SemanticColors.current.success.foreground
+    ListRow(
+        upload.name,
+        note = if (saved != null) "已下载" else upload.readableSize,
+        contentPadding = contentPadding,
+        leading = { IconTile(fileTypeIcon(upload.type), DzhzTheme.colors.accent) },
+        trailing = {
+            when {
+                isDownloading || (!lookupDone && saved == null) -> LoadingArc(size = 20.dp, strokeWidth = 2.dp)
+                saved != null -> Icon(Icons.Default.OpenInNew, "打开", Modifier.size(20.dp), tint = done)
+                // 只有真能取到文件时才画图标
+                source != null && (if (isImage) source.supportsImagePreview else source.supportsDownload) ->
+                    Icon(if (isImage) Icons.Default.ZoomIn else Icons.Default.Download, if (isImage) "预览" else "下载", Modifier.size(20.dp), tint = DzhzTheme.colors.accent)
+            }
+        },
+        onClick = click@{
             // 已经下过：点一下就打开，既不重复下载，也不受「活动已结束，学堂关了下载」影响
             // —— 文件早就在本机了，跟学堂关不关没关系。
             saved?.let { already ->
                 files?.open(already)
-                return@Card
+                return@click
             }
             if (activityClosed) {
                 showBriefMessage("活动已结束，学堂已关闭下载")
-                return@Card
+                return@click
             }
             if (isImage && source != null) {
                 val wantWidth = previewWidthPx
                 runOnce("预览") {
                     val bytes = source.uploadBytes(upload)
                     previewBitmap = bytes?.let { decodeImageForWidth(it, wantWidth) }
-                    if (previewBitmap == null) showBriefMessage("无法预览")
+                    if (previewBitmap == null) showFailure("无法预览")
                 }
             } else if (source?.supportsDownload == true) {
                 save()
             }
         },
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = cardShowsIndication(),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
-    ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(fileTypeIcon(upload.type), null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(upload.name, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                // 下过的那份写一句「已下载」，比只换个图标更明白：点它是打开，不是再下一份
-                if (saved != null) {
-                    Text("已下载", fontSize = 12.sp, color = Color(0xFF22C55E))
-                } else if (upload.readableSize.isNotEmpty()) {
-                    Text(upload.readableSize, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
-            }
-            if (isDownloading) {
-                CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
-            } else if (saved != null) {
-                // 已经下过：图标换成「打开」，点一下就走「我的-下载管理」里那同一条 ACTION_VIEW
-                Icon(Icons.Default.OpenInNew, null, tint = Color(0xFF22C55E))
-            } else if (source != null && (if (isImage) source.supportsImagePreview else source.supportsDownload)) {
-                // 只有真能取字节时才画那个图标：取不到还画一个下载/放大图标，就是许一个点了不会动的东西
-                // （serve 形态不端附件的三个地址）
-                Icon(
-                    if (isImage) Icons.Default.ZoomIn else Icons.Default.Download,
-                    null, tint = MiuixTheme.colorScheme.primary
-                )
-            } else if (!lookupDone) {
-                // 还在查「是不是已经下过」，先转一下，别把下载图标亮出来骗人点
-                CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
-            }
-        }
-    }
+    )
 }
-/** 附件图片的全屏预览：黑底，双指缩放 / 双击放大，左上角关闭，底部「保存」（没下过、本端能下时）。 */
+
+/** 附件图片的全屏预览：黑底，双指缩放 / 双击放大，往下拖或点底部的叉关闭，旁边是「保存」（没下过、本端能下时）。 */
 @Composable
 private fun UploadImagePreview(
-    bitmap: ImageBitmap,
+    bitmap: ImageBitmap?,
     name: String,
     canSave: Boolean,
     saving: Boolean,
     onSave: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            com.xjtu.toolbox.ui.components.ZoomableBox(Modifier.fillMaxSize(), key = bitmap, onTap = onDismiss) { zoom ->
-                Image(bitmap = bitmap, contentDescription = name, contentScale = ContentScale.Fit, modifier = zoom)
-            }
-            IconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
-            }
-            if (canSave) top.yukonga.miuix.kmp.basic.Button(
-                onClick = onSave,
-                enabled = !saving,
-                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp),
-            ) {
-                if (saving) CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
-                else Text("保存", color = MiuixTheme.colorScheme.onPrimary)
-            }
-        }
+    // 关掉以后先留着，收起的动画演完再放掉
+    var shown by remember { mutableStateOf(bitmap) }
+    if (bitmap != null) shown = bitmap
+    val image = shown ?: return
+    PictureViewer(
+        open = bitmap != null,
+        onDismiss = onDismiss,
+        description = name,
+        ratio = { image.width.toFloat() / image.height },
+        onSave = if (canSave) ({ onSave() }) else null,
+        saving = saving,
+        onClosed = { shown = null },
+    ) { _, zoom ->
+        Image(bitmap = image, contentDescription = null, contentScale = ContentScale.Fit, modifier = zoom)
     }
 }
 
-/**
- * 作业基本信息：截止时间、剩余时间、提交次数、取分规则。
- *
- * 这些字段上游一直有（deadline / submit_times / score_rule 等），此前没解析也没展示，
- * 学生看不到「什么时候截止、还能交几次」——恰恰是最该先看到的东西。
- */
+/** 作业的截止、剩余时间和还能交几次。 */
 @Composable
-internal fun HomeworkMetaCard(activity: LmsActivity) {
+private fun HomeworkDue(activity: LmsActivity) {
     val deadline = activity.deadline
-    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Default.Schedule,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MiuixTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (deadline.isNullOrBlank()) "未设置截止时间"
-                    else "截止 " + formatLmsTime(deadline),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(Modifier.width(8.dp))
-                val remain = deadline?.let { remainingLabel(it) }
-                if (activity.isClosed) {
-                    Text("已关闭", fontSize = 12.sp, color = MiuixTheme.colorScheme.error)
-                } else if (remain != null) {
-                    Text(
-                        remain,
-                        fontSize = 12.sp,
-                        color = if (remain == "已过期") MiuixTheme.colorScheme.error
-                        else MiuixTheme.colorScheme.primary,
-                    )
-                }
-            }
-
-            val extras = buildList {
-                // 跨模块无法 smart cast：先落成本地 val
-                val submitTimes = activity.submitTimes
-                when {
-                    activity.nonSubmitTimes -> add("提交次数不限")
-                    submitTimes != null && submitTimes > 0 -> add("最多提交 $submitTimes 次")
-                }
-                if (activity.userSubmitCount > 0) add("已提交 " + activity.userSubmitCount + " 次")
-                // 只留跟"我还能不能交、交过几次"直接相关的。
-                // 取分规则/可撤回/提交形式这类对学生是套话，占位置不提供决策依据。
-            }
-            if (extras.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    extras.joinToString(" · "),
-                    fontSize = 12.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-        }
-    }
+    val remain = deadline?.let { remainingLabel(it) }
+    val submitTimes = activity.submitTimes
+    val times = listOfNotNull(
+        when {
+            activity.nonSubmitTimes -> "提交次数不限"
+            submitTimes != null && submitTimes > 0 -> "最多提交 $submitTimes 次"
+            else -> null
+        },
+        "已提交 ${activity.userSubmitCount} 次".takeIf { activity.userSubmitCount > 0 },
+    )
+    Text(
+        if (activity.isClosed) "已关闭" else remain ?: "未设置截止时间", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold,
+        color = if (activity.isClosed || remain == "已过期") DzhzTheme.colors.danger else DzhzTheme.colors.ink,
+    )
+    if (!deadline.isNullOrBlank()) Text("截止 " + formatLmsTime(deadline), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small)
+    if (times.isNotEmpty()) Text(times.joinToString("，"), color = DzhzTheme.colors.muted, style = DzhzTheme.type.note)
 }
 /** 没有任何提交记录时的明确说明，避免和「加载失败」混淆 */
 @Composable
 private fun NoSubmissionCard(closed: Boolean) {
-    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Column(
-            Modifier.fillMaxWidth().padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(
-                Icons.Default.AssignmentLate,
-                contentDescription = null,
-                modifier = Modifier.size(32.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                if (closed) "这次作业你没有提交记录" else "还没有提交记录",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-    }
+    EmptyState(if (closed) "这次作业没有提交记录" else "还没有提交记录", compact = true)
 }
 
 /**
@@ -888,14 +796,14 @@ private fun OpenOfficialPageButton(
         myUserId = if (activity.submitByGroup) null else source.currentUserIdOrNull()
     }
 
-    Button(
+    PillButton(
         onClick = { onOpenUrl(lmsHomeworkSubmissionUrl(activity, myUserId)) },
-        colors = ButtonDefaults.buttonColorsPrimary(),
+        primary = true,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
     ) {
-        Icon(Icons.Default.Upload, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onPrimary)
+        Icon(Icons.Default.Upload, null, Modifier.size(18.dp), tint = DzhzTheme.colors.onAccent)
         Spacer(Modifier.width(6.dp))
-        Text(text, color = MiuixTheme.colorScheme.onPrimary)
+        Text(text, color = DzhzTheme.colors.onAccent)
     }
 }
 
@@ -939,11 +847,11 @@ private fun SubmissionCard(
     sub: LmsSubmissionItem,
     source: LmsSource?,
     activityClosed: Boolean = false,
-    /** 已下载文件的登记表：附件卡据此把「再下一份」改成「打开」。见 [UploadCard]。 */
+    /** 已下载文件的登记表：附件卡据此把「再下一份」改成「打开」。见 [UploadRow]。 */
     files: DownloadedFilesHost? = null,
 ) {
     val scope = rememberCoroutineScope()
-    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+    SolidCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Column(Modifier.padding(16.dp)) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -951,68 +859,64 @@ private fun SubmissionCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // 草稿要压过 status：上游 status 可能仍是 submitted，
-                    // 但 is_draft=true 意味着实际没交出去
-                    val statusColor = when {
-                        sub.isDraft -> Color(0xFFFF9800)
-                        sub.status == "graded" -> Color(0xFF4CAF50)
-                        sub.status == "submitted" -> MiuixTheme.colorScheme.primary
-                        sub.status == "returned" -> Color(0xFFFF9800)
-                        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    }
-                    Text(sub.statusLabel, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = statusColor)
+                    // 草稿要压过 status：上游 status 可能仍是 submitted，但 is_draft=true 意味着实际没交出去
+                    Tag(
+                        sub.statusLabel,
+                        color = when {
+                            sub.isDraft || sub.status == "returned" -> SemanticColors.current.warning.foreground
+                            sub.status == "graded" -> SemanticColors.current.success.foreground
+                            sub.status == "submitted" -> DzhzTheme.colors.accent
+                            else -> Color.Unspecified
+                        },
+                    )
                     if (sub.isResubmitted) {
                         Spacer(Modifier.width(8.dp))
-                        Text("(重新提交)", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text("重新提交", fontSize = TextSizes.Note, color = DzhzTheme.colors.muted)
                     }
                 }
-                Text(sub.scoreDisplay, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.primary)
+                Text(sub.scoreDisplay, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
             }
 
             val submittedAt = sub.submittedAt
             if (submittedAt != null) {
                 Spacer(Modifier.height(4.dp))
-                Text("提交于 ${formatLmsTime(submittedAt)}", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text("提交于 ${formatLmsTime(submittedAt)}", fontSize = TextSizes.Note, color = DzhzTheme.colors.muted)
             }
 
             if (sub.content.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                Text(sub.content, fontSize = 13.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                Text(sub.content, fontSize = TextSizes.Note, maxLines = 5, overflow = TextOverflow.Ellipsis)
             }
 
             if (sub.instructorComment.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.Top) {
-                    Icon(Icons.AutoMirrored.Filled.Comment, null, Modifier.size(14.dp), tint = Color(0xFFFF9800))
-                    Spacer(Modifier.width(4.dp))
-                    Text("教师评语: ${sub.instructorComment}", fontSize = 13.sp, color = Color(0xFFFF9800))
-                }
+                QuoteBlock { Text("教师评语", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted); Text(sub.instructorComment, style = DzhzTheme.type.small) }
             }
 
             // 批改附件
             val correctUploads = sub.submissionCorrect.uploads
             if (correctUploads.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                Text("批改附件", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text("批改附件", fontSize = TextSizes.Note, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.muted)
                 correctUploads.forEach { upload ->
-                    UploadCard(upload, source, activityClosed = activityClosed, files = files)
+                    UploadRow(upload, source, activityClosed = activityClosed, files = files, contentPadding = PaddingValues(vertical = 6.dp))
                 }
             }
 
             // 提交附件
             if (sub.uploads.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                Text("提交附件", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text("提交附件", fontSize = TextSizes.Note, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.muted)
                 sub.uploads.forEach { upload ->
-                    UploadCard(upload, source, activityClosed = activityClosed, files = files)
+                    UploadRow(upload, source, activityClosed = activityClosed, files = files, contentPadding = PaddingValues(vertical = 6.dp))
                     // 「下载批改版」要真能把文件落下来（`attachmentUrl` 只有 `:data` 那条链给得出）：
                     // 本端没有下载那一档时（serve 形态，source 为 null）连这个按钮都不画
                     val jobSource = source
                     if (upload.attachmentUrl.isNotEmpty() && jobSource != null) {
                         var downloadingMarked by remember { mutableStateOf(false) }
-                        com.xjtu.toolbox.ui.components.TextLink(
-                            text = if (downloadingMarked) "正在下载批改版…" else "下载批改版",
-                            enabled = !downloadingMarked,
+                        PillButton(
+                            text = "下载批改版", small = true, busyText = "正在下载…",
+                            phase = if (downloadingMarked) ButtonPhase.Busy else ButtonPhase.Idle,
                             onClick = {
                                 downloadingMarked = true
                                 scope.launch {
@@ -1022,17 +926,14 @@ private fun SubmissionCard(
                                         LmsDownloadJob(name = markedName, mimeType = upload.type, folder = "", url = upload.attachmentUrl)
                                     )
                                     downloadingMarked = false
-                                    showBriefMessage(
-                                        when (result) {
-                                            LmsDownloadResult.Ok -> "批改版已保存到下载管理"
-                                            LmsDownloadResult.SavedWithoutRecord -> "批改版已保存，但未能写入下载记录"
-                                            LmsDownloadResult.Forbidden -> "活动已结束，学堂已关闭下载"
-                                            LmsDownloadResult.Failed -> "批改版下载失败"
-                                        }
-                                    )
+                                    when (result) {
+                                        LmsDownloadResult.Ok -> showBriefMessage("批改版已保存到下载管理")
+                                        LmsDownloadResult.SavedWithoutRecord -> showBriefMessage("批改版已保存，但未能写入下载记录")
+                                        LmsDownloadResult.Forbidden -> showFailure("活动已结束，学堂已关闭下载")
+                                        LmsDownloadResult.Failed -> showFailure("批改版下载失败")
+                                    }
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -1057,28 +958,19 @@ private fun LazyListScope.replayItems(
     // 一节课的几路回放收在同一张卡里：卡头是「多机位播放」，下面每路一行，点整行播放、右边只留下载
     item(key = "${keyPrefix}_group") {
         val dual = LmsReplayPlayback.dual(title, videos, headers)
-        val cs = MiuixTheme.colorScheme
-        Card(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        val cs = DzhzTheme.colors
+        SolidCard(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("$heading · ${videos.size} 路", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.onSurface,
+                Text("$heading · ${videos.size} 路", fontSize = TextSizes.Small, fontWeight = FontWeight.Bold, color = cs.ink,
                     modifier = Modifier.weight(1f))
                 if (dual != null) {
-                    Row(
-                        Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(cs.primary)
-                            .clickable { onPlayVideo(dual) }.padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Default.PlayArrow, null, Modifier.size(16.dp), tint = cs.onPrimary)
-                        Spacer(Modifier.width(4.dp))
-                        Text("多机位播放", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = cs.onPrimary)
-                    }
+                    PillButton("多机位播放", { onPlayVideo(dual) }, primary = true, small = true, icon = Icons.Default.PlayArrow)
                 }
             }
             videos.forEachIndexed { index, video ->
-                if (index > 0) Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(0.5.dp).background(cs.onSurface.copy(alpha = 0.08f)))
                 val downloadUrl = video.fileDownloadUrl
                 ReplayVideoRow(
                     video,
@@ -1106,71 +998,49 @@ private fun ReplayVideoRow(
     // onPlay 必须是最后一个参数：调用方用尾随 lambda 传它
     onPlay: () -> Unit,
 ) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val screen = "屏幕" in video.readableLabel || "电脑" in video.readableLabel
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onPlay).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(cs.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-            Icon(if (screen) Icons.AutoMirrored.Filled.ScreenShare else Icons.Default.Videocam, null, tint = cs.primary, modifier = Modifier.size(22.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(video.readableLabel, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (video.readableSize.isNotEmpty()) {
-                    Text(video.readableSize, fontSize = 12.sp, color = cs.onSurfaceVariantSummary)
+    ListRow(
+        video.readableLabel,
+        note = video.readableSize,
+        titleLines = Int.MAX_VALUE,
+        leading = {
+            IconTile(if (screen) Icons.AutoMirrored.Filled.ScreenShare else Icons.Default.Videocam, cs.accent, size = 40.dp)
+        },
+        // 不要把 mute 显示成「静音」：mute 是「多机位同放时该路要静音」的播放提示（避免回声），
+        // 单独播放这一路是有声音的。真正有信息量的是哪一路被标为推荐音源。
+        below = if (video.isBestAudio) ({ Text("主音源", fontSize = TextSizes.Note, color = cs.accent) }) else null,
+        trailing = {
+            // 只有拿得到可直接 GET 的地址才给下载入口；已经在队列里的：下完了打勾，还在下的转圈
+            when {
+                downloadState == "completed" -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.DownloadDone, contentDescription = "已下载", tint = cs.muted)
                 }
-                // 不要把 mute 显示成「静音」：mute 是「多机位同放时该路要静音」的播放提示（避免回声），
-                // 单独播放这一路是有声音的。真正有信息量的是哪一路被标为推荐音源。
-                if (video.isBestAudio) Text("主音源", fontSize = 12.sp, color = cs.primary)
+                downloadState in ReplayActiveStates -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    LoadingArc(size = 18.dp, strokeWidth = 2.dp)
+                }
+                onDownload != null -> AppIconButton(onClick = onDownload) {
+                    Icon(Icons.Default.Download, contentDescription = "下载", tint = cs.accent)
+                }
             }
-        }
-        // 只有拿得到可直接 GET 的地址才给下载入口；已经在队列里的：下完了打勾，还在下的转圈
-        when {
-            downloadState == "completed" -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.DownloadDone, contentDescription = "已下载", tint = cs.onSurfaceVariantSummary)
-            }
-            downloadState in ReplayActiveStates -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
-            }
-            onDownload != null -> IconButton(onClick = onDownload) {
-                Icon(Icons.Default.Download, contentDescription = "下载", tint = cs.primary)
-            }
-        }
-    }
+        },
+        onClick = onPlay,
+    )
 }
 /** HLS 直播流卡片 */
 @Composable
 private fun LiveStreamCard(stream: LmsLiveStream, onPlay: () -> Unit) {
-    Card(
+    SolidCard(
         onClick = onPlay,
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = cardShowsIndication(),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        padding = PaddingValues(),
     ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                if (stream.isInstructor) Icons.Default.Videocam else Icons.AutoMirrored.Filled.ScreenShare,
-                null, tint = Color(0xFFC62828), modifier = Modifier.size(32.dp)
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(stream.readableLabel, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("HLS 直播", fontSize = 12.sp, color = Color(0xFFC62828))
-                    // 同上：直播流的 mute 也是多路同放时的静音提示
-                    if (!stream.mute) {
-                        Text("含音频", fontSize = 12.sp, color = MiuixTheme.colorScheme.primary)
-                    }
-                }
-            }
-            Icon(Icons.Default.PlayArrow, null, tint = Color(0xFFC62828))
-        }
+        ListRow(
+            // 直播流的 mute 是多路同放时的静音提示，单独放这一路有声音
+            stream.readableLabel, note = if (stream.mute) "" else "含音频",
+            leading = { IconTile(if (stream.isInstructor) Icons.Default.Videocam else Icons.AutoMirrored.Filled.ScreenShare, DzhzTheme.colors.accent, size = 40.dp) },
+            trailing = { Icon(Icons.Default.PlayArrow, null, tint = DzhzTheme.colors.accent) },
+        )
     }
 }
 /** 还没结束的直播状态：这时不找录播。 */
@@ -1201,15 +1071,5 @@ private fun String?.toInstantOrNull(): kotlin.time.Instant? =
 
 /** 直播没有录播时，指向课件里同一节课的课堂录播。 */
 @Composable
-private fun LessonReplayCard(lesson: LmsActivity, onClick: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(onClick = onClick)) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.PlayCircle, null, Modifier.size(28.dp), tint = MiuixTheme.colorScheme.primary)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("看这节课的录播", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text(lesson.title, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
-        }
-    }
-}
+private fun LessonReplayCard(lesson: LmsActivity, onClick: () -> Unit) =
+    EntryCard("看这节课的录播", lesson.title, Icons.Default.PlayCircle, onClick, Modifier.padding(vertical = 4.dp))

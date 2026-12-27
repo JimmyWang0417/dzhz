@@ -1,0 +1,3 @@
+[submodule "thirdparty/compose-dzhz-ui"]
+	path = thirdparty/compose-dzhz-ui
+	url = https://github.com/xjtu-dzhz/compose-dzhz-ui.git

@@ -6,6 +6,7 @@ import com.xjtu.toolbox.browser.browserDownloadFileName
 import com.xjtu.toolbox.browser.browserDownloadResult
 import com.xjtu.toolbox.browser.browserHost
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import kotlinx.cinterop.ObjCSignatureOverride
 import platform.Foundation.NSData
 import platform.Foundation.NSError
@@ -186,7 +187,7 @@ internal class IosBrowserDownloads(private val page: IosBrowserModel) : NSObject
             // 传 null 是取消，后面不一定再回调失败
             running.remove(download)
             completionHandler(null)
-            showBriefMessage(browserDownloadResult(null))
+            showFailure(browserDownloadResult(null))
             page.downloadEnded(null)
             return
         }
@@ -204,7 +205,7 @@ internal class IosBrowserDownloads(private val page: IosBrowserModel) : NSObject
     override fun download(download: WKDownload, didFailWithError: NSError, resumeData: NSData?) {
         if (download !in running) return
         running.remove(download)
-        showBriefMessage(browserDownloadResult(null))
+        showFailure(browserDownloadResult(null))
         page.downloadEnded(null)
     }
 

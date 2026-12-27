@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.legal
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,10 +17,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 用户协议与隐私政策的**唯一正文**。
@@ -35,7 +35,7 @@ object Eula {
     fun sections(): List<Section> {
         val boldStyle = SpanStyle(
             fontWeight = FontWeight.Bold,
-            color = MiuixTheme.colorScheme.primary,
+            color = DzhzTheme.colors.accent,
         )
         return listOf(
             Section(
@@ -103,24 +103,21 @@ object Eula {
     @Composable
     fun Body(modifier: Modifier = Modifier) {
         val items = sections()
-        Card(
-            modifier = modifier.fillMaxWidth(),
-            colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-        ) {
+        SolidCard(modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 items.forEachIndexed { idx, section ->
                     if (idx > 0) Spacer(Modifier.height(12.dp))
                     Text(
                         section.title,
-                        style = MiuixTheme.textStyles.subtitle,
+                        style = DzhzTheme.type.small.strong,
                         fontWeight = FontWeight.Bold,
-                        color = MiuixTheme.colorScheme.primary,
+                        color = DzhzTheme.colors.accent,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         section.body,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.ink,
                         lineHeight = 20.sp,
                     )
                 }

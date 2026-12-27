@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.merge
 
+import io.github.dzhz.ui.controls.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -22,7 +23,7 @@ import com.xjtu.toolbox.game.board.rememberRunAsker
 import com.xjtu.toolbox.game.ui.LeaveGuard
 import com.xjtu.toolbox.game.ui.RestartConfirmMenu
 import com.xjtu.toolbox.game.ui.rememberLeaveGuard
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
@@ -32,9 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.game.ui.LeaveButton
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import top.yukonga.miuix.kmp.basic.Icon
+import io.github.dzhz.ui.glass.GlassPageTopAppBar
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 
 fun clearMergeGameBestScore() = GameStore.clearRecord(LocalGameRecord.MERGE)
 
@@ -159,7 +159,7 @@ fun rememberMergeGameFlow(session: MergeGameSession, onBack: () -> Unit, restart
 /** 顶栏：左上角暂停 / 返回，右上角重新开始与排行榜。[color] 与页面顶部渐变同色，标题栏和游戏连成一片。 */
 @Composable
 fun MergeGameTopBar(flow: MergeGameFlow, color: Color) {
-    CouiPageTopAppBar(
+    GlassPageTopAppBar(
         title = "合成西交大",
         color = color,
         pinned = true,
@@ -167,11 +167,11 @@ fun MergeGameTopBar(flow: MergeGameFlow, color: Color) {
         actions = {
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 // 分数页面里已经实时记进最高分，重开不用再补记
-                CouiToolbarActionButton(onClick = flow::requestRestart) {
+                GlassToolbarActionButton(onClick = flow::requestRestart) {
                     Icon(Icons.Default.Refresh, contentDescription = "重新开始")
                 }
                 if (Leaderboard.enabled) {
-                    CouiToolbarActionButton(onClick = { Leaderboard.openRanking(GameIds.MERGE) }) {
+                    GlassToolbarActionButton(onClick = { Leaderboard.openRanking(GameIds.MERGE) }) {
                         Icon(Icons.Default.EmojiEvents, contentDescription = "排行榜")
                     }
                 }

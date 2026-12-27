@@ -1,37 +1,32 @@
 package com.xjtu.toolbox.yellowpage
 
-import com.xjtu.toolbox.ui.components.pageSummaryColor
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.util.searchRanked
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.PageScaffold
 
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import com.xjtu.toolbox.util.withXianAreaCode
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
-import com.xjtu.toolbox.ui.components.enterOnce
-import androidx.compose.foundation.background
+import io.github.dzhz.ui.motion.enterOnce
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.ContactPhone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,29 +36,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.platform.copyOnLongPress
+import io.github.dzhz.ui.input.copyOnLongPress
 import com.xjtu.toolbox.platform.rememberCopyText
 import com.xjtu.toolbox.platform.rememberPhoneDialer
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.background.pageMutedColor
 
 /** 校园黄页。 */
 @Composable
@@ -74,7 +58,7 @@ fun YellowPageScreen(
 ) {
     val dial = rememberPhoneDialer()
     val scope = rememberCoroutineScope()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     var data by remember { mutableStateOf<YellowPageData?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -118,15 +102,15 @@ fun YellowPageScreen(
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
-        AppPullToRefresh(
-            isRefreshing = refreshing,
+        DropRefresh(
+            refreshing = refreshing,
             onRefresh = { scope.launch { load(force = true) } },
             scrollBehavior = scrollBehavior,
             topPadding = page.top,
             modifier = Modifier.fillMaxSize(),
         ) {
         when {
-            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) { com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 8, rowHeight = 64.dp) }
+            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) { io.github.dzhz.ui.motion.SkeletonList(Modifier.fillMaxSize(), rows = 8, rowHeight = 64.dp) }
             error != null && data == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
                 ErrorState(
                     "加载失败：$error",
@@ -135,16 +119,14 @@ fun YellowPageScreen(
                 )
             }
             // 宽屏机构卡分两三列（见 AdaptiveCardGrid）。卡片自带左右 16dp 外边距，列间距给 0。
-            else -> com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .overScrollVertical(),
+            else -> io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = page.top, bottom = 24.dp),
                 spacing = 10.dp,
                 horizontalSpacing = 0.dp,
             ) {
                 fullLineItem {
-                    com.xjtu.toolbox.ui.components.AppSearchBar(
+                    io.github.dzhz.ui.fields.SearchField(
                         query = query,
                         onQueryChange = { query = it },
                         label = "搜索 ${data?.departments?.size ?: 0} 个机构或电话号码",
@@ -157,7 +139,7 @@ fun YellowPageScreen(
                 val categories = data?.categories.orEmpty()
                 if (query.isBlank() && categories.isNotEmpty()) {
                     fullLineItem {
-                        com.xjtu.toolbox.ui.components.AppChipTabRow(
+                        io.github.dzhz.ui.controls.AppChipTabRow(
                             options = categories.map { it.id },
                             selected = selectedCategory,
                             onSelect = { selectedCategory = it },
@@ -170,8 +152,8 @@ fun YellowPageScreen(
                     Text(
                         (if (query.isBlank()) "" else "搜索结果 · ") + "${shown.size} 个" +
                             data?.updateTime?.takeIf { it.isNotBlank() }?.let { " · 更新于 $it" }.orEmpty(),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = pageSummaryColor,
+                        style = DzhzTheme.type.note,
+                        color = pageMutedColor,
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
                 }
@@ -187,7 +169,7 @@ fun YellowPageScreen(
                     itemsIndexed(shown, key = { _, it -> it.id }) { i, department ->
                         DepartmentCard(
                             // 换分类：留下的挪位，新出现的淡入
-                            modifier = Modifier.animateItem().enterOnce(i),
+                            modifier = Modifier.animateItem().enterOnce(),
                             department = department,
                             onDial = { number -> dial(number) }
                         )
@@ -208,18 +190,11 @@ private fun DepartmentCard(
     modifier: Modifier = Modifier,
 ) {
     val copy = rememberCopyText()
-    val primary = MiuixTheme.colorScheme.primary
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(com.xjtu.toolbox.ui.components.AppCardColor)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-    ) {
+    val primary = DzhzTheme.colors.accent
+    SolidCard(modifier.fillMaxWidth().padding(horizontal = 16.dp), padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
         Text(
             department.name,
-            style = MiuixTheme.textStyles.body1,
+            style = DzhzTheme.type.body,
             fontWeight = FontWeight.SemiBold,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -232,25 +207,8 @@ private fun DepartmentCard(
             department.phoneItems.forEach { raw ->
                 val item = raw.withXianAreaCode()
                 val number = department.dialNumber(raw)
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(primary.copy(alpha = 0.10f))
-                        .then(
-                            if (number.isBlank()) Modifier.copyOnLongPress(item, copy)
-                            else Modifier.appCombinedClickable(
-                                onClickLabel = "拨打",
-                                onLongClickLabel = "复制号码",
-                                onLongClick = { copy(item) },
-                            ) { onDial(number) }
-                        )
-                        .padding(start = 10.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(15.dp), tint = primary)
-                    Spacer(Modifier.width(6.dp))
-                    Text(item, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, color = primary)
-                }
+                if (number.isBlank()) Tag(item, Modifier.copyOnLongPress(item, copy))
+                else PillButton(item, { onDial(number) }, small = true, tonal = true, icon = Icons.Default.Call, onLongClick = { copy(item) })
             }
         }
     }

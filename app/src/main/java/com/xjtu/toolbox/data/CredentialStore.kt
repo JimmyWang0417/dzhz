@@ -104,23 +104,15 @@ class CredentialStore(context: Context) {
     private val settings by lazy { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) }
 
 
-    /**
-     * 界面风格：[NAV_STYLE_FLOATING] 玻璃（**默认**），[NAV_STYLE_CLASSIC] 经典。
-     *
-     * 键名和取值沿用原来的「底栏风格」：以前选过悬浮胶囊的人自动用上玻璃，
-     * 主动选过经典（本地已存 "classic"）的人保持不变。选经典时底栏回到经典样式，
-     * 所有玻璃点一起退回不透明——经典同时就是「性能模式」。
-     */
-    var navBarStyle: String
-        get() = settings.navBarStyle
-        set(value) { settings.navBarStyle = value }
+    /** 见 [SettingsStore.wideNavigationOnRight]。 */
+    var wideNavigationOnRight: Boolean
+        get() = settings.wideNavigationOnRight
+        set(value) { settings.wideNavigationOnRight = value }
 
     /** 简化光效，见 [SettingsStore.reducedEffects]。 */
     var reducedEffects: Boolean
         get() = settings.reducedEffects
         set(value) { settings.reducedEffects = value }
-
-    internal val effectiveReducedEffects: Boolean get() = settings.effectiveReducedEffects
 
     /** 一镜到底开关，见 [SettingsStore.seamlessTransition]。 */
     var seamlessTransition: Boolean
@@ -301,8 +293,6 @@ class CredentialStore(context: Context) {
 
         const val SCHEDULE_SOURCE_JWXT = SettingsStore.SCHEDULE_SOURCE_JWXT
         const val SCHEDULE_SOURCE_ATTENDANCE = SettingsStore.SCHEDULE_SOURCE_ATTENDANCE
-        const val NAV_STYLE_FLOATING = SettingsStore.NAV_STYLE_FLOATING
-        const val NAV_STYLE_CLASSIC = SettingsStore.NAV_STYLE_CLASSIC
         const val DARK_MODE_SYSTEM = SettingsStore.DARK_MODE_SYSTEM
         const val DARK_MODE_LIGHT = SettingsStore.DARK_MODE_LIGHT
         const val DARK_MODE_DARK = SettingsStore.DARK_MODE_DARK

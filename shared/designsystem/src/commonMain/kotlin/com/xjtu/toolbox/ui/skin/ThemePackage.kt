@@ -1,12 +1,29 @@
 package com.xjtu.toolbox.ui.skin
 
+import io.github.dzhz.ui.skin.AppSkin
+import io.github.dzhz.ui.skin.LayerEdge
+import io.github.dzhz.ui.skin.SkinArt
+import io.github.dzhz.ui.skin.SkinCard
+import io.github.dzhz.ui.skin.SkinHero
+import io.github.dzhz.ui.skin.SkinImage
+import io.github.dzhz.ui.skin.SkinLayer
+import io.github.dzhz.ui.skin.SkinLoader
+import io.github.dzhz.ui.skin.SkinPattern
+import io.github.dzhz.ui.skin.SkinScene
+import io.github.dzhz.ui.skin.SkinSeed
+import io.github.dzhz.ui.skin.SkinShape
+import io.github.dzhz.ui.skin.SkinThumb
+import io.github.dzhz.ui.skin.SkinTiles
+import io.github.dzhz.ui.skin.SkinWallpaper
+import io.github.dzhz.ui.skin.placed
+import io.github.dzhz.ui.skin.skinIcon
 import com.xjtu.toolbox.home.GreetingPeriod
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.decodeImageSize
+import io.github.dzhz.ui.platform.decodeImageSize
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.serialization.Serializable
@@ -137,7 +154,7 @@ private val ThemeJson = Json { ignoreUnknownKeys = true }
  *
  * [thorough] 时连每条路径都试着解析一遍，装主题的时候用；平时启动不做，路径等到画的时候才解析。
  */
-fun readTheme(json: String, thorough: Boolean = true, read: (path: String) -> ByteArray? = { null }): AppSkin {
+fun readTheme(json: String, thorough: Boolean = true, read: (path: String) -> ByteArray? = { null }): BoxSkin {
     val file = try {
         ThemeJson.decodeFromString(ThemeFile.serializer(), json)
     } catch (e: SerializationException) {
@@ -152,7 +169,7 @@ private class ThemeReader(private val file: ThemeFile, private val thorough: Boo
     private val arts = mutableMapOf<String, SkinArt?>()
     private val images = mutableMapOf<String, SkinImage?>()
 
-    fun build(): AppSkin {
+    fun build(): BoxSkin {
         if (file.themeApi < 1) problem("themeApi", "没写，现在应该是 $THEME_API")
         if (!THEME_ID.matches(file.id)) problem("id", "要小写字母开头，只能用字母、数字、点和下划线，2–32 位")
         if (file.name.isBlank() || file.name.length > MAX_NAME) problem("name", "要 1–$MAX_NAME 个字")
@@ -161,7 +178,7 @@ private class ThemeReader(private val file: ThemeFile, private val thorough: Boo
         val dark = seed("colors.dark", file.colors.dark)
         val parts = file.parts.mapValues { (key, shapes) -> shapes.flatMapIndexed { i, s -> shape("parts.$key[$i]", s, emptyMap()) } }
         for ((key, art) in file.art) arts[key] = art("art.$key", art, parts)
-        val skin = AppSkin(
+        val look = AppSkin(
             id = file.id,
             name = file.name,
             light = light,
@@ -184,10 +201,9 @@ private class ThemeReader(private val file: ThemeFile, private val thorough: Boo
             closed = artOrNull("states.closed", file.states.closed),
             progressTip = artOrNull("controls.progressTip", file.controls.progressTip),
             switchThumb = switch(),
-            pidai = file.pidai,
-            copy = copy(),
-            fonts = fonts(),
+            loadingText = line("copy.loading", file.copy.loading, MAX_LINE),
         )
+        val skin = BoxSkin(look, pidai = file.pidai, copy = copy(), fonts = fonts())
         if (problems.isNotEmpty()) throw ThemeFormatException(problems)
         return skin
     }
@@ -359,18 +375,18 @@ private class ThemeReader(private val file: ThemeFile, private val thorough: Boo
         return SkinThumb(artAt("controls.switchOn", c.switchOn), artAt("controls.switchOff", c.switchOff))
     }
 
+    private fun line(where: String, text: String, max: Int): String? = text.trim().takeIf { it.isNotEmpty() }?.also {
+        if (it.length > max || '\n' in it) problem(where, "最多 $max 个字，不能换行")
+    }
+
     /** 只开放这几句：报错、考试、缴费这些要准确的话不给改。 */
     private fun copy(): SkinCopy {
         val c = file.copy
-        fun line(where: String, text: String, max: Int): String? = text.trim().takeIf { it.isNotEmpty() }?.also {
-            if (it.length > max || '\n' in it) problem(where, "最多 $max 个字，不能换行")
-        }
         for (key in c.greeting.keys) if (GreetingPeriod.entries.none { it.key == key }) {
             problem("copy.greeting.$key", "没有这个时段，只有 ${GreetingPeriod.entries.joinToString("、") { it.key }}")
         }
         if (c.chatter.size > MAX_CHATTER) problem("copy.chatter", "最多 $MAX_CHATTER 句")
         return SkinCopy(
-            loading = line("copy.loading", c.loading, MAX_LINE),
             freeDay = line("copy.freeDay", c.freeDay, MAX_LINE),
             greeting = c.greeting.mapNotNull { (k, v) -> line("copy.greeting.$k", v, MAX_GREETING)?.let { k to it } }.toMap(),
             chatter = c.chatter.mapIndexedNotNull { i, v -> line("copy.chatter[$i]", v, MAX_CHATTER_LINE) },

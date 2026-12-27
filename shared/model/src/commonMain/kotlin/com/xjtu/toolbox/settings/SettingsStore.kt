@@ -30,10 +30,10 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getBoolean(KEY_EMPTY_ROOM_CDN_TIP, false)
         set(value) = store.putBoolean(KEY_EMPTY_ROOM_CDN_TIP, value)
 
-    /** 界面风格：[NAV_STYLE_FLOATING] 玻璃（默认），[NAV_STYLE_CLASSIC] 经典。 */
-    var navBarStyle: String
-        get() = store.getString(KEY_NAV_BAR_STYLE) ?: NAV_STYLE_FLOATING
-        set(value) = store.putString(KEY_NAV_BAR_STYLE, value)
+    /** 宽屏的竖向导航停在右边；默认左边。 */
+    var wideNavigationOnRight: Boolean
+        get() = store.getBoolean(KEY_WIDE_NAVIGATION_ON_RIGHT, false)
+        set(value) = store.putBoolean(KEY_WIDE_NAVIGATION_ON_RIGHT, value)
 
     var darkMode: String
         get() = store.getString(KEY_DARK_MODE) ?: DARK_MODE_SYSTEM
@@ -44,14 +44,19 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getString(KEY_APP_LANGUAGE) ?: APP_LANGUAGE_SYSTEM
         set(value) = store.putString(KEY_APP_LANGUAGE, value)
 
-    /** 简化光效：玻璃风格下去掉浮层光晕、投影和背景流动动画。默认关闭。 */
+    /**
+     * 简化光效：保留玻璃，去掉浮层光晕、投影和背景流动动画。默认关闭。
+     * 以前选过「经典」风格的多半是图省电，那个风格没有了，读到旧值就替人打开这一项；只接一次，之后自己关掉不再动。旧存档导入进来也走这里。
+     */
     var reducedEffects: Boolean
-        get() = store.getBoolean(KEY_REDUCED_EFFECTS, false)
+        get() {
+            if (store.getString(KEY_NAV_BAR_STYLE) == NAV_STYLE_CLASSIC) {
+                store.putString(KEY_NAV_BAR_STYLE, NAV_STYLE_FLOATING)
+                store.putBoolean(KEY_REDUCED_EFFECTS, true)
+            }
+            return store.getBoolean(KEY_REDUCED_EFFECTS, false)
+        }
         set(value) = store.putBoolean(KEY_REDUCED_EFFECTS, value)
-
-    /** 经典风格下隐藏了简化光效开关。保留偏好，切回玻璃后再生效。 */
-    val effectiveReducedEffects: Boolean
-        get() = navBarStyle == NAV_STYLE_FLOATING && reducedEffects
 
     /**
      * 一镜到底（实验性）：手机支持金标联盟 SharedViewKit 时，卡片点开走系统级的共享元素转场（页面在独立窗口里）。
@@ -311,6 +316,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         }
         /** 非敏感的应用设置（外观、协议、更新……），普通 SharedPreferences。 */
         const val APP_SETTINGS_FILE = "app_settings"
+        private const val KEY_WIDE_NAVIGATION_ON_RIGHT = "wide_navigation_on_right"
         private const val KEY_EMPTY_ROOM_CDN_TIP = "empty_room_cdn_tip"
         const val HOME_LAYOUT_CLASSIC = "classic"
         const val HOME_LAYOUT_CARDS = "cards"

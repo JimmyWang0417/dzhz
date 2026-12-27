@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.overlay.RoundDialog
 import com.xjtu.toolbox.util.formatByteSize
 import android.Manifest
 import android.content.Context
@@ -11,18 +17,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -76,11 +77,11 @@ import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderStore
 import com.xjtu.toolbox.notification.ScheduleWatchScheduler
 import com.xjtu.toolbox.notification.SourceCategory
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.schedule.ScheduleSource
-import com.xjtu.toolbox.ui.components.AppFilterChip
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.controls.AppFilterChip
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SwitchPreference
 import com.xjtu.toolbox.update.AppChangelog
 import com.xjtu.toolbox.update.AppUpdateInfo
 import com.xjtu.toolbox.update.AppUpdater
@@ -98,20 +99,9 @@ import com.xjtu.toolbox.archive.ArchiveImportPrompt
 import com.xjtu.toolbox.archive.ArchiveImportDialog
 import com.xjtu.toolbox.archive.ArchiveIo
 import java.io.File
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.RadioButton
-import com.xjtu.toolbox.ui.components.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.components.TextField
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.overlay.RoundSheet
 
 /** Android 侧的设置页宿主。 */
 @Composable
@@ -369,7 +359,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
         }
         SwitchPreference(
             title = ReminderKind.LMS_MESSAGE.title,
-            summary = "作业退回、成绩、讨论回复、公告等；各类可在系统通知设置的「学堂消息」里单独关",
+            summary = "作业退回、成绩、讨论回复和公告",
             checked = reminderLmsMessage,
             startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Indigo) },
             onCheckedChange = { on -> applyReminder(ReminderKind.LMS_MESSAGE, on) }
@@ -500,7 +490,7 @@ private fun DataPrivacySection(
                     runCatching { AppArchiveUx.copyImportToPreview(context, uri) }.getOrNull()
                 }
                 if (preview == null) {
-                    com.xjtu.toolbox.platform.showBriefMessage("没能读取这份文件")
+                    com.xjtu.toolbox.platform.showFailure("没能读取这份文件")
                 } else {
                     mergeImportPlan = null
                     mirrorImportPlan = null
@@ -523,7 +513,7 @@ private fun DataPrivacySection(
         if (com.xjtu.toolbox.telemetry.TelemetryRecorder.isAvailable) {
             SwitchPreference(
                 title = "匿名使用统计",
-                summary = "允许时统计活跃与版本；关闭时仅上报随机标识和暂不开启状态，不计入活跃。不含学号、账号或使用内容",
+                summary = if (telemetryEnabled) "统计活跃与版本，不含学号和使用内容" else "只上报随机标识和未开启状态",
                 checked = telemetryEnabled,
                 startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
                 onCheckedChange = {
@@ -560,7 +550,7 @@ private fun DataPrivacySection(
                 scope.launch {
                     val archive = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.exportArchiveBinary(context) }.getOrNull() }
                     if (archive == null) {
-                        com.xjtu.toolbox.platform.showBriefMessage("导出失败")
+                        com.xjtu.toolbox.platform.showFailure("导出失败")
                     } else {
                         // 内存里先握一份完整档案：用户选完目录就把同一份数据写成 zip + 目录副本
                         pendingExportArchive = archive
@@ -639,39 +629,31 @@ private fun DataPrivacySection(
     }
 
     if (showClearCacheDialog) {
-        OverlayDialog(
+        RoundDialog(
             show = showClearCacheDialog,
             title = "清除缓存",
             summary = "将清除约 $cacheSizeText 的课表、成绩等缓存，打开时重新加载；登录和下载文件不受影响。",
             onDismissRequest = { showClearCacheDialog = false }
         ) {
-            Row(Modifier.fillMaxWidth()) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showClearCacheDialog = false },
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(20.dp))
-                TextButton(
-                    text = "确认清除",
-                    onClick = {
-                        showClearCacheDialog = false
-                        scope.launch(Dispatchers.IO) {
-                            val cleared = runCatching { clearableCacheFiles(context).forEach { it.deleteRecursively() } }.isSuccess
-                            // 重新计算实际缓存大小，刷新 UI
-                            val newSize = runCatching { clearableCacheBytes(context) }.map(::formatByteSize).getOrDefault("0 B")
-                            com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
-                            com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
-                            withContext(Dispatchers.Main) {
-                                cacheSizeText = newSize
-                                com.xjtu.toolbox.platform.showBriefMessage(if (cleared) "缓存已清除" else "清除失败")
-                            }
+            DialogButtons(
+                "确认清除",
+                {
+                    showClearCacheDialog = false
+                    scope.launch(Dispatchers.IO) {
+                        val cleared = runCatching { clearableCacheFiles(context).forEach { it.deleteRecursively() } }.isSuccess
+                        // 重新计算实际缓存大小，刷新 UI
+                        val newSize = runCatching { clearableCacheBytes(context) }.map(::formatByteSize).getOrDefault("0 B")
+                        com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
+                        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+                        withContext(Dispatchers.Main) {
+                            cacheSizeText = newSize
+                            if (cleared) com.xjtu.toolbox.platform.showBriefMessage("缓存已清除") else com.xjtu.toolbox.platform.showFailure("清除失败")
                         }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
-                )
-            }
+                    }
+                },
+                cancel = "取消",
+                onCancel = { showClearCacheDialog = false },
+            )
         }
     }
 }
@@ -695,12 +677,12 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
         if (prBuild != null) {
             ArrowPreference(
                 title = "更新来源",
-                summary = "当前是 ${PrBuild.label(prBuild.number, prBuild.sha)}，只接收 PR #${prBuild.number} 的新包；点按打开这个 PR",
+                summary = "${PrBuild.label(prBuild.number, prBuild.sha)}，只接收这个 PR 的新包",
                 startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
                 onClick = { PrBuild.open(context, com.xjtu.toolbox.prwatch.PullRequest.pageUrl(prBuild.number)) }
             )
         } else if (!isDevApp) {
-            com.xjtu.toolbox.ui.components.AppDropdownPreference(
+            io.github.dzhz.ui.overlay.AppDropdownPreference(
                 title = "下载线路",
                 items = AppUpdater.channelLabels,
                 selectedIndex = AppUpdater.channelKeys.indexOf(updateChannel).coerceAtLeast(0),
@@ -711,7 +693,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                     credentialStore.updateChannel = v
                 }
             )
-            com.xjtu.toolbox.ui.components.AppDropdownPreference(
+            io.github.dzhz.ui.overlay.AppDropdownPreference(
                 title = "更新版本类型",
                 summary = updateTrack.description,
                 items = tracks.map { it.label },
@@ -760,7 +742,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
         } else {
             ArrowPreference(
                 title = "更新版本类型",
-                summary = "开发版（独立应用）：只接收开发版更新，不能切到测试版或正式版；需要时请另装「岱宗盒子」",
+                summary = "开发版，只接收开发版更新",
                 startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
                 onClick = {
                     com.xjtu.toolbox.platform.showBriefMessage("Dev 应用固定接收开发版（GitHub），测试版和正式版请安装「岱宗盒子」")
@@ -821,7 +803,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                             }
                         },
                         onFailure = {
-                            com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"))
+                            com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"))
                         }
                     )
                 }
@@ -830,7 +812,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
     }
 
     if (confirmInstallDevApp) {
-        OverlayDialog(
+        RoundDialog(
             show = true,
             title = "安装开发版（独立应用）",
             summary = "开发版是另一个应用「岱宗盒子 Dev」，装好后与本应用同时存在，数据和登录各自独立，需要单独登录。" +
@@ -838,35 +820,27 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                 "之后只接收开发版更新。不想用了直接卸载它即可，不影响本应用。",
             onDismissRequest = { confirmInstallDevApp = false }
         ) {
-            Row(Modifier.fillMaxWidth()) {
-                TextButton(
-                    text = "取消",
-                    onClick = { confirmInstallDevApp = false },
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(20.dp))
-                TextButton(
-                    text = "继续",
-                    onClick = {
-                        confirmInstallDevApp = false
-                        fetchingDevApp = true
-                        scope.launch {
-                            val result = runCatching {
-                                AppUpdater.fetchLatest(updateChannel, com.xjtu.toolbox.update.UpdateTrack.DEV)
-                            }
-                            fetchingDevApp = false
-                            result.fold(
-                                onSuccess = { devAppUpdate = it },
-                                onFailure = {
-                                    com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "获取开发版"))
-                                }
-                            )
+            DialogButtons(
+                "继续",
+                {
+                    confirmInstallDevApp = false
+                    fetchingDevApp = true
+                    scope.launch {
+                        val result = runCatching {
+                            AppUpdater.fetchLatest(updateChannel, com.xjtu.toolbox.update.UpdateTrack.DEV)
                         }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
-                )
-            }
+                        fetchingDevApp = false
+                        result.fold(
+                            onSuccess = { devAppUpdate = it },
+                            onFailure = {
+                                com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "获取开发版"))
+                            }
+                        )
+                    }
+                },
+                cancel = "取消",
+                onCancel = { confirmInstallDevApp = false },
+            )
         }
     }
     devAppUpdate?.let { update ->
@@ -879,30 +853,22 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
     }
 
     pendingTrackConfirm?.let { target ->
-        OverlayDialog(
+        RoundDialog(
             show = true,
             title = "切换到测试版 (Beta)",
             summary = "测试版每 2 天定时同步，包含最新功能但可能偶发小问题。随时可以切回正式版，下个正式版会自动覆盖。",
             onDismissRequest = { pendingTrackConfirm = null }
         ) {
-            Row(Modifier.fillMaxWidth()) {
-                TextButton(
-                    text = "取消",
-                    onClick = { pendingTrackConfirm = null },
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(20.dp))
-                TextButton(
-                    text = "切换",
-                    onClick = {
-                        pendingTrackConfirm = null
-                        updateTrack = target
-                        credentialStore.updateTrack = target
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
-                )
-            }
+            DialogButtons(
+                "切换",
+                {
+                    pendingTrackConfirm = null
+                    updateTrack = target
+                    credentialStore.updateTrack = target
+                },
+                cancel = "取消",
+                onCancel = { pendingTrackConfirm = null },
+            )
         }
     }
     pendingUpdate?.let { update ->
@@ -932,7 +898,8 @@ private fun NoticeSourceSheet(
         onDismiss()
     }
     BackHandler(enabled = show) { close() }
-    OverlayBottomSheet(
+    RoundSheet(
+        halfFirst = false,
         show = show,
         title = "推送来源",
         onDismissRequest = ::close,
@@ -945,8 +912,8 @@ private fun NoticeSourceSheet(
         ) {
             Text(
                 (if (selected.isEmpty()) "还没选来源" else "已选 ${selected.size} 个") + " · 选得越多越费电",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
             )
             SourceCategory.entries.forEach { category ->
                 val sources = NotificationSource.byCategory(category)
@@ -957,16 +924,11 @@ private fun NoticeSourceSheet(
                 ) {
                     Text(
                         category.displayName,
-                        style = MiuixTheme.textStyles.subtitle,
+                        style = DzhzTheme.type.small.strong,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        if (all) "清空" else "全选",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.clickable { selected = if (all) selected - sources.toSet() else selected + sources },
-                    )
+                    TextLink(if (all) "清空" else "全选", { selected = if (all) selected - sources.toSet() else selected + sources })
                 }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -985,14 +947,14 @@ private fun NoticeSourceSheet(
 
             Text(
                 "只推含关键词的",
-                style = MiuixTheme.textStyles.subtitle,
+                style = DzhzTheme.type.small.strong,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 20.dp, bottom = 4.dp)
             )
             Text(
                 "逗号分隔，留空则全推。",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
             TextField(
@@ -1004,7 +966,7 @@ private fun NoticeSourceSheet(
             )
             SwitchPreference(
                 title = "小岱给推送加标签",
-                summary = if (agentConfigured) "由 AI 标注通知重要性（会发送通知标题与身份信息给所选模型，消耗额度）"
+                summary = if (agentConfigured) "通知标题和身份信息会发给所选模型，消耗额度"
                 else "需先配置小岱模型",
                 checked = aiTags && agentConfigured,
                 onCheckedChange = { aiTags = it },
@@ -1019,7 +981,7 @@ private fun NoticeSourceSheet(
 /** 设置页分组卡片的外壳（与共享屏的私有 `SettingsCard` 一致）。 */
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
-    com.xjtu.toolbox.ui.components.CouiSettingsCard(content = content)
+    io.github.dzhz.ui.lists.SettingsCard(content = content)
 }
 
 /** 清缓存时保留 cacheDir 下的 updates/：已经下载好、等着安装的更新包。 */

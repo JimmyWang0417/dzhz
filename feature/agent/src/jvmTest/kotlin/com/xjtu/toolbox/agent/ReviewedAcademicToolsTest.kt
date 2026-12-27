@@ -780,7 +780,6 @@ class ReviewedAcademicToolsTest {
             { appearance++ }, { network++ })
         settings.write("dynamic_color", "开")
         settings.write("show_quick_actions", "false")
-        settings.write("nav_bar_style", "经典")
         settings.write("network_mode", "webvpn")
         val original = store.defaultTab
         settings.write("default_tab", "INVALID")
@@ -789,10 +788,9 @@ class ReviewedAcademicToolsTest {
         settings.write("update_channel", "beta")
         assertEquals(original, store.defaultTab)
         assertEquals("vpn", store.networkMode)
-        assertEquals("classic", store.navBarStyle)
         assertTrue(store.dynamicColor)
         assertFalse(store.showQuickActions)
-        assertEquals(3, appearance)
+        assertEquals(2, appearance)
         assertEquals(1, network)
         assertContains(settings.read(), "网络模式）：vpn")
     }

@@ -62,7 +62,7 @@ class AppearanceImport private constructor(
                 SettingsStore.DARK_MODE_DARK to "深色模式 · 深色",
             ),
             "nav_bar_style" to mapOf(
-                SettingsStore.NAV_STYLE_CLASSIC to "底栏 · 经典",
+                SettingsStore.NAV_STYLE_CLASSIC to "简化光效（原经典风格）",
                 SettingsStore.NAV_STYLE_FLOATING to "底栏 · 玻璃",
             ),
             SettingsStore.KEY_APP_LANGUAGE to mapOf(

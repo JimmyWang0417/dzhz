@@ -7,7 +7,7 @@ import android.webkit.MimeTypeMap
 import androidx.compose.runtime.Composable
 import com.xjtu.toolbox.lms.LmsDownloadStore
 import com.xjtu.toolbox.media.AppDownloadedFilesHost
-import com.xjtu.toolbox.ui.glass.couiSource
+import io.github.dzhz.ui.glass.liveSource
 import java.io.OutputStream
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -17,14 +17,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
-import com.xjtu.toolbox.ui.glass.coui.CouiSearchBarState
-import com.xjtu.toolbox.ui.glass.coui.SearchBar
-import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiSearchBarState
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.background.LocalWallpaperBackdrop
+import io.github.dzhz.ui.background.pageBackgroundColor
+import io.github.dzhz.ui.glass.live.GlassSearchBarState
+import io.github.dzhz.ui.glass.live.SearchBar
+import io.github.dzhz.ui.glass.live.glassBackdrop
+import io.github.dzhz.ui.glass.live.rememberGlassBackdrop
+import io.github.dzhz.ui.glass.live.rememberGlassSearchBarState
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 
 /** 学辅资料落进公共 Downloads 并登记进下载记录（[category] 见 [LmsDownloadStore]）。 */
 class AndroidZyxfSaver(
@@ -80,14 +80,14 @@ fun androidZyxfHost(context: Context, demo: Boolean = false): ZyxfBrowseHost {
  * 而且只录不画（sampleOnly）——画上屏的话有壁纸时会盖住壁纸，没壁纸时也只是一条和页面同色的实底。
  */
 @Composable
-fun CouiZyxfSearchHeader(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
-    val backdrop = rememberCouiBackdrop(parent = LocalWallpaperBackdrop.current.couiSource(), sampleOnly = true)
-    val state = rememberCouiSearchBarState(expanded = true)
+fun ZyxfSearchHeader(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
+    val backdrop = rememberGlassBackdrop(parent = LocalWallpaperBackdrop.current.liveSource(), sampleOnly = true)
+    val state = rememberGlassSearchBarState(expanded = true)
     Box(Modifier.fillMaxWidth()) {
         Box(
             Modifier
                 .matchParentSize()
-                .couiBackdrop(backdrop)
+                .glassBackdrop(backdrop)
                 .background(pageBackgroundColor),
         )
         SearchBar(
@@ -115,7 +115,7 @@ fun CouiZyxfSearchHeader(query: String, onQueryChange: (String) -> Unit, onSearc
  * 联动所需的状态由宿主创建，这里只把 ViewModel 的查询接到组件上。
  */
 @Composable
-fun ZyxfTopBarSearch(vm: ZyxfBrowseViewModel, searchState: CouiSearchBarState, shadowProgress: Float) {
+fun ZyxfTopBarSearch(vm: ZyxfBrowseViewModel, searchState: GlassSearchBarState, shadowProgress: Float) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     SearchBar(

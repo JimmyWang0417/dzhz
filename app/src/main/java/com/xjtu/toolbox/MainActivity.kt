@@ -446,7 +446,7 @@ class MainActivity : AppWindowActivity() {
                 if (account != AccountContext.activeAccountId || epoch != AccountContext.switchEpoch ||
                     generation != com.xjtu.toolbox.dev.DemoOptions.generation || com.xjtu.toolbox.dev.DemoOptions.isActive()) return@launch
                 if (paths.isEmpty()) {
-                    com.xjtu.toolbox.platform.showBriefMessage("图片读取失败，请重新分享")
+                    com.xjtu.toolbox.platform.showFailure("图片读取失败，请重新分享")
                 } else {
                     AgentPendingPrompt.set(target.prompt.orEmpty(), images = paths, draftOnly = !target.autoSend)
                     delivered = true

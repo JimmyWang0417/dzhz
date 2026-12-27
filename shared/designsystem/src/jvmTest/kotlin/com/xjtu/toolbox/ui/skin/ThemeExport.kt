@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.ui.skin
 
+import io.github.dzhz.ui.skin.SkinArt
+import io.github.dzhz.ui.skin.SkinLayer
+import io.github.dzhz.ui.skin.SkinPattern
+import io.github.dzhz.ui.skin.SkinShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import kotlin.math.abs
@@ -12,7 +16,8 @@ import kotlinx.serialization.json.JsonObject
  * 把一套用 Kotlin 画的主题导成 `theme.json`。[parts] 是可能重复用到的笔画（猫头、整只坐着的猫），
  * 图里出现两次以上的抽成公用零件，其余照原样写进图里。
  */
-internal fun exportTheme(skin: AppSkin, icons: Map<String, Pair<String, String>>, parts: Map<String, List<SkinShape>>): String {
+internal fun exportTheme(box: BoxSkin, icons: Map<String, Pair<String, String>>, parts: Map<String, List<SkinShape>>): String {
+    val skin = box.look
     val names = LinkedHashMap<String, SkinArt>()
     fun name(want: String, art: SkinArt?): String {
         if (art == null) return ""
@@ -71,8 +76,8 @@ internal fun exportTheme(skin: AppSkin, icons: Map<String, Pair<String, String>>
         icons = icons.mapValues { (_, d) -> ThemeIcon(tidy(d.first), tidy(d.second)) },
         tiles = skin.tiles?.let { ThemeTiles(it.light.map { c -> c.hex() }, it.dark.map { c -> c.hex() }) },
         scenes = scenes, card = ThemeCard(skin.card.outlineWidth.value, skin.card.chipRadius.value),
-        states = states, controls = controls, pidai = skin.pidai,
-        copy = ThemeCopy(skin.copy.loading.orEmpty(), skin.copy.freeDay.orEmpty(), skin.copy.greeting, skin.copy.chatter),
+        states = states, controls = controls, pidai = box.pidai,
+        copy = ThemeCopy(skin.loadingText.orEmpty(), box.copy.freeDay.orEmpty(), box.copy.greeting, box.copy.chatter),
     )
     return Json.encodeToJsonElement(ThemeFile.serializer(), file).pretty()
 }

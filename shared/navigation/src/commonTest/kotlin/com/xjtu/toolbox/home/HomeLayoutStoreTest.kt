@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.board.BoardTile
+import io.github.dzhz.ui.board.BoardGroup
+import io.github.dzhz.ui.board.BoardLayout
+import io.github.dzhz.ui.board.BoardCodec
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -37,22 +41,22 @@ class HomeLayoutStoreTest {
 
     /** 老版本存下的布局：只摆了课表，学业进度被删过，成绩单当时还不在首页目录里。 */
     private fun oldCustomizedStore(): FakeStore = FakeStore().apply {
-        val layout = HomeLayout(
+        val layout = BoardLayout(
             listOf(
-                HomeGroup(id = HomeLayoutDefaults.QUICK_GROUP, title = "常用功能"),
-                HomeGroup(
+                BoardGroup(id = HomeLayoutDefaults.QUICK_GROUP, title = "常用功能"),
+                BoardGroup(
                     id = ServiceCategory.CLASS.name,
                     title = ServiceCategory.CLASS.title,
-                    tiles = listOf(HomeTile("CLASS/schedule#0", AppRoute.Schedule.id, 0f, 0f, 2f, 1f)),
+                    tiles = listOf(BoardTile("CLASS/schedule#0", AppRoute.Schedule.id, 0f, 0f, 2f, 1f)),
                 ),
             ),
         )
-        map[KEY_LAYOUT] = HomeLayoutCodec.encode(layout)
+        map[KEY_LAYOUT] = BoardCodec.encode(layout)
         // 当时目录里的功能都见过（成绩单那时 showOnHome = false，不在里面）
         map[KEY_SEEN] = (AppServices.home.map { it.route.id } - transcript).joinToString(",")
     }
 
-    private fun HomeLayout.count(routeId: String) = groups.sumOf { g -> g.tiles.count { it.routeId == routeId } }
+    private fun BoardLayout.count(routeId: String) = groups.sumOf { g -> g.tiles.count { it.faceKey == routeId } }
 
     @Test
     fun `改过首页、删光过某些功能的人，读出来每个看得到的功能都至少一张卡`() {
@@ -67,7 +71,7 @@ class HomeLayoutStoreTest {
         val kv = oldCustomizedStore()
         val store = HomeLayoutStore(kv)
         val first = store.load(AccountType.UNDERGRADUATE)
-        val removed = HomeLayout(first.groups.map { g -> g.copy(tiles = g.tiles.filter { it.routeId != degree }) })
+        val removed = BoardLayout(first.groups.map { g -> g.copy(tiles = g.tiles.filter { it.faceKey != degree }) })
         store.save(removed)
         val second = store.load(AccountType.UNDERGRADUATE)
         assertEquals(1, second.count(degree))
@@ -90,7 +94,7 @@ class HomeLayoutStoreTest {
         )
         val layout = HomeLayoutDefaults.of(AccountType.UNDERGRADUATE, openableRouteIds = desktopToolRoutes)
         val tool = layout.group(ServiceCategory.TOOL.name)!!
-        val agent = tool.tiles.first { it.routeId == AppRoute.Agent.id }
+        val agent = tool.tiles.first { it.faceKey == AppRoute.Agent.id }
         // OfficialServices 与 SchoolLinks 不在可打开清单里，小岱直接紧贴着排进第 0 行右半，不留空洞
         assertEquals(0f, agent.y)
         assertEquals(2f, agent.x)
@@ -98,11 +102,11 @@ class HomeLayoutStoreTest {
 
     @Test
     fun `keepingHiddenRoutes preserves hidden tiles in surviving group at original slot or first free slot`() {
-        val hiddenFree = HomeTile("g1/android_free#1", "android_free", 2f, 0f, 2f, 1f)
-        val hiddenBlocked = HomeTile("g1/android_blocked#2", "android_blocked", 0f, 0f, 2f, 2f)
-        val visible = HomeTile("g1/shared#0", "shared", 0f, 0f, 2f, 1f)
-        val stored = HomeLayout(listOf(HomeGroup("g1", "分组一", "#112233", listOf(visible, hiddenFree, hiddenBlocked))))
-        val edited = HomeLayout(listOf(HomeGroup("g1", "分组一", "#112233", listOf(visible))))
+        val hiddenFree = BoardTile("g1/android_free#1", "android_free", 2f, 0f, 2f, 1f)
+        val hiddenBlocked = BoardTile("g1/android_blocked#2", "android_blocked", 0f, 0f, 2f, 2f)
+        val visible = BoardTile("g1/shared#0", "shared", 0f, 0f, 2f, 1f)
+        val stored = BoardLayout(listOf(BoardGroup("g1", "分组一", "#112233", listOf(visible, hiddenFree, hiddenBlocked))))
+        val edited = BoardLayout(listOf(BoardGroup("g1", "分组一", "#112233", listOf(visible))))
 
         val merged = edited.keepingHiddenRoutes(stored, shown = setOf("shared"))
         val tiles = merged.group("g1")!!.tiles
@@ -120,21 +124,21 @@ class HomeLayoutStoreTest {
 
     @Test
     fun `keepingHiddenRoutes rescues deleted group shell containing hidden tiles`() {
-        val shared = HomeTile("a/shared#0", "shared", 0f, 0f, 2f, 1f)
-        val androidOnly = HomeTile("only/android_tile#1", "android_only", 0f, 0f, 2f, 1f)
-        val tail = HomeTile("c/tail#2", "tail", 0f, 0f, 2f, 1f)
-        val stored = HomeLayout(
+        val shared = BoardTile("a/shared#0", "shared", 0f, 0f, 2f, 1f)
+        val androidOnly = BoardTile("only/android_tile#1", "android_only", 0f, 0f, 2f, 1f)
+        val tail = BoardTile("c/tail#2", "tail", 0f, 0f, 2f, 1f)
+        val stored = BoardLayout(
             listOf(
-                HomeGroup("a", "A", "", listOf(shared)),
-                HomeGroup("only", "Android 专属", "#FF5500", listOf(androidOnly)),
-                HomeGroup("gone_visible", "已删组", "", listOf(HomeTile("gv/tail#3", "tail", 0f, 0f, 2f, 1f))),
-                HomeGroup("c", "C", "", listOf(tail)),
+                BoardGroup("a", "A", "", listOf(shared)),
+                BoardGroup("only", "Android 专属", "#FF5500", listOf(androidOnly)),
+                BoardGroup("gone_visible", "已删组", "", listOf(BoardTile("gv/tail#3", "tail", 0f, 0f, 2f, 1f))),
+                BoardGroup("c", "C", "", listOf(tail)),
             ),
         )
-        val editedOnDesktop = HomeLayout(
+        val editedOnDesktop = BoardLayout(
             listOf(
-                HomeGroup("a", "A", "", listOf(shared)),
-                HomeGroup("c", "C", "", listOf(tail)),
+                BoardGroup("a", "A", "", listOf(shared)),
+                BoardGroup("c", "C", "", listOf(tail)),
             ),
         )
 
@@ -148,13 +152,13 @@ class HomeLayoutStoreTest {
 
     @Test
     fun `removeGroupKeepingLast migrated hidden tile is not duplicated by keepingHiddenRoutes`() {
-        val visibleQuick = HomeTile("quick/shared#0", "shared", 0f, 0f, 2f, 1f)
-        val visibleCustom = HomeTile("custom/other#0", "other", 0f, 0f, 2f, 1f)
-        val hiddenOnly = HomeTile("custom/hidden_route#0", "hidden_route", 2f, 0f, 2f, 1f)
-        val stored = HomeLayout(
+        val visibleQuick = BoardTile("quick/shared#0", "shared", 0f, 0f, 2f, 1f)
+        val visibleCustom = BoardTile("custom/other#0", "other", 0f, 0f, 2f, 1f)
+        val hiddenOnly = BoardTile("custom/hidden_route#0", "hidden_route", 2f, 0f, 2f, 1f)
+        val stored = BoardLayout(
             listOf(
-                HomeGroup("quick", "常用", "", listOf(visibleQuick)),
-                HomeGroup("custom", "自定义", "", listOf(visibleCustom, hiddenOnly)),
+                BoardGroup("quick", "常用", "", listOf(visibleQuick)),
+                BoardGroup("custom", "自定义", "", listOf(visibleCustom, hiddenOnly)),
             ),
         )
 

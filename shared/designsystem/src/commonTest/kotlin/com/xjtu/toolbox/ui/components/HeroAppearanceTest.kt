@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.heroart.LiquidMood
+import com.xjtu.toolbox.ui.heroart.LiquidPalettes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import kotlin.test.Test
@@ -47,11 +49,9 @@ class HeroAppearanceTest {
     }
 
     @Test
-    fun solidColorIsPreservedAndTextAdaptsToLightBackgrounds() {
+    fun solidColorIsPreserved() {
         val light = HeroAppearance(background = "solid", colorHex = "#FFFFFF")
         assertEquals(Color.White, light.solidColorOn(themePrimary), "挑过的色不做任何改写")
-        assertTrue(light.contentColorOn(themePrimary).luminance() < 0.1f)
-        assertEquals(Color.White, light.copy(colorHex = "#000000").contentColorOn(themePrimary))
     }
 
     /**
@@ -63,9 +63,6 @@ class HeroAppearanceTest {
         val follow = HeroAppearance(background = "solid", colorHex = "")
         assertNull(follow.pickedSolidColor, "空串 = 没挑过，不能当成非法色值")
         assertEquals(themePrimary, follow.solidColorOn(themePrimary))
-        // 字色按实际那个底算：暗主题色用白字，浅主题色用黑字
-        assertEquals(Color.White, follow.contentColorOn(Color(0xFF102040)))
-        assertEquals(Color.Black, follow.contentColorOn(Color.White))
     }
 
     /**
@@ -83,13 +80,6 @@ class HeroAppearanceTest {
         // 挑过的色压过主题色
         val picked = HeroAppearance(palette = "custom", colorHex = "#00FF00").applyTo(automatic, Color(0xFFB73945))
         assertTrue(picked.colors.mid != warm.colors.mid, "挑过的色不该被主题色顶掉")
-    }
-
-    @Test
-    fun otherBackgroundsAlwaysUseWhiteInk() {
-        listOf("liquid", "forest", "pixel").forEach { bg ->
-            assertEquals(Color.White, HeroAppearance(background = bg).contentColorOn(Color.White), bg)
-        }
     }
 
     @Test

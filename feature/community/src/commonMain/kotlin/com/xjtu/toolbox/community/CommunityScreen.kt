@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -11,12 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.xjtu.toolbox.ui.components.AppPageScaffold
-import com.xjtu.toolbox.ui.components.sharedPage
+import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.motion.sharedPage
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.ui.markdown.LocalIssueRefs
 
 /**
@@ -33,8 +33,6 @@ fun CommunityScreen(
     /** 非空时直接打开这一帖，从帖子返回即退出社区。 */
     discussionNumber: Int? = null,
 ) {
-    // MIUIX 的 OverlayDialog 只在某个 Scaffold 底下才渲染得出来：账号弹窗、删除确认、放弃编辑这些
-    // 都写在各页 Scaffold 的外面，这一层外壳让弹窗铺满全屏，同时沿用全局壁纸的底色规则。
     AppPageScaffold { CommunityContent(session, deviceAuth, onBack, discussionNumber) }
 }
 
@@ -113,13 +111,12 @@ private fun CommunityForum(
         val number = discussionNumber ?: return@LaunchedEffect
         repo.detail(CommunityRepo.OWNER, CommunityRepo.NAME, number)
             .onSuccess { open = it }
-            .onFailure { showBriefMessage("帖子加载失败，已打开社区列表") }
+            .onFailure { showFailure("帖子加载失败，已打开社区列表") }
     }
     val closeDetail: () -> Unit = {
         // 关掉的帖子不留状态，下次打开从头看
         open?.let { saved.removeState(pageKey(ForumPage.Detail(it))) }
-        if (discussionNumber != null) onBack() else open = null
-        Unit
+        open = null
     }
 
     val page: ForumPage = when {
@@ -129,21 +126,26 @@ private fun CommunityForum(
     }
     // 列表 ↔ 帖子做一镜到底：帖子卡长成整个帖子页（键见 PostShared），这一对只淡入淡出——飞的是那张卡，
     // 整页再横滑就乱了。发帖页、帖子里点链接跳另一帖照旧横滑
-    com.xjtu.toolbox.ui.components.SharedAnimatedContent(
+    io.github.dzhz.ui.motion.SharedAnimatedContent(
         targetState = page,
         contentKey = ::pageKey,
         transitionSpec = {
             val sharedPair = (initialState is ForumPage.Home && targetState is ForumPage.Detail) ||
                 (initialState is ForumPage.Detail && targetState is ForumPage.Home)
-            if (sharedPair) com.xjtu.toolbox.ui.components.sharedFade()
+            if (sharedPair) io.github.dzhz.ui.motion.sharedFade()
             else communitySlide(forward = targetState.depth >= initialState.depth)
+        },
+        // 从首页卡片、消息直达的帖子，上一级也是社区列表；发帖途中不让退
+        onBack = when {
+            page is ForumPage.Detail -> closeDetail
+            page is ForumPage.Compose && !state.submitting -> { { vm.setComposing(false) } }
+            else -> null
         },
         label = "communityPage",
     ) { shown ->
         saved.SaveableStateProvider(pageKey(shown)) {
         when (shown) {
             is ForumPage.Detail -> {
-                BackHandler(onBack = closeDetail)
                 val linkScope = androidx.compose.runtime.rememberCoroutineScope()
                 // 帖子里的 #编号：讨论留在 App 内，issue 和 PR 交给浏览器
                 val discussionUrl = "https://github.com/${CommunityRepo.OWNER}/${CommunityRepo.NAME}/discussions/"
@@ -179,7 +181,7 @@ private fun CommunityForum(
                 }
             }
             ForumPage.Compose -> {
-                BackHandler { if (!state.submitting) vm.setComposing(false) }
+                BackHandler(enabled = state.submitting) {}
                 DiscussionComposer(
                     state = state,
                     onEdit = vm::edit,
@@ -210,29 +212,8 @@ private fun CommunityForum(
     }
 
     if (accountDialog) {
-        OverlayDialog(
-            show = true,
-            title = "GitHub 账号",
-            summary = "@$signedIn",
-            onDismissRequest = { accountDialog = false },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(
-                    text = "在浏览器打开讨论区",
-                    onClick = { accountDialog = false; uriHandler.openUri(CommunityRepo.WEB_URL) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(Modifier.fillMaxWidth()) {
-                    TextButton(text = "取消", onClick = { accountDialog = false }, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(20.dp))
-                    TextButton(
-                        text = "退出登录",
-                        onClick = { accountDialog = false; session.signOut() },
-                        modifier = Modifier.weight(1f),
-                        colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors(),
-                    )
-                }
-            }
+        RoundDialog(show = true, title = "退出 GitHub 账号？", summary = "@$signedIn", onDismissRequest = { accountDialog = false }) {
+            DialogButtons("退出登录", { accountDialog = false; session.signOut() }, cancel = "取消", onCancel = { accountDialog = false }, danger = true)
         }
     }
 }

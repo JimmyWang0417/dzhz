@@ -6,8 +6,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import com.xjtu.toolbox.platform.BitmapLruCache
-import com.xjtu.toolbox.platform.decodeImageForWidth
+import io.github.dzhz.ui.platform.BitmapLruCache
+import io.github.dzhz.ui.platform.decodeImageForWidth
 import kotlinx.coroutines.CancellationException
 
 internal fun interface CommunityImageSource {

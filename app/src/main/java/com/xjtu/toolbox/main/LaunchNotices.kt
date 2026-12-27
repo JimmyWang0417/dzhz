@@ -203,7 +203,7 @@ class LaunchNotices(
                 .onFailure {
                     val page = fallbackUrl ?: AppUpdater.releasesPageUrl()
                     if (!openUrl(page)) {
-                        com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"))
+                        com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"))
                     }
                 }
         }

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.glass.PageScaffold
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,18 +14,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
-import com.xjtu.toolbox.ui.glass.glassBarColor
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.withoutTop
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Icon
+import io.github.dzhz.ui.glass.GlassPageTopAppBar
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.glassBarColor
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.withoutTop
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val SETTINGS_TITLE = "小岱设置"
 
@@ -67,7 +65,7 @@ internal fun AgentSettingsPage(
     apiKeySection: (@Composable () -> Unit)? = null,
     memorySection: (@Composable () -> Unit)? = null,
 ) {
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
         title = SETTINGS_TITLE,
         largeTitle = SETTINGS_TITLE,
@@ -76,7 +74,7 @@ internal fun AgentSettingsPage(
         // 顶栏空白处和状态栏那一带的触摸会漏下去点到聊天。
         modifier = Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {},
         navigationIcon = {
-            CouiToolbarActionButton(onClick = onBack) {
+            GlassToolbarActionButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
             }
         },
@@ -92,7 +90,7 @@ internal fun AgentSettingsPage(
             modifier = Modifier
                 .fillMaxSize()
                 // 和其他设置页一样：有壁纸时透出壁纸，不自己铺实底（盖在聊天上的那条路径由外面去掉壁纸）
-                .background(com.xjtu.toolbox.ui.components.pageBackgroundColor),
+                .background(io.github.dzhz.ui.background.pageBackgroundColor),
             listTopPadding = page.top,
         )
     }

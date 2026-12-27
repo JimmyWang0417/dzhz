@@ -1,52 +1,10 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.board.CardColors
 import com.xjtu.toolbox.ui.skin.AppSkins
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
-import top.yukonga.miuix.kmp.squircle.squircleClip
-
-/** 首页板块卡片的轻着色与水印图标参数。 */
-internal data class HomeCardTintSpec(
-    /** 整卡左上角着色透明度。 */
-    val tintTopAlpha: Float,
-    /** 整卡右下角着色透明度。 */
-    val tintBottomAlpha: Float,
-    /** 右下角水印图标透明度。 */
-    val watermarkAlpha: Float,
-    /**
-     * 着色按正片叠底画（有色玻璃：只吸收光，背景的明暗细节原样透出来），不是往上盖一层半透明颜色。
-     * 盖色越浓越像不透明的塑料片，淡了又发灰；染色可以把颜色给足而不糊住背景。
-     */
-    val multiply: Boolean = false,
-)
-
-/** 实底与壁纸玻璃都铺一层同色渐变；浅色玻璃上按染色画，颜色给足。 */
-internal fun homeCardTintSpec(dark: Boolean, glass: Boolean): HomeCardTintSpec = when {
-    glass && !dark -> HomeCardTintSpec(tintTopAlpha = 0.14f, tintBottomAlpha = 0.38f, watermarkAlpha = 0.46f, multiply = true)
-    glass -> HomeCardTintSpec(tintTopAlpha = 0.09f, tintBottomAlpha = 0.20f, watermarkAlpha = 0.42f)
-    dark -> HomeCardTintSpec(tintTopAlpha = 0.08f, tintBottomAlpha = 0.18f, watermarkAlpha = 0.40f)
-    else -> HomeCardTintSpec(tintTopAlpha = 0.07f, tintBottomAlpha = 0.16f, watermarkAlpha = 0.34f)
-}
-
-/** 实底卡片的描边：统一中性色，不随功能变色。 */
-internal fun homeCardHairline(ink: Color, dark: Boolean): Color = ink.copy(alpha = if (dark) 0.10f else 0.07f)
 
 private data class VividPair(val light: Color, val dark: Color, val labelLight: Color)
 
@@ -106,7 +64,7 @@ internal fun homeCardVividColor(key: String, fallback: Color, dark: Boolean): Co
 
 /** 主题只给五类颜色：同一类功能一个色，整页不再是三十多种颜色。插件不在目录里，保留它自己声明的。 */
 private fun skinTileColor(key: String, dark: Boolean): Color? {
-    val tiles = AppSkins.current?.tiles ?: return null
+    val tiles = AppSkins.current?.look?.tiles ?: return null
     val category = CATEGORY_OF[key] ?: return null
     return (if (dark) tiles.dark else tiles.light).getOrNull(
         when (category) {
@@ -128,69 +86,10 @@ internal fun homeCardLabelColor(key: String, fallback: Color, dark: Boolean): Co
     return if (dark) preset.dark else preset.labelLight
 }
 
-/** 水印图标边长（dp）：短边的一半，经典分类卡约 30dp，1×1 约 38dp，大卡封顶 64dp。 */
-internal fun homeCardWatermarkSizeDp(widthDp: Float, heightDp: Float): Float {
-    val minSide = minOf(widthDp, heightDp)
-    if (minSide <= 0f) return 36f
-    return (minSide * 0.5f).coerceIn(30f, 64f)
-}
-
-/**
- * 卡片基底之上、文字之下的一层：淡同色渐变 + 右下角水印图标（略微探出边缘被裁掉）。
- * 单趟 `drawBehind`，不用 BoxWithConstraints：经典分类卡在 `IntrinsicSize.Min` 的 Row 里，子组合会崩。
- */
-@Composable
-internal fun HomeCardTintOverlay(
-    icon: ImageVector,
-    color: Color,
-    dark: Boolean,
-    glass: Boolean,
-    cornerRadius: Dp,
-    useSquircle: Boolean = false,
-    modifier: Modifier = Modifier,
-) {
-    val spec = homeCardTintSpec(dark = dark, glass = glass)
-    val painter = rememberVectorPainter(icon)
-    // 主题的图标是完整的线条画：整枚露出来、不铺同色渐变
-    val skinned = AppSkins.current?.tiles != null
-    val clipModifier = if (useSquircle) Modifier.squircleClip(cornerRadius) else Modifier.clip(RoundedCornerShape(cornerRadius))
-    Spacer(
-        modifier = modifier
-            .then(clipModifier)
-            .drawBehind {
-                if (skinned) {
-                    val side = (homeCardWatermarkSizeDp(size.width / density, size.height / density) * 0.8f).coerceIn(24f, 46f).dp.toPx()
-                    val edge = 9.dp.toPx()
-                    translate(left = size.width - side - edge, top = size.height - side - edge) {
-                        with(painter) { draw(size = Size(side, side), alpha = 0.92f, colorFilter = ColorFilter.tint(color)) }
-                    }
-                    return@drawBehind
-                }
-                if (spec.tintBottomAlpha > 0f) {
-                    val top = if (spec.multiply) lerp(Color.White, color, spec.tintTopAlpha) else color.copy(alpha = spec.tintTopAlpha)
-                    val bottom = if (spec.multiply) lerp(Color.White, color, spec.tintBottomAlpha) else color.copy(alpha = spec.tintBottomAlpha)
-                    drawRect(
-                        brush = Brush.linearGradient(0f to top, 1f to bottom, start = Offset.Zero, end = Offset(size.width, size.height)),
-                        blendMode = if (spec.multiply) BlendMode.Multiply else BlendMode.SrcOver,
-                    )
-                    // 染色只会吸光：压在深色背景上的卡再薄薄盖一层同色，颜色才立得住
-                    if (spec.multiply) {
-                        drawRect(
-                            brush = Brush.linearGradient(
-                                0f to color.copy(alpha = spec.tintTopAlpha * 0.25f),
-                                1f to color.copy(alpha = spec.tintBottomAlpha * 0.25f),
-                                start = Offset.Zero,
-                                end = Offset(size.width, size.height),
-                            ),
-                        )
-                    }
-                }
-                val wm = homeCardWatermarkSizeDp(size.width / density, size.height / density).dp.toPx()
-                translate(left = size.width - wm * 0.86f, top = size.height - wm * 0.86f) {
-                    with(painter) {
-                        draw(size = Size(wm, wm), alpha = spec.watermarkAlpha, colorFilter = ColorFilter.tint(color))
-                    }
-                }
-            },
-    )
-}
+/** 卡片组用的颜色，明暗各一份。 */
+internal fun homeCardColors(key: String, fallback: Color): CardColors = CardColors(
+    light = homeCardVividColor(key, fallback, dark = false),
+    dark = homeCardVividColor(key, fallback, dark = true),
+    label = homeCardLabelColor(key, fallback, dark = false),
+    labelDark = homeCardLabelColor(key, fallback, dark = true),
+)

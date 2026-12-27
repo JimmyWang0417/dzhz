@@ -1,41 +1,35 @@
 package com.xjtu.toolbox.library
 
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.input.appSinkFeedback
-import com.xjtu.toolbox.ui.input.appCombinedClickable
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.SeatState
+import io.github.dzhz.ui.controls.SeatCell
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.feedback.LoadingArc
+import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.platform.showBriefMessage
+import io.github.dzhz.ui.glass.GlassIconMenu
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.glass.PageScaffold
 
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.error.FriendlyError
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.pressScale
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.squircle.squircleSurface
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.feedback.overScrollVertical
 
-import com.xjtu.toolbox.platform.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.border
-import androidx.compose.foundation.ExperimentalFoundationApi
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -44,27 +38,17 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.*
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.glass.*
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.feedback.LoadingState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.nav.AppRoute
@@ -116,10 +100,9 @@ fun LibraryScreen(
         vm.events.collect { appAuthExpiry.onAuthExpired(AppRoute.Library, onBack) }
     }
 
-    // 预约结果自动消失
     LaunchedEffect(vm.bookingResult) {
         val result = vm.bookingResult ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(if (result.success) 4000L else 6000L)
+        if (result.success) showBriefMessage(result.message) else showFailure(result.message)
         vm.bookingResult = null
     }
 
@@ -373,14 +356,14 @@ private fun LibraryToolbarActions(
 ) {
     val vm = s.vm
     val source = s.source
-    if (vm.campusSwitching) CircularProgressIndicator(size = 16.dp, strokeWidth = 2.dp)
+    if (vm.campusSwitching) LoadingArc(size = 16.dp, strokeWidth = 2.dp)
     if (onScan != null && source.canBook) {
-        com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = { onScan(vm::focusOn) }) {
-            Icon(com.xjtu.toolbox.ui.components.ScanIcon, contentDescription = "扫座位码")
+        io.github.dzhz.ui.glass.GlassToolbarActionButton(onClick = { onScan(vm::focusOn) }) {
+            Icon(io.github.dzhz.ui.controls.ScanIcon, contentDescription = "扫座位码")
         }
     }
     Box {
-        com.xjtu.toolbox.ui.glass.CouiIconMenu(
+        io.github.dzhz.ui.glass.GlassIconMenu(
             expanded = s.menuOpen,
             onExpandedChange = { s.menuOpen = it },
             icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "校区与视图") },
@@ -419,15 +402,10 @@ private fun LibraryPageContent(
     reAuthenticate: (suspend () -> Unit)?,
 ) {
     val vm = s.vm
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    // Overlay* 必须放在 Scaffold content 内：miuix 弹窗靠 Scaffold 提供的
-    // MiuixPopupHost(LocalPopupStates) 渲染；放在 Scaffold 外（且 App 根无 popup host）会永不显示，
-    // 正是"换座/取消点了没反应、请求从未发出"的真因。
-    // 本页 Scaffold 里的弹窗，在底栏上作子页时会被悬浮底栏盖住（#476）：一律垫出底栏那一截
-    val aboveTabBar = Modifier.tabContentBottomPadding()
-    ScanSeatDialog(s, pageVisible.value, aboveTabBar)
-    SeatConfirmDialog(s, pageVisible.value, aboveTabBar)
-    ConfirmActionDialog(s, pageVisible.value, aboveTabBar)
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
+    ScanSeatDialog(s, pageVisible.value)
+    SeatConfirmDialog(s, pageVisible.value)
+    ConfirmActionDialog(s, pageVisible.value)
     LibraryAreaSheet(s, pageVisible.value)
 
     // 下拉指示器只跟随真实的下拉手势：进入页面 / 切换区域等程序触发的加载
@@ -438,13 +416,6 @@ private fun LibraryPageContent(
     // 内容铺到顶栏下面，顶部留白放进列表；下拉指示器也从顶栏下面出来
     Box(Modifier.fillMaxSize()) {
         LibraryBody(s, topPadding, onFirstUseHintRead, reAuthenticate)
-        // 预约 / 操作结果只在这里出一次，点一下收起。底部（或右侧）是那张卡，结果从顶栏下面出
-        ResultBanner(
-            result = vm.bookingResult,
-            onDismiss = { vm.bookingResult = null },
-            fromTop = true,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = topPadding),
-        )
     }
 }
 
@@ -454,66 +425,53 @@ private fun LibraryPageContent(
  * 只读端（canBook=false）不给这个框：它只有一个「预约」按钮，那按钮必失败。
  */
 @Composable
-private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean, modifier: Modifier) {
+private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean) {
     val vm = s.vm
     val ss = vm.scanSeat
     BackHandler(enabled = pageVisible && ss != null) { vm.scanSeat = null }
-    val confirm = ss?.let { SeatConfirm(it.qr.seat, it.qr.areaCode, atDesk = true) }
-    OverlayDialog(
-        show = ss != null && s.source.canBook,
-        title = if (s.hasActiveBooking) "确认换座" else "确认预约",
-        summary = confirm?.let(vm::confirmSummary),
-        modifier = modifier,
-        renderInRootScaffold = false,
+    RoundDialog(
+        ss?.takeIf { s.source.canBook },
         onDismissRequest = { vm.scanSeat = null },
-    ) {
-        val status = ss?.status
+        title = { if (s.hasActiveBooking) "确认换座" else "确认预约" },
+        summary = { vm.confirmSummary(SeatConfirm(it.qr.seat, it.qr.areaCode, atDesk = true)) },
+    ) { shown ->
+        val status = shown.status
         val blocked = status is LibrarySeatStatus.NotFound ||
             (status is LibrarySeatStatus.Known && !status.isFree)
         Column(Modifier.fillMaxWidth()) {
             Text(
                 text = when {
-                    ss == null -> ""
-                    ss.checking -> "正在查看座位状态…"
+                    shown.checking -> "正在查看座位状态…"
                     status is LibrarySeatStatus.Known && status.isFree -> status.statusText
                     status is LibrarySeatStatus.Known -> "${status.statusText}，可以关掉后在平面图里另选"
                     status is LibrarySeatStatus.NotFound -> "图书馆系统里查不到这个座位，二维码可能已失效"
                     else -> "暂时查不到座位状态，可以直接预约"
                 },
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 color = when {
-                    blocked -> MiuixTheme.colorScheme.error
-                    status is LibrarySeatStatus.Known -> MiuixTheme.colorScheme.primary
-                    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    blocked -> DzhzTheme.colors.danger
+                    status is LibrarySeatStatus.Known -> DzhzTheme.colors.accent
+                    else -> DzhzTheme.colors.muted
                 },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
-            confirm?.let { s.swapNote(it.seatId) }?.let { SwapNoteText(it) }
+            val confirm = SeatConfirm(shown.qr.seat, shown.qr.areaCode, atDesk = true)
+            s.swapNote(confirm.seatId)?.let { SwapNoteText(it) }
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth()) {
-                TextButton(
-                    text = "取消",
-                    onClick = { vm.scanSeat = null },
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(20.dp))
-                TextButton(
-                    text = if (s.hasActiveBooking) "换座" else "预约",
-                    // 座位状态查完再放开；查不到（status 为空）照样能约，服务端会拒
-                    enabled = !blocked && ss?.checking != true && !vm.isBooking && !vm.campusSwitching,
-                    onClick = {
+            DialogButtons(
+                if (s.hasActiveBooking) "换座" else "预约",
+                confirmScan@{
+                        if (vm.scanSeat == null) return@confirmScan
                         vm.scanSeat = null
                         // 这个框本身就是确认摘要，不再弹第二个；跨校区的预约 requestBook 会改问要不要先取消
-                        if (confirm != null) {
-                            if (s.hasActiveBooking && s.source.isForeignArea(vm.myBooking?.area)) {
-                                s.requestBook(confirm.seatId, confirm.areaCode, atDesk = true)
-                            } else s.commitBook(confirm)
-                        }
+                        if (s.hasActiveBooking && s.source.isForeignArea(vm.myBooking?.area)) {
+                            s.requestBook(confirm.seatId, confirm.areaCode, atDesk = true)
+                        } else s.commitBook(confirm)
                     },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
-                )
-            }
+                cancel = "取消",
+                onCancel = { vm.scanSeat = null },
+                enabled = !blocked && !shown.checking && !vm.isBooking && !vm.campusSwitching,
+            )
         }
     }
 }
@@ -523,9 +481,9 @@ private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean, modifier: 
 private fun SwapNoteText(note: String) {
     Text(
         note,
-        style = MiuixTheme.textStyles.body2,
+        style = DzhzTheme.type.small,
         fontWeight = FontWeight.Medium,
-        color = MiuixTheme.colorScheme.error,
+        color = DzhzTheme.colors.danger,
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -535,21 +493,19 @@ private fun SwapNoteText(note: String) {
  * 座位在当前数据里核对上之前「确认」不能点；核对发现已被占就直说，免得白跑一趟请求。
  */
 @Composable
-private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean, modifier: Modifier) {
+private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean) {
     val vm = s.vm
     val c = vm.seatConfirm
     BackHandler(enabled = pageVisible && c != null) { vm.seatConfirm = null }
-    OverlayDialog(
-        show = c != null,
-        title = if (s.hasActiveBooking) "确认换座" else "确认预约",
-        summary = c?.let(vm::confirmSummary),
-        modifier = modifier,
-        renderInRootScaffold = false,
+    RoundDialog(
+        c,
         onDismissRequest = { vm.seatConfirm = null },
-    ) {
-        val state = c?.let(vm::confirmState) ?: ConfirmState.Checking
+        title = { if (s.hasActiveBooking) "确认换座" else "确认预约" },
+        summary = vm::confirmSummary,
+    ) { shown ->
+        val state = vm.confirmState(shown)
         Column(Modifier.fillMaxWidth()) {
-            c?.let { s.swapNote(it.seatId) }?.let { SwapNoteText(it) }
+            s.swapNote(shown.seatId)?.let { SwapNoteText(it) }
             Text(
                 when (state) {
                     ConfirmState.Checking -> "正在核对座位状态…"
@@ -557,35 +513,25 @@ private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean, modifie
                     ConfirmState.Ready -> "约上后请在 30 分钟内入馆签到"
                     ConfirmState.Unverified -> "没核对到最新状态，提交后以学校为准"
                 },
-                style = MiuixTheme.textStyles.footnote1,
-                color = if (state == ConfirmState.Taken) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = if (state == ConfirmState.Taken) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 16.dp),
             )
-            Row(Modifier.fillMaxWidth()) {
-                TextButton(
-                    text = "取消",
-                    onClick = { vm.seatConfirm = null },
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(20.dp))
-                TextButton(
-                    text = if (s.hasActiveBooking) "换座" else "预约",
-                    enabled = state == ConfirmState.Ready || state == ConfirmState.Unverified,
-                    onClick = { c?.let(s::commitBook) },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
+            DialogButtons(
+                if (s.hasActiveBooking) "换座" else "预约",
+                { if (vm.seatConfirm != null) s.commitBook(shown) },
+                cancel = "取消",
+                onCancel = { vm.seatConfirm = null },
+                enabled = state == ConfirmState.Ready || state == ConfirmState.Unverified,
+            )
         }
     }
 }
 
 @Composable
-private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modifier: Modifier) {
+private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean) {
     val cd = s.confirmDialog
-    // 退出动画期间 cd 已经是 null：标题与键上的字沿用最后一次
-    var last by remember { mutableStateOf(cd) }
-    if (cd != null) last = cd
+    BackHandler(enabled = pageVisible && cd != null) { s.confirmDialog = null }
     val leaveLabel = cd?.leaveLabel
     var nowMs by remember(cd) { mutableStateOf(kotlin.time.Clock.System.now().toEpochMilliseconds()) }
     var shownLeaveMinutes by remember(cd) {
@@ -607,52 +553,36 @@ private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modif
             }
         }
     }
-    val summary = if (cd != null && leaveLabel != null && shownLeaveMinutes != null) {
-        val deadlineText = com.xjtu.toolbox.util.campusClockText(nowMs + shownLeaveMinutes!! * 60_000L)
+    fun summaryOf(dialog: ConfirmAction): String {
+        val minutes = shownLeaveMinutes
+        if (dialog.leaveLabel == null || minutes == null) return dialog.text
+        val deadlineText = com.xjtu.toolbox.util.campusClockText(nowMs + minutes * 60_000L)
         val note = if (reconfirmNotice) "\n时段已切换，可离座时长已更新，请再次确认。" else ""
-        "确定要「$leaveLabel」吗？\n本次可离座约 $shownLeaveMinutes 分钟，最晚请在 $deadlineText 前回馆（以学校系统为准）。$note"
-    } else {
-        cd?.text
+        return "确定要「${dialog.leaveLabel}」吗？\n本次可离座约 $minutes 分钟，最晚请在 $deadlineText 前回馆（以学校系统为准）。$note"
     }
-    BackHandler(enabled = pageVisible && cd != null) { s.confirmDialog = null }
-    OverlayDialog(
-        show = cd != null,
-        title = last?.title ?: "确认操作",
-        summary = summary,
-        modifier = modifier,
-        renderInRootScaffold = false,
-        onDismissRequest = { s.confirmDialog = null }
-    ) {
-        Row(Modifier.fillMaxWidth()) {
-            TextButton(
-                text = "取消",
-                onClick = { s.confirmDialog = null },
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(20.dp))
-            TextButton(
-                text = last?.confirmLabel ?: "确认",
-                onClick = {
-                    val current = cd ?: return@TextButton
-                    if (current.leaveLabel != null) {
-                        val submitMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
-                        val submitMinutes = LibraryCountdownRules.leaveDurationMinutes(LibraryCountdownRules.campusMinuteOfDay(submitMs))
-                        if (submitMinutes != shownLeaveMinutes) {
-                            nowMs = submitMs
-                            shownLeaveMinutes = submitMinutes
-                            reconfirmNotice = true
-                            return@TextButton
-                        }
+    RoundDialog(cd?.let { it to summaryOf(it) }, onDismissRequest = { s.confirmDialog = null }, title = { it.first.title }, summary = { it.second }) { (shown, _) ->
+        DialogButtons(
+            shown.confirmLabel,
+            {
+                val current = cd ?: return@DialogButtons
+                if (current.leaveLabel != null) {
+                    val submitMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
+                    val submitMinutes = LibraryCountdownRules.leaveDurationMinutes(LibraryCountdownRules.campusMinuteOfDay(submitMs))
+                    if (submitMinutes != shownLeaveMinutes) {
+                        nowMs = submitMs
+                        shownLeaveMinutes = submitMinutes
+                        reconfirmNotice = true
+                        return@DialogButtons
                     }
-                    val act = current.action
-                    s.confirmDialog = null
-                    act.invoke()
-                },
-                modifier = Modifier.weight(1f),
-                colors = if (last?.destructive == true) ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error)
-                else ButtonDefaults.textButtonColorsPrimary(),
-            )
-        }
+                }
+                val act = current.action
+                s.confirmDialog = null
+                act.invoke()
+            },
+            cancel = "取消",
+            onCancel = { s.confirmDialog = null },
+            danger = shown.destructive,
+        )
     }
 }
 
@@ -751,8 +681,8 @@ private fun LibraryPlanArea(s: LibraryPageState, aside: Boolean) {
 private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
     val vm = s.vm
     DockedContent(s, aside) { dockHeight ->
-        AppPullToRefresh(
-            isRefreshing = s.pullRefreshing,
+        DropRefresh(
+            refreshing = s.pullRefreshing,
             onRefresh = {
                 s.pullRefreshing = true
                 s.refreshAll()
@@ -761,7 +691,7 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
             modifier = Modifier.fillMaxSize(),
         ) {
             val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-            com.xjtu.toolbox.ui.glass.ReportScrollPosition(gridState)
+            io.github.dzhz.ui.glass.ReportScrollPosition(gridState)
             val hasScopes = vm.seats.isNotEmpty()
             LibraryListPickEffect(s, gridState, header = if (hasScopes) 1 else 0)
             LazyVerticalGrid(
@@ -796,16 +726,18 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
                     // 切「可用 / 收藏 / 全部」：留下的座位挪到新位置，新出现的淡入、消失的淡出
                     else -> items(s.visibleSeats, key = { it.seatId }) { seat ->
                         Box(Modifier.animateItem()) {
-                        SeatChip(
-                            seat = seat,
-                            isBooking = vm.isBooking,
-                            isFavorite = seat.seatId in vm.favorites,
-                            selected = seat.seatId == s.selectedSeat,
-                            isMine = seat.seatId == s.mySeatId,
-                            myStatusText = vm.myBooking?.statusText,
+                        SeatCell(
+                            seat.seatId,
+                            when {
+                                seat.seatId != s.mySeatId -> if (seat.available) SeatState.Free else SeatState.Taken
+                                vm.myBooking?.statusText == "暂离" -> SeatState.Away
+                                vm.myBooking?.statusText == "已预约" -> SeatState.Booked
+                                else -> SeatState.Mine
+                            },
                             onClick = {
                                 if (seat.available) s.selectedSeat = if (s.selectedSeat == seat.seatId) null else seat.seatId
                             },
+                            selected = seat.seatId == s.selectedSeat, favorite = seat.seatId in vm.favorites, enabled = !vm.isBooking,
                             onLongClick = { vm.toggleFavorite(seat.seatId) },
                         )
                         }
@@ -1030,11 +962,11 @@ private fun LibraryFirstUseHint(s: LibraryPageState, onFirstUseHintRead: () -> U
         if (s.source.canBook) add("预约成功后请在 30 分钟内入馆签到，否则当日将被禁止线上预约。")
         if (s.source.hasSeatPlan) add("状态说明：使用中 = 已签到；已预约 = 待签到；暂离 = 保留中。")
     }
-    com.xjtu.toolbox.ui.components.DismissibleTipBanner(
+    NoticeBar(
         visible = s.showHint && hintTips.isNotEmpty(),
         title = "图书馆使用提示",
         text = hintTips.joinToString("\n"),
-        onDismiss = {
+        onClose = {
             s.showHint = false
             onFirstUseHintRead()
         },
@@ -1042,110 +974,4 @@ private fun LibraryFirstUseHint(s: LibraryPageState, onFirstUseHintRead: () -> U
     )
 }
 
-@Composable
-private fun ResultBanner(result: BookResult?, onDismiss: () -> Unit, modifier: Modifier = Modifier, fromTop: Boolean = false) {
-    // 退场动画期间 result 已经是 null，文字和颜色沿用最后一次的
-    var last by remember { mutableStateOf(result) }
-    if (result != null) last = result
-    AnimatedVisibility(
-        visible = result != null,
-        enter = slideInVertically { if (fromTop) -it else it } + fadeIn(),
-        exit = slideOutVertically { if (fromTop) -it else it } + fadeOut(),
-        modifier = modifier.then(if (fromTop) Modifier else Modifier.navigationBarsPadding()).padding(16.dp).widthIn(max = 480.dp),
-    ) {
-        val r = last ?: return@AnimatedVisibility
-        Text(
-            r.message,
-            style = MiuixTheme.textStyles.body2,
-            color = if (r.success) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onErrorContainer,
-            modifier = Modifier
-                .fillMaxWidth()
-                .squircleSurface(
-                    color = if (r.success) MiuixTheme.colorScheme.secondaryContainer else MiuixTheme.colorScheme.errorContainer,
-                    cornerRadius = 16.dp,
-                )
-                .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onDismiss)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        )
-    }
-}
 
-// ══════ SeatChip ══════
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SeatChip(
-    seat: SeatInfo, isBooking: Boolean, isFavorite: Boolean,
-    /** 选中的座位：描一圈主色，预约看底部的按钮。 */
-    selected: Boolean,
-    isMine: Boolean = false,
-    myStatusText: String? = null,
-    onClick: () -> Unit, onLongClick: () -> Unit,
-) {
-    val palette = rememberPlanPalette()
-    val mineActive = isMine && !selected
-    val bgColor = when {
-        mineActive -> palette.mineFill
-        isFavorite && seat.available -> MiuixTheme.colorScheme.primaryVariant.copy(alpha = 0.15f)
-        seat.available -> MiuixTheme.colorScheme.primary.copy(alpha = 0.08f)
-        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.08f)
-    }
-    val textColor = when {
-        mineActive -> palette.mineText
-        isFavorite && seat.available -> MiuixTheme.colorScheme.primaryVariant
-        seat.available -> MiuixTheme.colorScheme.primary
-        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f)
-    }
-    val borderMod = when {
-        selected -> Modifier.border(2.dp, MiuixTheme.colorScheme.primary, RoundedCornerShape(10.dp))
-        mineActive && myStatusText == "暂离" -> Modifier.drawBehind {
-            val strokePx = 1.5.dp.toPx()
-            val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
-            drawRoundRect(
-                color = palette.booked,
-                cornerRadius = CornerRadius(10.dp.toPx()),
-                style = Stroke(width = strokePx, pathEffect = dash),
-            )
-        }
-        mineActive && myStatusText == "已预约" -> Modifier.border(1.5.dp, palette.booked, RoundedCornerShape(10.dp))
-        else -> Modifier
-    }
-
-    val press = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .pressScale(press, pressed = 0.9f)   // 按下缩一点再弹回，座位格摸起来是软的
-            .squircleSurface(color = bgColor, cornerRadius = 10.dp)
-            .then(borderMod)
-            .then(
-                if (!isBooking)
-                    Modifier.appCombinedClickable(
-                        interactionSource = press,
-                        indication = appSinkFeedback(),
-                        onClick = onClick,
-                        onLongClick = onLongClick
-                    )
-                else Modifier
-            )
-            .padding(horizontal = 6.dp, vertical = 8.dp)
-            .animateContentSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (isFavorite) {
-                Icon(Icons.Default.Star, null, Modifier.size(10.dp),
-                    tint = MiuixTheme.colorScheme.primaryVariant)
-            }
-            Text(
-                seat.seatId,
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = if (seat.available) FontWeight.Bold else FontWeight.Normal,
-                color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}

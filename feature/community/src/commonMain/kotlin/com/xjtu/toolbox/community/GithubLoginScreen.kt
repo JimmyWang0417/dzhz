@@ -1,13 +1,21 @@
 package com.xjtu.toolbox.community
 
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.components.TextLink
+import io.github.dzhz.ui.feedback.ClosedState
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.platform.BackHandler
-import androidx.compose.foundation.clickable
+import io.github.dzhz.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,13 +29,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.AppCardColor
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.components.TextField
-import androidx.compose.ui.text.style.TextDecoration
+import io.github.dzhz.ui.fields.TextField
 import okio.IOException
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 设备码登录：拿到一次性验证码，用户去 github.com/login/device 输入，这边轮询等授权。 */
 @Composable
@@ -52,7 +56,7 @@ fun GithubLoginScreen(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var showManualToken by remember { mutableStateOf(false) }
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
 
     val pending = authorization
     LaunchedEffect(pending) {
@@ -83,20 +87,18 @@ fun GithubLoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Icon(Icons.Outlined.Forum, null, tint = colors.primary, modifier = Modifier.size(56.dp))
-            Text(heading, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
+            Icon(Icons.Outlined.Forum, null, tint = colors.accent, modifier = Modifier.size(56.dp))
+            Text(heading, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
             Text(
                 intro,
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = colors.muted,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(4.dp))
             when {
                 !auth.isConfigured && !auth.supportsManualToken ->
-                    Text("GitHub 登录暂不可用",
-                        color = colors.error,
-                        style = MiuixTheme.textStyles.body2)
+                    ClosedState("GitHub 登录暂不可用", compact = true)
 
                 // 手机端：用户点了灰色链接，主动切到 token 登录
                 showManualToken && pending == null -> ManualTokenLogin(
@@ -117,7 +119,7 @@ fun GithubLoginScreen(
                     onBusyChange = { busy = it },
                     onMessage = { message = it },
                 )
-                pending == null -> Button(
+                pending == null -> PillButton(
                     onClick = {
                         busy = true; message = null
                         showManualToken = false
@@ -129,51 +131,42 @@ fun GithubLoginScreen(
                             busy = false
                         }
                     },
-                    enabled = !busy,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    text = "用 GitHub 登录",
+                    primary = true,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (busy) CircularProgressIndicator(size = 18.dp) else Text("用 GitHub 登录", color = colors.onPrimary)
-                }
-                else -> Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 16.dp,
-                    insideMargin = PaddingValues(16.dp),
-                    colors = CardDefaults.defaultColors(color = AppCardColor),
-                ) {
+                    phase = if (busy) ButtonPhase.Busy else ButtonPhase.Idle,
+                    busyText = "正在登录…",
+                )
+                else -> SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("在 GitHub 页面输入这个验证码", style = MiuixTheme.textStyles.body2, color = colors.onSurfaceVariantSummary)
+                        Text("在 GitHub 页面输入这个验证码", style = DzhzTheme.type.small, color = colors.muted)
                         Text(
                             pending.userCode,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 30.sp,
+                            fontSize = TextSizes.Large,
                             letterSpacing = 3.sp,
                         )
-                        Button(
+                        PillButton(
+                            text = "复制验证码并打开 GitHub",
                             onClick = {
                                 clipboard.setText(AnnotatedString(pending.userCode))
                                 uriHandler.openUri(pending.verificationUri)
                             },
-                            colors = ButtonDefaults.buttonColorsPrimary(),
+                            primary = true,
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("复制验证码并打开 GitHub", color = colors.onPrimary) }
+                        )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(size = 14.dp)
+                            LoadingArc(size = 14.dp)
                             Spacer(Modifier.width(8.dp))
-                            Text("授权完成后会自动登录", style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
+                            Text("授权完成后会自动登录", style = DzhzTheme.type.note, color = colors.muted)
                         }
                         TextLink(text = "取消", onClick = { authorization = null }, contentPadding = TextLinkDefaults.TouchPadding)
                     }
                 }
             }
-            message?.let { Text(it, color = colors.error, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center) }
-            Text(
-                text = "没有 GitHub 账号？免费注册一个",
-                style = MiuixTheme.textStyles.body2,
-                color = colors.primary,
-                textDecoration = TextDecoration.Underline,
-                modifier = Modifier.clickable { uriHandler.openUri("https://github.com/signup") },)
+            message?.let { Text(it, color = colors.danger, style = DzhzTheme.type.small, textAlign = TextAlign.Center) }
+            TextLink("没有 GitHub 账号？免费注册一个", { uriHandler.openUri("https://github.com/signup") })
 
             // 仅手机端：设备码 / token 两种方式互切，Web 端不显示
             if (!auth.supportsManualToken && pending == null) {
@@ -182,12 +175,7 @@ fun GithubLoginScreen(
                 } else {
                     "手动输入token登录" to { showManualToken = true }
                 }
-                Text(
-                    text = label,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onSurfaceVariantSummary,
-                    modifier = Modifier.clickable(onClick = onClick),
-                )
+                TextLink(label, onClick, color = colors.muted)
             }
         }
     }
@@ -204,14 +192,14 @@ private fun ManualTokenLogin(
 ) {
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     var text by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             "粘贴一个有 discussions 写权限的 GitHub token 登录，只存在这台设备的浏览器里。",
-            style = MiuixTheme.textStyles.body2,
-            color = colors.onSurfaceVariantSummary,
+            style = DzhzTheme.type.small,
+            color = colors.muted,
             textAlign = TextAlign.Center,
         )
         TextField(
@@ -221,7 +209,7 @@ private fun ManualTokenLogin(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        Button(
+        PillButton(
             onClick = {
                 val raw = text.trim()
                 if (raw.isEmpty()) {
@@ -256,13 +244,13 @@ private fun ManualTokenLogin(
                     }
                 }
             },
-            enabled = !busy,
-            colors = ButtonDefaults.buttonColorsPrimary(),
+            text = "用 token 登录",
+            primary = true,
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            if (busy) CircularProgressIndicator(size = 18.dp) else Text("用 token 登录", color = colors.onPrimary)
-        }
-        TextButton(
+            phase = if (busy) ButtonPhase.Busy else ButtonPhase.Idle,
+            busyText = "正在登录…",
+        )
+        PillButton(
             text = "去 GitHub 创建一个 token",
             onClick = { uriHandler.openUri(GITHUB_NEW_TOKEN_URL) },
             modifier = Modifier.fillMaxWidth(),

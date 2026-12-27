@@ -11,49 +11,36 @@ import androidx.compose.runtime.setValue
 class MainTabState(initialId: String) {
     private val current = mutableStateOf(initialId)
 
-    /** 切过来之前在哪几格，最近的在最后。每格只记一次，最多记「底栏格数 − 1」步：页签页常驻，限的是能退几步。 */
-    private val history = ArrayDeque<String>()
+    /** 从页面内容跳过来之前在哪一格，返回键退这一步。点底栏是平级切换，不记。 */
+    private var cameFrom: String? = null
 
-    /** 这一次切换是不是返回键退回来的：外壳据此让当前页缩回自己的按钮，而不是让上一页再放大一次。 */
-    var returning by mutableStateOf(false)
-        private set
-
-    var selectedId: String
-        get() = current.value
-        set(value) {
-            if (value == current.value) return
-            history.remove(current.value)
-            history.addLast(current.value)
-            val limit = (bar.size - 1).coerceAtLeast(0)
-            while (history.size > limit) history.removeFirst()
-            history.remove(value)
-            returning = false
-            current.value = value
-        }
+    val selectedId: String get() = current.value
 
     /** 底栏从左到右的格子，跟着设置变（MainScreen 收集）。 */
     var bar by mutableStateOf(BottomTab.entries.map { BarTab.of(it) })
 
-    fun select(tab: BottomTab) {
-        selectedId = tab.name
+    /** 点底栏、左右滑这类平级切换：之后按返回直接回首页。点的就是当前这格也一样。 */
+    fun select(id: String) = go(id, from = null)
+
+    fun select(tab: BottomTab) = select(tab.name)
+
+    /** 从页面里的内容跳到另一格：之后按返回先回到原来那格。首页是起点，跳去首页不留退路。 */
+    fun jumpTo(id: String) {
+        if (id != selectedId) go(id, from = selectedId.takeIf { id != BottomTab.HOME.name })
     }
 
-    /** 兜底回首页：不记入历史。记了的话，返回键会在首页和原页之间来回切，永远退不出 App。 */
-    fun jumpHome() {
-        returning = false
-        current.value = BottomTab.HOME.name
+    /** 返回键：跳过来的先回原来那格（还在底栏上的话），其余一律回首页；已经在首页返回 false。 */
+    fun back(): Boolean {
+        val target = cameFrom?.takeIf { id -> id != selectedId && bar.any { it.id == id } } ?: BottomTab.HOME.name
+        if (target == selectedId) return false
+        go(target, from = null)
+        return true
     }
 
-    /** 退回上一格；没有可退的（或那几格已经不在底栏上）返回 false。 */
-    fun back(onBar: Set<String>): Boolean {
-        while (history.isNotEmpty()) {
-            val previous = history.removeLast()
-            if (previous == current.value || previous !in onBar) continue
-            returning = true
-            current.value = previous
-            return true
-        }
-        return false
+    private fun go(id: String, from: String?) {
+        cameFrom = from
+        if (id == current.value) return
+        current.value = id
     }
 
     companion object {

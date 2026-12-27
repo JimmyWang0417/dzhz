@@ -11,7 +11,7 @@ internal enum class DialResult { OPENED, INVALID, UNAVAILABLE }
 internal fun DialResult.report() {
     when (this) {
         DialResult.OPENED -> Unit
-        DialResult.INVALID -> showBriefMessage("无法识别电话号码，请核对号码")
-        DialResult.UNAVAILABLE -> showBriefMessage("无法打开拨号盘，请复制号码后手动拨号")
+        DialResult.INVALID -> showFailure("无法识别电话号码，请核对号码")
+        DialResult.UNAVAILABLE -> showFailure("无法打开拨号盘，请复制号码后手动拨号")
     }
 }

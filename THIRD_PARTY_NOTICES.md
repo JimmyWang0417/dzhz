@@ -330,13 +330,15 @@ SOFTWARE.
 
 ## 玻璃底栏
 
+> 控件、玻璃和转场现在在组件库 [compose-dzhz-ui](https://github.com/xjtu-dzhz/compose-dzhz-ui)（子模块 `thirdparty/compose-dzhz-ui`），
+> 下面几节说的源码都随它搬了过去、文件名也改过；逐个文件的来源和改动以那边的 `THIRD_PARTY_NOTICES.md` 为准。这里留着许可证与版权声明，因为安装包里仍然带着它们。
+
 手机竖屏的玻璃底栏（`shared/designsystem/src/*/kotlin/com/xjtu/toolbox/ui/glass/`）和其他几处玻璃效果，用到
 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（`kmp` 分支）的两部分内容，
 许可证均为 **Apache License 2.0**（Copyright 2025 Kyant）：
 
-1. **`io.github.kyant0:backdrop:2.0.1`**（及其传递依赖 `io.github.kyant0:shapes-android`）：源码 vendored 到
-   `thirdparty/backdrop/` 并**有修改**（去掉折射色散、加 `sampling` 开关、内容单遍绘制、模糊滤镜缓存等，
-   逐条见 `thirdparty/backdrop/README.md`），根构建脚本用它顶替 Maven 坐标。提供 `layerBackdrop` / `drawBackdrop` / `blur` / `lens` / `vibrancy` 等玻璃效果 API。
+1. **`io.github.kyant0:backdrop:2.0.1`**（及其传递依赖 `io.github.kyant0:shapes-android`）：源码改写后并入
+   组件库的 `ui/glass/base/`。
 2. **示例 App 里的 5 个源文件**，改写后搬进了本项目：
 
    | Kyant 原路径（`app/src/commonMain/kotlin/com/kyant/backdrop/catalog/...`） | 本项目路径 |
@@ -405,6 +407,7 @@ MPL 2.0 全文附在本文末尾。
 | --- | --- |
 | `CouiSwitch.kt`、`CouiSwitchDrag.kt`、`CouiSwitchMotion.kt` | 全应用的开关，主题自带的图案照旧由主题画 |
 | `CouiWheelPicker.kt`、`CouiWheelMotion.kt` | 待办时间、自定义课程的滚轮 |
+| `CouiCalendarPicker.kt`、`CouiCalendarMotion.kt`（tag `v17.0.3-alpha2`） | 以前选日期的月历，现在只留在试验场（`lab`）里作对比 |
 | `CouiProgressBar.kt`、`CouiSeekMotion.kt` | 视频进度条 |
 | `CouiFloatingToolbar.kt`、`CouiToolbarGeometry.kt` | 多选操作条 |
 | `CouiScaleVisibility.kt` | 缩放显隐 |
@@ -422,6 +425,26 @@ COUI-Kit 自有源码采用 MPL 2.0；ColorOS 及相关名称归 OPPO 所有，�
 
 ---
 
+## Glasmio —— Apache-2.0
+
+[NEORUAA/Glasmio](https://github.com/NEORUAA/Glasmio)，Apache License 2.0，全文见下文 Mochi 一节所附。
+
+| 本项目文件（`shared/designsystem` 的 `com/xjtu/toolbox/`） | 取自 | 主要改动 |
+| --- | --- | --- |
+| `ui/components/SwipeRow.kt` | `GlasmioListSwipeActions` | 去掉玻璃，换成实色按钮 |
+| `ui/overlay/RoundSheetGeometry.kt` | `IosSheetLayout`、`IosSheetMotion` | 只取几何与手感参数，按同窗口覆盖层重写 |
+| `ui/components/CardPager.kt` | `GlasmioPageControl` | 参考圆点的尺寸和拖动规则，代码重写 |
+
+## suqi8/coui —— Apache-2.0
+
+[suqi8/coui](https://github.com/suqi8/coui)，Copyright 2025, compose-coui-ui contributors，Apache License 2.0，全文见下文 Mochi 一节所附。
+
+| 本项目文件（`shared/designsystem` 的 `com/xjtu/toolbox/`） | 取自 | 主要改动 |
+| --- | --- | --- |
+| `ui/components/AppRadio.kt` | `basic/RadioButton.kt` | 取尺寸和切换的动效；按下微缩、震动和颜色换成自己的 |
+| `ui/components/FloatingTools.kt` | `basic/FloatingToolbar.kt` | 参考弹出、增减图标的弹簧和尺寸，代码重写 |
+| `ui/components/InputCard.kt`、`LetterIndex.kt` | `InputView`、`AlphabetIndexBar` | 参考结构和规则，代码重写 |
+
 ## Mochi —— Apache-2.0
 
 五个效果改写自 [feice11/mochi-compose](https://github.com/feice11/mochi-compose) 的 `c3a44e2`，
@@ -435,6 +458,13 @@ COUI-Kit 自有源码采用 MPL 2.0；ColorOS 及相关名称归 OPPO 所有，�
 | `ui/effect/StreamingText.kt`、`Graphemes.kt` | `effect/content/MochiStreamingText.kt`、`MochiFlyInText.kt` | 断字不用 `java.text.BreakIterator` |
 | `ui/overlay/PreviewMenu.kt` | `basic/menu/ContextMenuPreview.kt`、`basic/MochiContextMenu.kt` | 菜单和背景模糊换成本项目的 COUI 实现 |
 | `ui/effect/PrivacyVeil.kt` | `effect/privacy/` | 只取颗粒一种；完全遮住时不绘制原内容 |
+| `ui/components/TouchChart.kt` | `chartSelectionGesture` | 只取选点手势，图是自己画的 |
+| `ui/components/TabPageHost.kt` | `MochiTabPageTransition` | 只取缩放、淡出曲线和松手判定，手势仲裁重写 |
+| `ui/components/RollText.kt` | `effect/content/MochiDigitWheel.kt`、`MochiCounterText.kt` | 滚轮照搬；改成先按数字、文字切段再逐位对齐，话变了整句换 |
+| `ui/components/StepSwap.kt` | `effect/content/MochiBlurPortal.kt` | 高度跟着过渡，退场的一层不接触摸 |
+| `ui/components/SpeedBlur.kt` | `effect/scroll/MochiVelocityBlur.kt`、`effect/content/MochiAxisBlur.kt` | 只留顺着滚动的一轴，边上不外溢 |
+| `ui/components/HoldLens.kt` | `basic/MochiFocusLens.kt` | 参考做法，代码重写：放大手指正下方，周围不糊 |
+| `ui/components/SoftSwap.kt`、`StretchHeader.kt`、`FloatingTools.kt`，`ui/overlay/AppBanner.kt` | `MochiBlurTransition`、`MochiStretchyHeader`、`MochiBarGroup` 与 `MochiSelectionToolbar`、`MochiToast` | 参考做法，代码重写 |
 
 ```
                                  Apache License

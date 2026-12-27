@@ -33,7 +33,7 @@ fun AppLoginState.handleAuthExpired(
         AutoReopenGuard.Decision.GIVE_UP -> {
             android.util.Log.w("AppLoginState", "handleAuthExpired(${route.id}): 刚自动重开过仍失效，不再重开")
             route.loginType?.let(this::clearLogin)
-            com.xjtu.toolbox.platform.showBriefMessage("重新登录后仍然无法访问，请稍后再试")
+            com.xjtu.toolbox.platform.showFailure("重新登录后仍然无法访问，请稍后再试")
         }
     }
     onBack()

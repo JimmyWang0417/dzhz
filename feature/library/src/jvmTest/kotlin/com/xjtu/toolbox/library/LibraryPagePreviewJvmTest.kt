@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +22,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Surface
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
@@ -89,7 +89,7 @@ class LibraryPagePreviewJvmTest {
             scene = ImageComposeScene(width, height, Density(2f)) {
                 CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
                     XJTUToolBoxTheme(darkModeOverride = if (dark) "dark" else "light") {
-                        Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) { content() }
+                        Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) { content() }
                     }
                 }
             }

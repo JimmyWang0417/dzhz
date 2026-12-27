@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.faculty
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.size
@@ -13,13 +15,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 教师照片的兜底画法：主题色底，中间放姓名首字。尺寸、形状由 [modifier] 给。 */
 @Composable
 fun InitialsFacultyPhoto(member: FacultyMember, modifier: Modifier) {
-    val accent = MiuixTheme.colorScheme.primary
+    val accent = DzhzTheme.colors.accent
     val initial = member.name.trim().firstOrNull()?.toString() ?: "师"
     BoxWithConstraints(
         modifier

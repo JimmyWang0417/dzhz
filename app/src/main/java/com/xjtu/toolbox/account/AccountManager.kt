@@ -216,7 +216,7 @@ class AccountManager(
             // 原发起页已卸载，失败结果由宿主显示，并提示外壳回到账号管理页。
             result.exceptionOrNull()?.let {
                 reopenAccountsAfterFailedAdd = true
-                com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "添加账号"))
+                com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "添加账号"))
             }
             result
         }

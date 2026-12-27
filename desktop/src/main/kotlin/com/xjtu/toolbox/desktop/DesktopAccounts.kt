@@ -77,7 +77,7 @@ internal class DesktopAccounts(
         try {
             return verifyAndSaveAccount(user, password, accountType).onFailure {
                 // 验证期间账号页已卸载，失败改由窗口宿主提示。
-                com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "添加账号"))
+                com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "添加账号"))
             }
         } finally {
             auth.addingAccount = false

@@ -110,7 +110,7 @@ internal class AppScheduleHost(
             app.startActivity(Intent.createChooser(intent, "导出 $fileName").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             true
         } catch (e: Exception) {
-            com.xjtu.toolbox.platform.showBriefMessage(FriendlyError.of(e, "导出日历"))
+            com.xjtu.toolbox.platform.showFailure(FriendlyError.of(e, "导出日历"))
             false
         }
     }

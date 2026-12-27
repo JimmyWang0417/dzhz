@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.auth
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,23 +24,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.TextField
-import com.xjtu.toolbox.ui.overlay.MorphDialog
-import com.xjtu.toolbox.ui.overlay.rememberOverlayHost
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.rememberOverlayHost
 import kotlinx.coroutines.CancellationException
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * MFA 短信验证弹窗，挂在 [MfaDialogSource.activeMfaRequest] 上。
  *
  * 只在 NavHost 外层挂**一次**，覆盖所有页面（Overlay* 只能渲染在页面自己的 Scaffold 里，从子页面触发的重认证弹不出框）。
  * 画在哪，弹出那一刻定下：
- * - 平时画在主窗口根部的同窗口覆盖层里（[MorphDialog]，层级压在别的同窗口浮层上面），不另开窗口；
+ * - 平时画在主窗口根部的同窗口覆盖层里（[RoundDialog]，层级压在别的同窗口浮层上面），不另开窗口；
  * - 弹出那一刻主窗口没有焦点——上面盖着别的独立窗口（还没迁到覆盖层的 WindowDialog / WindowBottomSheet、
  *   获取焦点的 Popup），或者 App 在后台——就用自带窗口的 [WindowDialog]：覆盖层在主窗口里，
  *   画在那些窗口下面会被挡住。独立窗口一出现主窗口就失焦，所以「主窗口有没有焦点」就是「有没有别的窗口盖着」。
@@ -96,8 +94,8 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
                         codeSent -> "验证码已发送到绑定的手机"
                         else -> "正在获取手机号…"
                     },
-                    style = MiuixTheme.textStyles.body1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.body,
+                    color = DzhzTheme.colors.muted,
                 )
                 if (codeSent) {
                     TextField(
@@ -110,13 +108,13 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
                     )
                 }
                 err?.let {
-                    Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1)
+                    Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
                 }
                 if (codeSent) {
-                    TextButton(
+                    PillButton(
                         text = if (verifying) "验证中…" else "验证并登录",
                         onClick = {
-                            if (codeInput.length != 6) { err = "请输入6位验证码"; return@TextButton }
+                            if (codeInput.length != 6) { err = "请输入6位验证码"; return@PillButton }
                             verifying = true; err = null
                             if (!req.submit(codeInput)) {
                                 err = "提交失败"
@@ -125,13 +123,13 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
                         },
                         enabled = !verifying,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColorsPrimary()
+                        primary = true
                     )
                 } else if (sending) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+                        LoadingArc(size = 18.dp, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("准备中…", style = MiuixTheme.textStyles.body1)
+                        Text("准备中…", style = DzhzTheme.type.body)
                     }
                 }
             }
@@ -139,9 +137,9 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
         val title = "两步验证"
         val summary = "登录「${req.siteName}」需要短信验证码"
         if (inWindow) {
-            MorphDialog(show = true, title = title, summary = summary, onDismissRequest = { req.cancel() }, zIndex = MfaZIndex, content = body)
+            RoundDialog(show = true, title = title, summary = summary, onDismissRequest = { req.cancel() }, zIndex = MfaZIndex, content = body)
         } else {
-            WindowDialog(show = true, title = title, summary = summary, onDismissRequest = { req.cancel() }, content = body)
+            RoundDialog(show = true, title = title, summary = summary, onDismissRequest = { req.cancel() }, content = body)
         }
     }
 }

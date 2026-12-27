@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.ios
 
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.useContents
@@ -38,11 +38,11 @@ import platform.posix.memcpy
 internal fun openInSafari(url: String) {
     val target = NSURL.URLWithString(url)
     if (target == null) {
-        showBriefMessage("网址无法打开")
+        showFailure("网址无法打开")
         return
     }
     UIApplication.sharedApplication.openURL(target, emptyMap<Any?, Any?>()) { opened ->
-        if (!opened) showBriefMessage("网址无法打开")
+        if (!opened) showFailure("网址无法打开")
     }
 }
 

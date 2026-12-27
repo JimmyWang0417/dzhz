@@ -1,12 +1,33 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.input.appCombinedClickable
-import com.xjtu.toolbox.ui.components.sharedText
+import androidx.compose.foundation.layout.Arrangement
+import io.github.dzhz.ui.controls.ChoiceTile
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.theme.SemanticColors
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.surface.LayerColors
+import io.github.dzhz.ui.lists.GroupRowShape
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.controls.AppCheckbox
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.input.appCombinedClickable
+import io.github.dzhz.ui.motion.sharedText
 import androidx.compose.ui.graphics.Shape
 
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
@@ -14,17 +35,14 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.PageScaffold
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.platform.Log
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
@@ -34,30 +52,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.AppSelectionBarHost
-import com.xjtu.toolbox.ui.components.SelectionAction
-import com.xjtu.toolbox.ui.components.rememberRetainedLazyStaggeredGridState
-import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.lists.AppSelectionBarHost
+import io.github.dzhz.ui.lists.SelectionAction
+import io.github.dzhz.ui.lists.rememberRetainedLazyStaggeredGridState
+import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.launch
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import com.xjtu.toolbox.ui.components.Switch
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 private const val TAG = "LmsScreen"
 
@@ -120,7 +128,7 @@ internal fun ActivityListPage(
     }
 
     val listState = rememberRetainedLazyStaggeredGridState("lms_activities_${course.id}")
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
 
     fun loadActivities() {
@@ -215,7 +223,7 @@ internal fun ActivityListPage(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CouiToolbarActionButton(onClick = { pickColor = true }) {
+                GlassToolbarActionButton(onClick = { pickColor = true }) {
                     Icon(Icons.Default.Palette, contentDescription = "课程颜色", tint = lmsAccent(course))
                 }
                 // 批量下载要能把文件落下来（`source.saveDownload` = 取字节 + 写下载位置）：
@@ -226,7 +234,7 @@ internal fun ActivityListPage(
                 // 「下载 / 关闭」两个图标原地交叉淡化
                 if (activities.any { it.type in BATCH_TYPES } && source.supportsDownload) {
                     val batchAvailable = filter !is CourseContentFilter.Bulletin
-                    CouiToolbarActionButton(
+                    GlassToolbarActionButton(
                         enabled = batchAvailable,
                         onClick = {
                             selecting = !selecting
@@ -246,7 +254,7 @@ internal fun ActivityListPage(
             }
         },
         bottomContent = {
-            com.xjtu.toolbox.ui.components.DockedPageTabs(
+            if (filters.size > 2) io.github.dzhz.ui.page.DockedPageTabs(
                 tabs = filters.map {
                     when (it) {
                         CourseContentFilter.All -> "全部"
@@ -262,7 +270,6 @@ internal fun ActivityListPage(
                         picked.clear()
                     }
                 },
-                visible = filters.size > 2,
             )
         },
     ) { page ->
@@ -296,25 +303,7 @@ internal fun ActivityListPage(
             )
         }
         // 批量下载时底部换成操作条，分类先收起
-        com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-            tabs = filters.map {
-                when (it) {
-                    CourseContentFilter.All -> "全部"
-                    CourseContentFilter.Bulletin -> "公告"
-                    is CourseContentFilter.Category -> lmsCategoryTitle(it.key)
-                }
-            },
-            selectedTabIndex = filters.indexOf(filter).coerceAtLeast(0),
-            onTabSelected = { i ->
-                filter = filters[i]
-                if (filter is CourseContentFilter.Bulletin) {
-                    selecting = false
-                    picked.clear()
-                }
-            },
-            visible = filters.size > 2 && !selecting,
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        Box(Modifier.fillMaxSize()) {
         // 能选的按当前筛选算；全选也只动看得见的这些
         val pickable = filteredActivities.filter { it.type in BATCH_TYPES }
         val allPicked = pickable.isNotEmpty() && pickable.all { it.id in picked }
@@ -352,7 +341,7 @@ internal fun ActivityListPage(
                     AdaptiveCardGrid(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = tabContentPadding(PaddingValues(top = page.top, bottom = 16.dp)),
+                        contentPadding = PaddingValues(top = page.top, bottom = 16.dp),
                         spacing = 0.dp,
                         horizontalSpacing = 0.dp,
                     ) {
@@ -360,12 +349,7 @@ internal fun ActivityListPage(
                         fullLineItem(key = "hero") { CourseHero(course) }
                         errorMsg?.let { message ->
                             fullLineItem(key = "activity_retry") {
-                                TextLink(
-                                    text = "$message · 重试",
-                                    onClick = { loadActivities() },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentPadding = TextLinkDefaults.TouchPadding,
-                                )
+                                NoticeBar(message, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), tone = NoticeTone.Danger, trailing = { PillButton("重试", { loadActivities() }, small = true) })
                             }
                         }
                         val batch = batchState
@@ -386,14 +370,14 @@ internal fun ActivityListPage(
                             }
                             Text(
                                 countLabel,
-                                fontSize = 12.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                fontSize = TextSizes.Note,
+                                color = DzhzTheme.colors.muted,
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
                             )
                         }
                         if (typesInCategory.size > 1 && !selecting) {
                             fullLineItem(key = "type_filter") {
-                                com.xjtu.toolbox.ui.components.AppChipTabRow(
+                                io.github.dzhz.ui.controls.AppChipTabRow(
                                     options = listOf("") + typesInCategory,
                                     selected = typeFilter.orEmpty(),
                                     onSelect = { cache.selectedTypes[typeFilterKey] = it.ifEmpty { null } },
@@ -418,8 +402,7 @@ internal fun ActivityListPage(
                                         activity,
                                         courseName = course.name,
                                         shape = shape,
-                                        divider = divider,
-                                        submitted = cache.submitted(activity) == true,
+                                                                    submitted = cache.submitted(activity) == true,
                                         selected = if (selecting) activity.id in picked else null,
                                         enabled = !selecting || canPick,
                                         onAskAgent = if (selecting) null else onAskAgent?.let { ask ->
@@ -450,8 +433,7 @@ internal fun ActivityListPage(
                                         activity,
                                         courseName = course.name,
                                         shape = shape,
-                                        divider = divider,
-                                        submitted = cache.submitted(activity) == true,
+                                                                    submitted = cache.submitted(activity) == true,
                                         selected = if (selecting) activity.id in picked else null,
                                         enabled = !selecting || canPick,
                                         onAskAgent = if (selecting) null else onAskAgent?.let { ask ->
@@ -499,14 +481,14 @@ private fun BatchDownloadDialog(
     var marked by remember { mutableStateOf(false) }
     var replays by remember { mutableStateOf(false) }
     BackHandler(onBack = onDismiss)
-    top.yukonga.miuix.kmp.overlay.OverlayDialog(
+    io.github.dzhz.ui.overlay.RoundDialog(
         show = true,
         title = "批量下载 $count 个活动",
         summary = "存到「${pathLabel}课程名/」",
         onDismissRequest = onDismiss,
     ) {
-        Column {
-            BatchOptionRow("按活动分文件夹", "关掉就全放在课程文件夹里", perActivity) { perActivity = it }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            BatchOptionRow("按活动分文件夹", "不选则全部放在课程文件夹", perActivity) { perActivity = it }
             BatchOptionRow("课件与作业附件", "老师上传的文件", uploads) { uploads = it }
             if (hasHomework) {
                 BatchOptionRow("我的提交", "自己交过的作业文件", submissions) { submissions = it }
@@ -515,68 +497,49 @@ private fun BatchDownloadDialog(
             if (hasLesson && supportsVideoQueue) {
                 BatchOptionRow("课堂回放", "视频较大，加入下载管理排队下载", replays) { replays = it }
             }
-            Spacer(Modifier.height(16.dp))
-            Row {
-                TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(12.dp))
-                TextButton(
-                    text = "开始下载",
-                    onClick = {
-                        onStart(LmsBatchDownload.Options(perActivity, uploads, submissions && hasHomework, marked && hasHomework, replays && hasLesson && supportsVideoQueue))
-                    },
-                    enabled = uploads || (hasHomework && (submissions || marked)) || (hasLesson && replays),
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
+            Spacer(Modifier.height(4.dp))
+            DialogButtons(
+                "开始下载",
+                { onStart(LmsBatchDownload.Options(perActivity, uploads, submissions && hasHomework, marked && hasHomework, replays && hasLesson && supportsVideoQueue)) },
+                cancel = "取消", onCancel = onDismiss,
+                enabled = uploads || (hasHomework && (submissions || marked)) || (hasLesson && replays),
+            )
         }
     }
 }
 @Composable
 private fun BatchOptionRow(title: String, summary: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MiuixTheme.textStyles.body2)
-            Text(summary, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
+    ChoiceTile(title, checked, multiple = true, { onChange(!checked) }, Modifier.fillMaxWidth(), note = summary)
 }
 @Composable
 private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor),
-    ) {
+    SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Column(Modifier.padding(14.dp)) {
             when (state) {
                 is LmsBatchDownload.State.Collecting -> {
-                    Text("正在整理 ${state.courseName}（${state.done + 1}/${state.total}）", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                    Text(state.current, style = MiuixTheme.textStyles.footnote1, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text("正在整理 ${state.courseName}（${state.done + 1}/${state.total}）", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
+                    Text(state.current, style = DzhzTheme.type.note, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = DzhzTheme.colors.muted)
                     Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(progress = null, modifier = Modifier.fillMaxWidth())
+                    ProgressLine(null)
                 }
                 is LmsBatchDownload.State.Downloading -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("正在下载 ${state.done}/${state.total}" + if (state.failed > 0) "，失败 ${state.failed}" else "",
-                            style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        com.xjtu.toolbox.ui.components.TextLink(text = "停止", onClick = { LmsBatchDownload.cancel() })
+                            style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        PillButton("停止", { LmsBatchDownload.cancel() }, small = true)
                     }
-                    Text(state.current, style = MiuixTheme.textStyles.footnote1, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(state.current, style = DzhzTheme.type.note, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = DzhzTheme.colors.muted)
                     Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = if (state.total == 0) null else state.done.toFloat() / state.total,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    ProgressLine(if (state.total == 0) null else state.done.toFloat() / state.total)
                 }
                 is LmsBatchDownload.State.Finished -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(
                                 (if (state.cancelled) "已停止" else "下载完成") + "：${state.ok} 个文件",
-                                style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
+                                style = DzhzTheme.type.small, fontWeight = FontWeight.Medium,
                             )
                             val notes = buildList {
                                 if (state.forbidden > 0) add("${state.forbidden} 个活动已结束、学堂关闭了下载")
@@ -585,12 +548,12 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) 
                                 if (state.videosQueued > 0) add("${state.videosQueued} 段回放已加入下载管理")
                                 if (state.ok == 0 && state.failed == 0 && state.videosQueued == 0 && state.detailFailed == 0) add("选中的活动里没有可下载的文件")
                             }
-                            if (notes.isNotEmpty()) Text(notes.joinToString("；"), style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            if (notes.isNotEmpty()) Text(notes.joinToString("；"), style = DzhzTheme.type.note,
+                                color = DzhzTheme.colors.muted)
                             Text("在「${pathLabel}${state.courseName}」",
-                                style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                         }
-                        com.xjtu.toolbox.ui.components.TextLink(text = "知道了", onClick = { LmsBatchDownload.dismiss() })
+                        io.github.dzhz.ui.controls.TextLink(text = "知道了", onClick = { LmsBatchDownload.dismiss() })
                     }
                 }
                 LmsBatchDownload.State.Idle -> Unit
@@ -624,17 +587,15 @@ private fun LazyStaggeredGridScope.activityGroups(
         fullLineItem(key = "group_$label") {
             Text(
                 "$label · ${list.size} 项",
-                fontSize = 13.sp,
+                fontSize = TextSizes.Note,
                 fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.animateItem().padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 6.dp),
             )
         }
         list.forEachIndexed { i, a ->
-            val top = if (i == 0) 20.dp else 4.dp
-            val bottom = if (i == list.lastIndex) 20.dp else 4.dp
             // 换类型筛选：留下的挪位，新出现的淡入
-            fullLineItem(key = a.id) { Box(Modifier.animateItem()) { row(a, RoundedCornerShape(top, top, bottom, bottom), i > 0) } }
+            fullLineItem(key = a.id) { Box(Modifier.animateItem()) { row(a, GroupRowShape(i == 0, i == list.lastIndex), i > 0) } }
         }
     }
 }
@@ -649,16 +610,15 @@ private fun CourseHero(course: LmsCourseSummary) {
     ).joinToString(" · ")
     CourseBand(
         course,
-        height = 128.dp,
-        shape = RoundedCornerShape(com.xjtu.toolbox.ui.theme.AppCorner.Card),
+        shape = ContinuousRoundedShape(Corners.Card),
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(128.dp),
     ) {
         if (facts.isNotEmpty()) {
             Text(
                 facts,
-                fontSize = 13.sp,
+                fontSize = TextSizes.Note,
                 fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                color = DzhzTheme.colors.ink.copy(alpha = 0.78f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 96.dp, bottom = 14.dp),
@@ -672,7 +632,7 @@ private fun LmsActivityCard(
     activity: LmsActivity,
     /** 用来从标题里去掉重复的课名（见 lmsShortTitle）。 */
     courseName: String,
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape = GroupRowShape(first = true, last = true),
     /** 组内非首行：顶上画一道细分隔线。 */
     divider: Boolean = false,
     /** 作业已交过，标「已提交」。 */
@@ -689,7 +649,6 @@ private fun LmsActivityCard(
             activity = activity,
             courseName = courseName,
             shape = shape,
-            divider = divider,
             submitted = submitted,
             selected = selected,
             enabled = enabled,
@@ -697,18 +656,12 @@ private fun LmsActivityCard(
             onClick = onClick,
         )
         if (onAskAgent != null) {
-            com.xjtu.toolbox.ui.components.AppDropdownMenu(
+            io.github.dzhz.ui.overlay.AppDropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
-                morph = com.xjtu.toolbox.ui.components.MenuMorph.FromRow,
+                morph = io.github.dzhz.ui.overlay.MenuMorph.FromRow,
             ) {
-                com.xjtu.toolbox.ui.components.AppDropdownMenuItem(
-                    text = { Text("问小岱") },
-                    onClick = {
-                        menuOpen = false
-                        onAskAgent()
-                    },
-                )
+                option("问小岱") { onAskAgent() }
             }
         }
     }
@@ -720,7 +673,6 @@ private fun LmsActivityCardBody(
     activity: LmsActivity,
     courseName: String,
     shape: Shape,
-    divider: Boolean,
     submitted: Boolean,
     selected: Boolean?,
     enabled: Boolean,
@@ -728,7 +680,7 @@ private fun LmsActivityCardBody(
     onClick: () -> Unit,
 ) {
     val (icon, color) = activityTypeVisual(activity.type)
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     Box(
         Modifier
             .fillMaxWidth()
@@ -738,48 +690,29 @@ private fun LmsActivityCardBody(
             .lmsShared(activityCardKey(activity.id), shape)
             .clip(shape)
             // 和课程卡、其他页面的卡片同一个不透明底色：贴在页面底色上看得出边界
-            .background(com.xjtu.toolbox.ui.components.AppCardColor)
+            .background(LayerColors.card)
             .appCombinedClickable(onClick = onClick, onLongClick = onLongPress),
     ) {
-        if (divider) Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(0.5.dp).background(cs.onSurface.copy(alpha = 0.08f)))
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = color, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(lmsShortTitle(activity.title, courseName, activity.type.displayName()), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = cs.onSurface,
-                    modifier = Modifier.sharedText(activityTitleKey(activity.id)),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                // 作业给截止（列表接口带 deadline，缺了退回 end_time）；其余活动给开始时间。都带上标签，
-                // 免得把作业的开放时间当成截止（#266）
-                val due = activity.deadline?.takeIf { it.isNotBlank() } ?: activity.endTime?.takeIf { it.isNotBlank() }
-                // 标题里已经有时间段（课堂录播）的，这一行只写日期，不再重复开始时间
-                val titleHasRange = lmsTitleParts(activity.title, courseName).range != null
-                val time = if (activity.type == LmsActivityType.HOMEWORK) due?.let { "截止 " + formatLmsTime(it) }
-                else activity.startTime?.takeIf { it.isNotBlank() }?.let { formatLmsTime(it) }
-                    ?.let { if (titleHasRange) it.substringBefore(' ') else it }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically) {
-                    Text(activity.type.displayName(), fontSize = 12.sp, color = color)
-                    time?.let { Text(it, fontSize = 12.sp, color = cs.onSurfaceVariantSummary) }
-                    if (activity.type == LmsActivityType.FORUM && activity.topicCount > 0) Pill("${activity.topicCount} 帖", color)
-                    when {
-                        submitted -> Pill("已提交", Color(0xFF16A34A))
-                        activity.isClosed -> Pill("已结束", cs.onSurfaceVariantSummary)
-                    }
-                }
-            }
-            if (selected != null) {
-                if (enabled) Checkbox(
-                    state = androidx.compose.ui.state.ToggleableState(selected),
-                    onClick = null,
-                )
-            } else {
-                Icon(Icons.Default.ChevronRight, null, tint = cs.onSurfaceVariantSummary)
-            }
-        }
+        // 作业给截止（列表接口带 deadline，缺了退回 end_time）；其余活动给开始时间。都带上标签，
+        // 免得把作业的开放时间当成截止（#266）
+        val due = activity.deadline?.takeIf { it.isNotBlank() } ?: activity.endTime?.takeIf { it.isNotBlank() }
+        // 标题里已经有时间段（课堂录播）的，这一行只写日期，不再重复开始时间
+        val titleHasRange = lmsTitleParts(activity.title, courseName).range != null
+        val time = if (activity.type == LmsActivityType.HOMEWORK) due?.let { "截止 " + formatLmsTime(it) }
+        else activity.startTime?.takeIf { it.isNotBlank() }?.let { formatLmsTime(it) }
+            ?.let { if (titleHasRange) it.substringBefore(' ') else it }
+        ListRow(
+            lmsShortTitle(activity.title, courseName, activity.type.displayName()),
+            note = listOfNotNull(activity.type.displayName(), time, "${activity.topicCount} 帖".takeIf { activity.type == LmsActivityType.FORUM && activity.topicCount > 0 }).joinToString(" · "),
+            leading = { IconTile(icon, color, size = 40.dp) },
+            trailing = {
+                if (submitted) Tag("已提交", color = SemanticColors.current.success.foreground) else if (activity.isClosed) Tag("已结束")
+                if (selected != null && enabled) AppCheckbox(selected, null)
+            },
+            chevron = selected == null, titleModifier = Modifier.sharedText(activityTitleKey(activity.id)),
+        )
     }
 }
+
 private fun Modifier.graphicsLayerAlpha(a: Float): Modifier =
     if (a >= 1f) this else this.then(Modifier.alpha(a))

@@ -1,5 +1,12 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.AppInsetColor
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,13 +16,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.schedule.CourseColors
-import com.xjtu.toolbox.ui.components.AppColorPicker
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.controls.AppColorPicker
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
-import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import io.github.dzhz.ui.fields.TextField
 
 /**
  * 自选主题色弹窗：浅色、深色两档分开设，按钮只决定「现在在改哪一档」。
@@ -41,13 +46,13 @@ internal fun ThemeColorDialog(
     val color = CourseColors.parseHex(hex) ?: Color(0xFF3482FF)
     val setHex: (String) -> Unit = { value -> if (editingDark) darkHex = value else lightHex = value }
     val valid = CourseColors.parseHex(lightHex) != null && CourseColors.parseHex(darkHex) != null
-    WindowDialog(
+    RoundDialog(
         show = true,
         title = "自定义主题色",
         onDismissRequest = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            com.xjtu.toolbox.ui.components.AppSegmentedTabs(
+            io.github.dzhz.ui.controls.AppSegmentedTabs(
                 tabs = listOf("浅色", "深色"),
                 selectedTabIndex = if (editingDark) 1 else 0,
                 onTabSelected = { editingDark = it == 1 },
@@ -69,33 +74,21 @@ internal fun ThemeColorDialog(
                 customDarkColorHex = darkHex,
                 applySystemBars = false,
             ) {
-                Column(
-                    Modifier.fillMaxWidth()
-                        .background(MiuixTheme.colorScheme.surface, RoundedCornerShape(12.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(if (editingDark) "深色预览" else "浅色预览", color = MiuixTheme.colorScheme.onSurface)
-                    Box(
-                        Modifier.fillMaxWidth().height(32.dp)
-                            .background(MiuixTheme.colorScheme.primary, RoundedCornerShape(8.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        // 字色和真实主题同一道对比度门（见 readableOn），这一条就是最终效果
-                        Text("主题色上的文字", color = MiuixTheme.colorScheme.onPrimary)
+                SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (editingDark) "深色预览" else "浅色预览", color = DzhzTheme.colors.ink)
+                        Box(
+                            Modifier.fillMaxWidth().height(32.dp)
+                                .background(DzhzTheme.colors.accent, RoundedCornerShape(8.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            // 字色和真实主题同一道对比度门（见 readableOn），这一条就是最终效果
+                            Text("主题色上的文字", color = DzhzTheme.colors.onAccent)
+                        }
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                TextButton(
-                    text = "应用",
-                    enabled = valid,
-                    onClick = { onConfirm(lightHex, darkHex) },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
+            DialogButtons("应用", { onConfirm(lightHex, darkHex) }, cancel = "取消", onCancel = onDismiss, enabled = valid)
         }
     }
 }

@@ -1,17 +1,11 @@
 package com.xjtu.toolbox.home
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,21 +13,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.l10n.L10nTbdSource
@@ -41,10 +23,13 @@ import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.l10n.TranslationStatus
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.l10n.CommonStrings
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.controls.Glyphs
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.TextSizes
 
 /** 横幅展示条件：只对非简体中文界面展示，且当前版本 + 语言下没被关掉。 */
 internal fun shouldShowTranslationBanner(language: ResolvedLanguage, dismissed: Boolean): Boolean =
@@ -75,66 +60,24 @@ internal fun HomeTranslationBanner(
     val hasTbd = translationBannerHasTbd(language, sources)
     val strings = HomeStrings.current
     val uriHandler = LocalUriHandler.current
-    val accent = MiuixTheme.colorScheme.primary
-    val ink = MiuixTheme.colorScheme.onSurface
-    val painter = rememberVectorPainter(Icons.Rounded.Language)
-    val shape = RoundedCornerShape(EDITORIAL_RADIUS)
+    val scheme = DzhzTheme.colors
 
-    Box(
-        modifier
-            .fillMaxWidth()
-            .editorialPaper()
-            .clip(shape)
-            .background(accent.copy(alpha = 0.12f))
-            .drawBehind { drawTiltedWatermark(painter, accent) }
-            .clickable { runCatching { uriHandler.openUri(TranslationStatus.CONTRIBUTION_URL) } },
+    SolidCard(
+        modifier.fillMaxWidth(),
+        onClick = { runCatching { uriHandler.openUri(TranslationStatus.CONTRIBUTION_URL) } },
+        padding = PaddingValues(start = 18.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 18.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(strings.translationBannerTitle, color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    strings.translationBannerPrompt,
-                    color = ink.copy(alpha = 0.8f),
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                if (hasTbd) {
-                    Text(
-                        strings.translationBannerTbdNote,
-                        color = ink.copy(alpha = 0.8f),
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+                Text(strings.translationBannerTitle, color = scheme.accent, fontSize = TextSizes.Body, fontWeight = FontWeight.SemiBold)
+                Text(strings.translationBannerPrompt, color = scheme.muted, fontSize = TextSizes.Small)
+                if (hasTbd) Text(strings.translationBannerTbdNote, color = scheme.muted, fontSize = TextSizes.Small)
             }
-            IconButton(onClick = {
+            AppIconButton(onClick = {
                 dismissedNow = true
                 runCatching { SettingsStore().dismissTranslationBanner(version, language) }
             }) {
-                Icon(
-                    Icons.Rounded.Close,
-                    contentDescription = strings.translationBannerClose,
-                    tint = ink.copy(alpha = 0.55f),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-    }
-}
-
-/** 右下角探出边缘、略微倾斜的低透明度水印，和分类卡的水印同一套位置与尺寸比例。 */
-private fun DrawScope.drawTiltedWatermark(
-    painter: Painter,
-    color: Color,
-) {
-    val wm = homeCardWatermarkSizeDp(size.width / density, size.height / density).dp.toPx() * 1.4f
-    translate(left = size.width - wm * 0.86f, top = size.height - wm * 0.86f) {
-        rotate(degrees = -14f, pivot = Offset(wm / 2f, wm / 2f)) {
-            with(painter) {
-                draw(size = Size(wm, wm), alpha = 0.14f, colorFilter = ColorFilter.tint(color))
+                Icon(Glyphs.Close, contentDescription = strings.translationBannerClose, modifier = Modifier.size(18.dp))
             }
         }
     }

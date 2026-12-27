@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.page.PageSignal
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue

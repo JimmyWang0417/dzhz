@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.termreport
 
+import io.github.dzhz.ui.nav.TabPageTransition
+import io.github.dzhz.ui.nav.barePage
+import io.github.dzhz.ui.nav.PageHost
+import io.github.dzhz.ui.nav.pageStackOf
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -33,14 +38,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.nav.core.NavDisplay
-import top.yukonga.miuix.kmp.nav.core.navBackStackOf
-import top.yukonga.miuix.kmp.nav.transition.navGraphicsTransition
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class TermReportNavigationTest {
     @get:Rule val compose = createComposeRule()
@@ -62,22 +65,26 @@ class TermReportNavigationTest {
         val originalHtml = "<html>旧报告中的校园卡流水</html>"
         val originalMeta = TermReportMeta("旧报告", "¥200")
         TermReportStore.save(env, term.code, originalHtml, originalMeta)
-        val stack = navBackStackOf(AppRoute.TermReport)
+        val stack = pageStackOf(AppRoute.TermReport)
         val goBack = { stack.removeAt(stack.lastIndex); Unit }
 
         compose.setContent {
-            MiuixTheme {
-                NavDisplay(backStack = stack, onBack = goBack, transition = navGraphicsTransition(opaqueDepth = 0.75f) {}) {
-                    entry<AppRoute.TermReport> {
+            DzhzTheme {
+                PageHost(stack, goBack) {
+                    barePage<AppRoute.TermReport>(TabPageTransition) {
                         TermReportScreen(rememberAndroidReportHost(), onBack = {}, onNavigate = { stack.add(it) })
                     }
-                    entry<AppRoute.JwappScore> {
+                    barePage<AppRoute.JwappScore>(TabPageTransition) {
                         BasicText("返回学期总结", Modifier.clickable(onClick = goBack))
                     }
                 }
             }
         }
 
+        // 第一次进手账先看使用说明，同意以后才能往下点
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("同意并继续").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("同意并继续").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("同意并继续").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText(termLabel(term.code)).performScrollTo().performClick()
         // 缺数据的入口收在顶栏胶囊的小图标里，点开才有「去加载」
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("还没读到", substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -85,7 +92,6 @@ class TermReportNavigationTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("去加载成绩").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("去加载成绩").performClick()
         compose.onNodeWithText("返回学期总结").assertExists()
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("刷新一下，补上新出的成绩").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("返回学期总结").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("还没读到", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("刷新一下，补上新出的成绩").assertIsNotEnabled()
@@ -112,7 +118,7 @@ class TermReportNavigationTest {
         val skipping = mutableStateOf(false)
         var cancelled = false
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 FillOverlay(
                     steps = listOf(FillStep("grades", "成绩", FillState.DONE), FillStep("fitness", "体测", FillState.RUNNING)),
                     skipping = skipping.value,

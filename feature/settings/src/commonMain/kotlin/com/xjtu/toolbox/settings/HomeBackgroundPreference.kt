@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch
 import com.xjtu.toolbox.ui.components.LocalSystemWallpaperAvailable
 import androidx.compose.material.icons.Icons
@@ -7,29 +8,28 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlin.math.roundToInt
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import com.xjtu.toolbox.platform.decodeImage
-import com.xjtu.toolbox.platform.decodeImageSize
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.settings.SettingsColors.Purple as cPurple
-import com.xjtu.toolbox.ui.components.encodeHeroImage
-import com.xjtu.toolbox.ui.components.ArrowPreference
+import io.github.dzhz.ui.background.encodeHeroImage
+import io.github.dzhz.ui.lists.ArrowPreference
 import com.xjtu.toolbox.ui.components.rememberHeroImagePicker
-import com.xjtu.toolbox.ui.components.ImageCropContent
+import io.github.dzhz.ui.background.ImageCropContent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalWindowInfo
-import top.yukonga.miuix.kmp.window.WindowDialog
-import top.yukonga.miuix.kmp.basic.Text
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.xjtu.toolbox.ui.components.AppDropdownPreference
+import io.github.dzhz.ui.overlay.AppDropdownPreference
 
 @OptIn(ExperimentalEncodingApi::class)
 @Composable
@@ -45,20 +45,19 @@ internal fun HomeBackgroundPreference(store: SettingsStore, startAction: @Compos
     val scope = rememberCoroutineScope()
     var cropSource by remember { mutableStateOf<ImageBitmap?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     val pickImage = rememberHeroImagePicker { bytes ->
         scope.launch {
             cropSource = withContext(Dispatchers.Default) {
                 decodeImageSize(bytes)?.let { decodeImage(bytes, it, maxDim = 2048) }
             }
-            error = if (cropSource == null) "这张图片读不出来，换一张试试" else null
+            if (cropSource == null) showFailure("图片无法读取，请换一张")
         }
     }
     val systemAvailable = LocalSystemWallpaperAvailable.current
     val modes = if (systemAvailable) listOf("solid", "image", "system") else listOf("solid", "image")
     AppDropdownPreference(
         title = "主页背景",
-        items = listOf(if (com.xjtu.toolbox.ui.skin.AppSkins.current?.wallpaper != null) "主题自带" else "默认", "自定义图片") + if (systemAvailable) listOf("跟随系统桌面壁纸") else emptyList(),
+        items = listOf(if (com.xjtu.toolbox.ui.skin.AppSkins.current?.look?.wallpaper != null) "主题自带" else "默认", "自定义图片") + if (systemAvailable) listOf("跟随系统桌面壁纸") else emptyList(),
         selectedIndex = modes.indexOf(mode).coerceAtLeast(0),
         summary = if (LocalLegacyWallpaperTouch.current) {
             "Android 12–13 上，显示系统壁纸的页面可能将触摸传给动态壁纸"
@@ -102,7 +101,7 @@ internal fun HomeBackgroundPreference(store: SettingsStore, startAction: @Compos
     val source = cropSource
     if (source != null) {
         val window = LocalWindowInfo.current.containerSize
-        WindowDialog(show = true, title = "截取主页壁纸", onDismissRequest = { if (!busy) cropSource = null }) {
+        RoundDialog(show = true, title = "截取主页壁纸", onDismissRequest = { if (!busy) cropSource = null }) {
             ImageCropContent(
                 image = source, busy = busy, aspect = window.width.toFloat() / window.height.coerceAtLeast(1), maxOutput = 1600,
                 onCancel = { cropSource = null },
@@ -117,11 +116,10 @@ internal fun HomeBackgroundPreference(store: SettingsStore, startAction: @Compos
                             mode = "image"
                             cropSource = null
                             HomeLayoutRevision.bump()
-                        } else error = "保存图片失败，请重试"
+                        } else showFailure("图片保存失败，请重试")
                     }
                 },
             )
-            error?.let { Text(it) }
         }
-    } else error?.let { Text(it) }
+    }
 }

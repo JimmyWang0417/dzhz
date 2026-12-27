@@ -1,44 +1,40 @@
 package com.xjtu.toolbox.bulletin
 
 
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.ExpandRow
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.surface.SolidCard
+import com.xjtu.toolbox.nav.cardSource
+import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.animation.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
-import com.xjtu.toolbox.ui.overlay.MorphSheet
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
+import io.github.dzhz.ui.overlay.ElementSheet
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
-import com.xjtu.toolbox.nav.rememberZoomOrigin
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.ChoiceList
-import com.xjtu.toolbox.ui.components.rememberChoiceState
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.nav.rememberZoomOrigin
+import io.github.dzhz.ui.controls.ChoiceList
+import io.github.dzhz.ui.controls.rememberChoiceState
+import io.github.dzhz.ui.theme.SemanticColors
 import kotlin.time.Clock
 
 @Composable
@@ -59,8 +55,6 @@ internal fun bulletinLevelLabel(level: BulletinLevel) = when (level) {
     BulletinLevel.INFO -> "通知"
 }
 
-private val NOTICE_PANEL_RADIUS = 18.dp
-
 /** 公告堆叠条：一张卡里逐条列，默认展开第一条。 */
 @Composable
 fun BulletinNoticePanel(
@@ -71,9 +65,7 @@ fun BulletinNoticePanel(
 ) {
     if (bulletins.isEmpty()) return
     var expandedId by remember { mutableStateOf<String?>(bulletins.first().id) }
-    val titleColor = MiuixTheme.colorScheme.onSurface
-    val mutedColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val edge = 14.dp
+    val mutedColor = DzhzTheme.colors.muted
     LaunchedEffect(bulletins.map { it.id }) {
         if (expandedId != null && bulletins.none { it.id == expandedId }) {
             expandedId = bulletins.first().id
@@ -81,71 +73,29 @@ fun BulletinNoticePanel(
     }
 
     // 「卡片 → 公告详情」的起点：KIT 走 Bitmap 源要矩形，Compose 回落的放大转场也要它。
-    val origin = rememberZoomOrigin(NOTICE_PANEL_RADIUS)
+    val origin = rememberZoomOrigin(Corners.Card)
 
     val rows: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth()) {
             bulletins.forEachIndexed { index, bulletin ->
                 if (index > 0) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = edge),
-                        color = MiuixTheme.colorScheme.outline.copy(alpha = 0.18f),
-                    )
+                    SectionDivider(16.dp, 16.dp)
                 }
                 val accent = bulletinAccent(bulletin.level)
                 val expanded = expandedId == bulletin.id
                 // 返回转场的源元素快照：缩回时画在原位，和卡面同一套内容与底色。
                 val snapshot: @Composable (Modifier) -> Unit = { m -> NoticePanelSnapshot(bulletin, m) }
-                Column(Modifier.fillMaxWidth()) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = appSinkFeedback(),
-                                onClick = {
-                                    expandedId = if (expanded) null else bulletin.id
-                                },
-                            )
-                            .padding(start = edge, end = 8.dp, top = 12.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(accent),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                if (bulletin.isPoll) "调查" else bulletinLevelLabel(bulletin.level),
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = accent,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                bulletin.title,
-                                style = MiuixTheme.textStyles.body2,
-                                fontWeight = FontWeight.Bold,
-                                color = titleColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(
-                            imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = if (expanded) "收起" else "展开",
-                            tint = mutedColor,
-                            modifier = Modifier.size(22.dp),
-                        )
+                ExpandRow(
+                    expanded, { expandedId = if (expanded) null else bulletin.id },
+                    header = {
+                        NoticeHead(bulletin)
                         if (!bulletin.isPoll && (
                             bulletin.level == BulletinLevel.INFO ||
                                 bulletin.level == BulletinLevel.WARN ||
                                 bulletin.level == BulletinLevel.UPDATE
                             )
                         ) {
-                            IconButton(onClick = { onDismiss(bulletin) }) {
+                            AppIconButton(onClick = { onDismiss(bulletin) }) {
                                 Icon(
                                     Icons.Default.Close,
                                     contentDescription = "关闭",
@@ -154,97 +104,40 @@ fun BulletinNoticePanel(
                                 )
                             }
                         }
-                    }
-                    AnimatedVisibility(visible = expanded) {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(start = edge + 18.dp, end = edge, bottom = 14.dp)
-                        ) {
-                            if (bulletin.body.isNotBlank()) {
-                                GithubMarkdown(
-                                    bulletin.body,
-                                    color = mutedColor,
-                                    textStyle = MiuixTheme.textStyles.footnote1,
-                                )
-                                Spacer(Modifier.height(12.dp))
+                    },
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 36.dp, end = 16.dp, bottom = 14.dp)
+                    ) {
+                        if (bulletin.body.isNotBlank()) {
+                            GithubMarkdown(
+                                bulletin.body,
+                                color = mutedColor,
+                                textStyle = DzhzTheme.type.note,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        if (bulletin.isPoll) {
+                            TextLink("去答题", { onTap(bulletin) }, color = accent)
+                            return@ExpandRow
+                        }
+                        when (bulletin.level) {
+                            BulletinLevel.FORCE_UPDATE -> {
+                                TextLink("立即更新", { onTap(bulletin) }, color = accent)
                             }
-                            if (bulletin.isPoll) {
-                                Text(
-                                    "去答题",
-                                    style = MiuixTheme.textStyles.body2,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accent,
-                                    modifier = Modifier.clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = appSinkFeedback(),
-                                        onClick = { onTap(bulletin) },
-                                    ),
-                                )
-                                return@AnimatedVisibility
+                            BulletinLevel.UPDATE -> {
+                                TextLink("去更新", { onTap(bulletin) }, color = accent)
                             }
-                            when (bulletin.level) {
-                                BulletinLevel.FORCE_UPDATE -> {
-                                    Text(
-                                        "立即更新",
-                                        style = MiuixTheme.textStyles.body2,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accent,
-                                        modifier = Modifier.clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = appSinkFeedback(),
-                                            onClick = { onTap(bulletin) },
-                                        ),
-                                    )
-                                }
-                                BulletinLevel.UPDATE -> {
-                                    Text(
-                                        "去更新",
-                                        style = MiuixTheme.textStyles.body2,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accent,
-                                        modifier = Modifier.clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = appSinkFeedback(),
-                                            onClick = { onTap(bulletin) },
-                                        ),
-                                    )
-                                }
-                                BulletinLevel.CRITICAL -> {
-                                    Text(
-                                        "知道了",
-                                        style = MiuixTheme.textStyles.body2,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accent,
-                                        modifier = Modifier.clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = appSinkFeedback(),
-                                            onClick = { onDismiss(bulletin) },
-                                        ),
-                                    )
-                                }
-                                BulletinLevel.INFO, BulletinLevel.WARN -> {
-                                    if (!bulletin.url.isNullOrBlank() || bulletin.body.isNotBlank()) {
-                                        Text(
-                                            "查看详情",
-                                            style = MiuixTheme.textStyles.body2,
-                                            fontWeight = FontWeight.Bold,
-                                            color = accent,
-                                            modifier = Modifier.clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = appSinkFeedback(),
-                                                onClick = {
-                                                    // 先登记起点再跳：ROM 支持 KIT 时起点给 Bitmap 源用，
-                                                    // 不支持时 AppNavigator 压栈会消费它，走 Compose 转场。
-                                                    origin.open(
-                                                        AppRoute.NoticeDetail.of(bulletin).id,
-                                                        seamless = { onDetail(bulletin, it) },
-                                                        face = snapshot,
-                                                    ) { onDetail(bulletin, null) }
-                                                },
-                                            ),
-                                        )
-                                    }
+                            BulletinLevel.CRITICAL -> {
+                                TextLink("知道了", { onDismiss(bulletin) }, color = accent)
+                            }
+                            BulletinLevel.INFO, BulletinLevel.WARN -> {
+                                if (!bulletin.url.isNullOrBlank() || bulletin.body.isNotBlank()) {
+                                    TextLink("查看详情", {
+                                        origin.open(AppRoute.NoticeDetail.of(bulletin).id, face = snapshot) { onDetail(bulletin, origin.cardSource()) }
+                                    }, color = accent)
                                 }
                             }
                         }
@@ -253,66 +146,47 @@ fun BulletinNoticePanel(
             }
         }
     }
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(origin.modifier),
-        cornerRadius = NOTICE_PANEL_RADIUS,
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = AppCardColor),
-    ) { rows() }
+    SolidCard(Modifier.fillMaxWidth().then(origin.modifier)) { rows() }
 }
 
 @Composable
-private fun NoticePanelSnapshot(bulletin: Bulletin, modifier: Modifier) {
+private fun NoticePanelSnapshot(bulletin: Bulletin, modifier: Modifier) = SolidCard(modifier.fillMaxSize()) {
+    // 留边和 ExpandRow 的标题行一致，缩回时对得上
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { NoticeHead(bulletin) }
+}
+
+/** 一条公告的标题行：级别的色点、级别、标题。 */
+@Composable
+private fun RowScope.NoticeHead(bulletin: Bulletin) {
     val accent = bulletinAccent(bulletin.level)
-    Card(
-        modifier = modifier.fillMaxSize(),
-        cornerRadius = NOTICE_PANEL_RADIUS,
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = AppCardColor),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (bulletin.isPoll) "调查" else bulletinLevelLabel(bulletin.level),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = accent,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    bulletin.title,
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+    Dot(accent, size = 8.dp)
+    Column(Modifier.weight(1f)) {
+        Text(
+            if (bulletin.isPoll) "调查" else bulletinLevelLabel(bulletin.level),
+            style = DzhzTheme.type.note,
+            color = accent,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            bulletin.title,
+            style = DzhzTheme.type.small,
+            fontWeight = FontWeight.Bold,
+            color = DzhzTheme.colors.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 /** 投票标题下的一行：单选 / 可多选，以及截止倒计时。 */
 @Composable
 private fun PollMeta(bulletin: Bulletin) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            if (bulletin.allowMultiple) "可多选" else "单选",
-            style = MiuixTheme.textStyles.footnote2,
-            fontWeight = FontWeight.Medium,
-            color = colors.primary,
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(colors.primary.copy(alpha = 0.12f))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-        )
+        Tag(if (bulletin.allowMultiple) "可多选" else "单选")
         bulletin.remainingText(Clock.System.now())?.let {
             Spacer(Modifier.width(8.dp))
-            Text(it, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
+            Text(it, style = DzhzTheme.type.note, color = colors.muted)
         }
     }
 }
@@ -335,16 +209,16 @@ fun BulletinLaunchDialog(
         if (pending == null) pending = action
     }
     val isForceUpdate = bulletin.level == BulletinLevel.FORCE_UPDATE
-    val title = when {
+    val kind = when {
         bulletin.isPoll -> "小调查"
         bulletin.level == BulletinLevel.UPDATE -> "发现新版本"
         bulletin.level == BulletinLevel.CRITICAL -> "重要通知"
         else -> bulletinLevelLabel(bulletin.level)
     }
     val choice = rememberChoiceState(bulletin.id, bulletin.options, bulletin.allowMultiple)
-    // 画在主窗口根部的同窗口覆盖层里（MorphSheet）：启动时弹，没有触发它的元素，从底边滑上来。
+    // 画在主窗口根部的同窗口覆盖层里（ElementSheet）：启动时弹，没有触发它的元素，从底边滑上来。
     // 正文的滚动、导航条避让由弹层自己做
-    MorphSheet(
+    ElementSheet(
         visible = show.value && pending == null,
         onDismissRequest = { closeThen(onDismiss) },
         onDismissed = {
@@ -353,17 +227,12 @@ fun BulletinLaunchDialog(
             action?.invoke()
         },
         anchor = null,
-        title = title,
+        title = bulletin.title,
         allowDismiss = !forceAnswer,
         // 桌面端没有同窗口宿主、公告又挂在壳上（没有 Scaffold）：退回自带窗口的底部弹窗，和原来一样
-        fallbackToWindow = true,
     ) {
         Column(Modifier.fillMaxWidth()) {
-            Text(
-                bulletin.title,
-                style = MiuixTheme.textStyles.title4,
-                fontWeight = FontWeight.Bold,
-            )
+            Tag(kind, color = bulletinAccent(bulletin.level))
             if (bulletin.isPoll) {
                 Spacer(Modifier.height(8.dp))
                 PollMeta(bulletin)
@@ -372,8 +241,6 @@ fun BulletinLaunchDialog(
                 Spacer(Modifier.height(10.dp))
                 GithubMarkdown(
                     bulletin.body,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    textStyle = MiuixTheme.textStyles.body2,
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -381,43 +248,37 @@ fun BulletinLaunchDialog(
                 ChoiceList(choice, bulletin.options, bulletin.allowOther)
                 val answers = choice.answers
                 Spacer(Modifier.height(20.dp))
-                Button(
-                    onClick = { closeThen { onSubmitPoll(answers) } },
-                    enabled = answers.isNotEmpty() && !choice.otherMissing,
-                    colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        when {
-                            choice.otherMissing -> "填一下「其他」再提交"
-                            answers.isEmpty() -> "选一项再提交"
+                PillButton(
+                    text = when {
+                            choice.otherMissing -> "请填写「其他」"
+                            answers.isEmpty() -> "请选择一项"
                             else -> "提交"
                         },
-                        color = MiuixTheme.colorScheme.onPrimary,
-                    )
-                }
-            } else if (isForceUpdate) {
-                Button(
-                    onClick = { closeThen(onPrimary) },
-                    colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
+                    onClick = { closeThen { onSubmitPoll(answers) } },
+                    enabled = answers.isNotEmpty() && !choice.otherMissing,
+                    primary = true,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("立即更新", color = MiuixTheme.colorScheme.onPrimary)
-                }
+                )
+            } else if (isForceUpdate) {
+                PillButton(
+                    text = "立即更新",
+                    onClick = { closeThen(onPrimary) },
+                    primary = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Spacer(Modifier.height(8.dp))
-                TextButton(
+                PillButton(
                     text = "稍后",
                     onClick = { closeThen(onDismiss) },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
                 )
             } else {
                 // 「知道了」是确认（记账后不再弹）；划走、点外面才是「稍后」
-                TextButton(
+                PillButton(
                     text = "知道了",
                     onClick = { closeThen(onPrimary) },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }

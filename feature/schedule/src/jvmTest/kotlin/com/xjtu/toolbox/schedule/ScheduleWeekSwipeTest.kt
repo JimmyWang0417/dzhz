@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +28,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
-import com.xjtu.toolbox.ui.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import java.nio.file.Files
@@ -42,7 +43,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class ScheduleWeekSwipeTest {
@@ -78,7 +78,7 @@ class ScheduleWeekSwipeTest {
                             LocalLifecycleOwner provides lifecycle,
                             LocalIsWideLayout provides wide,
                         ) {
-                            Column(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                            Column(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) {
                                 header.value?.invoke()
                                 Column(Modifier.weight(1f)) {
                                     ScheduleScreen(host, onBottomContentChange = { header.value = it })

@@ -1,34 +1,32 @@
 package com.xjtu.toolbox.iclassface
 
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.theme.SemanticColors
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.StripDay
+import io.github.dzhz.ui.controls.DayStrip
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.glass.PageScaffold
 
-import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.error.SessionExpiredFailure
 
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.FullPageState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,17 +36,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.LocalAuthExpiry
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppDatePickerDialog
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.components.stableLazyListKeys
-import com.xjtu.toolbox.ui.glass.*
+import io.github.dzhz.ui.controls.AppDatePickerDialog
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.lists.stableLazyListKeys
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.util.weekdayZh
 import kotlinx.datetime.DateTimeUnit
@@ -56,15 +50,8 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 /**
  * 人脸识别签到查询页。
@@ -136,7 +123,7 @@ fun IclassfaceScreen(
 
     LaunchedEffect(Unit) { load(selectedDate) }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val isToday = selectedDate == todayOnCampus()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
@@ -159,8 +146,8 @@ fun IclassfaceScreen(
                 changeDate(it)
             }
         )
-        AppPullToRefresh(
-            isRefreshing = isRefreshing,
+        DropRefresh(
+            refreshing = isRefreshing,
             onRefresh = { load(selectedDate, silent = true) },
             scrollBehavior = scrollBehavior,
             topPadding = page.top,
@@ -171,13 +158,9 @@ fun IclassfaceScreen(
             shownRecords.stableLazyListKeys { "checkin:${it.time}:${it.type}:${it.location}" }
         }
         when {
-            else -> LazyColumn(
-                state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .overScrollVertical(),
-                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp)),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            else -> PageList(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "date_switch") {
                     DateSwitchRow(
@@ -189,38 +172,27 @@ fun IclassfaceScreen(
                 // 还在查、没查到，日期都能换
                 if (loading) {
                     item(key = "checkin_loading") { SkeletonList(Modifier.fillMaxWidth()) }
-                    return@LazyColumn
+                    return@PageList
                 }
                 val failure = error
                 if (failure != null && shownRecords.isEmpty()) {
                     item(key = "checkin_error") {
                         ErrorState(message = failure, onRetry = { load(selectedDate) }, modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp))
                     }
-                    return@LazyColumn
-                }
-                item(key = "checkin_status") {
-                    StatusHero(
-                        checkedIn = shownRecords.isNotEmpty(),
-                        isToday = isToday,
-                        latestTime = shownRecords.firstOrNull()?.time
-                    )
+                    return@PageList
                 }
                 if (shownRecords.isEmpty()) {
                     item(key = "checkin_empty") {
                         EmptyState(
-                            title = if (isToday) "今天还没有签到/刷卡记录" else "当天没有签到/刷卡记录",
+                            title = if (isToday) "今天还没有考勤记录" else "当天没有考勤记录",
                         )
                     }
                 } else {
-                    item(key = "checkin_count") {
-                        Text(
-                            "共 ${shownRecords.size} 条记录",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
-                    }
-                    itemsIndexed(shownRecords, key = { index, _ -> recordKeys[index] }) { _, record ->
-                        RecordCard(record)
+                    item(key = "checkin_status") { StatusHero(isToday = isToday, latestTime = shownRecords.first().time) }
+                    item(key = "checkin_records") {
+                        SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 6.dp)) {
+                            shownRecords.forEach { record -> ListRow(record.time, note = record.location, trailing = { Tag(record.type) }) }
+                        }
                     }
                 }
             }
@@ -245,40 +217,20 @@ private fun DateSwitchRow(
     val today = remember { todayOnCampus() }
     val recent = remember(today) { (13 downTo 0).map { today.minus(it, DateTimeUnit.DAY) } }
     val days = if (date in recent) recent else listOf(date) + recent
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    // 一进来滚到最右边（今天）；选中的日期在屏幕外时把它滚进来
-    LaunchedEffect(date) {
-        val index = days.indexOf(date).coerceAtLeast(0)
-        runCatching { listState.animateScrollToItem(index) }
-    }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = AppCardColor)
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            androidx.compose.foundation.lazy.LazyRow(
-                state = listState,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                items(days, key = { it.toString() }) { d ->
-                    DateCell(
-                        date = d,
-                        selected = d == date,
-                        isToday = d == today,
-                        onClick = { if (d != date) onDateChange(d) },
-                    )
-                }
-            }
-            IconButton(onClick = onPickDate) {
+            DayStrip(
+                days.map { StripDay(if (it == today) "今天" else weekdayZh(it.dayOfWeek.isoDayNumber), "${it.dayOfMonth}", if (it.dayOfMonth == 1 || it == date) "${it.monthNumber}月" else "") },
+                days.indexOf(date), { if (days[it] != date) onDateChange(days[it]) }, Modifier.weight(1f), today = days.indexOf(today),
+            )
+            AppIconButton(onClick = onPickDate) {
                 Icon(
                     Icons.Default.CalendarMonth,
                     contentDescription = "选择更早的日期",
-                    tint = MiuixTheme.colorScheme.primary,
+                    tint = DzhzTheme.colors.accent,
                 )
             }
         }
@@ -286,107 +238,9 @@ private fun DateSwitchRow(
 }
 
 @Composable
-private fun DateCell(date: LocalDate, selected: Boolean, isToday: Boolean, onClick: () -> Unit) {
-    val weekday = weekdayZh(date.dayOfWeek.isoDayNumber)
-    val scheme = MiuixTheme.colorScheme
-    Column(
-        Modifier
-            .width(48.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-            .background(if (selected) scheme.primary else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            if (isToday) "今天" else weekday,
-            style = MiuixTheme.textStyles.footnote2,
-            color = if (selected) scheme.onPrimary.copy(alpha = 0.85f) else scheme.onSurfaceVariantSummary,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            "${date.dayOfMonth}",
-            style = MiuixTheme.textStyles.title4,
-            fontWeight = FontWeight.Bold,
-            color = if (selected) scheme.onPrimary else if (isToday) scheme.primary else scheme.onSurface,
-        )
-        // 每月 1 号标一下月份，跨月时知道是哪个月
-        Text(
-            if (date.dayOfMonth == 1 || selected) "${date.monthNumber}月" else " ",
-            style = MiuixTheme.textStyles.footnote2,
-            color = if (selected) scheme.onPrimary.copy(alpha = 0.85f) else scheme.onSurfaceVariantSummary,
-        )
-    }
-}
-@Composable
-private fun StatusHero(checkedIn: Boolean, isToday: Boolean, latestTime: String?) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = AppCardColor)
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val (icon, tint) = if (checkedIn) {
-                Icons.Default.CheckCircle to MiuixTheme.colorScheme.primary
-            } else {
-                Icons.Default.Warning to MiuixTheme.colorScheme.error
-            }
-            Box(
-                Modifier.size(44.dp).clip(CircleShape).background(tint.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text(
-                    if (checkedIn) {
-                        if (isToday) "今天已刷卡/签到" else "当天已刷卡/签到"
-                    } else {
-                        if (isToday) "今天还没刷卡/签到" else "当天没有刷卡/签到"
-                    },
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.Bold
-                )
-                if (latestTime != null) {
-                    Text(
-                        "最近一次：$latestTime",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecordCard(record: CheckinRecord) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = AppCardColor)
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(record.time, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        record.location,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-                    Text(
-                        record.type,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.primary
-                    )
-                }
-            }
-        }
-    }
+private fun StatusHero(isToday: Boolean, latestTime: String) = SolidCard(Modifier.fillMaxWidth()) {
+    ListRow(
+        if (isToday) "今天已考勤" else "当天已考勤", note = "最近一次 $latestTime",
+        leading = { IconTile(Icons.Default.CheckCircle, SemanticColors.current.success.foreground) },
+    )
 }

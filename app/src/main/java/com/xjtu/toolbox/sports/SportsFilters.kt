@@ -2,8 +2,8 @@ package com.xjtu.toolbox.sports
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppChipTabRow
-import com.xjtu.toolbox.ui.components.AppCardColor
+import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.surface.AppCardColor
 import androidx.compose.ui.graphics.Color
 
 /** COUI 分类胶囊与边缘渐隐。 */

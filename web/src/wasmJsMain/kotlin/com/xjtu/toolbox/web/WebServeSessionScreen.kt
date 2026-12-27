@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.web
 
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,15 +25,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.launch
-import com.xjtu.toolbox.ui.components.TextLink
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.fields.TextField
 
 /** serve 模式的会话屏：登录 / 登出。 */
 @Composable
@@ -40,7 +39,7 @@ fun WebServeSessionScreen(
     onAuthorizationChanged: (Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     val scope = rememberCoroutineScope()
 
     /** `null` = 还没问过 `:server`。 */
@@ -121,7 +120,7 @@ fun WebServeSessionScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row {
-            Text("登录", color = colors.onSurface, fontSize = 18.sp, modifier = Modifier.weight(1f))
+            Text("登录", color = colors.ink, fontSize = TextSizes.Title, modifier = Modifier.weight(1f))
             TextLink(text = "返回", onClick = onBack, chevron = true, enabled = !busy)
             if (!busy) {
                 TextLink(text = "设置", onClick = onOpenSettings)
@@ -133,8 +132,8 @@ fun WebServeSessionScreen(
         if (authenticated != true && (!session.hasToken || sessionFailed)) {
             Text(
                 if (session.hasToken) "访问令牌可能不对，请重新输入服务器启动时打印的令牌" else "请输入服务器的访问令牌",
-                color = colors.onBackgroundVariant,
-                fontSize = 12.sp,
+                color = colors.muted,
+                fontSize = TextSizes.Note,
             )
             TextField(
                 value = tokenInput,
@@ -144,7 +143,8 @@ fun WebServeSessionScreen(
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Button(
+            PillButton(
+                text = "确定",
                 onClick = {
                     busy = true
                     session.setToken(tokenInput)
@@ -152,19 +152,19 @@ fun WebServeSessionScreen(
                 },
                 enabled = tokenInput.isNotBlank() && !busy,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) { Text("确定", color = colors.onPrimary) }
+                primary = true,
+            )
         }
 
         when (authenticated) {
-            null -> Text("正在检查登录状态…", color = colors.onSurface, fontSize = 13.sp)
-            true -> Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+            null -> Text("正在检查登录状态…", color = colors.ink, fontSize = TextSizes.Note)
+            true -> SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("已登录", color = colors.onSurface, fontSize = 14.sp)
-                    TextLink(text = "退出登录", onClick = { doLogout() }, enabled = !busy, color = colors.error)
+                    Text("已登录", color = colors.ink, fontSize = TextSizes.Small)
+                    TextLink(text = "退出登录", onClick = { doLogout() }, enabled = !busy, color = colors.danger)
                 }
             }
-            false -> Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+            false -> SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextField(
                         value = username,
@@ -181,23 +181,19 @@ fun WebServeSessionScreen(
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Button(
+                    PillButton(
+                        text = if (busy) "正在登录…" else "登录",
                         onClick = { doLogin() },
                         enabled = !busy && username.isNotBlank() && password.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) {
-                        Text(
-                            if (busy) "正在登录…" else "登录",
-                            color = colors.onPrimary,
-                        )
-                    }
+                        primary = true,
+                    )
                 }
             }
         }
 
         error?.let {
-            Text(it, color = colors.error, fontSize = 12.sp)
+            Text(it, color = colors.danger, fontSize = TextSizes.Note)
         }
         Spacer(Modifier.height(8.dp))
     }

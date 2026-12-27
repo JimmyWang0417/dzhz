@@ -1,28 +1,48 @@
 package com.xjtu.toolbox.card
 
 
-import com.xjtu.toolbox.ui.effect.PrivacyKind
-import com.xjtu.toolbox.ui.effect.PrivateContent
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.components.TextLink
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.Brights
+import io.github.dzhz.ui.motion.RollText
+import io.github.dzhz.ui.media.MiniBars
+import io.github.dzhz.ui.media.MiniBar
+import io.github.dzhz.ui.controls.CountBadge
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.media.RingPart
+import io.github.dzhz.ui.media.RingChart
+import io.github.dzhz.ui.lists.LegendItem
+import io.github.dzhz.ui.lists.Legend
+import androidx.compose.runtime.mutableIntStateOf
+import io.github.dzhz.ui.lists.StatTiles
+import io.github.dzhz.ui.lists.StatItem
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.feedback.LoadingArc
+import com.xjtu.toolbox.ui.PrivateThings
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.effect.PrivateContent
+import io.github.dzhz.ui.controls.TextLink
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.input.cardShowsIndication
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.xjtudzhz.pinyin.matchesSearch
-import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.BackButton
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.controls.BackButton
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.produceState
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
@@ -34,33 +54,27 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.overlay.anchorCompanion
-import androidx.compose.foundation.clickable
+import io.github.dzhz.ui.overlay.anchorCompanion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.LocalAuthExpiry
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.components.AppDatePickerDialog
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.AppTabPager
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.MeshBackground
-import com.xjtu.toolbox.ui.components.appCardShadow
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.controls.AppDatePickerDialog
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.page.AppTabPager
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.background.MeshBackground
+import io.github.dzhz.ui.surface.appCardShadow
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.glass.PageScaffold
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlin.math.abs
 import kotlin.time.Clock
@@ -70,29 +84,12 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.overlay.OverlayListPopup
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.util.CampusTimeZone
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 // ==================== 时间范围枚举 ====================
 
@@ -178,7 +175,7 @@ fun CampusCardScreen(
     var showCustomRange by remember { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     var showRangeMenu by remember { mutableStateOf(false) }
     // 菜单里选中的范围（请求的）：只给菜单用
     val menuRangeLabel = if (vm.timeRange == TimeRange.CUSTOM) {
@@ -190,7 +187,7 @@ fun CampusCardScreen(
     val shown = vm.shown
     val rangeLabel = shown?.label.orEmpty()
     // 宽屏「流水 / 分析」两栏的选中项。标签行在顶栏里，所以提到 Scaffold 外面
-    val isWideTop = com.xjtu.toolbox.ui.isWideLayout()
+    val isWideTop = io.github.dzhz.ui.adaptive.isWideLayout()
     var wideTab by rememberSaveable { mutableIntStateOf(0) }
     PageScaffold(
         title = "校园卡",
@@ -209,7 +206,7 @@ fun CampusCardScreen(
                     CouponTopAction(badge = stat?.badge ?: 0, onOpen = onOpenCoupon)
                 }
                 Box {
-                com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                io.github.dzhz.ui.glass.GlassIconMenu(
                     expanded = showRangeMenu,
                     onExpandedChange = { showRangeMenu = it },
                     icon = { Icon(Icons.Default.DateRange, contentDescription = "时间范围：$menuRangeLabel") },
@@ -235,14 +232,14 @@ fun CampusCardScreen(
         bottomContent = {
             val showTabs = !(cardInfo == null && transactions.isEmpty() &&
                 (vm.isLoading || vm.errorMessage != null))
-            com.xjtu.toolbox.ui.components.DockedPageTabs(
+            if (showTabs) io.github.dzhz.ui.page.DockedPageTabs(
                 tabs = if (isWideTop) listOf("流水", "分析") else listOf("概览", "流水", "分析"),
                 selectedTabIndex = if (isWideTop) wideTab else selectedTab,
                 onTabSelected = { if (isWideTop) wideTab = it else selectedTab = it },
-                visible = showTabs,
             )
             if (vm.isReloadingRange) {
-                LinearProgressIndicator(
+                ProgressLine(
+                progress = null,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     height = 2.dp,
                 )
@@ -293,19 +290,14 @@ fun CampusCardScreen(
                 // 做成左侧目录一次只看一栏。宽屏不再用 readableWidth 限宽，否则左右各空出四分之一。
                 val isWide = isWideTop
                 // 分栏标签（宽屏只有右栏的「流水 / 分析」）
-                com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-                    tabs = if (isWide) listOf("流水", "分析") else listOf("概览", "流水", "分析"),
-                    selectedTabIndex = if (isWide) wideTab else selectedTab,
-                    onTabSelected = { if (isWide) wideTab = it else selectedTab = it },
-                    modifier = Modifier.fillMaxSize(),
-                ) {
+                Box(Modifier.fillMaxSize()) {
                 Box(
                     Modifier
                         .fillMaxSize()
                         .then(if (isWide) Modifier else Modifier.readableWidth())
                 ) {
-                    AppPullToRefresh(
-                        isRefreshing = isPullRefreshing,
+                    DropRefresh(
+                        refreshing = isPullRefreshing,
                         onRefresh = {
                             isPullRefreshing = true
                             vm.load(silent = true)
@@ -400,22 +392,20 @@ fun CampusCardScreen(
 }
 
 /**
- * 顶栏右上角的加餐券按钮：点开从这颗按钮长成加餐券页（[com.xjtu.toolbox.nav.ExpandOrigins]，同首页右上角圆钮），
+ * 顶栏右上角的加餐券按钮：点开从这颗按钮长成加餐券页（[io.github.dzhz.ui.nav.ExpandOrigins]，同首页右上角圆钮），
  * 右上角气泡是待领 + 待用的张数，转场时跟按钮一起藏起来。
  */
 @Composable
 private fun CouponTopAction(badge: Int, onOpen: () -> Unit) {
-    // 不给替身：转场里叠加层画的就是这颗按钮此刻的真实画面（含圆底），面板底色贴近按钮时透明，落地前后是同一份像素
-    val zoom = com.xjtu.toolbox.nav.rememberZoomOrigin(
-        20.dp, round = true, restFill = androidx.compose.ui.graphics.Color.Transparent, restShadow = false,
-    )
-    val tint = MiuixTheme.colorScheme.onSurface
+    val zoom = io.github.dzhz.ui.nav.rememberZoomOrigin(20.dp, round = true)
+    val tint = DzhzTheme.colors.ink
     // 不再额外留 4dp：多钮间距统一由外层 Row(2dp) + 每颗钮 4dp 内边距给出 10dp（对齐小布记忆）
+    val seamless = com.xjtu.toolbox.nav.rememberSeamlessOpen()
     Box {
-        com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(
+        androidx.compose.runtime.CompositionLocalProvider(io.github.dzhz.ui.overlay.LocalElementAnchor provides zoom.anchor) { io.github.dzhz.ui.glass.GlassToolbarActionButton(
             // 宿主提供了「从这一块打开某页」时先问它：ROM 支持金标联盟一镜到底就走系统级转场，
             // 否则用登记的 Compose 起点放大。一镜到底的独立宿主里没有它，直接走 onOpen。
-            onClick = { zoom.openSeamless(AppRoute.Coupon, fallback = onOpen) },
+            onClick = { seamless(zoom, AppRoute.Coupon, fallback = onOpen) },
             modifier = Modifier
                 .then(zoom.modifier)
                 .semantics(mergeDescendants = true) {
@@ -423,25 +413,10 @@ private fun CouponTopAction(badge: Int, onOpen: () -> Unit) {
                 },
         ) {
             Icon(Icons.Default.Restaurant, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-        }
+        } }
         if (badge > 0) {
-            Text(
-                if (badge > 99) "99+" else "$badge",
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = androidx.compose.ui.graphics.Color.White,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    // 圆钮视觉直径还是 40dp，但交互区 48dp，角标按内圈往外让 4dp
-                    .offset(x = 2.dp, y = 8.dp)
-                    .anchorCompanion(zoom.anchor)
-                    .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(MiuixTheme.colorScheme.error)
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-            )
+            // 圆钮视觉直径还是 40dp，但交互区 48dp，角标按内圈往外让 4dp
+            CountBadge(badge, Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = 6.dp).anchorCompanion(zoom.anchor), accent = DzhzTheme.colors.danger)
         }
     }
 }
@@ -459,19 +434,7 @@ private fun StaleTransactionsBar(shown: ShownRange?, error: String, onRetry: () 
         val time = "${at.month.number}/${at.day} ${at.hour.toString().padStart(2, '0')}:${at.minute.toString().padStart(2, '0')}"
         "流水没更新成功，显示的是${shown.label}（$time）的数据"
     }
-    Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.error,
-            maxLines = 2,
-            modifier = Modifier.weight(1f),
-        )
-        TextLink(text = "重试", onClick = onRetry, contentPadding = TextLinkDefaults.TouchPadding)
-    }
+    NoticeBar(text, Modifier.padding(horizontal = 16.dp), tone = NoticeTone.Warning, trailing = { PillButton("重试", onRetry, small = true) })
 }
 
 // ==================== 概览 Tab ====================
@@ -495,27 +458,24 @@ private fun OverviewTab(
     onOpenTransactions: () -> Unit = {},
 ) {
     // 近三周没吃过饭时「今天吃啥」自己什么都不画，先在这里判掉：留个空项，列表间距照算，会多出一截空白
-    LazyColumn(
-        state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
-        // 左右留白放在 contentPadding 里：放在列表外面会切掉余额卡投影
-        modifier = Modifier.fillMaxSize().overScrollVertical(),
+    PageList(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topContentPadding + 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = topContentPadding + 12.dp, bottom = 12.dp))
     ) {
         // 现在（余额 + 今天）→ 这段时间 → 最近交易；后两块是流水、分析两栏的入口
         cardInfo?.let { info ->
-            item { Box(Modifier.enterOnce(0)) { BalanceCard(info, runwayDays(info.balance, dailyRate), dailyRate, today) } }
+            item { Box(Modifier.enterOnce()) { BalanceCard(info, runwayDays(info.balance, dailyRate), dailyRate, today) } }
         }
         item {
-            Box(Modifier.enterOnce(2)) {
+            Box(Modifier.enterOnce()) {
                 RangeSpendCard(CampusCardAnalysis.summarizeRange(monthlyStats, rangeStart, rangeEnd), activeCampusDays, onOpenAnalytics)
             }
         }
         if (recentTransactions.isNotEmpty()) {
             item {
-                OverviewCard(Modifier.enterOnce(3)) {
+                OverviewCard(Modifier.enterOnce()) {
                     OverviewHeader("最近交易", Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp)) {
-                        com.xjtu.toolbox.ui.components.TextLink(
+                        io.github.dzhz.ui.controls.TextLink(
                             text = "全部",
                             onClick = onOpenTransactions,
                             chevron = true,
@@ -531,26 +491,14 @@ private fun OverviewTab(
 
 @Composable
 private fun OverviewCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    val colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
-    if (onClick == null) {
-        Card(modifier.fillMaxWidth(), cornerRadius = 20.dp, colors = colors) { content() }
-    } else {
-        Card(
-            modifier = modifier.fillMaxWidth(),
-            cornerRadius = 20.dp,
-            colors = colors,
-            pressFeedbackType = appPressFeedbackType(),
-            showIndication = cardShowsIndication(),
-            onClick = onClick,
-        ) { content() }
-    }
+    SolidCard(modifier.fillMaxWidth(), onClick, padding = PaddingValues(), content = content)
 }
 
 /** 概览各块统一的标题行。 */
 @Composable
 private fun OverviewHeader(title: String, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text(title, style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
         trailing()
     }
 }
@@ -558,7 +506,7 @@ private fun OverviewHeader(title: String, modifier: Modifier = Modifier, trailin
 // 余额卡的 Mesh 顶点颜色：按当前主题主色与 AppCardColor 混合，跟随主题换色且与页面白色/深色卡片统一。
 @Composable
 private fun rememberBalanceMeshVertices(accent: Color): Pair<List<List<Color>>, List<List<Color>>> {
-    val card = com.xjtu.toolbox.ui.components.AppCardColor
+    val card = io.github.dzhz.ui.surface.AppCardColor
     return remember(card, accent) {
         val grid: (Float, Float, Float) -> List<List<Color>> = { edge, mid, center ->
             listOf(
@@ -574,17 +522,13 @@ private fun rememberBalanceMeshVertices(accent: Color): Pair<List<List<Color>>, 
 @Composable
 private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today: TodaySpendSummary?) {
     // 浅色卡：余额和图标用主题色，其余文字用常规的正文 / 次要文字颜色
-    val accent = MiuixTheme.colorScheme.primary
-    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val accent = DzhzTheme.colors.accent
+    val secondary = DzhzTheme.colors.muted
     val (lightVertices, darkVertices) = rememberBalanceMeshVertices(accent)
-    top.yukonga.miuix.kmp.basic.Card(
-        // 这一页的主角，托一层带主题色的柔影（和首页 Hero 卡同一档）
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
-            .then(Modifier.appCardShadow(shape = RoundedCornerShape(24.dp), strong = true)),
-        cornerRadius = 24.dp,
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = Color.Transparent)
-    ) {
+            .then(Modifier.appCardShadow(shape = ContinuousRoundedShape(Corners.Card), strong = true)),
+        color = Color.Transparent) {
         Box(Modifier.fillMaxWidth()) {
             MeshBackground(
                 modifier = Modifier.matchParentSize(),
@@ -597,80 +541,62 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("校园卡余额", style = MiuixTheme.textStyles.body2,
+                        Text("校园卡余额", style = DzhzTheme.type.small,
                             color = secondary)
                         Spacer(Modifier.height(6.dp))
-                        PrivateContent(PrivacyKind.AMOUNTS, "校园卡余额", color = accent) {
+                        PrivateContent(PrivateThings.Amounts, "校园卡余额", color = accent) {
                             Row(verticalAlignment = Alignment.Bottom) {
-                                Text("¥", style = MiuixTheme.textStyles.title4,
+                                Text("¥", style = DzhzTheme.type.title,
                                     fontWeight = FontWeight.Medium,
                                     color = accent,
                                     modifier = Modifier.padding(bottom = 4.dp))
                                 Spacer(Modifier.width(2.dp))
                                 // 进页面时从 0 滚到余额，刷新后从旧值滚到新值
-                                com.xjtu.toolbox.ui.components.RollingNumberText(
+                                io.github.dzhz.ui.motion.RollingNumberText(
                                     value = info.balance,
                                     format = { money2(it) },
-                                    style = MiuixTheme.textStyles.title1,
+                                    style = DzhzTheme.type.large,
                                     fontWeight = FontWeight.Bold,
                                     color = accent,
                                 )
                             }
                         }
                     }
-                    Surface(shape = CircleShape,
-                        color = accent.copy(alpha = 0.12f),
-                        modifier = Modifier.size(48.dp)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.CreditCard, null,
-                                tint = accent,
-                                modifier = Modifier.size(24.dp))
-                        }
-                    }
+                    IconTile(Icons.Default.CreditCard, accent, size = 48.dp)
                 }
                 val identity = listOf(info.name, info.cardType, info.account.takeIf { it.isNotBlank() }?.let { "一卡通号 $it" })
                     .filter { !it.isNullOrBlank() }.joinToString(" · ")
                 val pending = if (info.pendingAmount > 0) "待入账 ¥" + money2(info.pendingAmount) else null
                 listOfNotNull(pending, identity.ifBlank { null }).joinToString("　").takeIf { it.isNotEmpty() }?.let {
                     Spacer(Modifier.height(4.dp))
-                    PrivateContent(PrivacyKind.IDENTITY, "姓名与一卡通号", color = secondary) {
-                        Text(it, style = MiuixTheme.textStyles.footnote1, color = secondary,
+                    PrivateContent(PrivateThings.Identity, "姓名与一卡通号", color = secondary) {
+                        Text(it, style = DzhzTheme.type.note, color = secondary,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (info.lostFlag || info.frozenFlag) {
-                    val error = MiuixTheme.colorScheme.error
+                    val error = DzhzTheme.colors.danger
                     Spacer(Modifier.height(12.dp))
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(error.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(if (info.frozenFlag) Icons.Default.Lock else Icons.Default.Warning, null,
-                            tint = error, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            listOfNotNull("已挂失".takeIf { info.lostFlag }, "已冻结".takeIf { info.frozenFlag })
-                                .joinToString("、") + "，消费和付款码可能暂不可用",
-                            style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = error,
-                        )
-                    }
+                    NoticeBar(
+                    listOfNotNull("已挂失".takeIf { info.lostFlag }, "已冻结".takeIf { info.frozenFlag }).joinToString("、") + "，消费和付款码可能暂不可用",
+                    tone = NoticeTone.Danger,
+                )
                 }
                 if (runway != null && dailyRate != null) {
                     // 油表：满格按 30 天算，三天以内变红
                     val low = runway <= 3
-                    val gauge = if (low) MiuixTheme.colorScheme.error else accent
+                    val gauge = if (low) DzhzTheme.colors.danger else accent
                     Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.HourglassBottom, null, tint = gauge, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(runwayText(runway), style = MiuixTheme.textStyles.body2,
+                        Text(runwayText(runway), style = DzhzTheme.type.small,
                             fontWeight = FontWeight.Medium, color = gauge, modifier = Modifier.weight(1f))
                         Text("近 30 天日均 ¥" + money1(dailyRate),
-                            style = MiuixTheme.textStyles.footnote2, color = secondary)
+                            style = DzhzTheme.type.note, color = secondary)
                     }
                     Spacer(Modifier.height(6.dp))
-                    com.xjtu.toolbox.ui.components.AnimatedBar(
+                    io.github.dzhz.ui.motion.AnimatedBar(
                         progress = (runway / 30f).coerceIn(0.03f, 1f),
                         color = gauge,
                         trackColor = gauge.copy(alpha = 0.14f),
@@ -692,105 +618,60 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
 private fun TodayMealsStrip(today: TodaySpendSummary, secondary: Color) {
     val hour = Clock.System.now().toLocalDateTime(CampusTimeZone).hour
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("今天", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
+        Text("今天", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f))
         Text(if (today.total > 0) "共 ¥" + money2(today.total) else "还没刷卡",
-            style = MiuixTheme.textStyles.footnote1, color = secondary)
+            style = DzhzTheme.type.note, color = secondary)
     }
     Spacer(Modifier.height(8.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    run {
         val palette = campusCardPalette()
-        listOf(
-            Triple("早餐", today.breakfast, 5..10) to palette[3],
-            Triple("午餐", today.lunch, 11..14) to palette[7],
-            Triple("晚餐", today.dinner, 17..21) to palette[2],
-        ).forEach { (meal, color) ->
-            val (name, amount, hours) = meal
-            val eaten = amount > 0
-            Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                    .background(color.copy(alpha = if (eaten) 0.16f else 0.07f))
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(name, style = MiuixTheme.textStyles.footnote1, color = color, fontWeight = FontWeight.Medium)
-                Text(
+        StatTiles(
+            listOf(
+                Triple("早餐", today.breakfast, 5..10) to palette[3],
+                Triple("午餐", today.lunch, 11..14) to palette[7],
+                Triple("晚餐", today.dinner, 17..21) to palette[2],
+            ).map { (meal, color) ->
+                val (name, amount, hours) = meal
+                StatItem(
+                    name,
                     when {
-                        eaten -> "¥" + money1(amount)
+                        amount > 0 -> "¥" + money1(amount)
                         hour > hours.last -> "没刷卡"
                         hour >= hours.first -> "饭点中"
                         else -> "—"
                     },
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = if (eaten) FontWeight.Bold else FontWeight.Normal,
-                    color = if (eaten) MiuixTheme.colorScheme.onSurface else secondary,
+                    color,
                 )
-            }
-        }
+            }, plain = true,
+        )
     }
 }
 
 /** 这段时间的总账；明细在分析栏，整卡点进去。 */
 @Composable
 private fun RangeSpendCard(summary: RangeSpendSummary, activeDays: Int, onOpen: () -> Unit) {
-    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val secondary = DzhzTheme.colors.muted
     OverviewCard(onClick = onOpen) {
         Column(Modifier.padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 18.dp)) {
             OverviewHeader(summary.title) {
-                summary.subtitle?.let { Text(it, style = MiuixTheme.textStyles.footnote1, color = secondary) }
+                summary.subtitle?.let { Text(it, style = DzhzTheme.type.note, color = secondary) }
                 Icon(Icons.Default.ChevronRight, null, tint = secondary, modifier = Modifier.size(20.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("¥" + money0(summary.totalSpend), style = MiuixTheme.textStyles.title2,
-                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("¥" + money0(summary.totalSpend), style = DzhzTheme.type.title,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 if (summary.changePercent != null && summary.changeCaption != null) {
                     val change = summary.changePercent
                     val isUp = change > 0
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isUp) MiuixTheme.colorScheme.errorContainer
-                        else MiuixTheme.colorScheme.secondaryContainer
-                    ) {
-                        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                if (isUp) Icons.AutoMirrored.Filled.TrendingUp
-                                else Icons.AutoMirrored.Filled.TrendingDown,
-                                null, modifier = Modifier.size(14.dp),
-                                tint = if (isUp) MiuixTheme.colorScheme.onErrorContainer
-                                else MiuixTheme.colorScheme.onSecondaryContainer)
-                            Spacer(Modifier.width(2.dp))
-                            Text(
-                                "${summary.changeCaption} " + percent0(abs(change)),
-                                style = MiuixTheme.textStyles.footnote1,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isUp) MiuixTheme.colorScheme.onErrorContainer
-                                else MiuixTheme.colorScheme.onSecondaryContainer
-                            )
-                        }
-                    }
+                    Text("${summary.changeCaption}" + (if (isUp) "多 " else "少 ") + percent0(abs(change)), style = DzhzTheme.type.note, color = secondary)
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(com.xjtu.toolbox.ui.components.AppInsetColor).padding(vertical = 10.dp),
-            ) {
-                StatColumn("充值", "¥" + money0(summary.totalIncome))
-                StatColumn("笔数", "${summary.transactionCount}")
-                // 按刷过卡的天数摊，和分析页头卡同一口径；放假的日子不算进分母
-                if (activeDays > 0) StatColumn("在校日均", "¥" + money1(summary.totalSpend / activeDays))
-                else StatColumn("日均", "¥" + money1(summary.avgDailySpend))
-            }
+            // 按刷过卡的天数摊，和分析页头卡同一口径；放假的日子不算进分母
+            val daily = if (activeDays > 0) StatItem("在校日均", "¥" + money1(summary.totalSpend / activeDays)) else StatItem("日均", "¥" + money1(summary.avgDailySpend))
+            StatTiles(listOf(StatItem("充值", "¥" + money0(summary.totalIncome)), StatItem("笔数", "${summary.transactionCount}"), daily), plain = true)
         }
-    }
-}
-
-@Composable
-private fun RowScope.StatColumn(label: String, value: String) {
-    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
     }
 }
 
@@ -830,19 +711,15 @@ private fun TransactionTab(
             .sortedByDescending { it.key }
     }
 
-    LazyColumn(
-        state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
-        modifier = Modifier.fillMaxSize().overScrollVertical().padding(horizontal = 16.dp),
+    PageList(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = topContentPadding + 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = tabContentPadding(PaddingValues(top = topContentPadding + 12.dp, bottom = 12.dp))
     ) {
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
-            ) {
+            SolidCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(vertical = 8.dp)) {
-                    com.xjtu.toolbox.ui.components.AppSearchBar(
+                    io.github.dzhz.ui.fields.SearchField(
                         query = searchQuery,
                         onQueryChange = onSearchChange,
                         label = "搜索商户或交易类型",
@@ -856,23 +733,20 @@ private fun TransactionTab(
                             if (searchQuery.isNotBlank()) "搜索结果: ${filtered.size} 笔"
                             else if (rangeLabel.isNotEmpty()) "$rangeLabel · 共 $total 笔"
                             else "共 $total 笔交易",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted)
                         val totalSpend = filtered.filter { it.amount < 0 }.sumOf { -it.amount }
                         val totalIncome = filtered.filter { it.amount > 0 }.sumOf { it.amount }
                         Text("支出¥" + money0(totalSpend) + " | 收入¥" + money0(totalIncome),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted)
                     }
                 }
             }
         }
         grouped.forEachIndexed { dayIndex, (date, txList) ->
             item(key = "day_$date") {
-                Card(
-                    modifier = Modifier.fillMaxWidth().enterOnce(dayIndex + 1),
-                    colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
-                ) {
+                SolidCard(Modifier.fillMaxWidth().enterOnce()) {
                     Column {
                         val dayTotal = -txList.filter { it.amount < 0 }.sumOf { it.amount }
                         Row(
@@ -880,13 +754,13 @@ private fun TransactionTab(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(formatDateHeader(date),
-                                style = MiuixTheme.textStyles.body2,
+                                style = DzhzTheme.type.small,
                                 fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.primary)
+                                color = DzhzTheme.colors.muted)
                             if (dayTotal > 0) {
                                 Text("−¥" + money2(dayTotal),
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.error.copy(alpha = 0.7f))
+                                    style = DzhzTheme.type.note,
+                                    color = DzhzTheme.colors.muted)
                             }
                         }
                         TransactionRows(txList)
@@ -897,60 +771,46 @@ private fun TransactionTab(
         if (searchQuery.isBlank() && transactions.size < total) {
             item {
                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                    if (isLoadingMore) CircularProgressIndicator(size = 24.dp)
-                    else com.xjtu.toolbox.ui.components.TextLink(text = "加载更多", onClick = onLoadMore)
+                    if (isLoadingMore) LoadingArc(size = 24.dp)
+                    else PillButton("加载更多", onLoadMore, small = true)
                 }
             }
         }
         if (filtered.isEmpty() && searchQuery.isNotBlank()) {
             item {
-                com.xjtu.toolbox.ui.components.EmptyState("未找到匹配的交易", icon = Icons.Default.SearchOff)
+                io.github.dzhz.ui.feedback.EmptyState("未找到匹配的交易", icon = Icons.Default.SearchOff)
             }
         }
     }
 }
 
-/** 一组流水，行间细线从文字起点开始（16 边距 + 40 图标 + 12 间距）。 */
 @Composable
-private fun TransactionRows(list: List<Transaction>) {
-    list.forEachIndexed { i, tx ->
-        if (i > 0) com.xjtu.toolbox.ui.components.RowDivider(startInset = 68.dp, endInset = 16.dp)
-        TransactionItem(tx)
-    }
-}
+private fun TransactionRows(list: List<Transaction>) { for (tx in list) TransactionItem(tx) }
 
 @Composable
 private fun TransactionItem(tx: Transaction) {
     val isExpense = tx.amount < 0
     val icon = getTransactionIcon(tx)
-    val iconBg = if (isExpense) MiuixTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-    else MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
 
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = CircleShape, color = iconBg, modifier = Modifier.size(40.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, null, modifier = Modifier.size(20.dp),
-                        tint = if (isExpense) MiuixTheme.colorScheme.error
-                        else MiuixTheme.colorScheme.primary)
-                }
-            }
+            IconTile(icon, Brights.of(icon.name), size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(tx.displayMerchant.ifBlank { tx.type.ifBlank { tx.description.ifBlank { "未知交易" } } },
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(tx.time.substringAfter(" ").substringBeforeLast(":"),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text((if (isExpense) "-" else "+") + "¥" + money2(abs(tx.amount)),
-                    style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold,
-                    color = if (isExpense) MiuixTheme.colorScheme.error
-                    else MiuixTheme.colorScheme.primary)
-                val faint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f)
-                PrivateContent(PrivacyKind.AMOUNTS, "交易后余额", color = faint) {
-                    Text("余额 ¥" + money2(tx.balance), style = MiuixTheme.textStyles.footnote1, color = faint)
+                    style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold,
+                    // 支出是常态，用正文色；进账才上色
+                    color = if (isExpense) DzhzTheme.colors.ink else DzhzTheme.colors.accent)
+                val faint = DzhzTheme.colors.muted.copy(alpha = 0.6f)
+                PrivateContent(PrivateThings.Amounts, "交易后余额", color = faint) {
+                    Text("余额 ¥" + money2(tx.balance), style = DzhzTheme.type.note, color = faint)
                 }
             }
         }
@@ -986,11 +846,10 @@ private fun AnalyticsTab(
     val foodSpend = categorySpending["餐饮"] ?: 0.0
     val meals = mealTimeStats.values.sumOf { it.count }
     val totalSpend = monthlyStats.sumOf { it.totalSpend }
-    LazyColumn(
-        state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
-        modifier = Modifier.fillMaxSize().overScrollVertical().padding(horizontal = 16.dp),
+    PageList(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = topContentPadding + 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = tabContentPadding(PaddingValues(top = topContentPadding + 12.dp, bottom = 12.dp))
     ) {
         if (categorySpending.isEmpty() && monthlyStats.isEmpty() && mealTimeStats.isEmpty()) {
             item {
@@ -1002,26 +861,26 @@ private fun AnalyticsTab(
         } else {
             // 各统计卡依次登场，卡里的条形图随后从左边长出来
             item {
-                Box(Modifier.enterOnce(0)) {
+                Box(Modifier.enterOnce()) {
                     SpendingHeroCard(totalSpend, activeCampusDays, CampusCardAnalysis.perMeal(mealTimeStats), tags, rangeLabel)
                 }
             }
             if (mealReport != null) {
-                item { Box(Modifier.enterOnce(1)) { MealReportEntry(mealReport) { showReport = true } } }
+                item { Box(Modifier.enterOnce()) { MealReportEntry(mealReport) { showReport = true } } }
             }
             // 主食构成排在顶层类别之前：食堂党的钱 95% 以上都在「餐饮」那一块里
             if (foodBreakdown.isNotEmpty()) {
-                item { Box(Modifier.enterOnce(1)) { FoodBreakdownCard(foodBreakdown, meals, foodSpend) } }
+                item { Box(Modifier.enterOnce()) { FoodBreakdownCard(foodBreakdown, meals, foodSpend) } }
             }
             // 某一类独占九成时这张卡只剩一根满条，主食构成已经说完了，不再单独占一屏
             val catTotal = categorySpending.values.sum()
             val catSpread = catTotal > 0 && (categorySpending.values.maxOrNull() ?: 0.0) / catTotal < 0.9
-            if (catSpread) { item { Box(Modifier.enterOnce(2)) { CategoryCard(categorySpending) } } }
-            if (hourlyMeals.any { it > 0 }) { item { Box(Modifier.enterOnce(2)) { MealRhythmCard(hourlyMeals, mealTimeStats) } } }
-            if (monthlyStats.isNotEmpty()) { item { Box(Modifier.enterOnce(3)) { TopMerchantsCard(monthlyStats) } } }
+            if (catSpread) { item { Box(Modifier.enterOnce()) { CategoryCard(categorySpending) } } }
+            if (hourlyMeals.any { it > 0 }) { item { Box(Modifier.enterOnce()) { MealRhythmCard(hourlyMeals, mealTimeStats) } } }
+            if (monthlyStats.isNotEmpty()) { item { Box(Modifier.enterOnce()) { TopMerchantsCard(monthlyStats) } } }
             // 只有一个月时趋势就是一根条，概览页的区间卡已经写了这个数
-            if (monthlyStats.count { it.totalSpend > 0 } >= 2) { item { Box(Modifier.enterOnce(3)) { MonthlyTrendCard(monthlyStats, rangeStart, rangeEnd) } } }
-            item { Box(Modifier.enterOnce(4)) { SpendingInsightsCard(monthlyStats, categorySpending, mealTimeStats, weekdayWeekend, activeCampusDays, rangeStart, rangeEnd, balance, dailyRate) } }
+            if (monthlyStats.count { it.totalSpend > 0 } >= 2) { item { Box(Modifier.enterOnce()) { MonthlyTrendCard(monthlyStats, rangeStart, rangeEnd) } } }
+            item { Box(Modifier.enterOnce()) { SpendingInsightsCard(monthlyStats, categorySpending, mealTimeStats, weekdayWeekend, activeCampusDays, rangeStart, rangeEnd, balance, dailyRate) } }
         }
     }
 }
@@ -1037,57 +896,54 @@ private fun CustomRangeDialog(
 ) {
     var draftStart by remember(show, initialStart) { mutableStateOf(initialStart) }
     var draftEnd by remember(show, initialEnd) { mutableStateOf(initialEnd) }
-    var picking by remember(show) { mutableStateOf<String?>(null) }
+    var picking by remember(show) { mutableStateOf(false) }
+    var pickingEnd by remember { mutableStateOf(false) }
     val today = remember { todayOnCampus() }
     val earliest = remember { today.minus(6, DateTimeUnit.YEAR) }
 
-    BackHandler(enabled = show && picking == null) { onDismiss() }
-    OverlayDialog(
-        show = show && picking == null,
+    BackHandler(enabled = show && !picking) { onDismiss() }
+    RoundDialog(
+        show = show && !picking,
         title = "自定义时间段",
         onDismissRequest = onDismiss
     ) {
         ArrowPreference(
             title = "开始",
             summary = slashDate(draftStart),
-            onClick = { picking = "start" }
+            onClick = { pickingEnd = false; picking = true }
         )
         ArrowPreference(
             title = "结束",
             summary = slashDate(draftEnd),
-            onClick = { picking = "end" }
+            onClick = { pickingEnd = true; picking = true }
         )
         if (draftStart > draftEnd) {
             Text(
                 "开始日晚于结束日时，确定后会自动对调。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted
             )
         }
-        Row(Modifier.fillMaxWidth()) {
-            TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(20.dp))
-            TextButton(
-                text = "确定",
-                onClick = {
-                    if (draftStart > draftEnd) onConfirm(draftEnd, draftStart)
-                    else onConfirm(draftStart, draftEnd)
-                },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColorsPrimary()
-            )
-        }
+        DialogButtons(
+            "确定",
+            {
+                if (draftStart > draftEnd) onConfirm(draftEnd, draftStart)
+                else onConfirm(draftStart, draftEnd)
+            },
+            cancel = "取消",
+            onCancel = onDismiss,
+        )
     }
     AppDatePickerDialog(
-        show = picking != null,
-        title = if (picking == "end") "结束日期" else "开始日期",
-        date = if (picking == "end") draftEnd else draftStart,
+        show = picking,
+        title = if (pickingEnd) "结束日期" else "开始日期",
+        date = if (pickingEnd) draftEnd else draftStart,
         minDate = earliest,
         maxDate = today,
-        onDismiss = { picking = null },
+        onDismiss = { picking = false },
         onConfirm = { picked ->
-            if (picking == "end") draftEnd = picked else draftStart = picked
-            picking = null
+            if (pickingEnd) draftEnd = picked else draftStart = picked
+            picking = false
         }
     )
 }
@@ -1103,21 +959,21 @@ private fun CategoryCard(categories: Map<String, Double>) {
         "充值" to Icons.Default.AddCard, "其他" to Icons.Default.MoreHoriz)
     val categoryColors = categoryIcons.keys.zip(campusCardPalette()).toMap()
 
-    top.yukonga.miuix.kmp.basic.Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             AnalyticsHeader(Icons.Default.PieChart, "消费类别", "总计 ¥" + money0(total))
             Spacer(Modifier.height(16.dp))
             categories.entries.forEach { (category, amount) ->
                 val percent = if (total > 0) amount / total else 0.0
-                val color = categoryColors[category] ?: MiuixTheme.colorScheme.outline
+                val color = categoryColors[category] ?: DzhzTheme.colors.outline
                 val icon = categoryIcons[category] ?: Icons.Default.MoreHoriz
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, null, modifier = Modifier.size(20.dp), tint = color)
                     Spacer(Modifier.width(8.dp))
-                    Text(category, style = MiuixTheme.textStyles.body2,
+                    Text(category, style = DzhzTheme.type.small,
                         modifier = Modifier.width(48.dp))
-                    com.xjtu.toolbox.ui.components.AnimatedBar(
+                    io.github.dzhz.ui.motion.AnimatedBar(
                             progress = percent.toFloat().coerceIn(0f, 1f),
                             color = color,
                             modifier = Modifier.weight(1f),
@@ -1126,10 +982,10 @@ private fun CategoryCard(categories: Map<String, Double>) {
                         )
                     Spacer(Modifier.width(8.dp))
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("¥" + money0(amount), style = MiuixTheme.textStyles.footnote1,
+                        Text("¥" + money0(amount), style = DzhzTheme.type.note,
                             fontWeight = FontWeight.Medium)
-                        Text(percent0(percent * 100), style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text(percent0(percent * 100), style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted)
                     }
                 }
             }
@@ -1151,92 +1007,25 @@ private fun FoodBreakdownCard(breakdown: Map<String, Double>, mealCount: Int, fo
     val entries = breakdown.entries.toList()
     val foodColors = listOf("面食", "米饭", "自选", "汤粥", "小吃", "饺包", "饮品").zip(campusCardPalette()).toMap()
 
-    // 一次扫过整圈的入场动画。进度在 drawBehind 里读，动画期间只重画这一个环。
-    val sweep = com.xjtu.toolbox.ui.components.rememberRevealProgress(
-        breakdown, spec = tween(600, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-    )
-    val trackColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.12f)
+    val trackColor = DzhzTheme.colors.muted.copy(alpha = 0.12f)
 
-    top.yukonga.miuix.kmp.basic.Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             AnalyticsHeader(Icons.Default.Restaurant, "主食构成", "¥" + money0(if (foodSpend > 0) foodSpend else total))
             Spacer(Modifier.height(18.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(116.dp)
-                        .drawBehind {
-                            val stroke = 20.dp.toPx()
-                            val inset = stroke / 2f
-                            val arcSize = androidx.compose.ui.geometry.Size(
-                                size.width - stroke, size.height - stroke
-                            )
-                            val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
-                            drawArc(
-                                color = trackColor, startAngle = 0f, sweepAngle = 360f, useCenter = false,
-                                topLeft = topLeft, size = arcSize,
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke),
-                            )
-                            // 从 12 点开始顺时针铺，每段之间留 2° 缝。平头收尾：圆头会各向外多出半个线宽，
-                            // 几个 1%–5% 的小段就叠成一团
-                            var angle = -90f
-                            entries.forEach { (name, amount) ->
-                                val full = (amount / total * 360f).toFloat()
-                                val shown = full * sweep.value
-                                if (shown > 0.5f) {
-                                    drawArc(
-                                        color = foodColors[name] ?: trackColor,
-                                        startAngle = angle, sweepAngle = (shown - 2f).coerceAtLeast(0.8f),
-                                        useCenter = false, topLeft = topLeft, size = arcSize,
-                                        style = androidx.compose.ui.graphics.drawscope.Stroke(stroke),
-                                    )
-                                }
-                                angle += full
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            "$mealCount", style = MiuixTheme.textStyles.title3,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            "顿饭", style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                }
-                Spacer(Modifier.width(20.dp))
-                Column(Modifier.weight(1f)) {
-                    entries.forEach { (name, amount) ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(foodColors[name] ?: trackColor)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(name, style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
-                            Text(
-                                "¥" + money0(amount), style = MiuixTheme.textStyles.footnote1,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                percent0(amount / total * 100),
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                modifier = Modifier.width(34.dp),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                            )
-                        }
-                    }
-                }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                var picked by remember(breakdown) { mutableIntStateOf(-1) }
+                var looked by remember(breakdown) { mutableIntStateOf(-1) }
+                RingChart(
+                    entries.map { (name, amount) -> RingPart(amount.toFloat(), foodColors[name] ?: trackColor, name) },
+                    description = "$mealCount 顿饭，" + entries.joinToString("，") { (name, amount) -> "$name " + percent0(amount / total * 100) },
+                    title = "$mealCount 顿饭", format = { "¥" + money0(it.toDouble()) }, size = 168.dp,
+                    picked = picked, onPick = { picked = it }, onLook = { looked = it },
+                )
+                Legend(
+                    entries.map { (name, amount) -> LegendItem(name, foodColors[name] ?: trackColor, "¥" + money0(amount) + " · " + percent0(amount / total * 100)) },
+                    picked = if (looked >= 0) looked else picked, onPick = { picked = if (picked == it) -1 else it },
+                )
             }
         }
     }
@@ -1257,65 +1046,28 @@ private fun MonthlyTrendCard(stats: List<MonthlyStats>, rangeStart: LocalDate, r
     val inSchool = months.filter { it.spendDays >= 5 }
     val avg = if (inSchool.isEmpty()) null else inSchool.sumOf { it.totalSpend } / inSchool.size
     val peak = months.maxBy { it.totalSpend }
-    val accent = MiuixTheme.colorScheme.primary
-    val guide = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f)
-    val grow = com.xjtu.toolbox.ui.components.rememberRevealProgress(
-        months, spec = tween(600, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-    )
+    val accent = DzhzTheme.colors.accent
+    val quiet = accent.copy(alpha = 0.4f)
     // 月份多时隔几个标一次，最多 8 个
     val labelEvery = (months.size + 7) / 8
+    var picked by remember(months) { mutableIntStateOf(-1) }
+    val shown = months.getOrNull(picked)
 
-    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             AnalyticsHeader(Icons.Default.BarChart, "月度趋势", avg?.let { "在校月均 ¥" + money0(it) })
             Spacer(Modifier.height(18.dp))
-            Box(
-                Modifier.fillMaxWidth().height(120.dp).drawBehind {
-                    val slot = size.width / months.size
-                    val barW = minOf(slot * 0.58f, 26.dp.toPx())
-                    val radius = androidx.compose.ui.geometry.CornerRadius(minOf(barW / 2f, 6.dp.toPx()))
-                    months.forEachIndexed { i, m ->
-                        val h = (size.height * (m.totalSpend / max).toFloat() * grow.value).coerceAtLeast(if (m.totalSpend > 0) 2.dp.toPx() else 0f)
-                        drawRoundRect(
-                            color = if (m.spendDays >= 5) accent else accent.copy(alpha = 0.3f),
-                            topLeft = androidx.compose.ui.geometry.Offset(i * slot + (slot - barW) / 2f, size.height - h),
-                            size = androidx.compose.ui.geometry.Size(barW, h),
-                            cornerRadius = radius,
-                        )
-                    }
-                    avg?.let {
-                        val y = size.height * (1f - (it / max).toFloat())
-                        drawLine(
-                            guide, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y),
-                            strokeWidth = 1.dp.toPx(),
-                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
-                        )
-                    }
+            MiniBars(
+                months.mapIndexed { i, m ->
+                    MiniBar(listOf(m.totalSpend.toFloat() to if (m.spendDays >= 5) accent else quiet), if (i % labelEvery == 0) label(m) else "", "${label(m)} ¥${money0(m.totalSpend)}")
                 },
+                max.toFloat(), height = 120.dp, isPicked = { it == picked }, onPick = { picked = if (it == picked) -1 else it },
             )
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth()) {
-                // 标签居中对准柱子，可以溢出到旁边没标的格子里
-                months.forEachIndexed { i, m ->
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        if (i % labelEvery == 0) {
-                            Text(
-                                label(m), style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                maxLines = 1, softWrap = false,
-                                modifier = Modifier.wrapContentWidth(unbounded = true),
-                            )
-                        }
-                    }
-                }
-            }
             Spacer(Modifier.height(12.dp))
-            Text(
-                "最高 ${label(peak)} ¥${money0(peak.totalSpend)}" +
-                    (if (avg != null) " · 虚线为在校月均" else "") +
-                    (if (inSchool.size < months.size) " · 浅色为假期月" else ""),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            RollText(
+                if (shown != null) "${label(shown)} ¥${money0(shown.totalSpend)} · 刷卡 ${shown.spendDays} 天"
+                else "最高 ${label(peak)} ¥${money0(peak.totalSpend)}" + if (inSchool.size < months.size) " · 浅色为假期月" else "",
+                style = DzhzTheme.type.note, color = if (shown != null) DzhzTheme.colors.ink else DzhzTheme.colors.muted,
             )
         }
     }
@@ -1339,27 +1091,17 @@ private fun SpendingInsightsCard(
     if (insights.isEmpty()) return
     val tints = campusCardPalette()
 
-    top.yukonga.miuix.kmp.basic.Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             AnalyticsHeader(Icons.Default.Lightbulb, "消费小结")
             Spacer(Modifier.height(12.dp))
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(com.xjtu.toolbox.ui.components.AppInsetColor).padding(vertical = 4.dp),
-            ) {
-                insights.forEachIndexed { i, (icon, text) ->
-                    if (i > 0) com.xjtu.toolbox.ui.components.RowDivider(startInset = 52.dp, endInset = 14.dp)
-                    val tint = tints[i % tints.size]
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(28.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(icon, null, modifier = Modifier.size(15.dp), tint = tint)
-                        }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                insights.forEach { (icon, text) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(icon, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted)
                         Spacer(Modifier.width(12.dp))
-                        if (text.startsWith("余额")) PrivateContent(PrivacyKind.AMOUNTS, "余额") { Text(text, style = MiuixTheme.textStyles.body2) }
-                        else Text(text, style = MiuixTheme.textStyles.body2)
+                        if (text.startsWith("余额")) PrivateContent(PrivateThings.Amounts, "余额") { Text(text, style = DzhzTheme.type.small) }
+                        else Text(text, style = DzhzTheme.type.small)
                     }
                 }
             }

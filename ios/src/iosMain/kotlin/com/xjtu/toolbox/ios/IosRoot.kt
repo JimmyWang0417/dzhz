@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.glass.glassBarSupported
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -27,10 +28,9 @@ import com.xjtu.toolbox.game.board.LeaderboardHost
 import com.xjtu.toolbox.legal.EulaScreen
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.settings.SettingsStore
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.ThemedLoader
-import com.xjtu.toolbox.ui.glass.GlassWindow
-import com.xjtu.toolbox.ui.glass.glassNavStyle
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.ThemedLoader
+import io.github.dzhz.ui.glass.GlassWindow
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -70,10 +70,7 @@ internal fun IosRoot() {
             customColorHex = look.colorHex,
             customDarkColorHex = look.darkColorHex,
         ) {
-            GlassWindow(
-                glass = glassNavStyle(look.navBarStyle, isWide = false),
-                reducedEffects = look.reducedEffects,
-            ) {
+            GlassWindow(glass = glassBarSupported, reducedEffects = look.reducedEffects) {
                 IosWindow(appearanceTick, look, refreshAppearance)
             }
         }
@@ -84,8 +81,8 @@ internal fun IosRoot() {
 internal class IosLook {
     val darkMode = iosSettings.darkMode
     val dynamicColor = iosSettings.dynamicColor
-    val navBarStyle = iosSettings.navBarStyle
-    val reducedEffects = iosSettings.effectiveReducedEffects
+    val wideNavigationOnRight = iosSettings.wideNavigationOnRight
+    val reducedEffects = iosSettings.reducedEffects
     val colorHex = iosSettings.themeSeedHex(dark = false)
     val darkColorHex = iosSettings.themeSeedHex(dark = true)
 }

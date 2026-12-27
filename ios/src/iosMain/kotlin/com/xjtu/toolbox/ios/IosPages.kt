@@ -1,22 +1,22 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.nav.PageTransition
+import io.github.dzhz.ui.nav.PageEntries
 import androidx.compose.runtime.Composable
 import com.xjtu.toolbox.main.AgentRoutePage
 import com.xjtu.toolbox.main.ScheduleRoutePage
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.mobilePage
 import kotlin.reflect.KClass
-import top.yukonga.miuix.kmp.nav.core.NavEntryBuilder
-import top.yukonga.miuix.kmp.nav.transition.NavTransition
 
 /**
  * 登记能进返回栈的页，每种路由都要有：没登记的一打开就会出错。
  * 画什么见 [IosPage]；这一端没有的落到「iOS 暂不支持」，不先登录。
  */
-internal fun NavEntryBuilder.iosPageEntries(
+internal fun PageEntries.iosPageEntries(
     host: IosPageHost,
     context: IosPageContext,
-    expand: (KClass<out AppRoute>) -> NavTransition,
+    expand: (KClass<out AppRoute>) -> PageTransition,
 ) = with(IosEntries(host, context, expand)) {
     page<AppRoute.Schedule>()
     page<AppRoute.Agent>()
@@ -87,12 +87,12 @@ internal fun NavEntryBuilder.iosPageEntries(
 private class IosEntries(
     val host: IosPageHost,
     val context: IosPageContext,
-    val expand: (KClass<out AppRoute>) -> NavTransition,
+    val expand: (KClass<out AppRoute>) -> PageTransition,
 ) {
-    inline fun <reified T : AppRoute> NavEntryBuilder.page() =
+    inline fun <reified T : AppRoute> PageEntries.page() =
         mobilePage<T>(host, expand(T::class)) { route -> IosPage(context, route) }
 
-    inline fun <reified T : AppRoute> NavEntryBuilder.unsupported() =
+    inline fun <reified T : AppRoute> PageEntries.unsupported() =
         entry<T>(transition = expand(T::class)) { route -> IosUnsupportedScreen(route, context.back) }
 }
 

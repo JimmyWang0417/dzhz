@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.nav
 
+import io.github.dzhz.ui.nav.PageTransition
+import io.github.dzhz.ui.nav.PageEntries
+import io.github.dzhz.ui.nav.PageStack
 import com.xjtu.toolbox.main.SiteLoginHost
 import com.xjtu.toolbox.sharedview.isOnline
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
@@ -142,9 +145,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.nav.core.NavBackStack
-import top.yukonga.miuix.kmp.nav.core.NavEntryBuilder
-import top.yukonga.miuix.kmp.nav.transition.NavTransition
 import kotlin.reflect.KClass
 
 /** 画子页要用的那几样（压栈与放到底栏上共用）。 */
@@ -197,7 +197,7 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
  */
 @Composable
 fun AppNavHost(
-    backStack: NavBackStack,
+    backStack: PageStack,
     deps: AppPageDeps,
     mainContent: @Composable () -> Unit,
 ) {
@@ -244,10 +244,10 @@ fun AppPageAsTab(route: AppRoute, deps: AppPageDeps, onBack: () -> Unit) =
     PageAsTab(route, onBack) { expand -> appPageEntries(deps, onBack, expand) }
 
 /** 返回栈里每种子页画什么；跳转一律交给 router。[back] 是页面要退回时调的。 */
-fun NavEntryBuilder.appPageEntries(
+fun PageEntries.appPageEntries(
     deps: AppPageDeps,
     back: () -> Unit,
-    expand: (KClass<out AppRoute>) -> NavTransition,
+    expand: (KClass<out AppRoute>) -> PageTransition,
 ) {
     with(PageEnv(deps, back, expand)) {
         schedulePages()
@@ -265,7 +265,7 @@ fun NavEntryBuilder.appPageEntries(
 private class PageEnv(
     val deps: AppPageDeps,
     val back: () -> Unit,
-    val expand: (KClass<out AppRoute>) -> NavTransition,
+    val expand: (KClass<out AppRoute>) -> PageTransition,
 ) {
     val demo = deps.demo
     val demoNoticePreferences = if (demo != null) com.xjtu.toolbox.platform.keyValueStore("notification_sources_demo") else null
@@ -279,7 +279,7 @@ private class PageEnv(
     val onOpenWithWebVpn = deps.onOpenWithWebVpn
 
     /** 登记一页（见 [mobilePage]）。 */
-    private inline fun <reified T : AppRoute> NavEntryBuilder.page(noinline content: @Composable (T) -> Unit) =
+    private inline fun <reified T : AppRoute> PageEntries.page(noinline content: @Composable (T) -> Unit) =
         mobilePage(deps, expand(T::class), content)
 
     /** 拿站点会话，拿不到（被清掉、切了账号）就退回。 */
@@ -320,7 +320,7 @@ private class PageEnv(
     }
 
     /** 课表、小岱、学辅，以及教务日常的几页。 */
-    fun NavEntryBuilder.schedulePages() {
+    fun PageEntries.schedulePages() {
         // 底栏那几格被用户移出底栏后，作为普通页压栈
         page<AppRoute.Schedule> {
             AndroidScheduleRoutePage(loginState, onNavigate = router::open, onBack = back, demo = demo)
@@ -372,6 +372,8 @@ private class PageEnv(
                 },
                 preferences = demoNoticePreferences,
                 onAskAgent = { sendToPidai(it, router::open) },
+                // 演示账号不联网，照旧交给外面的浏览器
+                article = if (demo == null) ({ link, close -> SchoolWebPage(AppRoute.Browser(link), loginState, null, router, close) }) else null,
             )
         }
         page<AppRoute.Attendance> {
@@ -433,7 +435,7 @@ private class PageEnv(
     }
 
     /** 图书馆与校园卡。 */
-    fun NavEntryBuilder.campusLifePages() {
+    fun PageEntries.campusLifePages() {
         page<AppRoute.Library> {
             val libraryContext = LocalContext.current
             if (demo != null) LibraryScreen(source = demo.library, onBack = back, demo = true)
@@ -487,7 +489,7 @@ private class PageEnv(
                 CampusCardScreen(
                     source = demo.student.campusCard,
                     onBack = back,
-                    glass = com.xjtu.toolbox.ui.glass.LocalGlassStyle.current,
+                    glass = io.github.dzhz.ui.glass.LocalGlassStyle.current,
                     onOpenCoupon = { router.open(AppRoute.Coupon) },
                     couponStat = { null },
                     savedState = { createSavedStateHandle() },
@@ -498,7 +500,7 @@ private class PageEnv(
                     source = remember(site) { AppCampusCardSource(site, appCampusCardStore(cardContext)) },
                     onBack = back,
                     // 跟着设置实时变：直接读存储只在进页那一刻读一次，页面开着时切风格不会跟过来
-                    glass = com.xjtu.toolbox.ui.glass.LocalGlassStyle.current,
+                    glass = io.github.dzhz.ui.glass.LocalGlassStyle.current,
                     onOpenCoupon = { router.open(AppRoute.Coupon) },
                     mealReportExport = remember(cardContext) { com.xjtu.toolbox.card.appMealReportExport(cardContext) },
                     onCacheUpdated = { loginState.campusCardCacheVersion++ },
@@ -519,7 +521,7 @@ private class PageEnv(
     }
 
     /** 餐券、成绩单、证明材料、学籍、场馆、下载管理。 */
-    fun NavEntryBuilder.servicePages() {
+    fun PageEntries.servicePages() {
         page<AppRoute.Coupon> {
             val couponContext = LocalContext.current
             WithSite("coupon") { site ->
@@ -576,7 +578,7 @@ private class PageEnv(
     }
 
     /** 思源学堂与教材。 */
-    fun NavEntryBuilder.lmsPages() {
+    fun PageEntries.lmsPages() {
         val lmsPage: @Composable (AppRoute.Lms) -> Unit = { route ->
             val courseId = route.courseId
             val activityId = route.activityId
@@ -742,7 +744,7 @@ private class PageEnv(
     }
 
     /** 全校课程、校历、黄页、学业进度、校车、体测、快速考勤流水。 */
-    fun NavEntryBuilder.schoolInfoPages() {
+    fun PageEntries.schoolInfoPages() {
         page<AppRoute.SchoolCourse> {
             // 没会话就直接退回。
             val jwxtSite = loginState.sessionManager?.getSiteOrNull("jwxt")
@@ -838,7 +840,7 @@ private class PageEnv(
     }
 
     /** 插件、内置浏览器、设置、消息收纳、扫一扫、小贴士、公告详情。 */
-    fun NavEntryBuilder.systemPages() {
+    fun PageEntries.systemPages() {
         // 插件管理：列表和详情是两个路由类型，各占一层返回栈
         page<AppRoute.Plugins> {
             com.xjtu.toolbox.plugin.PluginsPage(
@@ -875,73 +877,7 @@ private class PageEnv(
                 onBack = back,
             )
         }
-        page<AppRoute.Browser> { browser ->
-            val host = remember(browser.url) { runCatching { Uri.parse(browser.url).host?.lowercase() }.getOrNull() }
-            val destinationHost = remember(browser.then) { runCatching { Uri.parse(browser.then).host?.lowercase() }.getOrNull() }
-            // #1056 安全：自动登录（cookie/TGC 注入）只给学校域名白名单与场馆 IP。
-            // 以前这里对任意网址都回退 jwxt 会话，内置浏览器打开一个普通外链也会被注进学校 cookie。
-            val manager = loginState.sessionManager
-            val venueFlow = isVenueBrowserFlow(host, destinationHost)
-            val campusBrowser = isSchoolHost(host) || isSchoolHost(destinationHost) || venueFlow
-            // 「网站导航」（xjtu-links.com）不是学校域，但它是校内服务的目录页：同样带 jwxt 会话进来
-            // （browserCarriesCampusSession，含目录页），点开的校内链接才能补新后注进新 TGC、按当前访问方式
-            // 走网关（#1020）。cookie 注入仍受 restrictToSchool 白名单约束，目录自己的域拿不到任何会话 cookie。
-            val carriesSession = browserCarriesCampusSession(host, destinationHost, browser.url)
-            val site = if (carriesSession) {
-                manager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
-                    ?: manager?.getSiteOrNull("jwxt")
-            } else {
-                null
-            }
-            // 这个站点走着 WebVPN（「校外全部经 WebVPN」）时，它的登录态在网关会话里，直连地址上一个 cookie 都没有，
-            // 浏览器打开直连地址就得重新登录（#1015）。改成网关地址打开，cookie 用网关那份
-            val viaGateway = site?.currentAccessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN
-            // 「网站导航」（xjtu-links.com）里点开的都是校内服务：进页时先把统一认证的登录态补新，
-            // 点开时注进 WebView 的 TGC 才是活的；补不上（没网、取消短信验证、未登录）也照常打开，
-            // 页里点开时网页还能自己登录。与「官方服务」同一条路，见 ensureYwtbWebSso（#1020、#918）。
-            // #1056：只有学校链接的**外部入口**（系统「默认打开」/页内粘贴，external = true）撞上登录页时才补新（#1283）；
-            // 普通内置浏览器路由（学籍证明 dzpz、学堂作业提交等应用内页面）保持基线——不额外启动前台补新
-            // （可能弹短信验证或拖慢首载），也不改变它们原来的首载时序。场馆预订有自己的会话，不额外补新。
-            val schoolEntry = browser.external && campusBrowser && !venueFlow
-            // 学校链接外部入口要补的是**目标页真正要用的那一份**登录态（#1056 审查）：「校外全部经 WebVPN」关着时，
-            // 一网通办 / 教务钉死直连，图书馆、考勤却绑在网关后端——只跑 ensureYwtbWebSso 补的是直连那份，
-            // 校外打开图书馆 / 考勤的链接时网关会话过期了照样落到网关登录页。目标站点此刻在网关后端（viaGateway，
-            // 取自同一份 site 快照）时改补网关会话（ensureWebVpnLogin：探活 / 续票 / 必要时重登，顺带覆盖网关背后
-            // 那份统一认证登录态）；直连目标仍走 ensureYwtbWebSso（同一 NORMAL backend 的 TGC 各站点共用）。
-            val prepareWebSso: (suspend () -> Boolean)? = remember(browser.url, manager, demo, viaGateway, schoolEntry) {
-                val m = manager
-                if (demo != null || m == null || !(isXjtuLinksNavigation(browser.url) || schoolEntry)) {
-                    null
-                } else {
-                    val prepare: suspend () -> Boolean = {
-                        if (schoolEntry && viaGateway) { m.ensureWebVpnLogin(); true } else m.ensureYwtbWebSso()
-                    }
-                    prepare
-                }
-            }
-            val deferred = schoolEntry && prepareWebSso != null
-            val url = remember(browser.url, viaGateway, deferred) {
-                browserEntryUrl(browser.url, viaGateway, deferred)
-            }
-            val thenUrl = remember(browser.then, viaGateway, deferred) {
-                browserEntryUrl(browser.then, viaGateway, deferred)
-            }
-            BrowserScreen(
-                initialUrl = url,
-                thenUrl = thenUrl,
-                site = site,
-                cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
-                extraCookieDomains = if (carriesSession) {
-                    listOfNotNull(host, destinationHost, "webvpn.xjtu.edu.cn".takeIf { viaGateway })
-                } else {
-                    emptyList()
-                },
-                prepareWebSso = prepareWebSso,
-                webSsoOnDemand = deferred,
-                onAskAgent = { sendToPidai(it, router::open) },
-                onBack = back,
-            )
-        }
+        page<AppRoute.Browser> { browser -> SchoolWebPage(browser, loginState, demo, router, back) }
         // 官方服务：学校官方服务入口宫格。点服务走 Browser——内置浏览器注入统一认证的 TGC，
         // 登录态有效时接入统一认证的服务免密进入；进页时先把统一认证补新（见 OfficialServicesScreen）。
         page<AppRoute.OfficialServices> {
@@ -998,8 +934,7 @@ private class PageEnv(
         page<AppRoute.Inbox> {
             InboxPage()
         }
-        // 扫一扫：顶栏圆钮的落点。ROM 支持金标联盟一镜到底时由 sharedview.SeamlessPageActivity
-        // 承载这一屏；其余设备由主界面自己的整屏浮层承载（不压这条路由，见 MainScreen 的 onScan）。
+        // 扫一扫：从「我的」顶栏那颗圆钮长出来
         page<AppRoute.QrScan> {
             com.xjtu.toolbox.qrlogin.QrLoginScreen(
                 sessionManager = loginState.sessionManager,
@@ -1041,7 +976,7 @@ private class PageEnv(
     }
 
     /** 社区、反馈、教师检索。 */
-    fun NavEntryBuilder.communityPages() {
+    fun PageEntries.communityPages() {
         page<AppRoute.Community> {
             val app = LocalContext.current.applicationContext
             androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { communityDiagnostics(app) }) {
@@ -1096,7 +1031,7 @@ private class PageEnv(
     }
 
     /** 游戏、学期总结、匹配、账号、WebVPN 转换。 */
-    fun NavEntryBuilder.gamePages() {
+    fun PageEntries.gamePages() {
         page<AppRoute.Games> {
             GamesScreen(onBack = back, onNavigate = router::open)
         }
@@ -1233,4 +1168,74 @@ private fun siteKeyForHost(host: String): String = when {
 private fun sendToPidai(forward: com.xjtu.toolbox.agent.AgentForward, open: (AppRoute) -> Unit) {
     com.xjtu.toolbox.agent.AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
     open(AppRoute.Agent)
+}
+
+/** 内置浏览器打开学校的网页：该带哪份登录态、走不走 WebVPN 都在这里定。 */
+@Composable
+private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, demo: DemoScheduleHost?, router: AppRouter, back: () -> Unit) {
+    val host = remember(browser.url) { runCatching { Uri.parse(browser.url).host?.lowercase() }.getOrNull() }
+    val destinationHost = remember(browser.then) { runCatching { Uri.parse(browser.then).host?.lowercase() }.getOrNull() }
+    // #1056 安全：自动登录（cookie/TGC 注入）只给学校域名白名单与场馆 IP。
+    // 以前这里对任意网址都回退 jwxt 会话，内置浏览器打开一个普通外链也会被注进学校 cookie。
+    val manager = loginState.sessionManager
+    val venueFlow = isVenueBrowserFlow(host, destinationHost)
+    val campusBrowser = isSchoolHost(host) || isSchoolHost(destinationHost) || venueFlow
+    // 「网站导航」（xjtu-links.com）不是学校域，但它是校内服务的目录页：同样带 jwxt 会话进来
+    // （browserCarriesCampusSession，含目录页），点开的校内链接才能补新后注进新 TGC、按当前访问方式
+    // 走网关（#1020）。cookie 注入仍受 restrictToSchool 白名单约束，目录自己的域拿不到任何会话 cookie。
+    val carriesSession = browserCarriesCampusSession(host, destinationHost, browser.url)
+    val site = if (carriesSession) {
+        manager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
+            ?: manager?.getSiteOrNull("jwxt")
+    } else {
+        null
+    }
+    // 这个站点走着 WebVPN（「校外全部经 WebVPN」）时，它的登录态在网关会话里，直连地址上一个 cookie 都没有，
+    // 浏览器打开直连地址就得重新登录（#1015）。改成网关地址打开，cookie 用网关那份
+    val viaGateway = site?.currentAccessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN
+    // 「网站导航」（xjtu-links.com）里点开的都是校内服务：进页时先把统一认证的登录态补新，
+    // 点开时注进 WebView 的 TGC 才是活的；补不上（没网、取消短信验证、未登录）也照常打开，
+    // 页里点开时网页还能自己登录。与「官方服务」同一条路，见 ensureYwtbWebSso（#1020、#918）。
+    // #1056：只有学校链接的**外部入口**（系统「默认打开」/页内粘贴，external = true）撞上登录页时才补新（#1283）；
+    // 普通内置浏览器路由（学籍证明 dzpz、学堂作业提交等应用内页面）保持基线——不额外启动前台补新
+    // （可能弹短信验证或拖慢首载），也不改变它们原来的首载时序。场馆预订有自己的会话，不额外补新。
+    val schoolEntry = browser.external && campusBrowser && !venueFlow
+    // 学校链接外部入口要补的是**目标页真正要用的那一份**登录态（#1056 审查）：「校外全部经 WebVPN」关着时，
+    // 一网通办 / 教务钉死直连，图书馆、考勤却绑在网关后端——只跑 ensureYwtbWebSso 补的是直连那份，
+    // 校外打开图书馆 / 考勤的链接时网关会话过期了照样落到网关登录页。目标站点此刻在网关后端（viaGateway，
+    // 取自同一份 site 快照）时改补网关会话（ensureWebVpnLogin：探活 / 续票 / 必要时重登，顺带覆盖网关背后
+    // 那份统一认证登录态）；直连目标仍走 ensureYwtbWebSso（同一 NORMAL backend 的 TGC 各站点共用）。
+    val prepareWebSso: (suspend () -> Boolean)? = remember(browser.url, manager, demo, viaGateway, schoolEntry) {
+        val m = manager
+        if (demo != null || m == null || !(isXjtuLinksNavigation(browser.url) || schoolEntry)) {
+            null
+        } else {
+            val prepare: suspend () -> Boolean = {
+                if (schoolEntry && viaGateway) { m.ensureWebVpnLogin(); true } else m.ensureYwtbWebSso()
+            }
+            prepare
+        }
+    }
+    val deferred = schoolEntry && prepareWebSso != null
+    val url = remember(browser.url, viaGateway, deferred) {
+        browserEntryUrl(browser.url, viaGateway, deferred)
+    }
+    val thenUrl = remember(browser.then, viaGateway, deferred) {
+        browserEntryUrl(browser.then, viaGateway, deferred)
+    }
+    BrowserScreen(
+        initialUrl = url,
+        thenUrl = thenUrl,
+        site = site,
+        cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
+        extraCookieDomains = if (carriesSession) {
+            listOfNotNull(host, destinationHost, "webvpn.xjtu.edu.cn".takeIf { viaGateway })
+        } else {
+            emptyList()
+        },
+        prepareWebSso = prepareWebSso,
+        webSsoOnDemand = deferred,
+        onAskAgent = { sendToPidai(it, router::open) },
+        onBack = back,
+    )
 }

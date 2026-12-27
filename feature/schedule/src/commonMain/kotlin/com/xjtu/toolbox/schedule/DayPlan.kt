@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,19 +34,17 @@ import com.xjtu.toolbox.agent.InsightSpec
 import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.inbox.SelfTodoStore
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.AppDropdownOption
+import io.github.dzhz.ui.overlay.AppDropdownMenu
 import com.xjtu.toolbox.ui.components.CampusMapView
 import com.xjtu.toolbox.ui.components.MapMark
-import com.xjtu.toolbox.ui.components.MenuMorph
-import com.xjtu.toolbox.ui.components.PidaiChip
-import com.xjtu.toolbox.ui.components.PidaiComposer
-import com.xjtu.toolbox.ui.components.PidaiIconAction
+import io.github.dzhz.ui.overlay.MenuMorph
+import io.github.dzhz.ui.lists.InsightComposer
+import io.github.dzhz.ui.lists.InsightIconAction
 import com.xjtu.toolbox.ui.components.PidaiInsightPanel
 import com.xjtu.toolbox.ui.components.PidaiPanelScope
-import com.xjtu.toolbox.ui.components.PidaiSummary
-import com.xjtu.toolbox.ui.components.PidaiTip
-import com.xjtu.toolbox.ui.components.PidaiToken
+import io.github.dzhz.ui.lists.InsightSummary
+import io.github.dzhz.ui.lists.InsightTip
+import io.github.dzhz.ui.lists.InsightToken
 import com.xjtu.toolbox.ui.components.rememberInsight
 import kotlinx.coroutines.delay
 import com.xjtu.toolbox.util.minuteOfDayText
@@ -56,8 +57,6 @@ import kotlinx.datetime.plus
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 「一句话排今天」：照今天的课、考试、截止和用户一句话，排出从现在到睡前的安排和路线。 */
 private val DAY_PLAN = InsightSpec(
@@ -180,7 +179,7 @@ internal fun DayPlanPanel(
         hint = "说一句这天想怎么过，小岱照课表和考试排出时间和路线；不说也行，只整理已有的安排。",
         trailing = scope.trailing,
         controls = {
-            PidaiComposer(
+            InsightComposer(
                 value = draft,
                 onValueChange = { draft = it },
                 placeholder = "试试：" + DAY_PLAN_PRESETS[hintAt % DAY_PLAN_PRESETS.size],
@@ -192,7 +191,7 @@ internal fun DayPlanPanel(
                 submitLabel = "让小岱排",
                 leading = {
                     Box {
-                        PidaiToken(dayName) { choosingDay = true }
+                        InsightToken(dayName) { choosingDay = true }
                         AppDropdownMenu(
                             expanded = choosingDay,
                             onDismissRequest = { choosingDay = false },
@@ -200,9 +199,9 @@ internal fun DayPlanPanel(
                             morph = MenuMorph.FromRow,
                         ) {
                             choices.forEach { (label, date) ->
-                                AppDropdownOption(label, selected = date == targetDate) { choosingDay = false; target = date.toString() }
+                                option(label, selected = date == targetDate) { target = date.toString() }
                             }
-                            AppDropdownOption("选日期…", selected = choices.none { it.second == targetDate }) { choosingDay = false; picking = true }
+                            option("选日期…", selected = choices.none { it.second == targetDate }) { picking = true }
                         }
                     }
                 },
@@ -210,10 +209,10 @@ internal fun DayPlanPanel(
         },
         primary = { json ->
             val all = pending(json)
-            if (all.size > 1) PidaiChip("全部加入 ${all.size}", icon = Icons.Filled.EventAvailable, emphasized = true, onClick = { add(all) })
+            if (all.size > 1) PillButton("全部加入 ${all.size}", icon = Icons.Filled.EventAvailable, onClick = { add(all) }, small = true, primary = true)
         },
     ) { json ->
-        PidaiSummary(json["summary"].safeStringOrNull())
+        InsightSummary(json["summary"].safeStringOrNull())
         val blocks = planBlocks(json)
         val items = blocks.map(::planItemOf)
         Column {
@@ -223,10 +222,10 @@ internal fun DayPlanPanel(
                     onAdd = if (addable(item)) { { add(listOf(i to item!!)) } } else null)
             }
         }
-        (json["tips"] as? JsonArray).orEmpty().mapNotNull { it.safeStringOrNull() }.filter { it.isNotBlank() }.forEach { PidaiTip(it) }
+        (json["tips"] as? JsonArray).orEmpty().mapNotNull { it.safeStringOrNull() }.filter { it.isNotBlank() }.forEach { InsightTip(it) }
         DayPlanMap(blocks)
     }
-    com.xjtu.toolbox.ui.components.AppDatePickerDialog(
+    io.github.dzhz.ui.controls.AppDatePickerDialog(
         show = picking,
         title = "排哪一天",
         date = targetDate,
@@ -263,14 +262,14 @@ private fun planBlocks(json: JsonObject): List<JsonObject> =
 private fun PlanRow(block: JsonObject, first: Boolean, last: Boolean, todo: Boolean, added: Boolean, onAdd: (() -> Unit)?) {
     val kind = block["kind"].safeStringOrNull().orEmpty()
     val fixed = kind == "class" || kind == "exam"
-    val primary = MiuixTheme.colorScheme.primary
-    val rail = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.25f)
+    val primary = DzhzTheme.colors.accent
+    val rail = DzhzTheme.colors.muted.copy(alpha = 0.25f)
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.width(44.dp)) {
-            Text(block["start"].safeStringOrNull().orEmpty(), style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold,
-                color = if (fixed) primary else MiuixTheme.colorScheme.onSurface)
+            Text(block["start"].safeStringOrNull().orEmpty(), style = DzhzTheme.type.small, fontWeight = FontWeight.Bold,
+                color = if (fixed) primary else DzhzTheme.colors.ink)
             block["end"].safeStringOrNull()?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(it, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
             }
         }
         Box(
@@ -286,15 +285,15 @@ private fun PlanRow(block: JsonObject, first: Boolean, last: Boolean, todo: Bool
             },
         )
         Column(Modifier.weight(1f).padding(start = 8.dp, top = 9.dp, bottom = 9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(block["title"].safeStringOrNull().orEmpty(), style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+            Text(block["title"].safeStringOrNull().orEmpty(), style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
             val sub = listOfNotNull(block["place"].safeStringOrNull(), block["note"].safeStringOrNull()).filter { it.isNotBlank() }
             if (sub.isNotEmpty()) {
-                Text(sub.joinToString(" · "), style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(sub.joinToString(" · "), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
             }
         }
         // 课和考试本来就在课表里；其余安排按小岱标的类型进日程或待办
         if (onAdd != null) {
-            PidaiIconAction(
+            InsightIconAction(
                 if (todo) Icons.Filled.AddTask else Icons.Filled.EventAvailable,
                 if (added) "已加入" else if (todo) "加入待办" else "加入日程",
                 onClick = onAdd, emphasized = true, done = added,
@@ -326,8 +325,8 @@ private fun DayPlanMap(blocks: List<JsonObject>) {
     if (missing.isNotEmpty()) {
         Text(
             "地图上暂时没有：${missing.joinToString("、")}",
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
     }
 }

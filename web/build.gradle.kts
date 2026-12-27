@@ -68,7 +68,6 @@ kotlin {
             implementation(compose.components.resources)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
-            implementation(libs.miuix.ui.kmp)
         }
 
         // ── wasmJsTest：只编进 `:feature:settings` commonTest 的 ArchiveFixture.kt（原 :core 的 commonTest 整体在 wasmJs 上编不过）──

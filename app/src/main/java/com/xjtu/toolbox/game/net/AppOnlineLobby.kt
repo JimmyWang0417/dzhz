@@ -1,5 +1,13 @@
 package com.xjtu.toolbox.game.net
 
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.Icons
+import io.github.dzhz.ui.media.CodePlate
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.lists.EntryCard
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -7,17 +15,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -33,7 +37,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -41,12 +44,6 @@ import com.xjtu.toolbox.qrlogin.QrScannerView
 import com.xjtu.toolbox.util.QrBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 给 NavHost 用的便利函数：把当前 Context 装进 [AppOnlineLobby] 并记住它。 */
 @Composable
@@ -154,25 +151,25 @@ fun OnlineLobbyContent(
     val cancel = { state.reset(); onCancel() }
 
     // 开房 → 等人 → 扫码 → 出错几个阶段之间淡入淡出，不硬切
-    com.xjtu.toolbox.ui.components.AppSwitchContent(state.stage, Modifier.fillMaxSize(), label = "lobbyStage") { stage ->
+    io.github.dzhz.ui.motion.AppSwitchContent(state.stage, Modifier.fillMaxSize(), label = "lobbyStage") { stage ->
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         when (stage) {
             LobbyStage.CHOOSE -> {
-                Text("联机对战", style = MiuixTheme.textStyles.title3)
+                Text("联机对战", style = DzhzTheme.type.title)
                 Spacer12()
                 Text(
-                    "跟朋友各拿一台手机，蓝牙直连对弈，不用联网，也不改你手机的网络设置。",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    "两台手机用蓝牙直连对弈，不需要联网。",
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted,
                     textAlign = TextAlign.Center,
                 )
                 Spacer12()
                 // 开房的人定规则：先后手、以及各棋自己的参数（围棋路数）
                 LobbyOptionRow("先后手") {
-                    com.xjtu.toolbox.ui.components.AppSegmentedTabs(
+                    io.github.dzhz.ui.controls.AppSegmentedTabs(
                         tabs = listOf("我先走", "对方先走"),
                         selectedTabIndex = if (state.hostFirst) 0 else 1,
                         onTabSelected = { state.hostFirst = it == 0 },
@@ -184,18 +181,14 @@ fun OnlineLobbyContent(
                     it()
                 }
                 Spacer12()
-                Button(onClick = { withBlePermission(::startHost) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text("创建房间（我显示二维码）", color = MiuixTheme.colorScheme.onPrimary)
-                }
+                EntryCard("创建房间", "对方扫描这台手机上的二维码", Icons.Default.QrCode2, { withBlePermission(::startHost) })
                 Spacer(8.dp)
-                Button(onClick = { withBlePermission { state.beginScanning() } }, modifier = Modifier.fillMaxWidth(), colors = com.xjtu.toolbox.ui.components.appTonalButtonColors()) {
-                    Text("加入房间（我扫对方的码）")
-                }
+                EntryCard("加入房间", "扫描对方手机上的二维码", Icons.Default.QrCodeScanner, { withBlePermission { state.beginScanning() } })
                 Spacer(8.dp)
                 Text(
                     "规则由开房的一方决定，加入方自动跟随。",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -203,15 +196,13 @@ fun OnlineLobbyContent(
             LobbyStage.HOST_WAITING -> {
                 HostQrCard(state.qrText)
                 Spacer12()
-                LinearProgressIndicator(Modifier.width(120.dp))
-                Spacer(8.dp)
-                Text(state.statusText, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
+                LoadingState(state.statusText, compact = true)
                 Spacer12()
-                com.xjtu.toolbox.ui.components.TextLink(text = "取消等待", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = "取消等待", onClick = cancel)
             }
 
             LobbyStage.JOIN_SCANNING -> {
-                Text("扫房主的二维码", style = MiuixTheme.textStyles.title3)
+                Text("扫房主的二维码", style = DzhzTheme.type.title)
                 Spacer12()
                 if (cameraGranted) {
                     Box(
@@ -223,26 +214,24 @@ fun OnlineLobbyContent(
                     LaunchedEffect(Unit) { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) }
                     Text(
                         "需要相机权限才能扫码，请在弹出的授权里允许。",
-                        style = MiuixTheme.textStyles.body2,
+                        style = DzhzTheme.type.small,
                         textAlign = TextAlign.Center,
                     )
                 }
                 Spacer12()
-                com.xjtu.toolbox.ui.components.TextLink(text = "取消", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = "取消", onClick = cancel)
             }
 
             LobbyStage.JOIN_CONNECTING -> {
-                LinearProgressIndicator(Modifier.width(120.dp))
-                Spacer(8.dp)
-                Text(state.statusText, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
+                LoadingState(state.statusText, compact = true)
                 Spacer12()
-                com.xjtu.toolbox.ui.components.TextLink(text = "取消", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = "取消", onClick = cancel)
             }
 
             LobbyStage.FAILED -> {
-                com.xjtu.toolbox.ui.components.ErrorState(
-                    title = "没能连上", message = state.failReason, onRetry = { state.reset() }, compact = true,
-                    secondaryAction = { com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = cancel) },
+                io.github.dzhz.ui.feedback.ErrorState(
+                    title = "连接失败", message = state.failReason, onRetry = { state.reset() }, compact = true,
+                    secondaryAction = { io.github.dzhz.ui.controls.TextLink(text = "返回", onClick = cancel) },
                 )
             }
         }
@@ -263,18 +252,12 @@ private fun HostQrCard(qrText: String?) {
     when {
         failed -> Text(
             "二维码生成失败，稍后再试。",
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.error,
+            style = DzhzTheme.type.small,
+            color = DzhzTheme.colors.danger,
             textAlign = TextAlign.Center,
         )
-        bitmap != null -> Image(
-            bitmap = bitmap!!.asImageBitmap(),
-            contentDescription = "联机对局二维码",
-            modifier = Modifier.size(232.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(10.dp),
-        )
-        else -> Box(Modifier.size(232.dp), contentAlignment = Alignment.Center) {
-            LinearProgressIndicator(Modifier.width(80.dp))
-        }
+        bitmap != null -> CodePlate(qrText) { Image(bitmap!!.asImageBitmap(), "联机对局二维码", Modifier.size(220.dp)) }
+        else -> Box(Modifier.size(256.dp), Alignment.Center) { LoadingState(message = null, compact = true) }
     }
 }
 

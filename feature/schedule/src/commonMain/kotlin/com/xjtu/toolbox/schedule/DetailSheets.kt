@@ -3,7 +3,7 @@ package com.xjtu.toolbox.schedule
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import com.xjtu.toolbox.ui.overlay.ElementAnchor
+import io.github.dzhz.ui.overlay.ElementAnchor
 
 /**
  * 一张详情弹层：点开的是什么（[item]），从哪个元素点开（[anchor]；null = 不是点元素打开的，从底边滑上来）。

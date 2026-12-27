@@ -1,23 +1,26 @@
 package com.xjtu.toolbox.html.renderer
 
-import androidx.compose.foundation.background
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.lists.QuoteBlock
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.html.model.HtmlBlock
 import com.xjtu.toolbox.html.model.HtmlStyle
 import com.xjtu.toolbox.html.model.ParagraphPart
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun HtmlBlockRenderer(
@@ -44,12 +47,7 @@ fun HtmlBlockRenderer(
             ListRenderer(block, style, imageLoader, baseUrl, modifier)
         }
         is HtmlBlock.HorizontalRule -> {
-            Box(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(style.dividerColor)
-            )
+            SectionDivider(startInset = 0.dp, endInset = 0.dp, modifier = modifier)
         }
         is HtmlBlock.ImageBlock -> {
             HtmlImage(
@@ -105,12 +103,12 @@ private fun HeadingRenderer(
     style: HtmlStyle,
     modifier: Modifier = Modifier,
 ) {
-    val textStyles = MiuixTheme.textStyles
+    val textStyles = DzhzTheme.type
     val headingStyle = when (heading.level) {
-        1 -> textStyles.title1.copy(fontWeight = FontWeight.Bold, fontSize = 24.sp)
-        2 -> textStyles.title2.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp)
-        3 -> textStyles.title3.copy(fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-        4 -> textStyles.title4.copy(fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        1 -> textStyles.large.copy(fontWeight = FontWeight.Bold, fontSize = TextSizes.Large)
+        2 -> textStyles.large.copy(fontWeight = FontWeight.Bold, fontSize = TextSizes.Title)
+        3 -> textStyles.title.copy(fontWeight = FontWeight.SemiBold, fontSize = TextSizes.Title)
+        4 -> textStyles.title.copy(fontWeight = FontWeight.SemiBold, fontSize = TextSizes.Body)
         else -> style.bodyStyle.copy(fontWeight = FontWeight.Bold)
     }
 
@@ -128,16 +126,10 @@ private fun CodeBlockRenderer(
     style: HtmlStyle,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(style.codeBackgroundColor)
-            .padding(12.dp)
-    ) {
+    SolidCard(modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(12.dp)) {
         Text(
             text = codeBlock.code,
-            style = style.bodyStyle.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+            style = style.bodyStyle.copy(fontFamily = FontFamily.Monospace, fontSize = TextSizes.Note),
             color = style.codeTextColor,
             modifier = Modifier.horizontalScroll(rememberScrollState()),
         )
@@ -152,29 +144,9 @@ private fun BlockQuoteRenderer(
     baseUrl: String?,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(style.quoteBackgroundColor)
-            .padding(vertical = 4.dp),
-    ) {
-        // 引用左侧竖条
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .fillMaxHeight()
-                .padding(vertical = 4.dp)
-                .background(style.quoteBorderColor, RoundedCornerShape(2.dp))
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(
-            modifier = Modifier.weight(1f).padding(end = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(style.blockSpacing),
-        ) {
-            for (inner in quote.blocks) {
-                HtmlBlockRenderer(inner, style, imageLoader, baseUrl)
-            }
+    QuoteBlock(modifier) {
+        for (inner in quote.blocks) {
+            HtmlBlockRenderer(inner, style, imageLoader, baseUrl)
         }
     }
 }

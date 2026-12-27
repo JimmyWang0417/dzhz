@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.schedule
 
-import com.xjtu.toolbox.ui.overlay.ElementAnchor
+import io.github.dzhz.ui.overlay.ElementAnchor
 import kotlinx.datetime.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals

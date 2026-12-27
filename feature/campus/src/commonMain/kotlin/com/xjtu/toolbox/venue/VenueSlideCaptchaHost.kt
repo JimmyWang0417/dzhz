@@ -1,7 +1,9 @@
 package com.xjtu.toolbox.venue
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.SlideTrack
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,13 +32,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.decodeImageFull
+import io.github.dzhz.ui.platform.decodeImageFull
 import kotlin.io.encoding.Base64
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.Instant
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 场馆滑块验证码（Android、桌面、网页三端共用一份）。
@@ -77,7 +77,7 @@ private fun SliderCaptchaPanel(
     val sliderBitmap = remember(sliderImageBase64) { decodeBase64Image(sliderImageBase64) }
 
     if (bgBitmap == null || sliderBitmap == null) {
-        Text("验证码加载失败", color = MiuixTheme.colorScheme.error)
+        Text("验证码加载失败", color = DzhzTheme.colors.danger)
         return
     }
 
@@ -89,7 +89,7 @@ private fun SliderCaptchaPanel(
     val slW = sliderOriginalWidth.takeIf { it > 0 } ?: sliderBitmap.width
     val slH = sliderOriginalHeight.takeIf { it > 0 } ?: sliderBitmap.height
     if (bgW <= 0 || bgH <= 0) {
-        Text("验证码尺寸异常", color = MiuixTheme.colorScheme.error)
+        Text("验证码尺寸异常", color = DzhzTheme.colors.danger)
         return
     }
 
@@ -142,41 +142,18 @@ private fun SliderCaptchaPanel(
         Spacer(Modifier.height(12.dp))
 
         // 滑动条：拖动距离 → 260 坐标系里的 x 事件（记成三端同协议的 track）
-        Box(
-            modifier = Modifier
-                .width(displayWidthDp)
-                .height(40.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(MiuixTheme.colorScheme.surfaceContainerHigh),
-        ) {
-            if (!isDragging && offsetX == 0f) {
-                Text(
-                    "向右拖动滑块完成验证",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(offsetX.roundToInt(), 0) }
-                    .size(40.dp)
-                    .shadow(2.dp, RoundedCornerShape(20.dp))
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MiuixTheme.colorScheme.primary)
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = {
+        SlideTrack(
+        offset = { offsetX }, hint = "向右拖动滑块完成验证",
+        onStart = {
                                 isDragging = true
                                 dragStartTime = nowMillis()
                                 cumulativeY = 0f
                                 trackPoints.clear()
                                 trackPoints.add(TrackPoint(0, 0, "down", captchaViewDelay))
                             },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                offsetX = (offsetX + dragAmount.x).coerceIn(0f, maxSlideX)
-                                cumulativeY += dragAmount.y
+        onDrag = { by ->
+                                                                offsetX = (offsetX + by.x).coerceIn(0f, maxSlideX)
+                                cumulativeY += by.y
                                 trackPoints.add(
                                     TrackPoint(
                                         x = (offsetX * serverBgWidth / displayWidthPx).roundToInt(),
@@ -186,7 +163,7 @@ private fun SliderCaptchaPanel(
                                     ),
                                 )
                             },
-                            onDragEnd = {
+        onEnd = {
                                 isDragging = false
                                 val end = nowMillis()
                                 if (dragStartTime == 0L) dragStartTime = end
@@ -202,18 +179,13 @@ private fun SliderCaptchaPanel(
                                     ),
                                 )
                             },
-                            onDragCancel = {
+        onCancel = {
                                 isDragging = false
                                 offsetX = 0f
                                 trackPoints.clear()
                             },
-                        )
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("→", color = MiuixTheme.colorScheme.onPrimary, style = MiuixTheme.textStyles.body1)
-            }
-        }
+        modifier = Modifier.width(displayWidthDp), height = 40.dp,
+    )
     }
 }
 

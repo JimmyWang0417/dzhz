@@ -2,9 +2,19 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.surface.bleed
+import io.github.dzhz.ui.lists.PreferenceItem
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.VerticalSectionDivider
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -25,13 +35,11 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
-import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.fields.TextField
 
 /**
  * 屁岱主界面。
@@ -55,7 +63,7 @@ fun AgentScreen(
     /** tab 模式下需要额外空出的底部高度（悬浮胶囊底栏不占宿主 contentPadding，见调用处）。 */
     extraBottomPadding: Dp = 0.dp,
     /** 宿主 COUI 大标题顶栏的折叠行为，挂到对话列表上。 */
-    scrollBehavior: com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior? = null,
+    scrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior? = null,
     onTitleChange: (String) -> Unit = {},
     onActionsChange: ((@Composable RowScope.() -> Unit)?) -> Unit = {},
     onNavIconChange: ((@Composable () -> Unit)?) -> Unit = {},
@@ -84,9 +92,14 @@ fun AgentScreen(
     var showPushPreferences by remember { mutableStateOf(false) }
     // 宿主侧 remember，key 固定即可（切 tab 不丢）。
     val vm: AgentChatSession = session ?: viewModel(key = "agent") { AgentViewModel(host) }
+    // 主页是对话的上一级：从主页点进来的对话，返回先回主页，再返回才离开小岱。对话留在后面，正在生成的也不打断；
+    // 从通知、别的页面带着话进来的，返回就回那里
+    var atHome by rememberSaveable { mutableStateOf(false) }
+    var fromHome by rememberSaveable { mutableStateOf(false) }
+    val home = atHome || remember(vm) { derivedStateOf { vm.messages.isEmpty() } }.value
 
     vm.externalToolRequest?.let { request ->
-        com.xjtu.toolbox.ui.overlay.MorphDialog(
+        io.github.dzhz.ui.overlay.RoundDialog(
             show = true,
             title = request.title ?: "允许调用远程工具？",
             summary = request.summary ?: "确认后，以下参数将发送至此服务。服务返回的数据也会交给当前 AI 模型。",
@@ -100,19 +113,11 @@ fun AgentScreen(
                 if (leaks.isNotEmpty()) {
                     Text(
                         "参数里像是有${leaks.joinToString("、")}，确认是你要发出去的再允许",
-                        color = MiuixTheme.colorScheme.error,
-                        style = MiuixTheme.textStyles.body2,
+                        color = DzhzTheme.colors.danger,
+                        style = DzhzTheme.type.small,
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(text = "拒绝", onClick = { vm.answerExternalTool(false) }, modifier = Modifier.weight(1f))
-                    TextButton(
-                        text = "允许这一次",
-                        onClick = { vm.answerExternalTool(true) },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                }
+                DialogButtons("允许这一次", { vm.answerExternalTool(true) }, cancel = "拒绝", onCancel = { vm.answerExternalTool(false) })
             }
         }
     }
@@ -131,7 +136,7 @@ fun AgentScreen(
     // 跟刚才气泡说的事毫无关系。
     // 只在这一页真显示着时取：底栏会在后台提前落地这一页，不看可见性的话，用户还没切过来消息就发出去了
     // （在副作用里等，不在组合里读：读了整页每次切底栏都要重组）
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     val promptKey = if (localPromptInbox == null) AgentPendingPrompt.generation else localPromptInbox.pending
     LaunchedEffect(config.isConfigured, promptKey) {
         androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
@@ -142,6 +147,8 @@ fun AgentScreen(
             return@LaunchedEffect
         }
         showConfig = false
+        atHome = false
+        fromHome = false
         val page = pending.label.takeIf { pending.fromPage }
         val context = pending.snapshot?.let {
             AgentDraftContext(pending.label ?: "页面内容", it, pending.fromPage)
@@ -190,6 +197,8 @@ fun AgentScreen(
         if (!vm.reloadSession(AgentPushFocus.SESSION_ID) || at == null) return@LaunchedEffect
         AgentPushFocus.consume()
         showConfig = false
+        atHome = false
+        fromHome = false
         AgentPushFocus.highlight = at
     }
 
@@ -202,7 +211,7 @@ fun AgentScreen(
     }
     val panel = LocalAgentPanel.current
     // 宽屏下会话列表是常驻左栏，根本没有「抽屉开没开」这回事。卡片里放不下左栏，按窄屏来
-    val isWide = com.xjtu.toolbox.ui.isWideLayout() && panel == null
+    val isWide = io.github.dzhz.ui.adaptive.isWideLayout() && panel == null
     if (panel != null) {
         LaunchedEffect(showConfig) {
             panel.pinned = showConfig
@@ -224,16 +233,22 @@ fun AgentScreen(
     // 小岱的列表于是只能下滑。
     val effectiveScrollBehavior = scrollBehavior
     // 历史对话菜单是弹窗，返回键它自己收
-    BackHandler(enabled = showConfig || showContextExhaustedDialog) {
+    BackHandler(enabled = showConfig || showContextExhaustedDialog || panel == null && fromHome && !home) {
         when {
             showContextExhaustedDialog -> showContextExhaustedDialog = false
-            else -> showConfig = false
+            showConfig -> showConfig = false
+            else -> atHome = true
         }
+    }
+    fun leaveHome() {
+        if (home) fromHome = true
+        atHome = false
     }
 
     // 当前对话是空的就不再开一个，免得连点出一串空会话。
     fun startNewChat() {
         if (vm.messages.isNotEmpty()) vm.newSession()
+        atHome = false
         drawerOpen = false
     }
 
@@ -249,7 +264,7 @@ fun AgentScreen(
             if (!isWide) {
                 // 菜单和按钮在同一个 Box 里：弹窗锚在按钮上
                 Box {
-                    CouiToolbarActionButton(onClick = { if (!showConfig) drawerOpen = !drawerOpen }) {
+                    GlassToolbarActionButton(onClick = { if (!showConfig) drawerOpen = !drawerOpen }) {
                         Icon(Icons.Default.History, contentDescription = if (drawerOpen) "收起历史对话" else "历史对话")
                     }
                     SessionMenu(
@@ -257,7 +272,7 @@ fun AgentScreen(
                         sessions = vm.sessions,
                         currentId = vm.currentSessionId,
                         onDismiss = { drawerOpen = false },
-                        onSelect = { vm.switchSession(it); drawerOpen = false },
+                        onSelect = { vm.switchSession(it); leaveHome(); drawerOpen = false },
                         onLongPress = {
                             actionTarget = it
                             actionMode = 0
@@ -267,14 +282,14 @@ fun AgentScreen(
                     )
                 }
             }
-            CouiToolbarActionButton(onClick = { if (!showConfig) startNewChat() }) {
+            GlassToolbarActionButton(onClick = { if (!showConfig) startNewChat() }) {
                 Icon(Icons.Default.Add, contentDescription = "新对话")
             }
         }
     }
 
     // 标题是当前对话的名字；新对话还没名字时不写（底栏那一格已经叫小岱，顶上再写一遍只是压在滚上去的内容上）
-    val hostTitle = vm.sessions.firstOrNull { it.id == vm.currentSessionId }?.title
+    val hostTitle = vm.sessions.firstOrNull { !home && it.id == vm.currentSessionId }?.title
         ?.takeIf { it.isNotBlank() }.orEmpty()
     LaunchedEffect(hostTitle) { onTitleChange(hostTitle) }
     // 交出去的是固定的转发，画的时候读最新那一版：直接交闭包，宿主拿着的永远是交出那一刻的
@@ -298,7 +313,7 @@ fun AgentScreen(
                 exit = slideOutHorizontally(tween(220)) { it } + fadeOut(tween(180)),
             ) {
               // 设置页自己铺实底盖住聊天，看不到壁纸：不按壁纸页画白标题
-              com.xjtu.toolbox.ui.components.OpaquePageOverWallpaper {
+              io.github.dzhz.ui.background.OpaquePageOverWallpaper {
                 AgentSettingsPage(
                     config = config,
                     host = host,
@@ -344,23 +359,19 @@ fun AgentScreen(
                 onOpenConfig = { showConfig = true },
                 onPushPreferences = { if (pushPreferences != null) showPushPreferences = true else showConfig = true },
                 bottomReserve = extraBottomPadding,
+                atHome = atHome,
+                onLeaveHome = ::leaveHome,
                 modifier = contentModifier,
             )
 
             if (showPushPreferences && pushPreferences != null) {
-                com.xjtu.toolbox.ui.overlay.MorphDialog(
-                    show = true, title = "推送设置", onDismissRequest = { showPushPreferences = false },
-                ) {
-                    Column(Modifier.heightIn(max = 440.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                        pushPreferences()
-                    }
+                RoundSheet(show = true, title = "推送设置", onDismissRequest = { showPushPreferences = false }) {
+                    Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { pushPreferences() }
                 }
             }
-            // OverlayDialog 必须在 Scaffold content 里：靠 Scaffold 提供的弹窗宿主渲染。
-            // 写在 Scaffold 外面会注册进空列表，点了没反应。
             actionTarget?.let { target ->
                 var renameDraft by remember(target.id, actionMode) { mutableStateOf(target.title) }
-                OverlayDialog(
+                RoundDialog(
                     show = true,
                     title = when (actionMode) {
                         1 -> "重命名对话"
@@ -379,87 +390,44 @@ fun AgentScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            Row(Modifier.fillMaxWidth()) {
-                                TextButton(
-                                    text = "返回",
-                                    onClick = { actionMode = 0 },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Spacer(Modifier.width(20.dp))
-                                TextButton(
-                                    text = "确定",
-                                    onClick = {
-                                        vm.renameSession(target.id, renameDraft)
-                                        actionTarget = null
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                                )
-                            }
-                        }
-                        2 -> Row(Modifier.fillMaxWidth()) {
-                            TextButton(
-                                text = "返回",
-                                onClick = { actionMode = 0 },
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(20.dp))
-                            TextButton(
-                                text = "删除",
-                                onClick = {
-                                    vm.deleteSession(target.id)
+                            DialogButtons(
+                                "确定",
+                                {
+                                    vm.renameSession(target.id, renameDraft)
                                     actionTarget = null
                                 },
-                                modifier = Modifier.weight(1f),
-                                colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors(),
+                                cancel = "返回",
+                                onCancel = { actionMode = 0 },
                             )
                         }
-                        else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(
-                                text = "重命名",
-                                onClick = { actionMode = 1 },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            TextButton(
-                                text = "删除",
-                                onClick = { actionMode = 2 },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors(),
-                            )
-                            TextButton(
-                                text = "取消",
-                                onClick = { actionTarget = null },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                        2 -> DialogButtons(
+                            "删除", { vm.deleteSession(target.id); actionTarget = null },
+                            cancel = "返回", onCancel = { actionMode = 0 }, danger = true,
+                        )
+                        else -> Column(Modifier.bleed(16.dp)) {
+                            PreferenceItem("重命名", onClick = { actionMode = 1 })
+                            PreferenceItem("删除", danger = true, onClick = { actionMode = 2 })
                         }
                     }
                 }
             }
 
             if (showContextExhaustedDialog) {
-                OverlayDialog(
+                RoundDialog(
                     show = true,
                     title = "对话上下文已达上限",
                     summary = AgentChatSession.CONTEXT_EXHAUSTED_MESSAGE + "\n\n继续累积可能导致 AI 回复变慢或回答失准。",
                     onDismissRequest = { showContextExhaustedDialog = false }
                 ) {
-                    Row(Modifier.fillMaxWidth()) {
-                        TextButton(
-                            text = "稍后",
-                            onClick = { showContextExhaustedDialog = false },
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(20.dp))
-                        TextButton(
-                            text = "新建对话",
-                            onClick = {
-                                showContextExhaustedDialog = false
-                                vm.newSession()
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.textButtonColorsPrimary()
-                        )
-                    }
+                    DialogButtons(
+                        "新建对话",
+                        {
+                            showContextExhaustedDialog = false
+                            vm.newSession()
+                        },
+                        cancel = "稍后",
+                        onCancel = { showContextExhaustedDialog = false },
+                    )
                 }
             }
     }
@@ -469,24 +437,19 @@ fun AgentScreen(
         if (isWide) {
             // 常驻会话列表。宽屏上让人点一下按钮才能看到历史对话，
             // 是把手机上的妥协搬到了放得下的屏幕上。
-            Surface(
-                modifier = Modifier
+            Box(Modifier
                     .width(300.dp)
                     .fillMaxHeight()
                     // 顶部让出玻璃顶栏
-                    .padding(top = contentTopPadding),
-                // 和顶栏、聊天区同一个底色，两栏之间只靠那条竖分隔线分开。原来是 surfaceContainer（白），
-                // 从顶栏下沿才开始，灰色顶栏和白色面板之间就出现一道横向断口
-                color = MiuixTheme.colorScheme.surface,
-            ) {
+                    .padding(top = contentTopPadding).background(DzhzTheme.colors.page), propagateMinConstraints = true) {
                 SessionListPane(
                     sessions = vm.sessions,
                     currentId = vm.currentSessionId,
-                    onSelect = { vm.switchSession(it) },
+                    onSelect = { vm.switchSession(it); leaveHome() },
                     onLongPress = { actionTarget = it },
                 )
             }
-            VerticalDivider()
+            VerticalSectionDivider()
         }
         Box(Modifier.weight(1f).fillMaxHeight()) {
             body(PaddingValues())

@@ -1,7 +1,11 @@
 package com.xjtu.toolbox.sports
 
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.components.TextLink
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.lists.ExpandRow
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.*
@@ -10,10 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
-import com.xjtu.toolbox.ui.components.EmptyState
+import io.github.dzhz.ui.feedback.EmptyState
 import kotlinx.datetime.LocalDate
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal fun LazyListScope.sportsRun(
     page: SportsPage.Run, target: SportsDestination.Run, vm: CampusSportsViewModel,
@@ -42,9 +44,13 @@ private fun LazyListScope.sportsRunOverview(page: SportsPage.Run, target: Sports
         }
         if (score.fields.isNotEmpty()) item("run-school-score") {
             var expanded by rememberSaveable(page.term) { mutableStateOf(false) }
-            SportsCard {
-                RunCardHeader("学校统计", if (expanded) "收起" else "展开", expanded) { expanded = !expanded }
-                if (expanded) RunInformationFields(score.fields)
+            SolidCard(Modifier.fillMaxWidth()) {
+                ExpandRow(
+                    "学校统计", expanded, { expanded = !expanded },
+                    trailing = { Text(if (expanded) "收起" else "展开", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted) },
+                ) {
+                    Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { RunInformationFields(score.fields) }
+                }
             }
         }
     }
@@ -75,7 +81,7 @@ private fun LazyListScope.sportsRunRecords(
                 }
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("${groups.sumOf { it.second.size }} 条记录", Modifier.weight(1f),
-                        style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                     RunOptionPicker(month.ifBlank { "全部月份" }, "选择月份",
                         listOf("" to "全部月份") + allGroups.map { it.first to it.first }, month, onMonth)
                 }

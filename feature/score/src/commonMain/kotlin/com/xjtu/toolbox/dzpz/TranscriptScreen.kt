@@ -1,54 +1,55 @@
 package com.xjtu.toolbox.dzpz
 
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.lists.Station
+import io.github.dzhz.ui.lists.StationLine
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.ChoiceTile
+import androidx.compose.foundation.selection.selectableGroup
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.PageScaffold
 
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
-import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.DrawCheckmark
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.SuccessGreen
-import com.xjtu.toolbox.ui.components.breath
-import com.xjtu.toolbox.ui.components.rememberLoopPhase
-import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import io.github.dzhz.ui.motion.DrawCheckmark
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.motion.SuccessGreen
+import io.github.dzhz.ui.motion.breath
+import io.github.dzhz.ui.motion.rememberLoopPhase
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.theme.SemanticColors
 
 /**
  * 电子成绩单下载页面
  *
  * 流程：加载表单 → 选择学校提供的类型 → 一键申请 → 自动提交 → 下载 PDF
- * UI 风格遵循项目 Miuix 风格，使用步骤进度条展示处理状态
+ * 申请前列出步骤，申请中显示当前进度
  *
  * ## 两端各一份取数，屏自己不区分
  *
@@ -78,7 +79,7 @@ fun TranscriptScreen(
         TranscriptViewModel(source, document)
     }
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.Transcript, onBack) } }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
@@ -102,7 +103,7 @@ fun TranscriptScreen(
             else -> {
                 val ctx = vm.formContext ?: return@PageScaffold
                 val listState = rememberLazyListState()
-                com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
+                io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
 
                 // 成功后自动滚动到底部
                 LaunchedEffect(vm.workflowState) {
@@ -111,31 +112,22 @@ fun TranscriptScreen(
                     }
                 }
 
-                LazyColumn(
+                PageList(
                     state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-
-                        ,
-                    contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp)),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("成绩单类型", fontWeight = FontWeight.SemiBold)
-                                ctx.typeOptions.filterNot { it.cancelled }.forEach { option ->
-                                    Row(
-                                        Modifier.fillMaxWidth().clickable(enabled = vm.workflowState != WorkflowState.RUNNING) { vm.selectType(option.value) }.padding(vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        RadioButton(selected = option.value == vm.selectedType, onClick = { vm.selectType(option.value) }, enabled = vm.workflowState != WorkflowState.RUNNING)
-                                        Spacer(Modifier.width(12.dp))
-                                        Text(option.name, modifier = Modifier.weight(1f))
-                                    }
-                                }
-                                if (ctx.typeOptions.none { !it.cancelled }) Text("学校暂未提供可申请的类型")
+                        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("成绩单类型", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
+                            ctx.typeOptions.filterNot { it.cancelled }.forEach { option ->
+                                ChoiceTile(
+                                    option.name, option.value == vm.selectedType, multiple = false,
+                                    onClick = { vm.selectType(option.value) },
+                                    enabled = vm.workflowState != WorkflowState.RUNNING,
+                                )
                             }
+                            if (ctx.typeOptions.none { !it.cancelled }) Text("学校暂未提供可申请的类型", modifier = Modifier.padding(horizontal = 4.dp))
                         }
                     }
 
@@ -186,22 +178,19 @@ enum class WorkflowState {
 /** serve 模式下替代 [WorkflowProgressCard] 的那张卡（见屏的 KDoc）：契约只端了七步里的第一步，第 2~7 步没有端点——这里把哪几步没有、为什么没有写在屏幕上，而不是画一个点了会失败的按钮。 */
 @Composable
 private fun TranscriptWorkflowGapCard() {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
                 "暂不支持申请成绩单",
-                fontSize = 15.sp,
+                fontSize = TextSizes.Small,
                 fontWeight = FontWeight.SemiBold,
-                color = MiuixTheme.colorScheme.onSurface
+                color = DzhzTheme.colors.ink
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 "请使用 App 或桌面版申请。",
-                fontSize = 13.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                fontSize = TextSizes.Note,
+                color = DzhzTheme.colors.muted,
             )
         }
     }
@@ -218,10 +207,7 @@ private fun WorkflowProgressCard(
     onStart: () -> Unit,
     enabled: Boolean
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(
             // 必须 fillMaxWidth：IDLE/RUNNING/ERROR 三态都有撑满宽度的按钮或进度条，
             // 唯独 SUCCESS 态只有图标 + 一行字，Column 会缩到内容宽度并贴在卡片左侧，
@@ -234,23 +220,17 @@ private fun WorkflowProgressCard(
                     // 步骤预览
                     StepsPreview()
                     Spacer(Modifier.height(16.dp))
-                    Button(
+                    PillButton(
+                        text = "一键申请成绩单",
                         onClick = onStart,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        primary = true,
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("一键申请成绩单", color = MiuixTheme.colorScheme.onPrimary)
-                    }
+                    )
                 }
                 WorkflowState.RUNNING -> {
                     // 处理中动画
                     Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                    )
+                    ProgressLine(null, Modifier.fillMaxWidth(), height = 4.dp)
                     Spacer(Modifier.height(16.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val phase = rememberLoopPhase()
@@ -258,13 +238,13 @@ private fun WorkflowProgressCard(
                             Icons.Default.HourglassTop,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp).graphicsLayer { alpha = breath(phase.value, low = 0.4f) },
-                            tint = MiuixTheme.colorScheme.primary
+                            tint = DzhzTheme.colors.accent
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             progress,
-                            fontSize = 14.sp,
-                            color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                            fontSize = TextSizes.Small,
+                            color = DzhzTheme.colors.ink.copy(alpha = 0.8f)
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -274,7 +254,7 @@ private fun WorkflowProgressCard(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         progress,
-                        fontSize = 16.sp,
+                        fontSize = TextSizes.Body,
                         fontWeight = FontWeight.Medium,
                         color = SuccessGreen
                     )
@@ -284,23 +264,22 @@ private fun WorkflowProgressCard(
                         Icons.Default.Error,
                         contentDescription = null,
                         modifier = Modifier.size(48.dp),
-                        tint = MiuixTheme.colorScheme.error
+                        tint = DzhzTheme.colors.danger
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         progress,
-                        fontSize = 14.sp,
-                        color = MiuixTheme.colorScheme.error,
+                        fontSize = TextSizes.Small,
+                        color = DzhzTheme.colors.danger,
                         textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(12.dp))
-                    Button(
+                    PillButton(
+                        text = "重新申请",
                         onClick = onStart,
-                        colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
+                        primary = true, tonal = true,
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("重新申请")
-                    }
+                    )
                 }
             }
         }
@@ -309,48 +288,7 @@ private fun WorkflowProgressCard(
 
 @Composable
 private fun StepsPreview() {
-    val steps = listOf(
-        Icons.Default.Person to "验证学籍",
-        Icons.Default.Description to "生成成绩单",
-        Icons.AutoMirrored.Filled.Send to "提交审核",
-        Icons.Default.Verified to "签章认证",
-        Icons.Default.Download to "下载文件"
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        steps.forEachIndexed { index, (icon, label) ->
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.width(56.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.1f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MiuixTheme.colorScheme.primary
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    label,
-                    fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    textAlign = TextAlign.Center,
-                    maxLines = 1
-                )
-            }
-        }
-    }
+    StationLine(listOf("验证学籍", "生成成绩单", "提交审核", "签章认证", "下载文件").map { Station(it) }, Modifier.fillMaxWidth())
 }
 
 // ══════════════════════════════════════
@@ -369,32 +307,21 @@ private fun DownloadSuccessCard(
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     val fileColors = SemanticColors.current.info
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             // 文件信息
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(fileColors.container),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = fileColors.foreground)
-                }
+                IconTile(Icons.Default.PictureAsPdf, fileColors.foreground, size = 48.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         info.filename,
-                        fontSize = 14.sp,
+                        fontSize = TextSizes.Small,
                         fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = DzhzTheme.colors.ink,
                         maxLines = 2
                     )
                     // 目标位置与本端存法都是宿主告诉屏的；本端没有保存路径就不画这一行。
@@ -402,8 +329,8 @@ private fun DownloadSuccessCard(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             "${info.filesize} · 将保存到 ${saver.locationLabel}",
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                            fontSize = TextSizes.Note,
+                            color = DzhzTheme.colors.ink.copy(alpha = 0.5f)
                         )
                     }
                 }
@@ -413,30 +340,23 @@ private fun DownloadSuccessCard(
 
             if (saver != null) {
                 // 操作按钮
-                Button(
+                PillButton(
+                    saver.actionLabel,
                     onClick = {
                         saving = true
                         // 存到一半离开这页也要存完，并告诉用户结果
                         scope.launch { withContext(NonCancellable) { saver.save(info.filename, pdfBytes) }; saving = false }
                     },
                     enabled = !saving,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        Icons.Default.SaveAlt,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MiuixTheme.colorScheme.onPrimary,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(saver.actionLabel, color = MiuixTheme.colorScheme.onPrimary)
-                }
+                    primary = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = Icons.Default.SaveAlt,
+                )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     saver.hint,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted
                 )
             }
         }

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
@@ -39,16 +41,14 @@ import com.xjtu.toolbox.schedule.SystemCalendarSource
 import com.xjtu.toolbox.settings.LmsReminderFilterPreference
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
-import com.xjtu.toolbox.ui.components.AppDropdownPreference
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.overlay.AppDropdownPreference
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.SwitchPreference
 import kotlinx.coroutines.launch
 import platform.UIKit.UIApplicationOpenNotificationSettingsURLString
 import platform.UIKit.UIApplicationOpenSettingsURLString
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 设置页「通知与提醒」和「系统日历」两组。开关与其他端存在同一处，默认值也一样。 */
 @Composable
@@ -120,7 +120,7 @@ private fun NoticeSwitches(usable: Boolean) {
     }
 
     SmallTitle("通知与提醒")
-    CouiSettingsCard {
+    SettingsCard {
         if (usable && !allowed) {
             ArrowPreference(
                 title = "通知权限未开启",
@@ -185,8 +185,8 @@ private fun NoticeSwitches(usable: Boolean) {
 @Composable
 private fun Footnote(text: String) = Text(
     text,
-    style = MiuixTheme.textStyles.footnote1,
-    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    style = DzhzTheme.type.note,
+    color = DzhzTheme.colors.muted,
     modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
 )
 
@@ -209,7 +209,7 @@ private fun SystemCalendarSwitches(usable: Boolean) {
     LaunchedEffect(shown) { calendars = if (shown) IosCalendar.sources() else emptyList() }
 
     SmallTitle("系统日历")
-    CouiSettingsCard {
+    SettingsCard {
         SwitchPreference(
             title = "在日程里显示系统日历",
             summary = if (enabled && !granted) "日历权限已关闭，请重新授权" else "合并显示系统日历中的日程；只读取，不修改",
@@ -253,7 +253,7 @@ private fun SystemCalendarSwitches(usable: Boolean) {
     }
     if (calendars.size > 1) {
         SmallTitle("显示的日历")
-        CouiSettingsCard {
+        SettingsCard {
             calendars.forEach { calendar ->
                 SwitchPreference(
                     title = calendar.name,

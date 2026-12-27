@@ -1,13 +1,22 @@
 package com.xjtu.toolbox.coupon
 
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.FullPageState
+import androidx.compose.foundation.layout.Arrangement
+import io.github.dzhz.ui.lists.StatTiles
+import io.github.dzhz.ui.lists.StatItem
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.media.PictureState
+import io.github.dzhz.ui.media.PictureBox
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.feedback.FullPageState
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,14 +29,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.outlined.ConfirmationNumber
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -38,28 +43,17 @@ import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.platform.decodeImageFull
-import com.xjtu.toolbox.ui.glass.*
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.platform.decodeImageFull
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 /** 加餐券：四个分类的分段页签 + 瀑布流券卡 + 领取，翻页触底自动加载。 */
 @Composable
@@ -73,7 +67,7 @@ fun CouponScreen(
     val authExpiry = LocalAuthExpiry.current
     val vm: CouponViewModel = viewModel(key = "coupon") { CouponViewModel(source, com.xjtu.toolbox.cache.savedPages(source), onSummary) }
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.Coupon, onBack) } }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val selectedFilter = vm.filter
 
     PageScaffold(
@@ -82,7 +76,7 @@ fun CouponScreen(
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         bottomContent = {
-            com.xjtu.toolbox.ui.components.DockedPageTabs(
+            io.github.dzhz.ui.page.DockedPageTabs(
                 tabs = CouponFilter.entries.map { it.label },
                 selectedTabIndex = CouponFilter.entries.indexOf(selectedFilter),
                 onTabSelected = { vm.selectFilter(CouponFilter.entries[it]) },
@@ -90,12 +84,7 @@ fun CouponScreen(
         },
     ) { page ->
         // 分类切换
-        com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-            tabs = CouponFilter.entries.map { it.label },
-            selectedTabIndex = CouponFilter.entries.indexOf(selectedFilter),
-            onTabSelected = { vm.selectFilter(CouponFilter.entries[it]) },
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        Box(Modifier.fillMaxSize()) {
         // 宽屏不再整页限宽 720：券卡分两三列铺开，只有标签行还限宽居中
         Column(
             Modifier
@@ -103,8 +92,8 @@ fun CouponScreen(
                 
                 .fillMaxSize()
         ) {
-            AppPullToRefresh(
-                isRefreshing = vm.isRefreshing,
+            DropRefresh(
+                refreshing = vm.isRefreshing,
                 onRefresh = vm::refresh,
                 scrollBehavior = scrollBehavior,
                 // 下拉指示器从玻璃顶栏（含标签行）下面出来
@@ -115,7 +104,7 @@ fun CouponScreen(
                 // 列表只有当前分类那一份（切分类时重新请求），所以滑动途中露出来的相邻页先显示加载中，
                 // 停稳、定下分类以后 LaunchedEffect(selectedFilter) 去拉它的数据。
                 val filterIndex = CouponFilter.entries.indexOf(selectedFilter)
-                com.xjtu.toolbox.ui.components.AppTabPager(
+                io.github.dzhz.ui.page.AppTabPager(
                     pageCount = CouponFilter.entries.size,
                     selectedTabIndex = filterIndex,
                     onTabSelected = { vm.selectFilter(CouponFilter.entries[it]) },
@@ -204,13 +193,11 @@ private fun CouponList(
     }
 
     // 宽屏券卡分两三列（见 AdaptiveCardGrid），汇总卡和翻页提示横跨全宽
-    com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid(
+    io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
         state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .overScrollVertical(),
+        modifier = Modifier.fillMaxSize(),
         spacing = 10.dp,
-        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + topPadding, bottom = 12.dp))
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + topPadding, bottom = 12.dp)
     ) {
         fullLineItem {
             CouponSummaryCard(
@@ -240,7 +227,7 @@ private fun CouponList(
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
+                    LoadingArc(size = 20.dp, strokeWidth = 2.dp)
                 }
             }
         } else if (loadMoreError != null) {
@@ -253,13 +240,11 @@ private fun CouponList(
                 ) {
                     Text(
                         loadMoreError,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted
                     )
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = onLoadMore, enabled = !isLoadingMore, colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary()) {
-                        Text("重试", color = MiuixTheme.colorScheme.onPrimary)
-                    }
+                    PillButton("重试", onClick = onLoadMore, enabled = !isLoadingMore, primary = true)
                 }
             }
         }
@@ -273,66 +258,9 @@ private fun CouponSummaryCard(
     leftAmountFen: Long,
     statusMessage: String?
 ) {
-    val stateLabel = when (filter) {
-        CouponFilter.AVAILABLE -> "可领取"
-        CouponFilter.USABLE -> "可使用"
-        CouponFilter.USED_UP -> "已用完"
-        CouponFilter.EXPIRED -> "已过期"
-    }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 20.dp
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(CircleShape)
-                    .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.Restaurant,
-                    contentDescription = null,
-                    tint = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(stateLabel, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "$total 张",
-                    style = MiuixTheme.textStyles.title3,
-                    fontWeight = FontWeight.Bold
-                )
-                if (!statusMessage.isNullOrBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        statusMessage,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text("剩余面额", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                Text(
-                    formatYuan(leftAmountFen),
-                    style = MiuixTheme.textStyles.subtitle,
-                    color = MiuixTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        StatTiles(listOf(StatItem("张数", "$total"), StatItem("剩余面额", formatYuan(leftAmountFen))))
+        if (!statusMessage.isNullOrBlank()) Text(statusMessage, Modifier.padding(horizontal = 4.dp), DzhzTheme.colors.muted, style = DzhzTheme.type.note)
     }
 }
 
@@ -346,10 +274,7 @@ private fun CouponRecordCard(
     isReceiving: Boolean,
     onReceive: (CouponRecord) -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 18.dp
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -362,58 +287,48 @@ private fun CouponRecordCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         coupon.voucherName,
-                        style = MiuixTheme.textStyles.subtitle,
-                        fontWeight = FontWeight.Bold,
+                        style = DzhzTheme.type.body,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Spacer(Modifier.width(8.dp))
-                    CouponStatusPill(coupon, filter)
                 }
                 Spacer(Modifier.height(5.dp))
                 Text(
                     coupon.typeName,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         formatYuan(coupon.leftAmountFen),
-                        style = MiuixTheme.textStyles.title4,
-                        color = MiuixTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
+                        style = DzhzTheme.type.body,
+                        color = DzhzTheme.colors.ink,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         "剩余 / 面额 ${formatYuan(coupon.amountFen)}",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted
                     )
                 }
                 Spacer(Modifier.height(5.dp))
                 Text(
                     "${coupon.startDate} 至 ${coupon.endDate}",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (filter == CouponFilter.AVAILABLE && canReceive) {
                     Spacer(Modifier.height(10.dp))
-                    Button(
-                        onClick = { onReceive(coupon) },
-                        enabled = !isReceiving && coupon.showCardId.isNotBlank(),
-                        colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (isReceiving) {
-                            CircularProgressIndicator(size = 16.dp, strokeWidth = 2.dp)
-                        } else {
-                            Text("领取", color = MiuixTheme.colorScheme.onPrimary)
-                        }
-                    }
+                    PillButton(
+                        "领取", { onReceive(coupon) }, Modifier.align(Alignment.End), small = true, tonal = true, enabled = coupon.showCardId.isNotBlank(),
+                        phase = if (isReceiving) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "领取中",
+                    )
                 }
             }
         }
@@ -431,28 +346,8 @@ private fun CouponImage(source: CouponSource, url: String) {
 
     // 解码那半用 `:core` 的图片缝（Android = BitmapFactory，桌面 = skiko），与 `:app` 原实现同一条路
     val bitmap = remember(imageBytes) { imageBytes?.let { decodeImageFull(it) } }
-    Box(
-        modifier = Modifier
-            .size(74.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MiuixTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center
-    ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-        } else {
-            Icon(
-                Icons.Default.ConfirmationNumber,
-                contentDescription = null,
-                tint = MiuixTheme.colorScheme.primary,
-                modifier = Modifier.size(30.dp)
-            )
-        }
+    PictureBox(if (bitmap != null) PictureState.Ready else PictureState.Loading, Modifier.size(74.dp)) {
+        if (bitmap != null) Image(bitmap = bitmap, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
 
@@ -463,25 +358,3 @@ internal fun formatYuan(fen: Long): String {
     return "$sign¥${abs / 100}.${(abs % 100).toString().padStart(2, '0')}"
 }
 
-@Composable
-private fun CouponStatusPill(coupon: CouponRecord, filter: CouponFilter) {
-    val gray = Color(0xFF7A7F87)
-    val (text, color) = when (filter) {
-        CouponFilter.AVAILABLE -> "可领取" to MiuixTheme.colorScheme.primary
-        CouponFilter.USABLE -> "可使用" to MiuixTheme.colorScheme.primary
-        CouponFilter.USED_UP -> "已用完" to gray
-        CouponFilter.EXPIRED -> "已过期" to gray
-    }
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = color.copy(alpha = 0.12f)
-    ) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            style = MiuixTheme.textStyles.footnote1,
-            color = color,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}

@@ -43,13 +43,14 @@ import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.profile.CertificatesScreen
 import com.xjtu.toolbox.schedule.ScheduleScreen
 import com.xjtu.toolbox.schedule.ScheduleWallpaperEditor
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.glass.PageScaffold
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -146,7 +147,7 @@ private class IosTranscriptSaver(private val files: IosFiles) : TranscriptSaveSi
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
-            showBriefMessage("保存失败，请检查剩余空间")
+            showFailure("保存失败，请检查剩余空间")
             return
         }
         files.shareUri(saved.uri)

@@ -1,7 +1,22 @@
 package com.xjtu.toolbox.plugin
 
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.controls.Glyphs
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.Avatar
+import io.github.dzhz.ui.controls.IconTile
+import androidx.compose.ui.unit.sp
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.util.formatByteSize
 import android.graphics.BitmapFactory
@@ -12,16 +27,12 @@ import java.io.File
 import java.text.NumberFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,19 +41,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -57,46 +63,40 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.SmallTitle
-import androidx.compose.ui.unit.DpSize
+import io.github.dzhz.ui.lists.SmallTitle
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.AppDropdownOption
-import com.xjtu.toolbox.ui.components.AppFilterChip
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.AppTabPager
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.CouiPreferenceItem
-import com.xjtu.toolbox.ui.components.CouiSettingsIcon
-import com.xjtu.toolbox.ui.components.DockedPageTabs
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.MenuMorph
-import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.ReportScrollPosition
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.reportScrollToTopBar
-import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.ui.glass.withoutTop
+import com.xjtu.toolbox.platform.showFailure
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.controls.AppFilterChip
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.fields.SearchField
+import io.github.dzhz.ui.page.AppTabPager
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.PreferenceSpec
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.PreferenceItem
+import io.github.dzhz.ui.lists.SettingsIcon
+import io.github.dzhz.ui.page.DockedPageTabs
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.overlay.MenuMorph
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.reportScrollToTopBar
 import androidx.compose.ui.platform.LocalUriHandler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -104,32 +104,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import kotlinx.serialization.json.JsonObject
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
-import com.xjtu.toolbox.ui.glass.toPaddingValues
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.glass.toPaddingValues
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.ExpandOrigins
-import com.xjtu.toolbox.nav.rememberZoomOrigin
+import io.github.dzhz.ui.nav.ExpandOrigins
+import io.github.dzhz.ui.nav.rememberZoomOrigin
 
 /** web 插件徽章色。 */
 private val WebBadgeColor = Color(0xFF3B82F6)
 
 /** dex 插件徽章色（要压过橙色的对比度，深色下也看得清）。 */
 private val DexBadgeColor = Color(0xFFF97316)
-
-/** 徽章固定宽度：两个徽章左边对齐、右边也齐，说明文字才不会跳。 */
-private val BadgeWidth = 44.dp
 
 /** 类型徽章、市场图标块共用的颜色：web 蓝、dex 橙、网页界面扩展绿。 */
 private fun typeColor(isWeb: Boolean, isWebUi: Boolean): Color =
@@ -157,7 +143,7 @@ internal fun PluginsPage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val manager = remember { PluginManager.get(context) }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var install by remember { mutableStateOf<InstallFlow?>(null) }
@@ -189,7 +175,7 @@ internal fun PluginsPage(
         title = "插件",
         onBack = onBack,
         actions = {
-            CouiToolbarActionButton(onClick = { showSettings = true }) {
+            GlassToolbarActionButton(onClick = { showSettings = true }) {
                 Icon(Icons.Default.Tune, contentDescription = "插件设置")
             }
         },
@@ -220,25 +206,16 @@ internal fun PluginsPage(
         if (current == 0) {
             val listState = rememberLazyListState()
             ReportScrollPosition(listState, scrollBehavior)
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                state = listState,
-                contentPadding = tabContentPadding(PaddingValues(top = page.top, bottom = 24.dp)),
-            ) {
+            PageList(state = listState, contentPadding = PaddingValues(top = page.top, bottom = 24.dp)) {
                 if (records.isEmpty()) {
                     item(key = "empty") {
                         Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            EmptyState(
-                                title = "还没有装插件",
-                                subtitle = "由同学开发的功能扩展，可按需安装",
-                            )
-                            Row {
-                                TextLink(text = "去在线市场", onClick = { tab = 1 })
-                                TextLink(
-                                    text = "从文件安装",
-                                    onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
-                                )
-                            }
+                            EmptyState("还没有安装插件", "由同学开发的功能扩展，可按需安装", action = {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    PillButton("从文件安装", { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }, small = true)
+                                    PillButton("去在线市场", { tab = 1 }, small = true, primary = true)
+                                }
+                            })
                         }
                     }
                 } else {
@@ -249,7 +226,7 @@ internal fun PluginsPage(
                             onClick = { onOpenDetail(record.id) },
                             modifier = Modifier
                                 .animateItem()
-                                .enterOnce(index)
+                                .enterOnce()
                                 .padding(horizontal = 16.dp, vertical = 5.dp),
                         )
                     }
@@ -360,7 +337,7 @@ private class InstallFlow(val entry: MarketEntry?, val installedVersion: String?
 
 @Composable
 private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -> Unit, onDismiss: () -> Unit) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val entry = flow.entry
     val ready = flow.ready
     val manifest = ready?.manifest
@@ -370,7 +347,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
     val version = manifest?.version ?: entry?.version
     val isWeb = manifest?.isWeb ?: entry?.isWeb ?: false
     val isWebUi = manifest?.isWebUi ?: entry?.isWebUi ?: false
-    OverlayDialog(show = true, title = "${verb}插件", onDismissRequest = onDismiss) {
+    RoundSheet(show = true, title = "${verb}插件", onDismissRequest = onDismiss, halfFirst = false) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // 装的是谁：图标、名字与类型、作者与版本（更新时写从哪版到哪版）
             if (name != null) {
@@ -381,9 +358,9 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = name,
-                                style = MiuixTheme.textStyles.body1,
+                                style = DzhzTheme.type.body,
                                 fontWeight = FontWeight.SemiBold,
-                                color = cs.onSurface,
+                                color = cs.ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
@@ -396,8 +373,8 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                                 (manifest?.author ?: entry?.author)?.takeIf { it.isNotBlank() },
                                 version?.let { if (old != null) "v$old → v$it" else "v$it" },
                             ).joinToString(" · "),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = cs.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = cs.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -405,9 +382,9 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                 }
             }
             when {
-                flow.error != null -> Callout(flow.error.orEmpty(), cs.error)
+                flow.error != null -> Callout(flow.error.orEmpty(), cs.danger)
                 flow.committing || manifest == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    InfiniteProgressIndicator()
+                    LoadingArc()
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = when {
@@ -415,36 +392,36 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                             entry != null -> "正在下载并校验" + if (entry.size > 0) "（${formatByteSize(entry.size)}）…" else "…"
                             else -> "正在读取并校验…"
                         },
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = cs.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = cs.muted,
                     )
                 }
                 else -> {
                     // 校验过的包里实际写着什么：简介、能碰什么（更新时标出这次新增的）
                     manifest.summary.takeIf { it.isNotBlank() }?.let {
-                        Text(text = it, style = MiuixTheme.textStyles.body2, color = cs.onSurface)
+                        Text(text = it, style = DzhzTheme.type.small, color = cs.ink)
                     }
                     Column(
                         Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(text = "访问范围（已校验）", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, color = cs.onSurface)
+                        Text(text = "访问范围（已校验）", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink)
                         accessLines(manifest, ready.previousRecord?.manifest).forEach { line ->
                             Column {
                                 Text(
                                     text = if (line.added) "新增 · ${line.title}" else line.title,
-                                    style = MiuixTheme.textStyles.footnote1,
+                                    style = DzhzTheme.type.note,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (line.added) cs.primary else cs.onSurface,
+                                    color = if (line.added) cs.accent else cs.ink,
                                 )
-                                Text(text = line.detail, style = MiuixTheme.textStyles.footnote2, color = cs.onSurfaceVariantSummary)
+                                Text(text = line.detail, style = DzhzTheme.type.note, color = cs.muted)
                             }
                         }
                     }
                     // 风险说明放进提示框：dex 与 App 同权限，红色；web 与网页扩展灰色
                     Callout(
                         text = if (manifest.isWebUi) webUiInstallNotice(ready.startsEnabled) else pluginInstallSecurityNotice(manifest.isWeb),
-                        color = if (manifest.isWeb) cs.onSurfaceVariantSummary else cs.error,
+                        color = if (manifest.isWeb) cs.muted else cs.danger,
                     )
                     // 市场地址用户可改：不是官方目录时，dex 插件的信任就落在那个第三方目录上，明说
                     val catalog = remember { PluginCatalogSettings.url }
@@ -452,7 +429,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                         Callout(
                             text = "这个插件来自第三方目录（${catalog.substringAfter("://").substringBefore('/')}），岱宗盒子没有审核过。" +
                                 "安装后它可以读取你的账号数据和登录会话。",
-                            color = cs.error,
+                            color = cs.danger,
                         )
                     }
                 }
@@ -464,8 +441,8 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                     Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(text = if (old != null) "更新内容" else "说明", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, color = cs.onSurface)
-                    notes?.let { Text(text = it, style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary) }
+                    Text(text = if (old != null) "更新内容" else "说明", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink)
+                    notes?.let { Text(text = it, style = DzhzTheme.type.note, color = cs.muted) }
                     notesUrl?.let { url ->
                         val uriHandler = LocalUriHandler.current
                         TextLink(text = "查看原文", onClick = { runCatching { uriHandler.openUri(url) } }, chevron = true)
@@ -473,7 +450,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                TextButton(
+                PillButton(
                     text = if (flow.error != null) "关闭" else "取消",
                     onClick = onDismiss,
                     enabled = !flow.committing,
@@ -481,12 +458,12 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                 )
                 if (flow.error == null) {
                     Spacer(Modifier.width(20.dp))
-                    TextButton(
+                    PillButton(
                         text = verb,
                         onClick = { ready?.let(onConfirm) },
                         enabled = ready != null && !flow.committing,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }
@@ -496,18 +473,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
 
 /** 弹窗里一段带底色的提示：颜色既是字色，也按它淡淡铺底。 */
 @Composable
-private fun Callout(text: String, color: Color) {
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.footnote1,
-        color = color,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(color.copy(alpha = 0.08f))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    )
-}
+private fun Callout(text: String, color: Color) = NoticeBar(text, tone = if (color == DzhzTheme.colors.danger) NoticeTone.Danger else NoticeTone.Info)
 
 internal fun webUiInstallNotice(startsEnabled: Boolean): String = if (startsEnabled) {
     "此扩展会在学校实时乐跑页运行脚本，可读取和修改网页内容与登录数据。" +
@@ -542,28 +508,7 @@ private fun AuthorAvatar(record: PluginRecord) {
             }.getOrNull()
         }
     }
-    Box(
-        Modifier
-            .size(30.dp)
-            .clip(CircleShape)
-            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        } else {
-            Text(
-                text = initial,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.primary,
-            )
-        }
-    }
+    Avatar(initial, size = 30.dp, image = bitmap?.let { b -> { Image(bitmap = b, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } })
 }
 
 /** 插件类型图例：放在插件设置里，每个徽章一行说明。 */
@@ -571,8 +516,8 @@ private fun AuthorAvatar(record: PluginRecord) {
 private fun TypeLegend() {
     Column(
         Modifier.padding(
-            horizontal = CouiPreferenceSpec.rowPaddingHorizontal,
-            vertical = CouiPreferenceSpec.rowPaddingVertical + 4.dp,
+            horizontal = PreferenceSpec.rowPaddingHorizontal,
+            vertical = PreferenceSpec.rowPaddingVertical + 4.dp,
         ),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -580,8 +525,8 @@ private fun TypeLegend() {
             Spacer(Modifier.width(8.dp))
             Text(
                 text = "功能有限，更安全",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -590,13 +535,13 @@ private fun TypeLegend() {
             Spacer(Modifier.width(8.dp))
             Text(
                 text = "功能丰富，权限等同 App，",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
             Text(
                 text = "务必确认来源",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.error,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.danger,
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -605,8 +550,8 @@ private fun TypeLegend() {
             Spacer(Modifier.width(8.dp))
             Text(
                 text = "修改指定网页，启用前确认来源",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
         }
     }
@@ -615,22 +560,7 @@ private fun TypeLegend() {
 /** 类型徽章：web 蓝、dex 橙，宽度固定，两个徽章左右都对齐。 */
 @Composable
 private fun TypeBadge(isWeb: Boolean, isWebUi: Boolean = false) {
-    val color = typeColor(isWeb, isWebUi)
-    Box(
-        Modifier
-            .width(BadgeWidth)
-            .clip(RoundedCornerShape(6.dp))
-            .background(color.copy(alpha = 0.16f))
-            .padding(vertical = 2.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = if (isWebUi) "UI" else if (isWeb) "web" else "dex",
-            style = MiuixTheme.textStyles.footnote2,
-            color = color,
-            maxLines = 1,
-        )
-    }
+    Tag(if (isWebUi) "网页扩展" else if (isWeb) "网页" else "原生")
 }
 
 /** 列表里的一项：名字 + 版本 / 徽章 + 状态 / 三行简介。 */
@@ -647,20 +577,20 @@ private fun PluginRow(
         record.toolsEnabled -> "已启用 · 允许小岱调用"
         else -> "已启用"
     }
-    // 停用的插件标题置灰加删除线，扫一眼就知道它现在不工作
+    // 停用的变灰，状态写在下面
     val dimmed = !record.enabled
     PressCard(onClick = onClick, modifier = modifier.fillMaxWidth(), zoomTo = AppRoute.PluginDetail(record.id).id) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = record.manifest.name,
-                    style = MiuixTheme.textStyles.title3,
+                    style = DzhzTheme.type.body,
+                    fontWeight = FontWeight.Medium,
                     color = if (dimmed) {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        DzhzTheme.colors.muted
                     } else {
-                        MiuixTheme.colorScheme.onSurface
+                        DzhzTheme.colors.ink
                     },
-                    textDecoration = if (dimmed) TextDecoration.LineThrough else null,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -668,8 +598,8 @@ private fun PluginRow(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = record.versionName.ifBlank { "v${record.versionCode}" },
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 1,
                 )
             }
@@ -679,11 +609,11 @@ private fun PluginRow(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = status,
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = DzhzTheme.type.note,
                     color = if (broken) {
-                        MiuixTheme.colorScheme.error
+                        DzhzTheme.colors.danger
                     } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        DzhzTheme.colors.muted
                     },
                 )
                 // web 插件开着 VPN 时提醒一句（插件整体停用就不加）
@@ -691,8 +621,8 @@ private fun PluginRow(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "· 经 WebVPN",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.primary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.accent,
                         maxLines = 1,
                     )
                 }
@@ -700,8 +630,8 @@ private fun PluginRow(
                     Spacer(Modifier.width(12.dp))
                     Text(
                         text = record.manifest.author,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.End,
@@ -714,8 +644,8 @@ private fun PluginRow(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = record.manifest.summary,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -724,8 +654,8 @@ private fun PluginRow(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "工具 ${record.enabledToolCount()}/${record.manifest.tools.size}",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
         }
@@ -745,7 +675,7 @@ private fun MarketTab(
     onOpenEntry: (MarketEntry) -> Unit,
     modifier: Modifier,
     glassTop: androidx.compose.ui.unit.Dp,
-    scrollBehavior: com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?,
+    scrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -802,8 +732,8 @@ private fun MarketTab(
     ReportScrollPosition(listState, scrollBehavior)
     // 搜索筛选区固定是第一项，目录到位后提示条、精选都插在它下面，不会把人停着的首项顶出视口（#740）
 
-    AppPullToRefresh(
-        isRefreshing = refreshing,
+    DropRefresh(
+        refreshing = refreshing,
         onRefresh = {
             refreshing = true
             if (demo) refreshing = false else load(force = true)
@@ -812,14 +742,10 @@ private fun MarketTab(
         topPadding = glassTop,
         modifier = modifier,
     ) {
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            state = listState,
-            contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp)),
-        ) {
+        PageList(state = listState, contentPadding = PaddingValues(top = glassTop, bottom = 24.dp)) {
             item(key = "filters") {
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-                    AppSearchBar(
+                    SearchField(
                         query = query,
                         onQueryChange = { query = it },
                         label = "搜索插件",
@@ -833,18 +759,15 @@ private fun MarketTab(
                                 selected = sort != MarketSort.Hot,
                                 onClick = { openMenu = "sort" },
                                 label = "排序：${sort.label}",
-                                trailingIcon = { ChipArrow() },
+                                opensMenu = true,
                             )
                             AppDropdownMenu(
                                 expanded = openMenu == "sort",
                                 onDismissRequest = { openMenu = null },
                                 morph = MenuMorph.FromTab,
                             ) {
-                                MarketSort.entries.forEach { option ->
-                                    AppDropdownOption(option.label, option == sort) {
-                                        sort = option
-                                        openMenu = null
-                                    }
+                                MarketSort.entries.forEach { order ->
+                                    option(order.label, selected = order == sort) { sort = order }
                                 }
                             }
                         }
@@ -854,7 +777,7 @@ private fun MarketTab(
                                 selected = types.size != 3,
                                 onClick = { openMenu = "type" },
                                 label = "类型",
-                                trailingIcon = { ChipArrow() },
+                                opensMenu = true,
                             )
                             AppDropdownMenu(
                                 expanded = openMenu == "type",
@@ -862,7 +785,7 @@ private fun MarketTab(
                                 morph = MenuMorph.FromTab,
                             ) {
                                 listOf("dex" to "dex 插件", "web" to "web 插件", "web-ui" to "网页界面扩展").forEach { (value, label) ->
-                                    AppDropdownOption(label, value in types) {
+                                    check(label, value in types) {
                                         types = if (value in types) types - value else types + value
                                     }
                                 }
@@ -874,7 +797,7 @@ private fun MarketTab(
                                 selected = tags.isNotEmpty(),
                                 onClick = { if (allTags.isNotEmpty()) openMenu = "tag" },
                                 label = if (tags.isEmpty()) "标签" else "标签 ${tags.size}",
-                                trailingIcon = { ChipArrow() },
+                                opensMenu = true,
                             )
                             AppDropdownMenu(
                                 expanded = openMenu == "tag",
@@ -882,7 +805,7 @@ private fun MarketTab(
                                 morph = MenuMorph.FromTab,
                             ) {
                                 allTags.forEach { tag ->
-                                    AppDropdownOption(tag, tag in tags) {
+                                    check(tag, tag in tags) {
                                         tags = if (tag in tags) tags - tag else tags + tag
                                     }
                                 }
@@ -896,18 +819,7 @@ private fun MarketTab(
             val stale = staleReason
             if (stale != null && entries.isNotEmpty()) {
                 item(key = "stale") {
-                    Text(
-                        text = loadError ?: stale,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier
-                            .animateItem()
-                            .padding(start = 16.dp, end = 16.dp, top = 10.dp)
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
+                    NoticeBar(loadError ?: stale, Modifier.animateItem().padding(start = 16.dp, end = 16.dp, top = 10.dp))
                 }
             }
             // 精选只在随便逛的时候出现：一搜一筛就该直接看结果
@@ -963,7 +875,7 @@ private fun MarketTab(
                         onClick = { onOpenEntry(entry) },
                         modifier = Modifier
                             .animateItem()
-                            .enterOnce(index)
+                            .enterOnce()
                             .padding(horizontal = 16.dp, vertical = 5.dp),
                     )
                 }
@@ -985,32 +897,17 @@ private fun PressCard(
     zoomTo: String? = null,
     content: @Composable () -> Unit,
 ) {
-    val origin = rememberZoomOrigin(PressCardCorner)
-    Card(
+    val origin = rememberZoomOrigin(Corners.Card)
+    SolidCard(
         // 挂在外边距之后：起点就是卡片本身的矩形
         modifier = if (zoomTo != null) modifier.then(origin.modifier) else modifier,
-        cornerRadius = PressCardCorner,
-        insideMargin = insideMargin,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = true,
+        padding = insideMargin,
+        color = AppCardColor,
         onClick = {
             // 上一张卡还在飞就不登记：两次转场抢同一份状态会互相顶掉，这次退回普通平移
-            if (zoomTo != null && !ExpandOrigins.busy) origin.open(zoomTo, fallback = onClick) else onClick()
+            if (zoomTo != null && !ExpandOrigins.busy) origin.open(zoomTo) { onClick() } else onClick()
         },
     ) { content() }
-}
-
-private val PressCardCorner = 16.dp
-
-/** 胶囊尾巴上的下拉箭头。 */
-@Composable
-private fun ChipArrow() {
-    Icon(
-        Icons.Default.KeyboardArrowDown,
-        contentDescription = null,
-        modifier = Modifier.size(16.dp),
-    )
 }
 
 /** 市场里的分区标题：左边名字，右边可选一句补充（数量）。 */
@@ -1022,13 +919,13 @@ private fun MarketSectionHeader(title: String, trailing: String? = null, modifie
     ) {
         Text(
             text = title,
-            style = MiuixTheme.textStyles.title4,
+            style = DzhzTheme.type.title,
             fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = DzhzTheme.colors.ink,
             modifier = Modifier.weight(1f),
         )
         if (trailing != null) {
-            Text(text = trailing, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text(text = trailing, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         }
     }
 }
@@ -1041,40 +938,18 @@ private fun MarketIcon(entry: MarketEntry, size: Dp) = PluginTile(entry.name, en
 private fun PluginTile(name: String, iconName: String, isWeb: Boolean, isWebUi: Boolean, size: Dp) {
     val color = typeColor(isWeb, isWebUi)
     val icon = remember(iconName) { iconName.takeIf { it.isNotBlank() }?.let(com.xjtu.toolbox.home.HomeIcons::semantic) }
-    Box(
-        Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(color.copy(alpha = 0.14f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(size * 0.5f))
-        } else {
-            Text(
-                text = name.trim().take(1).ifBlank { "?" },
-                style = MiuixTheme.textStyles.title4,
-                fontWeight = FontWeight.SemiBold,
-                color = color,
-            )
-        }
+    if (icon != null) IconTile(icon, color, size = size)
+    else IconTile(color, size = size) {
+        Text(name.trim().take(1).ifEmpty { "?" }, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.SemiBold, color = color)
     }
 }
 
-/** 右侧「获取 / 更新 / 已安装」：点整张卡都是打开安装流程，这里告诉你点了会发生什么。 */
+/** 右侧的状态：能更新才给颜色，没安装的只画箭头，点整张卡进详情。 */
 @Composable
-private fun MarketAction(status: MarketStatus) {
-    val cs = MiuixTheme.colorScheme
-    val (text, fg, bg) = when (status) {
-        MarketStatus.NotInstalled -> Triple("获取", cs.primary, cs.primary.copy(alpha = 0.12f))
-        MarketStatus.Updatable -> Triple("更新", cs.onPrimary, cs.primary)
-        MarketStatus.Installed -> Triple("已安装", cs.onSurfaceVariantSummary, cs.onSurface.copy(alpha = 0.06f))
-    }
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.footnote1,
-        fontWeight = FontWeight.Medium,
-        color = fg,
-        maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 14.dp, vertical = 6.dp),
-    )
+private fun MarketAction(status: MarketStatus) = when (status) {
+    MarketStatus.NotInstalled -> Icon(Glyphs.ArrowRight, null, Modifier.size(18.dp), tint = DzhzTheme.colors.muted)
+    MarketStatus.Updatable -> Tag("可更新", color = DzhzTheme.colors.accent)
+    MarketStatus.Installed -> Text("已安装", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
 }
 
 private fun MarketEntry.downloadCountLabel(): String? =
@@ -1101,16 +976,16 @@ private fun FeaturedCard(
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = entry.name,
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = DzhzTheme.colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = listOfNotNull(entry.downloadCountLabel(), entry.author.takeIf { it.isNotBlank() }).joinToString(" · "),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1119,8 +994,8 @@ private fun FeaturedCard(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = entry.summary,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -1150,9 +1025,9 @@ private fun MarketRow(entry: MarketEntry, status: MarketStatus, onClick: () -> U
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = entry.name,
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = DzhzTheme.colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
@@ -1163,8 +1038,8 @@ private fun MarketRow(entry: MarketEntry, status: MarketStatus, onClick: () -> U
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = entry.summary,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1172,8 +1047,8 @@ private fun MarketRow(entry: MarketEntry, status: MarketStatus, onClick: () -> U
                 Text(
                     text = listOfNotNull(entry.downloadCountLabel(), entry.author, entry.version)
                         .filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1204,12 +1079,12 @@ private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFil
         if (!demo) PluginCatalogSettings.url = url
     }
 
-    OverlayBottomSheet(
+    RoundSheet(
+        halfFirst = false,
         show = true,
         title = "插件设置",
         // 默认左右 24dp 再叠卡片的 16dp 会和各行自己的边距错开；去掉这一层，全按设置卡片的边距排（同首页设置抽屉）
-        insideMargin = DpSize(0.dp, 0.dp),
-        backgroundColor = MiuixTheme.colorScheme.surface,
+        sideMargin = 0.dp,
         onDismissRequest = onDismiss,
     ) {
         Column(
@@ -1221,11 +1096,11 @@ private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFil
                 .padding(bottom = 16.dp),
         ) {
             SmallTitle("在线市场")
-            CouiSettingsCard {
+            SettingsCard {
                 Column(
                     Modifier.padding(
-                        horizontal = CouiPreferenceSpec.rowPaddingHorizontal,
-                        vertical = CouiPreferenceSpec.rowPaddingVertical + 2.dp,
+                        horizontal = PreferenceSpec.rowPaddingHorizontal,
+                        vertical = PreferenceSpec.rowPaddingVertical + 2.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -1237,36 +1112,32 @@ private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFil
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        text = "在线市场从这个地址读插件列表；留空就用默认市场。",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        text = "在线市场从这个地址读取插件列表，留空使用默认市场。",
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
-                ArrowPreference(
-                    title = "恢复默认市场",
-                    onClick = { setIndexUrl(PluginCatalogSettings.DEFAULT_INDEX_URL) },
-                    enabled = indexUrl != PluginCatalogSettings.DEFAULT_INDEX_URL,
-                )
+                PreferenceItem("恢复默认市场", trailing = {
+                    PillButton("恢复", { setIndexUrl(PluginCatalogSettings.DEFAULT_INDEX_URL) }, small = true, enabled = indexUrl != PluginCatalogSettings.DEFAULT_INDEX_URL)
+                })
             }
             SmallTitle("安装与清理")
-            CouiSettingsCard {
+            SettingsCard {
                 ArrowPreference(
                     title = "从文件安装插件",
                     summary = "选一个 .zip 插件包",
                     onClick = onInstallFromFile,
                 )
-                ArrowPreference(
-                    title = "清空插件缓存",
-                    summary = "只删临时文件，不动已装的插件和它们的数据",
-                    onClick = {
+                PreferenceItem("清空插件缓存", summary = "只删除临时文件，不影响已安装的插件", trailing = {
+                    PillButton("清空", {
                         val removed = context.cacheDir.listFiles { f -> f.name.startsWith("plugin_import_") }
                             ?.count { runCatching { it.delete() }.getOrDefault(false) } ?: 0
                         showBriefMessage(if (removed > 0) "已清理 $removed 个临时文件" else "没有可清理的缓存")
-                    },
-                )
+                    }, small = true)
+                })
             }
             SmallTitle("插件类型")
-            CouiSettingsCard { TypeLegend() }
+            SettingsCard { TypeLegend() }
         }
     }
 }
@@ -1286,7 +1157,7 @@ internal fun PluginDetailScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val manager = remember { PluginManager.get(context) }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     val records = if (demo) demoRecords() else manager.records
     val broken = if (demo) DemoBrokenIds else manager.brokenIds
@@ -1360,7 +1231,7 @@ internal fun PluginDetailScreen(
         onToggleVpn = { on ->
             if (!demo && record != null) scope.launch {
                 runCatching { manager.setVpnEnabled(record.id, on) }
-                    .onFailure { showBriefMessage(it.message ?: "WebVPN 开关保存失败，请重试") }
+                    .onFailure { showFailure(it.message ?: "WebVPN 开关保存失败，请重试") }
             }
         },
         onOpenTools = { record?.let { PluginLauncher.openTools?.invoke(it.id) } },
@@ -1390,7 +1261,7 @@ internal fun PluginDetailScreen(
                             }
                             .onFailure {
                                 uninstalling = false
-                                showBriefMessage(it.message ?: "卸载失败，请重试")
+                                showFailure(it.message ?: "卸载失败，请重试")
                             }
                     }
                 }
@@ -1418,14 +1289,14 @@ private fun rememberInstalledSize(record: PluginRecord, demo: Boolean): Long? {
 }
 
 /** 分组标题、说明文字对齐卡片里的文字（卡片外边距 + 行内边距 = 32dp），不贴着屏幕边。 */
-private val DetailTextInset = CouiPreferenceSpec.cardHorizontalMargin + CouiPreferenceSpec.rowPaddingHorizontal
+private val DetailTextInset = PreferenceSpec.cardHorizontalMargin + PreferenceSpec.rowPaddingHorizontal
 
 @Composable
 private fun DetailNote(text: String) {
     Text(
         text = text,
-        style = MiuixTheme.textStyles.footnote2,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        style = DzhzTheme.type.note,
+        color = DzhzTheme.colors.muted,
         modifier = Modifier.padding(horizontal = DetailTextInset, vertical = 6.dp),
     )
 }
@@ -1532,7 +1403,7 @@ internal fun DetailPage(
     val name = manifest?.name ?: market?.name.orEmpty()
     val isWeb = manifest?.isWeb ?: market?.isWeb ?: false
     val isWebUi = manifest?.isWebUi ?: market?.isWebUi ?: false
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val uriHandler = LocalUriHandler.current
     val scrollState = rememberScrollState()
     var confirm by remember { mutableStateOf(false) }
@@ -1580,8 +1451,8 @@ internal fun DetailPage(
                 .padding(top = page.top + 6.dp, bottom = 24.dp),
         ) {
             // ① 插件卡：图标、类型、版本、状态、简介
-            CouiSettingsCard {
-                Column(Modifier.padding(CouiPreferenceSpec.rowPaddingHorizontal)) {
+            SettingsCard {
+                Column(Modifier.padding(PreferenceSpec.rowPaddingHorizontal)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         PluginTile(
                             name,
@@ -1597,8 +1468,8 @@ internal fun DetailPage(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "版本 " + (record?.versionName?.ifBlank { "${record.versionCode}" } ?: market?.version.orEmpty()),
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurface,
+                                    style = DzhzTheme.type.small,
+                                    color = DzhzTheme.colors.ink,
                                 )
                             }
                             Spacer(Modifier.height(4.dp))
@@ -1610,11 +1481,11 @@ internal fun DetailPage(
                                     !record.enabled -> "已停用"
                                     else -> "已启用"
                                 },
-                                style = MiuixTheme.textStyles.footnote1,
+                                style = DzhzTheme.type.note,
                                 color = when {
-                                    broken -> MiuixTheme.colorScheme.error
-                                    record != null && offer != null -> MiuixTheme.colorScheme.primary
-                                    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    broken -> DzhzTheme.colors.danger
+                                    record != null && offer != null -> DzhzTheme.colors.accent
+                                    else -> DzhzTheme.colors.muted
                                 },
                             )
                         }
@@ -1623,21 +1494,21 @@ internal fun DetailPage(
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = "$label · 仅统计 GitHub Release 附件",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
                         )
                     }
                     val summary = manifest?.summary?.ifBlank { null } ?: market?.summary.orEmpty()
                     if (summary.isNotBlank()) {
                         Spacer(Modifier.height(12.dp))
-                        Text(text = summary, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text(text = summary, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
                     }
                     market?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = tags.joinToString("  ") { "#$it" },
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.primary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
                         )
                     }
                 }
@@ -1645,15 +1516,15 @@ internal fun DetailPage(
 
             // ② 安装 / 更新：就在详情页里装，不用回市场找
             if (offer != null) {
-                CouiSettingsCard {
-                    ArrowPreference(
-                        title = if (record == null) "安装" else "更新到 ${offer.version}",
-                        summary = when {
-                            offer.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE -> "需要先更新岱宗盒子"
-                            else -> "先下载并校验签名，确认后才装" + if (offer.size > 0) "（${formatByteSize(offer.size)}）" else ""
-                        },
-                        onClick = { onInstall(offer) },
-                        enabled = !uninstalling,
+                val tooOld = offer.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    PillButton(
+                        if (record == null) "安装" else "更新到 ${offer.version}", { onInstall(offer) }, Modifier.fillMaxWidth(), primary = true,
+                        enabled = !uninstalling && !tooOld,
+                    )
+                    Text(
+                        if (tooOld) "需要先更新岱宗盒子" else "下载后校验签名，确认后安装" + if (offer.size > 0) "，${formatByteSize(offer.size)}" else "",
+                        Modifier.padding(top = 6.dp), DzhzTheme.colors.muted, style = DzhzTheme.type.note,
                     )
                 }
             }
@@ -1663,13 +1534,13 @@ internal fun DetailPage(
             val notesUrl = market?.notesUrl?.takeIf { it.isNotBlank() }
             if (notes != null || notesUrl != null) {
                 SmallTitle(if (record != null && offer != null) "新版本说明" else "版本说明")
-                CouiSettingsCard {
+                SettingsCard {
                     if (notes != null) {
                         Text(
                             text = notes,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(CouiPreferenceSpec.rowPaddingHorizontal),
+                            style = DzhzTheme.type.small,
+                            color = DzhzTheme.colors.ink,
+                            modifier = Modifier.padding(PreferenceSpec.rowPaddingHorizontal),
                         )
                     }
                     if (notesUrl != null) {
@@ -1681,7 +1552,7 @@ internal fun DetailPage(
             if (record != null && manifest != null) {
                 // ④ 开关
                 SmallTitle("开关")
-                CouiSettingsCard {
+                SettingsCard {
                     SwitchPreference(
                         title = "启用",
                         summary = when {
@@ -1722,9 +1593,9 @@ internal fun DetailPage(
 
                 // ⑤ 页面
                 SmallTitle(if (isWebUi) "作用页面" else "页面")
-                CouiSettingsCard {
+                SettingsCard {
                     when {
-                        isWebUi -> CouiPreferenceItem(title = target, summary = "在「$target」页面里运行，重启应用后生效")
+                        isWebUi -> PreferenceItem(title = target, summary = "在「$target」页面里运行，重启应用后生效")
                         isWeb -> ArrowPreference(
                             title = "打开网页",
                             summary = buildString {
@@ -1734,14 +1605,14 @@ internal fun DetailPage(
                             enabled = usable,
                             onClick = { onOpenPage("") },
                         )
-                        manifest.pages.isEmpty() -> CouiPreferenceItem(title = "没有页面", summary = "这个插件只给小岱加工具")
+                        manifest.pages.isEmpty() -> PreferenceItem(title = "没有页面", summary = "这个插件只给小岱加工具")
                         else -> manifest.pages.forEach { p ->
                             val icon = remember(p.icon) { p.icon.takeIf { it.isNotBlank() }?.let(com.xjtu.toolbox.home.HomeIcons::semantic) }
-                            CouiPreferenceItem(
+                            PreferenceItem(
                                 title = p.title.ifBlank { p.id },
                                 summary = listOfNotNull(p.group.ifBlank { null }, if (p.shortcut) null else "不放到首页")
                                     .joinToString(" · ").ifBlank { null },
-                                icon = icon?.let { { CouiSettingsIcon(it, typeColor(isWeb, isWebUi)) } },
+                                icon = icon?.let { { SettingsIcon(it, typeColor(isWeb, isWebUi)) } },
                                 showChevron = true,
                                 enabled = usable,
                                 onClick = { onOpenPage(p.id) },
@@ -1756,11 +1627,11 @@ internal fun DetailPage(
 
             // ⑥ 访问范围：没装时市场目录里没有，下载校验后在安装确认里列出
             SmallTitle("访问范围")
-            CouiSettingsCard {
+            SettingsCard {
                 if (manifest != null) {
-                    accessLines(manifest).forEach { CouiPreferenceItem(title = it.title, summary = it.detail) }
+                    accessLines(manifest).forEach { PreferenceItem(title = it.title, summary = it.detail) }
                 } else {
-                    CouiPreferenceItem(
+                    PreferenceItem(
                         title = "安装时校验后显示",
                         summary = "下载并校验签名后，在确认安装前列出它的页面、小岱工具、可访问的站点和要登录的统一认证站点",
                     )
@@ -1769,80 +1640,52 @@ internal fun DetailPage(
 
             // ⑦ 关于
             SmallTitle("关于")
-            CouiSettingsCard {
+            SettingsCard {
                 val author = manifest?.author?.ifBlank { null } ?: market?.author?.ifBlank { null }
                 val authorUrl = manifest?.authorUrl?.ifBlank { null } ?: market?.authorUrl?.ifBlank { null }
                 if (author != null) {
                     val avatar: (@Composable () -> Unit)? = record?.let { r ->
                         {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                AuthorAvatar(r)
-                                Spacer(Modifier.width(12.dp))
-                            }
+                            AuthorAvatar(r)
                         }
                     }
                     // 没留主页就只是一行信息，不画成灰掉的按钮
                     if (authorUrl != null) {
                         ArrowPreference(title = "作者", summary = author, startAction = avatar, onClick = { uriHandler.openUri(authorUrl) })
                     } else {
-                        CouiPreferenceItem(title = "作者", summary = author, icon = avatar)
+                        PreferenceItem(title = "作者", summary = author, icon = avatar)
                     }
                 }
                 val projectUrl = manifest?.projectUrl?.ifBlank { null } ?: market?.projectUrl?.ifBlank { null }
                 if (projectUrl != null) {
                     ArrowPreference(title = "项目地址", summary = webHostOf(projectUrl), onClick = { uriHandler.openUri(projectUrl) })
                 }
-                CouiPreferenceItem(title = "包名", value = record?.id ?: market?.id)
+                PreferenceItem(title = "包名", value = record?.id ?: market?.id)
                 if (record != null && record.installedAt > 0) {
-                    CouiPreferenceItem(
+                    PreferenceItem(
                         title = "安装于",
                         value = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(record.installedAt)),
                     )
                 }
-                installedSize?.let { CouiPreferenceItem(title = "占用空间", value = formatByteSize(it)) }
+                installedSize?.let { PreferenceItem(title = "占用空间", value = formatByteSize(it)) }
                 if (record != null && record.signerSha256.isNotBlank()) {
-                    CouiPreferenceItem(title = "签名指纹", summary = record.signerSha256.take(32).chunked(4).joinToString(" "))
+                    PreferenceItem(title = "签名指纹", summary = record.signerSha256.take(32).chunked(4).joinToString(" "))
                 }
             }
 
             // ⑧ 卸载：单独一张、居中红字，与「我的」页的退出登录同一套
             if (record != null) {
                 Spacer(Modifier.height(14.dp))
-                CouiSettingsCard {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = CouiPreferenceSpec.rowMinHeight)
-                            .clickable(
-                                enabled = !uninstalling,
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = SinkFeedback(),
-                                onClick = { confirm = true },
-                            ),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = null,
-                            modifier = Modifier.size(CouiPreferenceSpec.iconSize),
-                            tint = MiuixTheme.colorScheme.error,
-                        )
-                        Spacer(Modifier.width(CouiPreferenceSpec.iconSpacing))
-                        Text(
-                            text = if (uninstalling) "正在卸载…" else "卸载插件",
-                            fontSize = CouiPreferenceSpec.titleSize,
-                            fontWeight = FontWeight.Medium,
-                            color = MiuixTheme.colorScheme.error,
-                        )
-                    }
+                SettingsCard {
+                    PreferenceItem(
+                    if (uninstalling) "正在卸载…" else "卸载插件",
+                    icon = { SettingsIcon(Icons.Default.Delete, DzhzTheme.colors.danger) },
+                    danger = true, enabled = !uninstalling, onClick = { confirm = true },
+                )
                 }
                 DetailNote("卸载后将清除插件及本地数据（网页登录态会保留）。")
             }
 
-            // 确认弹窗必须挂在本页这个 Scaffold 的内容里：miuix 的 Overlay 系列靠 Scaffold
-            // 提供的 MiuixPopupHost 渲染，写在 Scaffold 外面会 fallback 到最外层 Scaffold，
-            // 被当前页面盖住——表现就是「点了卸载没反应」。
             if (confirm) {
                 com.xjtu.toolbox.community.ConfirmDialog(
                     title = "卸载「$name」？",

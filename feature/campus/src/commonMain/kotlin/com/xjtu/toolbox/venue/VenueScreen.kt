@@ -1,27 +1,35 @@
 package com.xjtu.toolbox.venue
 
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.controls.StripDay
+import io.github.dzhz.ui.controls.DayStrip
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.controls.FillIcon
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.SlotPicker
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.AppInsetColor
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.surface.SolidCard
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.animation.*
-import com.xjtu.toolbox.ui.components.drillTransform
-import androidx.compose.animation.core.animateFloatAsState
+import io.github.dzhz.ui.motion.drillTransform
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -29,32 +37,29 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.AppTabPager
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
-import com.xjtu.toolbox.ui.glass.LocalPageGlassPresent
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.page.AppTabPager
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.glass.LocalOnGlassBar
+import io.github.dzhz.ui.glass.LocalPageGlassPresent
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.RoundSheet
 import com.xjtu.toolbox.util.formatFixed
 import com.xjtu.toolbox.util.todayOnCampus
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 「功能说明」里支付那一句的默认值（`:app` 的内置浏览器写法）。 */
 const val VENUE_PAY_HINT = "支付在内置浏览器里完成，登录一般自动通过"
 
@@ -141,7 +146,7 @@ fun VenueScreen(
     fun pay(order: OrderInfo) =
         onOpenBrowser(source.browserLoginUrl, source.paymentUrl(order.orderId))
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 和顶栏同级：选时段时场馆列表离开组合，返回后列表位置要和仍折叠着的顶栏对得上
     val venueGridState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
     // 「场馆预订」「我的订单」两个顶层标签共用的选中回调：标签行点击、
@@ -157,8 +162,7 @@ fun VenueScreen(
             else -> onBack()
         }
     }
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    BackHandler(enabled = pageVisible.value && (selectedTab == 1 || vm.page == VenuePage.SlotSelection), onBack = navigateBack)
+    BackHandler(enabled = selectedTab == 1, onBack = navigateBack)
     PageScaffold(
         title = if (selectedTab == 1) "我的订单" else when (vm.page) {
             VenuePage.VenueList -> "场馆预订"
@@ -180,7 +184,7 @@ fun VenueScreen(
         bottomContent = {
             CompositionLocalProvider(LocalOnGlassBar provides LocalPageGlassPresent.current) {
                 Column {
-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
+                    io.github.dzhz.ui.page.DockedPageTabs(
                         tabs = listOf("场馆预订", "我的订单"),
                         selectedTabIndex = selectedTab,
                         onTabSelected = onSelectTab,
@@ -217,13 +221,7 @@ fun VenueScreen(
             }
         }
         // 选时段时底部是确认预订的操作条，切换条先收起
-        com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-            tabs = listOf("场馆预订", "我的订单"),
-            selectedTabIndex = selectedTab,
-            onTabSelected = onSelectTab,
-            visible = !(selectedTab == 0 && vm.page == VenuePage.SlotSelection),
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -263,8 +261,8 @@ fun VenueScreen(
                         topPadding = body.top,
                     )
                 } else {
-                    val seeThrough = com.xjtu.toolbox.ui.components.drillSeeThrough()
-                    AnimatedContent(
+                    val seeThrough = io.github.dzhz.ui.motion.drillSeeThrough()
+                    io.github.dzhz.ui.motion.SharedAnimatedContent(
                         targetState = vm.page,
                         modifier = Modifier.fillMaxSize(),
                         // 场馆列表 → 选时段是进下一层：和 App 子页面同一套标准推入
@@ -275,6 +273,7 @@ fun VenueScreen(
                                 seeThrough,
                             )
                         },
+                        onBack = if (vm.page == VenuePage.SlotSelection) vm::closeVenue else null,
                         label = "VenuePage"
                     ) { page ->
                         when (page) {
@@ -323,17 +322,13 @@ fun VenueScreen(
         }
         }
 
-        // 弹窗必须写在 Scaffold 的 content 里：miuix 0.9.3 的 Overlay* 默认
-        // renderInRootScaffold=true，靠 Scaffold 提供的 LocalDialogStates 注册、
-        // 由 Scaffold 内部的 MiuixPopupHost 渲染。放在 Scaffold 外面（与它平级）时
-        // 拿到的是静态默认空列表，弹窗会被静默丢弃——不报错、不崩溃、就是不显示。
 
         // ─── 确认并滑动验证（合并原“确认预订”与“滑动验证”两步弹窗）───
         val host = captchaHost
         if (vm.showCaptcha && canBook && host != null) {
-            val captchaPageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+            val captchaPageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
             BackHandler(enabled = captchaPageVisible.value, onBack = vm::closeCaptcha)
-            OverlayDialog(
+            RoundDialog(
                 title = "确认并验证",
                 summary = if (vm.selectedSlots.isNotEmpty()) {
                     "已选 ${vm.selectedSlots.size} 个时段 · 合计 ¥${money2(vm.selectedSlots.sumOf { it.price })}"
@@ -356,8 +351,8 @@ fun VenueScreen(
                             vm.captchaNotice?.let { notice ->
                                 Text(
                                     notice,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    style = MiuixTheme.textStyles.footnote1
+                                    color = DzhzTheme.colors.muted,
+                                    style = DzhzTheme.type.note
                                 )
                                 Spacer(Modifier.height(8.dp))
                             }
@@ -365,7 +360,7 @@ fun VenueScreen(
                             // 一条 SliderResult），桌面传 `DesktopSlideCaptchaHost`（同一条路径）
                             host.CaptchaView(captcha, vm::submitBooking)
                             Spacer(Modifier.height(8.dp))
-                            com.xjtu.toolbox.ui.components.TextLink(text = "换一张", onClick = vm::reloadCaptcha)
+                            io.github.dzhz.ui.controls.TextLink(text = "换一张", onClick = vm::reloadCaptcha)
                         }
                     }
                 }
@@ -375,7 +370,7 @@ fun VenueScreen(
         // ─── 预订结果弹窗（只读端进不来：没有可用的下单入口）───
         vm.bookingResult?.let { result ->
             BackHandler { vm.dismissResult(refresh = true) }
-            OverlayDialog(
+            RoundDialog(
                 title = if (result.success) "预订成功" else "预订失败",
                 show = true,
                 onDismissRequest = { vm.dismissResult(refresh = true) },
@@ -386,20 +381,20 @@ fun VenueScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (result.success) {
-                        com.xjtu.toolbox.ui.components.DrawCheckmark(size = 56.dp)
-                        Text(result.message, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
+                        io.github.dzhz.ui.motion.DrawCheckmark(size = 56.dp)
+                        Text(result.message, style = DzhzTheme.type.small, textAlign = TextAlign.Center)
                         if (result.orderId != null) {
-                            Text("订单号: ${result.orderId}", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            Text("订单号: ${result.orderId}", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                         }
                         if (result.price > 0) {
-                            Text("金额: ¥${money1(result.price)}", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.primary)
+                            Text("金额: ¥${money1(result.price)}", style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.accent)
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
                             if (result.price > 0) "订单需要支付，可在订单页继续操作" else "订单已提交",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = if (result.price > 0) MiuixTheme.colorScheme.error
-                                    else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = if (result.price > 0) DzhzTheme.colors.danger
+                                    else DzhzTheme.colors.muted,
                             fontWeight = FontWeight.Medium,
                             textAlign = TextAlign.Center
                         )
@@ -408,13 +403,13 @@ fun VenueScreen(
                             Icons.Default.Warning,
                             contentDescription = null,
                             modifier = Modifier.size(48.dp),
-                            tint = MiuixTheme.colorScheme.error
+                            tint = DzhzTheme.colors.danger
                         )
-                        Text(result.message, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center, color = MiuixTheme.colorScheme.error)
+                        Text(result.message, style = DzhzTheme.type.small, textAlign = TextAlign.Center, color = DzhzTheme.colors.danger)
                     }
                     Spacer(Modifier.height(8.dp))
                     if (canBook && result.success && result.orderId != null && result.price > 0) {
-                        TextButton(
+                        PillButton(
                             text = "去支付",
                             onClick = {
                                 vm.dismissResult(refresh = false)
@@ -429,10 +424,10 @@ fun VenueScreen(
                                 )
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.textButtonColorsPrimary()
+                            primary = true
                         )
                     }
-                    TextButton(
+                    PillButton(
                         text = "确定",
                         onClick = { vm.dismissResult(refresh = true) },
                         modifier = Modifier.fillMaxWidth()
@@ -453,7 +448,8 @@ fun VenueScreen(
             val canCancel = source.canCancel && fresh?.canCancel == true &&
                 !order.hasStarted(com.xjtu.toolbox.ui.rememberCampusNow())
             BackHandler { orderDetail = null }
-            OverlayDialog(
+            RoundSheet(
+                halfFirst = false,
                 title = "订单详情",
                 show = true,
                 onDismissRequest = { orderDetail = null }
@@ -462,114 +458,50 @@ fun VenueScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val cs = MiuixTheme.colorScheme
+                    val cs = DzhzTheme.colors
                     // 场馆 + 状态
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             order.venueName.ifBlank { "体育场馆订单" },
                             modifier = Modifier.weight(1f),
-                            style = MiuixTheme.textStyles.body1,
+                            style = DzhzTheme.type.body,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
-                        Text(
-                            order.statusText,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = cs.primary,
-                            fontWeight = FontWeight.Medium,
-                        )
+                        VenueOrderStatus(order)
                     }
                     // 场地明细一块：每行「日期 时段 场地」+ 价格，合计压在下面
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(cs.onSurface.copy(alpha = 0.04f))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
+                    SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (order.details.isEmpty()) {
-                            Text("暂无场地明细", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
+                            Text("暂无场地明细", style = DzhzTheme.type.note, color = cs.muted)
                         } else {
                             order.details.forEach { detail ->
                                 val line = listOf(detail.date, detail.timeSlot, detail.areaName)
                                     .filter { it.isNotBlank() }.joinToString("  ")
                                 Row(Modifier.fillMaxWidth()) {
-                                    Text(line.ifBlank { "场地明细" }, modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
-                                    Text("¥${money2(detail.price)}", style = MiuixTheme.textStyles.body2, color = cs.onSurfaceVariantSummary)
+                                    Text(line.ifBlank { "场地明细" }, modifier = Modifier.weight(1f), style = DzhzTheme.type.small)
+                                    Text("¥${money2(detail.price)}", style = DzhzTheme.type.small, color = cs.muted)
                                 }
                             }
                         }
-                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(cs.onSurface.copy(alpha = 0.10f)))
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("合计", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2, color = cs.onSurfaceVariantSummary)
-                            Text("¥${money2(order.price)}", style = MiuixTheme.textStyles.body1, color = cs.primary, fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("合计", modifier = Modifier.weight(1f), style = DzhzTheme.type.small, color = cs.muted)
+                            Text("¥${money2(order.price)}", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                         }
-                    }
+    }
+}
                     // 订单号、下单时间是备查信息，放小字
                     Text(
                         "订单号 ${order.orderId}" + if (order.createdAt.isNotBlank()) "\n下单时间 ${order.createdAt}" else "",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = cs.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = cs.muted,
                     )
                     Spacer(Modifier.height(4.dp))
-                    var confirmCancelInDetail by remember(order.orderId) { mutableStateOf(false) }
-                    if (confirmCancelInDetail) {
-                        Text(
-                            "确定取消订单 ${order.orderId}？已支付金额将在 3 个工作日内按规则退回。",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.error,
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth()) {
-                        if (confirmCancelInDetail) {
-                            TextButton(
-                                text = "再想想",
-                                onClick = { confirmCancelInDetail = false },
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(20.dp))
-                            TextButton(
-                                text = "确认取消",
-                                onClick = {
-                                    orderDetail = null
-                                    vm.cancelOrder(order)
-                                },
-                                modifier = Modifier.weight(1f),
-                                colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors(),
-                            )
-                        } else {
-                            if (canPay) {
-                                TextButton(
-                                    text = "去支付",
-                                    onClick = {
-                                        orderDetail = null
-                                        pay(order)
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.textButtonColorsPrimary()
-                                )
-                            }
-                            if (canPay && canCancel) {
-                                Spacer(Modifier.width(20.dp))
-                            }
-                            if (canCancel) {
-                                TextButton(
-                                    text = "取消订单",
-                                    onClick = { confirmCancelInDetail = true },
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.textButtonColors(
-                                        textColor = MiuixTheme.colorScheme.error
-                                    )
-                                )
-                            }
-                            if (!canPay && !canCancel) {
-                                TextButton(
-                                    text = "关闭",
-                                    onClick = { orderDetail = null },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (canCancel) PillButton("取消订单", { orderDetail = null; cancelTarget = order }, Modifier.weight(1f), danger = true, tonal = true)
+                        if (canPay) PillButton("去支付", { orderDetail = null; pay(order) }, Modifier.weight(1f), primary = true)
                     }
                 }
             }
@@ -577,42 +509,11 @@ fun VenueScreen(
 
         // ─── 取消确认 ───
         cancelTarget?.let { order ->
-            BackHandler { if (!vm.orderActionLoading) cancelTarget = null }
-            OverlayDialog(
-                title = "取消订单",
-                show = true,
-                onDismissRequest = { if (!vm.orderActionLoading) cancelTarget = null }
+            RoundDialog(
+                show = true, title = "取消订单 ${order.orderId}？", summary = "已支付金额按系统规则原路退回，一般需要 3 个工作日。",
+                onDismissRequest = { if (!vm.orderActionLoading) cancelTarget = null },
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        "确定要取消订单 ${order.orderId} 吗？",
-                        style = MiuixTheme.textStyles.body2
-                    )
-                    Text(
-                        "已支付金额将按系统规则原路退回，一般需要 3 个工作日。",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-                    Row(Modifier.fillMaxWidth()) {
-                        TextButton(
-                            text = "再想想",
-                            onClick = { cancelTarget = null },
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(Modifier.width(20.dp))
-                        TextButton(
-                            text = "确认取消",
-                            onClick = { cancelTarget = null; vm.cancelOrder(order) },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.textButtonColors(
-                                textColor = MiuixTheme.colorScheme.error
-                            )
-                        )
-                    }
-                }
+                DialogButtons("取消订单", { cancelTarget = null; vm.cancelOrder(order) }, cancel = "返回", onCancel = { cancelTarget = null }, danger = true)
             }
         }
     }
@@ -647,7 +548,7 @@ private fun VenueListContent(
     hintText: String,
     onDismissHint: () -> Unit,
     modifier: Modifier = Modifier,
-    scrollBehavior: CouiTopBarScrollBehavior,
+    scrollBehavior: GlassTopBarScrollBehavior,
     /** 玻璃顶栏（含标签行）的高度，放进列表顶部留白。 */
     topPadding: Dp = 0.dp,
 ) {
@@ -655,8 +556,8 @@ private fun VenueListContent(
         venues.sortedByDescending { it.id in favoriteIds }
     }
 
-    AppPullToRefresh(
-        isRefreshing = isRefreshing,
+    DropRefresh(
+        refreshing = isRefreshing,
         onRefresh = onRefresh,
         scrollBehavior = scrollBehavior,
         topPadding = topPadding,
@@ -669,18 +570,17 @@ private fun VenueListContent(
         // 宽屏场馆卡分两三列（见 AdaptiveCardGrid）
         else -> AdaptiveCardGrid(
             state = gridState,
-            modifier = Modifier
-                .fillMaxSize(),
-            contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp)),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp),
             spacing = 8.dp,
         ) {
             if (showHint) {
                 fullLineItem(key = "venue_hint") {
-                    com.xjtu.toolbox.ui.components.DismissibleTipBanner(
+                    NoticeBar(
                         visible = true,
                         title = "预订说明",
                         text = hintText,
-                        onDismiss = onDismissHint,
+                        onClose = onDismissHint,
                     )
                 }
             }
@@ -689,7 +589,7 @@ private fun VenueListContent(
                     venue = venue,
                     isFavorite = venue.id in favoriteIds,
                     onClick = { onVenueSelected(venue) },
-                    onDoubleClick = { onToggleFavorite(venue) }
+                    onToggleFavorite = { onToggleFavorite(venue) }
                 )
             }
         }
@@ -703,57 +603,20 @@ private fun VenueCard(
     venue: Venue,
     isFavorite: Boolean,
     onClick: () -> Unit,
-    onDoubleClick: () -> Unit
+    onToggleFavorite: () -> Unit,
 ) {
-    var showFavoriteAnimation by remember { mutableStateOf(false) }
-    var isInitialComposition by remember { mutableStateOf(true) }
-
-    LaunchedEffect(isFavorite) {
-        if (isInitialComposition) {
-            isInitialComposition = false
-            return@LaunchedEffect
-        }
-        if (isFavorite) {
-            showFavoriteAnimation = true
-        }
-    }
-
-    val favoriteScale by animateFloatAsState(
-        targetValue = if (showFavoriteAnimation) 1.3f else 1f,
-        animationSpec = androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-        finishedListener = { showFavoriteAnimation = false }
-    )
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .appCombinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-                onDoubleClick = {
-                    onDoubleClick()
-                }
-            ),
-        cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
-    ) {
+    SolidCard(Modifier.fillMaxWidth(), onClick = onClick) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val primary = MiuixTheme.colorScheme.primary
-            Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(primary.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.Place, contentDescription = null, modifier = Modifier.size(22.dp), tint = primary)
-            }
+            val primary = DzhzTheme.colors.accent
+            IconTile(Icons.Default.Place, primary, size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     venue.name,
-                    style = MiuixTheme.textStyles.body1,
+                    style = DzhzTheme.type.body,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -762,29 +625,15 @@ private fun VenueCard(
                 if (!address.isNullOrBlank()) {
                     Text(
                         address,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
             }
-            AnimatedVisibility(
-                visible = isFavorite,
-                enter = scaleIn(animationSpec = androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + fadeIn(),
-                exit = scaleOut() + fadeOut()
-            ) {
-                Icon(
-                    Icons.Filled.Favorite,
-                    contentDescription = "已收藏",
-                    modifier = Modifier
-                        .size(24.dp)
-                        // 在 graphicsLayer 里读：动画期间只重画图标，不让整张场馆卡重组
-                        .graphicsLayer { scaleX = favoriteScale; scaleY = favoriteScale },
-                    tint = Color(0xFFE91E63)
-                )
-            }
+            AppIconButton(onToggleFavorite) { FillIcon(SoftIcons.Star, isFavorite, if (isFavorite) "取消收藏" else "收藏") }
         }
     }
 }
@@ -804,13 +653,13 @@ private fun SlotSelectionContent(
     /** 本端能不能勾选时段（[VenueSource.canBook]）。 */
     selectable: Boolean,
     modifier: Modifier = Modifier,
-    scrollBehavior: CouiTopBarScrollBehavior,
+    scrollBehavior: GlassTopBarScrollBehavior,
     /** 玻璃顶栏（含标签行、日期条）的高度，放进列表顶部留白。日期条在顶栏里，见 VenueScreen。 */
     topPadding: Dp = 0.dp,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        AppPullToRefresh(
-            isRefreshing = isRefreshing,
+        DropRefresh(
+            refreshing = isRefreshing,
             onRefresh = onRefresh,
             scrollBehavior = scrollBehavior,
             topPadding = topPadding,
@@ -829,9 +678,8 @@ private fun SlotSelectionContent(
 
                 // 宽屏一个时间段一张卡，分两三列（见 AdaptiveCardGrid）
                 AdaptiveCardGrid(
-                    modifier = Modifier
-                        .fillMaxSize(),
-                    contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp)),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp),
                     spacing = 12.dp,
                 ) {
                     slotsByTime.forEach { (timeSlot, slots) ->
@@ -858,10 +706,7 @@ private fun SlotSelectionContent(
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
         ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MiuixTheme.colorScheme.surfaceVariant
-            ) {
+            SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -869,20 +714,18 @@ private fun SlotSelectionContent(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             "已选 ${selectedSlots.size} 个时段",
-                            style = MiuixTheme.textStyles.body2,
+                            style = DzhzTheme.type.small,
                             fontWeight = FontWeight.Medium
                         )
                         val totalPrice = selectedSlots.sumOf { it.price }
                         Text(
                             "合计 ¥${money1(totalPrice)}",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.primary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.accent,
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    Button(onClick = onConfirm, colors = ButtonDefaults.buttonColorsPrimary()) {
-                        Text("确认预订", color = MiuixTheme.colorScheme.onPrimary)
-                    }
+                    PillButton("确认预订", onClick = onConfirm, primary = true)
                 }
             }
         }
@@ -910,16 +753,8 @@ private fun DateSelector(
         }
     }
 
-    // 分段胶囊：今天 / 明天 / 后天带日期，天数多时自己横向滚动
-    val labels = remember(dayNames, dates) {
-        dates.mapIndexed { i, d -> "${dayNames[i]} ${d.month.ordinal + 1}/${d.day}" }
-    }
-    AppSegmentedTabs(
-        tabs = labels,
-        selectedTabIndex = dates.indexOf(selectedDate).coerceAtLeast(0),
-        onTabSelected = { onDateChange(dates[it]) },
-        modifier = Modifier.padding(vertical = 4.dp),
-    )
+    val days = remember(dayNames, dates) { dates.mapIndexed { i, d -> StripDay(dayNames[i], "${d.day}", if (i == 0 || d.day == 1) "${d.month.ordinal + 1} 月" else "") } }
+    DayStrip(days, dates.indexOf(selectedDate).coerceAtLeast(0), { onDateChange(dates[it]) }, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
 }
 
 
@@ -933,11 +768,7 @@ private fun TimeSlotGroup(
     /** 见 [SlotSelectionContent] 的 `selectable`。 */
     selectable: Boolean,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             // 时段 + 剩几块场地 + 价格
             Row(
@@ -946,92 +777,33 @@ private fun TimeSlotGroup(
             ) {
                 Text(
                     timeSlot,
-                    style = MiuixTheme.textStyles.body1,
+                    style = DzhzTheme.type.body,
                     fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.onSurface
+                    color = DzhzTheme.colors.ink
                 )
                 Spacer(Modifier.width(8.dp))
                 val ended = slots.firstOrNull()?.hasEnded(com.xjtu.toolbox.ui.rememberCampusNow()) == true
                 val free = slots.count { it.isAvailable }
                 Text(
                     if (ended) "已结束" else if (free > 0) "余 $free" else "已满",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.weight(1f),
                 )
                 val price = slots.firstOrNull()?.price ?: 0.0
-                Text(
-                    "¥${money0(price)}",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f))
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
-                )
+                Tag("¥${money0(price)}")
             }
             Spacer(Modifier.height(12.dp))
 
             // 场地网格
             val now = com.xjtu.toolbox.ui.rememberCampusNow()
             @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                slots.forEach { slot ->
-                    val isSelected = slot in selectedSlots
-                    // 结束时间不晚于此刻的时段不再允许预订
-                    val canSelect = selectable && slot.isAvailable && !slot.hasEnded(now)
-
-                    SlotChip(
-                        areaName = slot.areaName,
-                        isAvailable = canSelect,
-                        isSelected = isSelected,
-                        onClick = { if (canSelect) onToggleSlot(slot) }
-                    )
-                }
-            }
+            SlotPicker(
+                slots.map { it.areaName }, { slots[it] in selectedSlots }, { onToggleSlot(slots[it]) },
+                // 结束时间不晚于此刻的时段不再允许预订
+                isTaken = { !(selectable && slots[it].isAvailable && !slots[it].hasEnded(now)) },
+            )
         }
     }
 }
 
-@Composable
-private fun SlotChip(
-    areaName: String,
-    isAvailable: Boolean,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    // 可订：淡主题色底；选中：实心主题色；订满：几乎看不见的灰底 + 删除线，一眼分得开
-    val primary = MiuixTheme.colorScheme.primary
-    val ink = MiuixTheme.colorScheme.onSurface
-    val bgColor = when {
-        isSelected -> primary
-        isAvailable -> primary.copy(alpha = 0.10f)
-        else -> ink.copy(alpha = 0.04f)
-    }
-    val textColor = when {
-        isSelected -> MiuixTheme.colorScheme.onPrimary
-        isAvailable -> primary
-        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f)
-    }
-
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(bgColor)
-            .clickable(enabled = isAvailable) { onClick() }
-            .padding(horizontal = 16.dp, vertical = 9.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            areaName,
-            style = MiuixTheme.textStyles.body2,
-            color = textColor,
-            fontWeight = if (isSelected || isAvailable) FontWeight.SemiBold else FontWeight.Normal,
-            textDecoration = if (!isAvailable && !isSelected) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
-        )
-    }
-}

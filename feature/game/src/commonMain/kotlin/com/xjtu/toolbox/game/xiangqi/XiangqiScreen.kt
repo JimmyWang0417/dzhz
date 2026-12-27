@@ -1,14 +1,17 @@
 package com.xjtu.toolbox.game.xiangqi
 
-import androidx.compose.foundation.layout.Spacer
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
-import com.xjtu.toolbox.ui.theme.AppFontFamily
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.theme.AppFontFamily
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.xjtu.toolbox.game.ui.Contender
@@ -25,8 +28,7 @@ import com.xjtu.toolbox.game.ui.rememberDropProgress
 import com.xjtu.toolbox.game.ui.rememberLeaveGuard
 import com.xjtu.toolbox.game.ui.woodBoard
 import com.xjtu.toolbox.game.ui.woodColors
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import io.github.dzhz.ui.controls.AppSegmentedTabs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,7 +48,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -58,7 +59,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,18 +84,12 @@ import com.xjtu.toolbox.game.xiangqi.engine.XiangqiStatus
 import com.xjtu.toolbox.game.xiangqi.rules.Board
 import com.xjtu.toolbox.game.xiangqi.rules.Piece
 import com.xjtu.toolbox.game.xiangqi.rules.Position
-import com.xjtu.toolbox.ui.isWideLayout
+import io.github.dzhz.ui.adaptive.isWideLayout
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.glass.toPaddingValues
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.glass.toPaddingValues
 
 /**
  * 棋子文字用传统写法：红方「帅仕相」，黑方「将士象」，兵 / 卒也分开。
@@ -238,7 +232,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
         }
         val hint: @Composable () -> Unit = {
             when {
-                snapshot.inCheck && playing -> GameHint("将军！", color = MiuixTheme.colorScheme.error)
+                snapshot.inCheck && playing -> GameHint("将军！", color = DzhzTheme.colors.danger)
                 status is XiangqiStatus.Over -> GameHint(describeResult(status))
                 selected != null -> GameHint("点亮点走子，点其它己方棋子换选")
                 else -> GameHint("点己方棋子选中，再点落点")
@@ -302,8 +296,8 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
             onRestart = if (online) null else ::restart,
         )
 
-        // 终局提示。按 docs/ui-guidelines.md「页面与 MIUIX 组件」，浮层必须留在 Scaffold 内容作用域里。
-        OverlayDialog(
+        // 终局提示。浮层留在页面骨架的内容里。
+        RoundDialog(
             show = resultDialogOpen && status is XiangqiStatus.Over,
             title = "对局结束",
             onDismissRequest = { resultDialogOpen = false },
@@ -311,28 +305,21 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     (status as? XiangqiStatus.Over)?.let { describeResult(it) }.orEmpty(),
-                    style = MiuixTheme.textStyles.body1,
+                    style = DzhzTheme.type.body,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(
-                        // 关掉弹窗不等于重开：多数人想先回头看一眼最后那步棋是怎么被将死的
-                        text = "看看棋盘",
-                        modifier = Modifier.weight(1f),
-                        onClick = { resultDialogOpen = false },
-                    )
-                    Button(
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                        onClick = {
-                            resultDialogOpen = false
-                            restart()
-                        },
-                    ) { Text("再来一局", color = MiuixTheme.colorScheme.onPrimary) }
-                }
+                DialogButtons(
+                    "再来一局",
+                    {
+                        resultDialogOpen = false
+                        restart()
+                    },
+                    cancel = "查看棋盘",
+                    onCancel = { resultDialogOpen = false },
+                )
             }
         }
 
-        OverlayDialog(
+        RoundDialog(
             show = pendingDraw,
             title = "提和",
             onDismissRequest = { pendingDraw = false },
@@ -340,24 +327,18 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     "${sideName(snapshot.sideToMove)}提出和棋，对方同意吗？",
-                    style = MiuixTheme.textStyles.body1,
+                    style = DzhzTheme.type.body,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(
-                        text = "不同意",
-                        modifier = Modifier.weight(1f),
-                        onClick = { pendingDraw = false },
-                    )
-                    Button(
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                        onClick = {
-                            pendingDraw = false
-                            game.agreeDraw()
-                            bump()
-                        },
-                    ) { Text("同意", color = MiuixTheme.colorScheme.onPrimary) }
-                }
+                DialogButtons(
+                    "同意",
+                    {
+                        pendingDraw = false
+                        game.agreeDraw()
+                        bump()
+                    },
+                    cancel = "不同意",
+                    onCancel = { pendingDraw = false },
+                )
             }
         }
     }
@@ -695,32 +676,26 @@ private fun XiangqiOnlineSection(
             game.sideToMove == mySide -> "轮到你走子"
             else -> "等待对方走子…"
         }
-        GameHint(statusText, color = if (disconnectedReason != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        if (match.pendingDrawFromPeer) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("对方提议和棋", style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
-                TextButton(text = "拒绝", colors = appTonalTextButtonColors(), onClick = {
+        GameHint(statusText, color = if (disconnectedReason != null) DzhzTheme.colors.danger else DzhzTheme.colors.muted)
+        NoticeBar(
+            "对方提议和棋",
+            Modifier.padding(bottom = 8.dp),
+            visible = match.pendingDrawFromPeer,
+            tone = NoticeTone.Info,
+            trailing = {
+                PillButton("拒绝", {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(false) }
-                })
-                Spacer(Modifier.width(8.dp))
-                TextButton(text = "同意", colors = ButtonDefaults.textButtonColorsPrimary(), onClick = {
+                }, tonal = true, small = true)
+                PillButton("同意", {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(true) }
                     game.agreeDraw()
                     match.version += 1
                     match.recordIfFinished()
-                })
-            }
-        }
+                }, primary = true, small = true)
+            },
+        )
         XiangqiBoard(
             game = game,
             version = version,

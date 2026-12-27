@@ -11,8 +11,8 @@ import com.xjtu.toolbox.notification.LibraryReminderWorker
 import com.xjtu.toolbox.notification.ReminderNotifier
 import com.xjtu.toolbox.notification.libraryActionVerb
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
 
 /** 录屏用的固定内容通知：内容取自演示学生「小岱」，走真实的渠道、图标和按钮。 */
 internal enum class DemoNotice(val title: String, val summary: String) {
@@ -91,7 +91,7 @@ internal object DemoNotificationScript {
 @Composable
 internal fun DemoNotificationScriptCard() {
     val context = LocalContext.current
-    CouiSettingsCard {
+    SettingsCard {
         if (!DemoOptions.demo) {
             ArrowPreference(title = "通知剧本", summary = "切到演示账号小岱后可用，用于录屏", enabled = false, onClick = {})
         } else DemoNotice.entries.forEach { notice ->

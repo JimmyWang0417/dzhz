@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.ProgressLine
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,18 +40,13 @@ import com.xjtu.toolbox.game.net.OnlineLobby
 import com.xjtu.toolbox.game.net.OnlineLobbyHost
 import com.xjtu.toolbox.game.net.OnlineLobbyState
 import com.xjtu.toolbox.platform.qrCodeModules
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.AppSwitchContent
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.motion.AppSwitchContent
 import com.xjtu.toolbox.ui.components.CodeMatrixView
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.appTonalButtonColors
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLink
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 棋盘页开着期间的联机入口，离开时断开蓝牙。 */
 @Composable
@@ -114,7 +112,7 @@ private class IosOnlineLobby : OnlineLobby {
                         Waiting(state.statusText, "取消等待", cancel)
                     }
                     LobbyStage.JOIN_SCANNING -> {
-                        Text("扫描房主的二维码", style = MiuixTheme.textStyles.title3)
+                        Text("扫描房主的二维码", style = DzhzTheme.type.title)
                         Gap(12)
                         Scanner(active = state.stage == LobbyStage.JOIN_SCANNING, onCode = ::join) { state.fail("无法打开相机，请稍后重试。") }
                         Gap(12)
@@ -139,7 +137,7 @@ private class IosOnlineLobby : OnlineLobby {
 
 @Composable
 private fun Choose(state: OnlineLobbyState, hostOptions: (@Composable () -> Unit)?, onHost: () -> Unit, onJoin: () -> Unit) {
-    Text("联机对战", style = MiuixTheme.textStyles.title3)
+    Text("联机对战", style = DzhzTheme.type.title)
     Gap(12)
     Hint("两台手机通过蓝牙直接连接，无需联网。")
     Gap(12)
@@ -156,22 +154,18 @@ private fun Choose(state: OnlineLobbyState, hostOptions: (@Composable () -> Unit
         hostOptions()
     }
     Gap(12)
-    Button(onClick = onHost, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-        Text("创建房间（显示二维码）", color = MiuixTheme.colorScheme.onPrimary)
-    }
+    PillButton("创建房间（显示二维码）", onClick = onHost, modifier = Modifier.fillMaxWidth(), primary = true)
     Gap(8)
-    Button(onClick = onJoin, modifier = Modifier.fillMaxWidth(), colors = appTonalButtonColors()) {
-        Text("加入房间（扫描二维码）")
-    }
+    PillButton("加入房间（扫描二维码）", onClick = onJoin, modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
     Gap(8)
     Hint("规则由创建房间的一方决定。")
 }
 
 @Composable
 private fun Waiting(status: String, cancelText: String, onCancel: () -> Unit) {
-    LinearProgressIndicator(Modifier.width(120.dp))
+    ProgressLine(progress = null, modifier = Modifier.width(120.dp))
     Gap(8)
-    Text(status, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
+    Text(status, style = DzhzTheme.type.small, textAlign = TextAlign.Center)
     Gap(12)
     TextLink(text = cancelText, onClick = onCancel)
 }
@@ -196,7 +190,7 @@ private fun Scanner(active: Boolean, onCode: (String) -> Unit, onFailure: () -> 
 private fun RoomCode(text: String?) {
     val matrix = remember(text) { text?.let(::qrCodeModules) }
     if (text != null && matrix == null) {
-        Text("二维码生成失败，请稍后重试。", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error)
+        Text("二维码生成失败，请稍后重试。", style = DzhzTheme.type.small, color = DzhzTheme.colors.danger)
         return
     }
     CodeMatrixView(
@@ -210,8 +204,8 @@ private fun RoomCode(text: String?) {
 private fun Hint(text: String) {
     Text(
         text,
-        style = MiuixTheme.textStyles.body2,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        style = DzhzTheme.type.small,
+        color = DzhzTheme.colors.muted,
         textAlign = TextAlign.Center,
     )
 }

@@ -1,12 +1,18 @@
 package com.xjtu.toolbox.desktop
 
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.ClosedState
-import com.xjtu.toolbox.ui.components.AppToastState
-import com.xjtu.toolbox.ui.components.AppToastHost
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.controls.AppCheckbox
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.controls.AppSlider
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.ClosedState
 import androidx.compose.foundation.layout.height
-import com.xjtu.toolbox.ui.skin.propSize
+import io.github.dzhz.ui.skin.propSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,30 +33,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppChipTabRow
-import com.xjtu.toolbox.ui.components.AppFilterChip
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.CouiSettingsIcon
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.ui.components.appTonalButtonColors
-import com.xjtu.toolbox.ui.skin.drawSkinScene
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.controls.AppFilterChip
+import io.github.dzhz.ui.fields.SearchField
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SettingsIcon
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.skin.drawSkinScene
 
 /**
  * 控件陈列页：各页共用的真控件摆在一起，看一套主题换得齐不齐；升级 MIUIX、COUI 以后也看它有没有变样。
@@ -60,36 +53,36 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun SkinControlsGallery() {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        AppSearchBar("", {}, label = "搜索课程", modifier = Modifier.fillMaxWidth())
-        Box(Modifier.padding(top = 6.dp).focusRequester(focus)) { AppSearchBar("高等", {}, label = "搜索课程", modifier = Modifier.fillMaxWidth()) }
+        SearchField("", {}, label = "搜索课程", modifier = Modifier.fillMaxWidth())
+        Box(Modifier.padding(top = 6.dp).focusRequester(focus)) { SearchField("高等", {}, label = "搜索课程", modifier = Modifier.fillMaxWidth()) }
         AppSegmentedTabs(listOf("日", "周", "月"), 1, {}, Modifier.fillMaxWidth())
         AppChipTabRow(listOf("全部", "2026 春", "2025 秋", "通核"), "全部", {}, { it }, bleed = 16.dp)
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.defaultColors(color = AppCardColor)) {
+        SolidCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 for ((name, score) in listOf("高等数学II" to 92, "大学物理" to 86, "大学化学" to 58)) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(name, style = MiuixTheme.textStyles.body1)
-                            Text("4.0 学分 · 考试", style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
+                            Text(name, style = DzhzTheme.type.body)
+                            Text("4.0 学分 · 考试", style = DzhzTheme.type.note, color = colors.muted)
                         }
                         Text(
-                            "$score", style = MiuixTheme.textStyles.title3,
-                            color = if (score < 60) colors.error else if (score >= 90) colors.primary else colors.primaryVariant,
+                            "$score", style = DzhzTheme.type.title,
+                            color = if (score < 60) colors.danger else if (score >= 90) colors.accent else colors.accent,
                         )
                     }
                 }
             }
         }
-        CouiSettingsCard {
-            SwitchPreference("上课勿扰", true, {}, summary = "上课时静音", startAction = { CouiSettingsIcon(Icons.Default.DarkMode, colors.primary) })
-            SwitchPreference("消息角标", false, {}, startAction = { CouiSettingsIcon(Icons.Default.Notifications, colors.primary) })
+        SettingsCard {
+            SwitchPreference("上课勿扰", true, {}, summary = "上课时静音", startAction = { SettingsIcon(Icons.Default.DarkMode, colors.accent) })
+            SwitchPreference("消息角标", false, {}, startAction = { SettingsIcon(Icons.Default.Notifications, colors.accent) })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button({}, Modifier.weight(1f), colors = ButtonDefaults.buttonColorsPrimary()) { Text("预约", color = colors.onPrimary) }
-            Button({}, Modifier.weight(1f), colors = appTonalButtonColors()) { Text("取消") }
-            Button({}, Modifier.weight(1f), enabled = false, colors = ButtonDefaults.buttonColorsPrimary()) { Text("约满", color = colors.disabledOnPrimaryButton) }
+            PillButton("预约", {}, Modifier.weight(1f), primary = true)
+            PillButton("取消", {}, Modifier.weight(1f), primary = true, tonal = true)
+            PillButton("约满", {}, Modifier.weight(1f), enabled = false, primary = true)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextLink("查看全部", {}, chevron = true)
@@ -98,13 +91,13 @@ internal fun SkinControlsGallery() {
         }
         TextField("二手教材出一本", {}, Modifier.fillMaxWidth(), label = "标题")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(ToggleableState.On, {})
-            Checkbox(ToggleableState.Off, {})
+            AppCheckbox(true, {})
+            AppCheckbox(false, {})
             AppFilterChip(true, {}, "未读")
             AppFilterChip(false, {}, "作业")
         }
-        LinearProgressIndicator(progress = 0.6f)
-        Slider(0.6f, {})
+        ProgressLine(progress = 0.6f)
+        AppSlider(0.6f, {})
         Row {
             LoadingState(modifier = Modifier.weight(1f), compact = true)
             EmptyState("这里还没有内容", "过会儿再来", modifier = Modifier.weight(1f), compact = true)
@@ -113,9 +106,9 @@ internal fun SkinControlsGallery() {
             ErrorState("无法连接到服务器，请检查网络", {}, Modifier.weight(1f), compact = true)
             ClosedState("还没到预约时间", "每天 8:40 开放", Modifier.weight(1f), compact = true, onRefresh = {})
         }
-        val toast = remember { AppToastState() }
-        LaunchedEffect(Unit) { toast.show("已加到首页", durationMs = 60_000) }
-        Box(Modifier.fillMaxWidth().height(56.dp)) { AppToastHost(toast, bottomPadding = 0.dp) }
+        val banner = remember { io.github.dzhz.ui.overlay.BannerState() }
+        LaunchedEffect(Unit) { banner.show("已加到首页") }
+        Box(Modifier.fillMaxWidth().height(56.dp)) { io.github.dzhz.ui.overlay.BannerHost(banner) }
     }
 }
 
@@ -123,22 +116,22 @@ internal fun SkinControlsGallery() {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun SkinScenesGallery() {
-    val skin = com.xjtu.toolbox.ui.skin.AppSkins.current ?: return
-    val tone = com.xjtu.toolbox.ui.skin.LocalSkinTone.current ?: return
+    val skin = com.xjtu.toolbox.ui.skin.AppSkins.current?.look ?: return
+    val tone = io.github.dzhz.ui.skin.LocalSkinTone.current ?: return
     val titles = com.xjtu.toolbox.home.AppServices.all.associate { it.route.id.substringBefore('?') to it.title }
     @Composable
     fun Cell(key: String, w: Int, h: Int, crowded: Boolean = false, alert: Boolean = false, frame: Boolean = false) {
         val scene = skin.scenes.getValue(key)
         Box(
             Modifier.size((w * 84 + (w - 1) * 8).dp, (h * 84 + (h - 1) * 8).dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).drawBehind {
-                val l = com.xjtu.toolbox.ui.skin.sceneLayout(size.width, size.height, density, crowded, scene.bleed, prop = scene.propSize)
+                val l = io.github.dzhz.ui.skin.sceneLayout(size.width, size.height, density, crowded, scene.bleed, prop = scene.propSize)
                 drawSkinScene(scene, tone, l, alert, solid = true)
                 if (frame) drawRect(
                     androidx.compose.ui.graphics.Color(0x33000000), size = androidx.compose.ui.geometry.Size(size.width - l.endReserve, size.height - l.bottomReserve),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
                 )
             },
-        ) { Text(titles[key] ?: "网站导航", Modifier.padding(9.dp), style = MiuixTheme.textStyles.footnote1) }
+        ) { Text(titles[key] ?: "网站导航", Modifier.padding(9.dp), style = DzhzTheme.type.note) }
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -163,8 +156,8 @@ internal fun SkinScenesGallery() {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun SkinSamplesGallery(part: Int) {
-    val skin = com.xjtu.toolbox.ui.skin.AppSkins.current ?: return
-    val tone = com.xjtu.toolbox.ui.skin.LocalSkinTone.current ?: return
+    val skin = com.xjtu.toolbox.ui.skin.AppSkins.current?.look ?: return
+    val tone = io.github.dzhz.ui.skin.LocalSkinTone.current ?: return
     val titles = com.xjtu.toolbox.home.AppServices.all.associate { it.route.id.substringBefore('?') to it }
     androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         skin.scenes.keys.chunked(17)[part].forEach { key ->
@@ -174,12 +167,12 @@ internal fun SkinSamplesGallery(part: Int) {
                 for (row in listOf(listOf(2 to 2), listOf(1 to 1, 2 to 1))) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((w, h) in row) Box(
                         Modifier.size((w * 84 + (w - 1) * 8).dp, (h * 84 + (h - 1) * 8).dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).drawBehind {
-                            drawSkinScene(scene, tone, com.xjtu.toolbox.ui.skin.sceneLayout(size.width, size.height, density, false, scene.bleed, prop = scene.propSize), false, solid = true)
+                            drawSkinScene(scene, tone, io.github.dzhz.ui.skin.sceneLayout(size.width, size.height, density, false, scene.bleed, prop = scene.propSize), false, solid = true)
                         },
                     ) {
                         Column(Modifier.padding(if (w * h == 1) 9.dp else 13.dp)) {
-                            Text(title, style = MiuixTheme.textStyles.footnote1, color = tone.summaryOnScene)
-                            if (h > 1) Text(titles[key]?.subtitle ?: "常用网站", style = MiuixTheme.textStyles.footnote1, maxLines = 2)
+                            Text(title, style = DzhzTheme.type.note, color = tone.summaryOnScene)
+                            if (h > 1) Text(titles[key]?.subtitle ?: "常用网站", style = DzhzTheme.type.note, maxLines = 2)
                         }
                     }
                 }

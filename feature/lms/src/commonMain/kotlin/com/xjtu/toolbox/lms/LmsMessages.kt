@@ -1,13 +1,21 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.page.DockedPageTabs
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.lists.EntryCard
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
@@ -15,27 +23,18 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.platform.Log
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppChipTabRow
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val TAG = "LmsMessages"
 
@@ -310,32 +309,15 @@ private fun LmsBulletin.unreadKey() = if (courseId == 0) -id else id
 /** 课程列表顶上的入口：一行说清有几条没看。 */
 @Composable
 internal fun MessagesEntryCard(unread: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val cs = MiuixTheme.colorScheme
-    Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AppCardColor)
-            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(36.dp).clip(CircleShape).background(cs.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Notifications, null, Modifier.size(20.dp), tint = cs.primary)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("学堂消息与公告", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = cs.onSurface)
-            Text(
-                if (unread > 0) "$unread 条未读" else "作业、测试、讨论提醒和学校公告",
-                fontSize = 13.sp,
-                color = if (unread > 0) cs.primary else cs.onSurfaceVariantSummary,
-            )
-        }
-        if (unread > 0) {
-            Box(Modifier.clip(CircleShape).background(cs.error).padding(horizontal = 7.dp, vertical = 2.dp)) {
-                Text(if (unread > 99) "99+" else "$unread", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cs.onError)
-            }
-            Spacer(Modifier.width(6.dp))
-        }
-        Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp), tint = cs.onSurfaceVariantSummary)
-    }
+    EntryCard(
+        "学堂消息与公告",
+        if (unread > 0) "$unread 条未读" else "作业、测试、讨论提醒和学校公告",
+        Icons.Default.Notifications,
+        onClick,
+        modifier,
+        status = if (unread > 99) "99+" else unread.takeIf { it > 0 }?.toString(),
+        highlight = unread > 0,
+    )
 }
 
 internal enum class MessagesTab(val title: String) { Notifications("消息"), Bulletins("公告") }
@@ -379,7 +361,7 @@ internal fun LmsMessagesPage(
             }
             ensureActive()
             if (detail != null) onOpenBulletin(detail) else {
-                com.xjtu.toolbox.platform.showBriefMessage("未能打开这条公告，请在公告列表中查找")
+                com.xjtu.toolbox.platform.showFailure("未能打开这条公告，请在公告列表中查找")
                 state.tab = MessagesTab.Bulletins
             }
         }
@@ -405,33 +387,26 @@ internal fun LmsMessagesPage(
         state.acknowledgeList(source, fresh, fromReminder)
     }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    PageScaffold(title = "学堂消息", onBack = onBack, scrollBehavior = scrollBehavior) { page ->
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
+    PageScaffold(title = "学堂消息", onBack = onBack, scrollBehavior = scrollBehavior, bottomContent = {
+        DockedPageTabs(
+            MessagesTab.entries.map { t ->
+                val n = if (t == MessagesTab.Notifications) state.unreadNotifications else state.unreadBulletins.size
+                if (n > 0) "${t.title} $n" else t.title
+            },
+            tab.ordinal, { opening?.cancel(); state.tab = MessagesTab.entries[it] },
+        )
+    }) { page ->
         Box(Modifier.fillMaxSize()) {
             when {
                 loading && state.notifications == null -> LoadingState("加载学堂消息…", modifier = Modifier.align(Alignment.Center))
                 error != null && state.notifications == null -> ErrorState(error!!, onRetry = { load() }, modifier = Modifier.align(Alignment.Center))
                 // 位置按栏分别记：从公告详情返回落回原处（见 ScrollMemory）
-                else -> LazyColumn(
-                    Modifier.fillMaxSize(),
-                    state = com.xjtu.toolbox.ui.components.rememberRetainedLazyListState("lms_messages_${tab.name}"),
-                    contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 4.dp, bottom = 16.dp)),
+                else -> PageList(
+                    memory = "lms_messages_${tab.name}",
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 4.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item(key = "tabs") {
-                        AppChipTabRow(
-                            options = MessagesTab.entries,
-                            selected = tab,
-                            onSelect = {
-                                opening?.cancel()
-                                state.tab = it
-                            },
-                            label = { t ->
-                                val n = if (t == MessagesTab.Notifications) state.unreadNotifications else state.unreadBulletins.size
-                                if (n > 0) "${t.title} $n" else t.title
-                            },
-                        )
-                    }
                     val more = { scope.launch { state.loadMore(source, tab) }; Unit }
                     when (tab) {
                         MessagesTab.Notifications -> notificationItems(state, more, ::openNotification)
@@ -479,31 +454,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.bulletinItems(
 @Composable
 private fun MoreFooter(cursor: Int, loading: Boolean, error: String?, onLoad: () -> Unit) {
     LaunchedEffect(cursor) { if (error == null) onLoad() }
-    Text(
-        when {
-            loading -> "加载中…"
-            error != null -> "$error，点此重试"
-            else -> "加载更多"
-        },
-        fontSize = 13.sp,
-        color = if (error != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !loading, onClick = onLoad).padding(vertical = 14.dp),
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-    )
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), Alignment.Center) {
+        if (error != null) PillButton("$error，重试", onLoad, small = true, enabled = !loading) else LoadingArc(size = 20.dp)
+    }
 }
 
 @Composable
 private fun EmptyLine(text: String) {
-    Text(
-        text,
-        fontSize = 14.sp,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-    )
+    EmptyState(text, compact = true)
 }
 
-/** 一行：左边分组图标，中间「说了什么 · 哪门课」，右边时间和未读点。 */
+/** 一行：左边分组图标，标题没看过的粗一点，下面一句「说了什么 · 哪门课 · 什么时候」。 */
 @Composable
 private fun MessageRow(
     icon: ImageVector,
@@ -515,34 +476,16 @@ private fun MessageRow(
     sharedKey: String?,
     onClick: () -> Unit,
 ) {
-    val cs = MiuixTheme.colorScheme
-    val shape = RoundedCornerShape(16.dp)
-    Row(
-        Modifier.fillMaxWidth()
-            // 点开时这一行长成详情页顶上的信息卡（一镜到底）；挂在裁切之前，飞的是整块卡
-            .let { if (sharedKey != null) it.lmsShared(sharedKey, shape) else it }
-            .clip(shape).background(AppCardColor)
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Top,
+    SolidCard(
+        // 点开时这一行长成详情页顶上的信息卡（一镜到底）；挂在裁切之前，飞的是整块卡
+        Modifier.fillMaxWidth().let { if (sharedKey != null) it.lmsShared(sharedKey, RoundedCornerShape(Corners.Card)) else it },
+        onClick = onClick,
+        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Box(Modifier.size(34.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(18.dp), tint = tint)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(headline, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = tint, modifier = Modifier.weight(1f, fill = false))
-                if (unread) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(cs.error))
-                }
-            }
-            if (title.isNotBlank()) {
-                Text(title, fontSize = 15.sp, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
-                    color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Text(meta, fontSize = 12.sp, color = cs.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        ListRow(
+            title.ifBlank { headline }, note = listOf(headline.takeIf { title.isNotBlank() }.orEmpty(), meta).filter { it.isNotBlank() }.joinToString(" · "),
+            leading = { IconTile(icon, tint, size = 40.dp) }, titleWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal, noteLines = 1, contentPadding = PaddingValues(0.dp),
+        )
     }
 }
 
@@ -568,7 +511,7 @@ private fun BulletinRow(b: LmsBulletin, unread: Boolean, onClick: () -> Unit) {
     ).joinToString(" · ")
     MessageRow(
         icon = if (org) Icons.Default.Campaign else Icons.Default.Announcement,
-        tint = if (org) Color(0xFFE65100) else MiuixTheme.colorScheme.primary,
+        tint = if (org) Color(0xFFE65100) else DzhzTheme.colors.accent,
         headline = if (org) "全校公告" else "课程公告",
         title = b.title,
         meta = meta,
@@ -612,11 +555,11 @@ private fun notificationHeadline(type: String): String = when (type) {
 /** 图标与颜色按新站分组（[LmsNotificationGroups]）给，不按类型名猜。 */
 @Composable
 private fun notificationVisual(type: String): Pair<ImageVector, Color> = when (LmsNotificationGroups.of(type)) {
-    LmsNotificationGroups.BULLETIN -> Icons.Default.Campaign to MiuixTheme.colorScheme.primary
+    LmsNotificationGroups.BULLETIN -> Icons.Default.Campaign to DzhzTheme.colors.accent
     LmsNotificationGroups.HOMEWORK -> Icons.AutoMirrored.Filled.Assignment to Color(0xFF1E88E5)
     LmsNotificationGroups.EXAM -> Icons.Default.Quiz to Color(0xFF8E24AA)
     LmsNotificationGroups.FORUM -> Icons.Default.Forum to Color(0xFF00897B)
     LmsNotificationGroups.LIVE -> Icons.Default.LiveTv to Color(0xFFC62828)
     LmsNotificationGroups.ALERT -> Icons.Default.NotificationImportant to Color(0xFFF4511E)
-    else -> Icons.Default.Notifications to MiuixTheme.colorScheme.onSurfaceVariantSummary
+    else -> Icons.Default.Notifications to DzhzTheme.colors.muted
 }

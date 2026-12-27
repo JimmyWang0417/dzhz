@@ -17,8 +17,8 @@ import com.xjtu.toolbox.nav.AppRoute
 internal class AppWindow(
     val id: String,
     val router: AppRouter,
-    /** 这个窗口自己的转场起点与状态（主界面用 [com.xjtu.toolbox.nav.ExpandOrigins.mainScope]）。 */
-    val originScope: com.xjtu.toolbox.nav.ExpandOrigins.Scope,
+    /** 这个窗口自己的转场起点与状态（主界面用 [io.github.dzhz.ui.nav.ExpandOrigins.mainScope]）。 */
+    val originScope: io.github.dzhz.ui.nav.ExpandOrigins.Scope,
     val currentRoute: () -> AppRoute,
 ) {
     val isMain: Boolean get() = id == MAIN
@@ -31,7 +31,7 @@ internal class AppWindow(
 
 /**
  * 进程里同一时刻只有一个窗口在前台，全局入口一律交给它：插件跳转、「打开插件管理」、
- * 网络切换后的重登、「密码可能已变更」弹窗，以及卡片放大转场的起点（[com.xjtu.toolbox.nav.ExpandOrigins]）。
+ * 网络切换后的重登、「密码可能已变更」弹窗，以及卡片放大转场的起点（[io.github.dzhz.ui.nav.ExpandOrigins]）。
  *
  * 不能认「最后一个组合到的那个」：主界面被一镜到底的窗口盖住时还活着，副作用照样在跑；
  * 独立页关掉之后，它绑上去的回调也不会自己解开。所以按 resume 换手：哪个窗口回到前台，就由哪个窗口接。
@@ -44,7 +44,7 @@ internal object AppWindows {
 
     fun activate(window: AppWindow) {
         active = window
-        com.xjtu.toolbox.nav.ExpandOrigins.activate(window.originScope)
+        io.github.dzhz.ui.nav.ExpandOrigins.activate(window.originScope)
         val router = window.router
         com.xjtu.toolbox.plugin.PluginLauncher.openRoute = { id, page -> router.open(AppRoute.Plugin(id, page)) }
         com.xjtu.toolbox.plugin.PluginLauncher.openDetail = { id -> router.open(AppRoute.PluginDetail(id)) }

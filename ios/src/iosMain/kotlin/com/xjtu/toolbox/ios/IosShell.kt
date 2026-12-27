@@ -14,7 +14,7 @@ import com.xjtu.toolbox.main.AppRouterHost
 import com.xjtu.toolbox.main.SiteLoginHost
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.MobilePageHost
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.termreport.AppUsage
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.CompletableDeferred
@@ -70,7 +70,7 @@ internal class IosPageHost(private val workspace: IosWorkspace) : MobilePageHost
     /** 这一端不预热会话。 */
     override fun recordSiteUse(type: LoginType) = Unit
 
-    override fun onUnknownRoute(id: String) = showBriefMessage("无法识别该链接")
+    override fun onUnknownRoute(id: String) = showFailure("无法识别该链接")
 }
 
 private class IosSiteLogins(private val workspace: IosWorkspace) : SiteLoginHost {

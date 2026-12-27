@@ -11,7 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.SwitchPreference
 
 /**
  * 设置里的「一镜到底（实验性）」：本机支不支持直接写在说明里；默认关，支持时可以打开，不支持时开关是灰的。
@@ -27,9 +27,9 @@ internal fun SeamlessPreference() {
     SwitchPreference(
         title = "一镜到底（实验性）",
         summary = if (supported) {
-            "本机支持（金标联盟共享元素协议 v$protocol）。打开后卡片由系统放大成页面；各家系统效果不一，默认关闭"
+            "卡片由系统放大成页面，各家系统效果不一"
         } else {
-            "本机不支持：系统没有提供金标联盟共享元素能力，卡片点开用 App 自己的放大转场"
+            "本机系统不支持，使用应用自带的转场"
         },
         checked = supported && enabled,
         enabled = supported,

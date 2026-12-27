@@ -1,14 +1,12 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.components.TextLink
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.lists.FieldRow
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun LmsStudyStatsSection(source: LmsSource, courseId: Int) {
@@ -29,19 +27,14 @@ internal fun LmsStudyStatsSection(source: LmsSource, courseId: Int) {
         }
         Text(
             "数值和单位按学堂原样显示，— 表示未提供。",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
     }
 }
 
 @Composable
-private fun StatsLine(name: String, value: String?) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(name, Modifier.weight(1f))
-        Text(value ?: "—", color = MiuixTheme.colorScheme.primary)
-    }
-}
+private fun StatsLine(name: String, value: String?) = FieldRow(name, value ?: "—")
 
 /** 两个接口分开加载、重试，任一失败仍然可以查看另一项。 */
 @Composable
@@ -59,16 +52,11 @@ private fun <T> StatsResult(label: String, load: suspend () -> T, content: @Comp
     }
     val current = result
     when {
-        current == null -> RecordLine("正在加载$label…", MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        current == null -> RecordLine("正在加载$label…", DzhzTheme.colors.muted)
         current.isSuccess -> content(current.getOrThrow())
         else -> {
             val reason = if (current.exceptionOrNull() is UnknownStudyStats) "格式无法识别" else "加载失败"
-            TextLink(
-                text = "$label$reason，点击重试",
-                onClick = { attempt++ },
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = TextLinkDefaults.TouchPadding,
-            )
+            ErrorState("$label$reason", onRetry = { attempt++ }, compact = true)
         }
     }
 }

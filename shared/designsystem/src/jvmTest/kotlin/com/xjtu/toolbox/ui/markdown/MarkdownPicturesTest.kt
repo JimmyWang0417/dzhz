@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.ui.markdown
 
-import com.xjtu.toolbox.platform.BitmapLruCache
+import io.github.dzhz.ui.platform.BitmapLruCache
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO

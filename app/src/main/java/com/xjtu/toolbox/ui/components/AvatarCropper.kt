@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.background.ImageCropContent
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -9,10 +12,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.xjtu.toolbox.ui.overlay.MorphDialog
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlin.math.max
 
 @Composable
@@ -25,7 +28,7 @@ fun AvatarCropDialog(uri: Uri, onCancel: () -> Unit, onConfirm: (Bitmap) -> Unit
         failed = source == null
     }
     BackHandler { onCancel() }
-    MorphDialog(show = true, title = "调整头像", onDismissRequest = onCancel) {
+    RoundDialog(show = true, title = "调整头像", onDismissRequest = onCancel) {
         val bitmap = source
         when {
             failed -> ErrorState("这张图片读不出来，换一张试试", compact = true)

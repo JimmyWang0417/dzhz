@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.ThemeReveal
 import com.xjtu.toolbox.card.todayCardFloat
 import com.xjtu.toolbox.zyxf.download
 import android.content.Context
@@ -189,7 +190,7 @@ internal class AndroidAgentHost(
 
     /** `app_setting` 只认这几项：改名/新增都要两边一起动（工具表的 enum 与这里）。 */
     private val writableSettingKeys = listOf(
-        "dark_mode", "dynamic_color", "nav_bar_style", "show_quick_actions",
+        "dark_mode", "dynamic_color", "show_quick_actions",
         "default_tab", "network_mode",
         "update_channel", "update_track", "receive_preview_updates",
     )
@@ -200,7 +201,6 @@ internal class AndroidAgentHost(
             append("当前应用设置：\n")
             append("• dark_mode（深色模式）：${cs.darkMode}　可选 system/light/dark\n")
             append("• dynamic_color（跟随系统取色）：${cs.dynamicColor}　可选 true/false\n")
-            append("• nav_bar_style（界面风格）：${cs.navBarStyle}　可选 floating（玻璃，默认）/classic（经典，不透明、更省电）\n")
             append("• show_quick_actions（首页常用功能）：${cs.showQuickActions}　可选 true/false\n")
             append("• default_tab（启动页）：${cs.defaultTab}　可选当前底栏上的格子 ${cs.bottomTabs.joinToString("/")}（底栏组成在 设置 → 外观 → 底栏 里改）\n")
             append("• network_mode（网络模式）：${cs.networkMode}　可选 auto/direct/vpn\n")
@@ -223,7 +223,7 @@ internal class AndroidAgentHost(
                 if (v !in listOf("system", "light", "dark")) ToolReply.badValue("dark_mode", "system/light/dark")
                 else {
                     // 没有手指的位置，从屏幕中间铺开；界面没在前台就直接改
-                    com.xjtu.toolbox.ui.theme.ThemeReveal.change(fromTouch = false, animate = v != cs.darkMode) { cs.darkMode = v }
+                    ThemeReveal.change(fromTouch = false, animate = v != cs.darkMode) { cs.darkMode = v }
                     "已将深色模式设为 $v（已即时生效）。"
                 }
             }
@@ -231,15 +231,6 @@ internal class AndroidAgentHost(
                 val b = agentParseBoolSetting(value) ?: return ToolReply.badValue("dynamic_color", "true/false")
                 cs.dynamicColor = b
                 "已${if (b) "开启" else "关闭"}跟随系统取色（已即时生效）。"
-            }
-            "nav_bar_style" -> {
-                val v = when (value.trim().lowercase()) {
-                    "floating", "悬浮", "悬浮胶囊", "玻璃", "液态玻璃" -> CredentialStore.NAV_STYLE_FLOATING
-                    "classic", "经典", "经典底栏", "不透明" -> CredentialStore.NAV_STYLE_CLASSIC
-                    else -> return ToolReply.badValue("nav_bar_style", "floating/classic")
-                }
-                cs.navBarStyle = v
-                "已将界面风格设为 $v（已即时生效）。"
             }
             "show_quick_actions" -> {
                 val b = agentParseBoolSetting(value) ?: return ToolReply.badValue("show_quick_actions", "true/false")

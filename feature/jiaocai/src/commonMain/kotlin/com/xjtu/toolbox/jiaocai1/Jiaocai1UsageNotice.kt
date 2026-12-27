@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jiaocai1
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import com.xjtu.toolbox.platform.keyValueStore
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -10,11 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
 
 private const val PREFS = "feature_hints"
 private const val KEY = "jiaocai1_hint_shown"
@@ -49,7 +48,7 @@ fun Jiaocai1UsageNotice(onDecline: () -> Unit) {
         onDecline()
     }
 
-    WindowDialog(
+    RoundDialog(
         show = show.value,
         title = "使用声明",
         summary = "教材全文库仅供本校师生线上教学与个人学习使用。本功能不开放下载。",
@@ -58,24 +57,24 @@ fun Jiaocai1UsageNotice(onDecline: () -> Unit) {
         Column(Modifier.fillMaxWidth()) {
             Text(
                 "请遵守相关法律法规及《西安交通大学保护数字资源知识产权公告》，并遵循合理使用原则。严禁以任何手段下载、转发全文，严禁用于任何商业目的。不得将统一身份认证账号提供给他人使用。",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
             )
             Spacer(Modifier.height(10.dp))
             Text(
                 "如发现违规，图书馆将协助学校追查；法律后果由违规者自负。",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
             )
             Spacer(Modifier.height(12.dp))
-            TextButton(
+            PillButton(
                 text = "我已阅读并同意",
                 onClick = { accept() },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary()
+                primary = true
             )
             Spacer(Modifier.height(8.dp))
-            TextButton(
+            PillButton(
                 text = "不同意并返回",
                 onClick = { decline() },
                 modifier = Modifier.fillMaxWidth()

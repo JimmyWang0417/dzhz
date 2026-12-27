@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.AppIconButton
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -16,8 +19,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.browser.BrowserScreen
@@ -25,10 +26,9 @@ import com.xjtu.toolbox.browser.BrowserSitePolicy
 import com.xjtu.toolbox.fitness.FitnessProtocol
 import com.xjtu.toolbox.plugin.PluginManager
 import com.xjtu.toolbox.plugin.PluginWebUi
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.util.WebViewAccountStorage
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal const val SPORTS_RUN_WEB_ORIGIN = "https://tyxylp.xjtu.edu.cn"
 
@@ -86,7 +86,7 @@ internal fun SportsRunWebScreen(site: SiteSession?, accountId: String, onClose: 
     Box(Modifier.fillMaxSize().testTag("sports-run-web")) {
         val failure = entry.exceptionOrNull()
         if (failure != null) Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            IconButton(onClick = { onClose(false) }, modifier = Modifier.padding(8.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
+            AppIconButton(onClick = { onClose(false) }, modifier = Modifier.padding(8.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
             ErrorState(failure.message.orEmpty(), { onClose(false) })
         } else SportsRunBrowser(site, entry.getOrThrow(), ::matchingAccount, onClose)
     }
@@ -112,7 +112,7 @@ private fun SportsRunBrowser(site: SiteSession?, entry: String, matchingAccount:
     var extensionLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { extension = PluginManager.get(context).sportsRunUi(); extensionLoaded = true }
     if (!extensionLoaded) return
-    val colors = MiuixTheme.colorScheme; val dark = LocalIsDarkTheme.current
+    val colors = DzhzTheme.colors; val dark = LocalIsDarkTheme.current
     val cookies = remember { SportsRunCookies() }
     // 真进过跑步页才回头刷新成绩
     var ran by remember { mutableStateOf(false) }
@@ -123,7 +123,7 @@ private fun SportsRunBrowser(site: SiteSession?, entry: String, matchingAccount:
             busy = { url -> isSportsRunActive(url).also { if (it) ran = true } },
             leaveGuard = sportsRunBackConfirmationScript(),
             leaveMessage = "退出后网页定位可能中断。请先在学校页面结束并保存跑步。",
-            pageScript = { url -> extension?.script(url, colors.background.toArgb(), colors.onSurface.toArgb(), colors.primary.toArgb(), dark) },
+            pageScript = { url -> extension?.script(url, colors.card.toArgb(), colors.ink.toArgb(), colors.accent.toArgb(), dark) },
             active = { !WebViewAccountStorage.isClearing && matchingAccount() },
             prepare = { cookies.install(site) { !WebViewAccountStorage.isClearing && matchingAccount() } },
             release = cookies::release,

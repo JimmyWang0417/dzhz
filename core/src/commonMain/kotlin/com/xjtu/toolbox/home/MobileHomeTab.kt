@@ -33,7 +33,7 @@ fun MobileHomeTab(
         scrollBehavior = null,
         extraBottomPadding = frame.insets.bottomBarReserve,
         contentTopPadding = frame.insets.contentTopPadding,
-        contentTopShift = frame.insets.contentTopShift,
+        sideInsets = frame.insets.sides,
         topActions = frame.topActions,
         topBarSearch = frame.searchBar,
         searching = frame.searching,

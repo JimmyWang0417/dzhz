@@ -39,7 +39,9 @@ import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.stringValue
 import io.ktor.http.ContentType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -126,8 +128,11 @@ class ServeAgent(
 
     /** 同时只允许一轮（见类 KDoc 的「并发」）。 */
     private val runMutex = Mutex()
-    private var runningSessionId: String? = null
-    private var runningJob: Job? = null
+    @Volatile private var runningSessionId: String? = null
+    @Volatile private var runningJob: Job? = null
+
+    /** 占住位置到用户那句话记进对话之间还有一小段：停止要等到这之后，不然停不住，或者把那句话丢了。 */
+    @Volatile private var stoppable = CompletableDeferred<Unit>()
 
     /** 自动起标题那一发**不占着这一轮**（与 `AgentViewModel` 的 `viewModelScope.launch` 同义）。 */
     private val background = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -141,6 +146,7 @@ class ServeAgent(
     /** 占住「这一轮」的位置；占不到就是已经有一轮在跑（路由据此答 409）。 */
     fun tryBeginRun(sessionId: String): Boolean {
         if (!runMutex.tryLock()) return false
+        stoppable = CompletableDeferred()
         runningSessionId = sessionId
         return true
     }
@@ -149,6 +155,7 @@ class ServeAgent(
     fun endRun() {
         runningSessionId = null
         runningJob = null
+        stoppable.complete(Unit)
         runMutex.unlock()
     }
 
@@ -160,7 +167,8 @@ class ServeAgent(
     }
 
     suspend fun stopAndWait(sessionId: String?): Boolean {
-        if (!sessionId.isNullOrBlank() && sessionId != runningSessionId) return false
+        if (!running || !sessionId.isNullOrBlank() && sessionId != runningSessionId) return false
+        stoppable.await()
         val job = runningJob ?: return false
         job.cancel()
         job.join()
@@ -174,7 +182,8 @@ class ServeAgent(
         coroutineScope {
             val events = Channel<AgentStreamEvent>(Channel.UNLIMITED)
             val writer = launch { for (event in events) write(agentSseFrame(event)) }
-            val job = launch {
+            // 先登记再开始：开始之后随时可能有人来停
+            val job = launch(start = CoroutineStart.LAZY) {
                 try {
                     com.xjtu.toolbox.auth.withSessionGuard(currentSession) {
                         executeTurn(sessionId, text) { if (currentSession()) events.trySend(it) }
@@ -184,6 +193,7 @@ class ServeAgent(
                 }
             }
             runningJob = job
+            job.start()
             try {
                 job.join()
             } finally {
@@ -219,13 +229,27 @@ class ServeAgent(
         val tools = toolTable(config)
         val runner = AgentRunner(tools, transport())
 
+        val now = Clock.System.now().toEpochMilliseconds()
+        ui.add(StoredMessage(role = "user", content = text, timestamp = now))
+        stoppable.complete(Unit)
+
         if (history.firstOrNull()?.jsonObject?.get("role")?.stringValue != "system") {
-            val systemPrompt = AgentPrompt.build(
-                assistantName = config.effectiveName,
-                userContext = tools.userContext(allowNetwork = true),
-                memoryBlock = memory.promptBlock(),
-                persona = config.persona,
-            )
+            val systemPrompt = try {
+                AgentPrompt.build(
+                    assistantName = config.effectiveName,
+                    userContext = tools.userContext(allowNetwork = true),
+                    memoryBlock = memory.promptBlock(),
+                    persona = config.persona,
+                )
+            } catch (e: CancellationException) {
+                // 还在查资料就被停掉：没有开头那段提示词，下一轮会重新写
+                history.add(buildJsonObject {
+                    put("role", "user")
+                    put("content", text)
+                })
+                if (currentSession()) finishInterrupted(sessionId, ui, emptyList(), history, totalTokens, exhausted, "")
+                throw e
+            }
             val rebuilt = mutableListOf<JsonElement>()
             rebuilt.add(buildJsonObject {
                 put("role", "system")
@@ -236,8 +260,6 @@ class ServeAgent(
             history = rebuilt
         }
 
-        val now = Clock.System.now().toEpochMilliseconds()
-        ui.add(StoredMessage(role = "user", content = text, timestamp = now))
         history.add(buildJsonObject {
             put("role", "user")
             put("content", (AgentNowTag.next(nowOnCampus(), runCatching { termWeek() }.getOrNull(), config.effectiveModel, AgentNowTag.lastIn(history))?.let { it + "\n" } ?: "") + text)

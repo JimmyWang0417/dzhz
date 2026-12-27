@@ -1,8 +1,17 @@
 package com.xjtu.toolbox.calendar
 
-import androidx.compose.animation.animateColorAsState
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.StatTiles
+import io.github.dzhz.ui.lists.StatItem
+import io.github.dzhz.ui.lists.GroupRowShape
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,12 +25,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DateRange
@@ -36,41 +42,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.schedule.CourseColors
-import com.xjtu.toolbox.ui.components.AnimatedBar
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.components.stableLazyListKeys
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.BackButton
-import com.xjtu.toolbox.ui.components.HeroMesh
-import com.xjtu.toolbox.ui.components.RollingNumberText
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
-import com.xjtu.toolbox.ui.glass.glassBarColor
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.withoutTop
+import io.github.dzhz.ui.motion.AnimatedBar
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.lists.stableLazyListKeys
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.BackButton
+import io.github.dzhz.ui.motion.HeroMesh
+import io.github.dzhz.ui.motion.RollingNumberText
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.glassTop
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.weekdayXingqiZh
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.math.roundToInt
 import kotlinx.datetime.LocalDate
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 校历屏。
@@ -109,7 +104,7 @@ fun SchoolCalendarScreen(
         }
     }
     val scrollState = rememberLazyListState()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
 
     LaunchedEffect(source, retryKey) {
@@ -147,7 +142,7 @@ fun SchoolCalendarScreen(
         actions = {
             if (terms.size > 1) {
                 var termMenuOpen by remember { mutableStateOf(false) }
-                com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                io.github.dzhz.ui.glass.GlassIconMenu(
                     expanded = termMenuOpen,
                     onExpandedChange = { termMenuOpen = it },
                     icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学期") },
@@ -170,7 +165,7 @@ fun SchoolCalendarScreen(
                     rowHeight = 80.dp,
                 )
                 errorMessage != null -> {
-                    com.xjtu.toolbox.ui.components.ErrorState(
+                    io.github.dzhz.ui.feedback.ErrorState(
                         message = errorMessage!!,
                         onRetry = { retryKey++ },
                         icon = Icons.Default.CloudOff,
@@ -178,7 +173,7 @@ fun SchoolCalendarScreen(
                     )
                 }
                 terms.isEmpty() -> {
-                    com.xjtu.toolbox.ui.components.EmptyState("暂无校历数据", modifier = Modifier.fillMaxSize().padding(top = page.top))
+                    io.github.dzhz.ui.feedback.EmptyState("暂无校历数据", modifier = Modifier.fillMaxSize().padding(top = page.top))
                 }
                 else -> {
                     val currentTerm = terms.getOrNull(selectedTermIndex) ?: terms.first()
@@ -201,7 +196,7 @@ private fun TermContent(
     currentTerm: SchoolTerm,
     today: LocalDate,
     listState: LazyListState,
-    scrollBehavior: CouiTopBarScrollBehavior,
+    scrollBehavior: GlassTopBarScrollBehavior,
     glassTop: androidx.compose.ui.unit.Dp = 0.dp,
     calendarImage: (@Composable (selectedYear: String?) -> Unit)? = null,
 ) {
@@ -222,7 +217,7 @@ private fun TermContent(
     val statusItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
         // 整页依次登场：学期卡 → 统计 → 日程标题 → 时间轴前几项
         item(key = "calendar_hero") {
-            Box(Modifier.enterOnce(0)) {
+            Box(Modifier.enterOnce()) {
                 HeroCard(
                     currentTerm = currentTerm,
                     today = today,
@@ -236,7 +231,7 @@ private fun TermContent(
             }
         }
         item(key = "calendar_stats") {
-            Box(Modifier.enterOnce(1)) {
+            Box(Modifier.enterOnce()) {
                 StatsRow(
                     totalWeeks = currentTerm.totalWeeks,
                     workDays = currentTerm.workDays,
@@ -260,10 +255,10 @@ private fun TermContent(
             // 分组小标题：和设置页各组同一种（小号、次要色），不再用一行粗体大字压在列表上
             Text(
                 "日程安排 · ${currentTerm.events.size} 项",
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.enterOnce(2).padding(start = 32.dp, end = 32.dp, top = 20.dp, bottom = 8.dp),
+                color = DzhzTheme.colors.muted,
+                modifier = Modifier.enterOnce().padding(start = 32.dp, end = 32.dp, top = 20.dp, bottom = 8.dp),
             )
         }
 
@@ -271,7 +266,7 @@ private fun TermContent(
             val isPast = today > event.endDate
             val isCurrent = today >= event.startDate && today <= event.endDate
             EventTimelineItem(
-                modifier = Modifier.enterOnce(index + 3),
+                modifier = Modifier.enterOnce(),
                 event = event,
                 isPast = isPast,
                 isCurrent = isCurrent,
@@ -281,34 +276,30 @@ private fun TermContent(
         }
     }
 
-    com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
+    io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
     // 分不分两栏按本页实际宽度定：导航占掉一截后，日程栏不够 360dp 就放回状态区下面（#1040）
-    com.xjtu.toolbox.ui.adaptive.AdaptivePanes(
+    io.github.dzhz.ui.adaptive.AdaptivePanes(
         paneWidth = CalendarStatusPaneWidth,
         minMainWidth = 360.dp,
         modifier = Modifier.fillMaxSize(),
     ) { wide ->
     if (!wide) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp))
-        ) {
+        PageList(state = listState, contentPadding = PaddingValues(top = glassTop, bottom = 24.dp)) {
             statusItems()
             timelineItems()
         }
     } else {
         Row(Modifier.fillMaxSize()) {
-            LazyColumn(
+            PageList(
                 modifier = Modifier.width(CalendarStatusPaneWidth).fillMaxHeight(),
-                contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp))
+                contentPadding = PaddingValues(top = glassTop, bottom = 24.dp),
             ) {
                 statusItems()
             }
-            LazyColumn(
-                state = listState,
+            PageList(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp))
+                state = listState,
+                contentPadding = PaddingValues(top = glassTop, bottom = 24.dp),
             ) {
                 timelineItems()
             }
@@ -331,15 +322,11 @@ private fun HeroCard(
     isBeforeTerm: Boolean,
     isAfterTerm: Boolean
 ) {
-    val primaryColor = MiuixTheme.colorScheme.primary
-    val surfaceVariant = MiuixTheme.colorScheme.surfaceVariant
+    val primaryColor = DzhzTheme.colors.accent
 
-    Card(
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+            .padding(horizontal = 16.dp, vertical = 8.dp)) {
         Box(Modifier.fillMaxWidth()) {
             HeroMesh(
                 base = AppCardColor,
@@ -360,15 +347,15 @@ private fun HeroCard(
 
                 Text(
                     statusTitle,
-                    style = MiuixTheme.textStyles.headline1,
+                    style = DzhzTheme.type.body,
                     fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurface
+                    color = DzhzTheme.colors.ink
                 )
 
                 Text(
                     fullDateCn(today),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.padding(top = 2.dp)
                 )
 
@@ -377,8 +364,8 @@ private fun HeroCard(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         todayEvent.remark,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.primary,
+                        style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.accent,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -393,21 +380,21 @@ private fun HeroCard(
                     ) {
                         Text(
                             monthDaySlash(currentTerm.startDate),
-                            fontSize = 11.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            fontSize = TextSizes.Note,
+                            color = DzhzTheme.colors.muted
                         )
                         RollingNumberText(
                             value = progress * 100.0,
                             format = ::percent0,
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = DzhzTheme.type.note,
                             fontWeight = FontWeight.Medium,
                             color = primaryColor,
                             durationMillis = 700,
                         )
                         Text(
                             monthDaySlash(currentTerm.endDate),
-                            fontSize = 11.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            fontSize = TextSizes.Note,
+                            color = DzhzTheme.colors.muted
                         )
                     }
                     Spacer(Modifier.height(4.dp))
@@ -415,7 +402,6 @@ private fun HeroCard(
                     AnimatedBar(
                         progress = progress,
                         color = primaryColor,
-                        trackColor = surfaceVariant,
                         height = 6.dp,
                         glowTip = !isAfterTerm,
                     )
@@ -433,75 +419,17 @@ private fun StatsRow(
     currentWeek: Int,
     isBeforeTerm: Boolean,
     isAfterTerm: Boolean
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        StatChip(
-            value = "${totalWeeks}周",
-            label = "共",
-            modifier = Modifier.weight(1f)
-        )
-        StatChip(
-            value = "${workDays}天",
-            label = "工作日",
-            modifier = Modifier.weight(1f)
-        )
-        if (!isAfterTerm && !isBeforeTerm && currentWeek > 0) {
-            StatChip(
-                value = "第${currentWeek}周",
-                label = "当前",
-                modifier = Modifier.weight(1f)
-            )
-        } else {
-            StatChip(
-                value = if (daysRemaining > 0) "${daysRemaining}天" else "已结束",
-                label = "还剩",
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun StatChip(value: String, label: String, modifier: Modifier = Modifier) {
-    Card(modifier = modifier) {
-        Column(
-            Modifier.padding(vertical = 10.dp, horizontal = 4.dp).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // 纯数字的统计滚动出来，「—」这类占位照原样
-            val n = value.toIntOrNull()
-            if (n != null) {
-                RollingNumberText(
-                    value = n.toDouble(),
-                    format = ::int0,
-                    style = MiuixTheme.textStyles.subtitle,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.primary,
-                )
-            } else {
-                Text(
-                    value,
-                    style = MiuixTheme.textStyles.subtitle,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.primary
-                )
-            }
-            Text(
-                label,
-                fontSize = 11.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-            )
-        }
-    }
-}
+) = StatTiles(
+    listOf(
+        StatItem("共", "${totalWeeks}周"),
+        StatItem("工作日", "${workDays}天"),
+        StatItem("还剩", if (daysRemaining > 0) "${daysRemaining}天" else "已结束"),
+    ),
+    Modifier.padding(horizontal = 16.dp),
+)
 
 /**
- * 日程表的一行，整列连成一张卡（首行圆上角、末行圆下角，行间细线）：
+ * 日程表的一行，整列连成一张卡（首行圆上角、末行圆下角）：
  * 左边一颗事件色圆点，中间名字和天数，右边日期右对齐成一列。
  * 进行中的那行日期用事件色、带「进行中」；过去的只把文字换成次要色，不整行半透明（半透明会透出卡片底下的东西）。
  */
@@ -514,43 +442,33 @@ private fun EventTimelineItem(
     isLast: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val fallbackColor = MiuixTheme.colorScheme.primary  // 用主题色兜底，深色主题下也有对比度
+    val fallbackColor = DzhzTheme.colors.accent  // 用主题色兜底，深色主题下也有对比度
     val accentColor = remember(event.colorHex) {
         CourseColors.parseHex(event.colorHex) ?: fallbackColor
     }
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val radius = 20.dp
-    val shape = RoundedCornerShape(
-        topStart = if (isFirst) radius else 0.dp, topEnd = if (isFirst) radius else 0.dp,
-        bottomStart = if (isLast) radius else 0.dp, bottomEnd = if (isLast) radius else 0.dp,
-    )
+    val muted = DzhzTheme.colors.muted
 
     Column(
         modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(shape)
+            .clip(GroupRowShape(isFirst, isLast))
             .background(AppCardColor)
     ) {
-        val ink = if (isPast) muted else MiuixTheme.colorScheme.onSurface
+        val ink = if (isPast) muted else DzhzTheme.colors.ink
         Row(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier
-                    .size(8.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(accentColor.copy(alpha = if (isPast) 0.4f else 1f))
-            )
+            Dot(accentColor.copy(alpha = if (isPast) 0.4f else 1f), size = 8.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         event.name,
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
                         color = ink,
                         maxLines = 1,
@@ -559,30 +477,21 @@ private fun EventTimelineItem(
                     )
                     if (isCurrent) {
                         Spacer(Modifier.width(6.dp))
-                        Text(
-                            "进行中",
-                            fontSize = 10.sp,
-                            color = accentColor,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(accentColor.copy(alpha = 0.14f))
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
-                        )
+                        Tag("进行中", color = accentColor)
                     }
                 }
                 val span = if (event.startDate == event.endDate) "${event.days}天"
                 else "${event.days}天 · 至 ${monthDayCn(event.endDate)}"
                 Text(
                     span,
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = DzhzTheme.type.note,
                     color = muted,
                     modifier = Modifier.padding(top = 2.dp)
                 )
                 if (event.remark.isNotEmpty() && isCurrent) {
                     Text(
                         event.remark,
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = DzhzTheme.type.note,
                         color = muted,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -594,20 +503,19 @@ private fun EventTimelineItem(
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     monthDayCn(event.startDate),
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                     fontWeight = FontWeight.Medium,
                     color = if (isCurrent) accentColor else ink,
                 )
                 Text(
                     weekdayXingqiZh(event.startDate.dayOfWeek.ordinal + 1),
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = DzhzTheme.type.note,
                     color = muted,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }
         // 文字起点：16 边距 + 8 圆点 + 12
-        if (!isLast) com.xjtu.toolbox.ui.components.RowDivider(startInset = 36.dp)
     }
 }
 
@@ -624,8 +532,6 @@ private fun monthDayCn(date: LocalDate): String = "${date.month.ordinal + 1}月$
 
 private fun monthDaySlash(date: LocalDate): String =
     "${formatTwoDigits(date.month.ordinal + 1)}/${formatTwoDigits(date.day)}"
-
-private fun int0(value: Float): String = value.roundToInt().toString()
 
 private fun percent0(value: Float): String = "${value.roundToInt()}%"
 

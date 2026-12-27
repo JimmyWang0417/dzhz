@@ -1,9 +1,7 @@
 package com.xjtu.toolbox.game.ui
 
-import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.controls.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.runtime.Composable
@@ -11,14 +9,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.LocalGameRecord
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.window.WindowDialog
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.overlay.RoundDialog
 
 @Composable
 internal fun ClearGameRecordButton(
@@ -26,7 +20,7 @@ internal fun ClearGameRecordButton(
 ) {
     var confirmedRecord by remember { mutableStateOf<LocalGameRecord?>(null) }
     val hasRecord = remember(record, GameStore.version) { GameStore.hasRecord(record) }
-    CouiToolbarActionButton(enabled = hasRecord, onClick = { confirmedRecord = record }) {
+    GlassToolbarActionButton(enabled = hasRecord, onClick = { confirmedRecord = record }) {
         Icon(Icons.Default.DeleteOutline, contentDescription = "清除历史记录")
     }
     val target = confirmedRecord ?: return
@@ -44,15 +38,12 @@ internal fun ClearGameRecordButton(
 
 @Composable
 internal fun ConfirmGameRecordClear(title: String, summary: String, onDismiss: () -> Unit, onClear: () -> Unit) {
-    WindowDialog(
+    RoundDialog(
         show = true,
         title = title,
         summary = summary,
         onDismissRequest = onDismiss,
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(text = "取消", modifier = Modifier.weight(1f), onClick = onDismiss)
-            TextButton(text = "清除", modifier = Modifier.weight(1f), colors = appDangerTextButtonColors(), onClick = onClear)
-        }
+        DialogButtons("清除", onClear, cancel = "取消", onCancel = onDismiss, danger = true)
     }
 }

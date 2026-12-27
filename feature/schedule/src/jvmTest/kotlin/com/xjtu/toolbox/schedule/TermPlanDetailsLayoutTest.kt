@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,8 +21,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
@@ -57,7 +57,7 @@ class TermPlanDetailsLayoutTest {
         SwingUtilities.invokeAndWait {
             val scene = ImageComposeScene(720, 640, Density(2f)) {
                 XJTUToolBoxTheme(darkModeOverride = "light") {
-                    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(20.dp)) {
+                    Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page).padding(20.dp)) {
                         Column(
                             Modifier.heightIn(max = 280.dp).verticalScroll(scroll),
                             verticalArrangement = Arrangement.spacedBy(6.dp),

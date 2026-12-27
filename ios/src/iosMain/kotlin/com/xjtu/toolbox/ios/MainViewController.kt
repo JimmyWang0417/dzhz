@@ -22,6 +22,7 @@ object IosEntry {
 
     /** 启动时调一次，早于第一帧。后台刷新、通知的登记只有这时候做才有效。 */
     fun didFinishLaunching() {
+        com.xjtu.toolbox.ui.connectUiStore()
         IosNetwork.start()
         installIosServices()
         IosSystem.onLaunch()

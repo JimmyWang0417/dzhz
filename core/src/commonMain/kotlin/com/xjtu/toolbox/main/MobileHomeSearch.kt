@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -16,7 +18,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -26,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.home.AppService
@@ -34,29 +34,28 @@ import com.xjtu.toolbox.home.ServiceSearchContent
 import com.xjtu.toolbox.inbox.InboxBell
 import com.xjtu.toolbox.inbox.InboxUnreadBadge
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.ZoomOrigin
-import com.xjtu.toolbox.nav.rememberZoomOrigin
-import com.xjtu.toolbox.ui.glass.LocalGlassHostTransform
-import com.xjtu.toolbox.ui.glass.ProvideGlassHostTransform
-import com.xjtu.toolbox.ui.glass.coui.CouiToolbarStyle
-import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarButtonDefaults
-import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarSearchState
-import com.xjtu.toolbox.ui.glass.coui.LocalCouiContentColor
-import com.xjtu.toolbox.ui.glass.coui.TopAppBarSearch
-import com.xjtu.toolbox.ui.glass.coui.TopAppBarSearchButton
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiTopAppBarSearchState
-import com.xjtu.toolbox.ui.overlay.anchorCompanion
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.nav.ZoomOrigin
+import io.github.dzhz.ui.nav.rememberZoomOrigin
+import io.github.dzhz.ui.glass.LocalGlassHostTransform
+import io.github.dzhz.ui.glass.ProvideGlassHostTransform
+import io.github.dzhz.ui.glass.live.GlassToolbarStyle
+import io.github.dzhz.ui.glass.live.GlassTopAppBarButtonDefaults
+import io.github.dzhz.ui.glass.live.GlassTopAppBarSearchState
+import io.github.dzhz.ui.glass.live.LocalGlassContentColor
+import io.github.dzhz.ui.glass.live.TopAppBarSearch
+import io.github.dzhz.ui.glass.live.TopAppBarSearchButton
+import io.github.dzhz.ui.glass.live.rememberGlassTopAppBarSearchState
+import io.github.dzhz.ui.overlay.anchorCompanion
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.basic.Text
 
 /** 首页搜索：顶栏是 COUI 搜索组件这一层，下面是搜索结果内容层，两者分开。 */
 internal class HomeSearch(
     expandedState: MutableState<Boolean>,
     queryState: MutableState<String>,
     cancelledState: MutableState<Boolean>,
-    val state: CouiTopAppBarSearchState,
-    val style: CouiToolbarStyle,
+    val state: GlassTopAppBarSearchState,
+    val style: GlassToolbarStyle,
     val keyboard: SoftwareKeyboardController?,
 ) {
     var expanded by expandedState
@@ -87,8 +86,8 @@ internal fun rememberHomeSearch(): HomeSearch {
         expandedState,
         queryState,
         cancelledState,
-        rememberCouiTopAppBarSearchState(expandedState.value),
-        CouiTopAppBarButtonDefaults.style(dark = LocalIsDarkTheme.current, search = true),
+        rememberGlassTopAppBarSearchState(expandedState.value),
+        GlassTopAppBarButtonDefaults.style(dark = LocalIsDarkTheme.current, search = true),
         LocalSoftwareKeyboardController.current,
     )
 }
@@ -139,8 +138,8 @@ internal fun HomeSearchResults(top: Dp, search: HomeSearch, router: AppRouter, h
 
 @Composable
 internal fun MainHomeSearchBar(
-    state: CouiTopAppBarSearchState,
-    style: CouiToolbarStyle,
+    state: GlassTopAppBarSearchState,
+    style: GlassToolbarStyle,
     query: String,
     setQuery: (String) -> Unit,
     expanded: Boolean,
@@ -160,8 +159,8 @@ internal fun MainHomeSearchBar(
         action = {
             Text(
                 "取消",
-                color = LocalCouiContentColor.current,
-                fontSize = 15.sp,
+                color = LocalGlassContentColor.current,
+                fontSize = TextSizes.Small,
                 fontWeight = FontWeight.Medium,
             )
         },
@@ -173,15 +172,14 @@ internal fun MainHomeSearchBar(
 @Composable
 internal fun HomeTopActions(
     onInbox: (ZoomOrigin) -> Unit,
-    searchState: CouiTopAppBarSearchState,
-    searchStyle: CouiToolbarStyle,
+    searchState: GlassTopAppBarSearchState,
+    searchStyle: GlassToolbarStyle,
     onSearchExpand: () -> Unit,
     /** 搜索是否处于展开态：动作区的布局宽度要在第一帧就让到位，见下面的注释。 */
     searching: Boolean,
     showInboxBadge: Boolean,
 ) {
-    // 圆钮本身是玻璃、只有一圈白色微光：面板从透明长起，贴近按钮时不带深色投影
-    val inboxSource = rememberZoomOrigin(CircleShape, round = true, restFill = Color.Transparent, restShadow = false)
+    val inboxSource = rememberZoomOrigin(CircleShape, round = true)
     val density = LocalDensity.current
     val actionFullWidth = with(density) { 48.dp.roundToPx() }
     // 融球展开/收起同一条进度：0 = 圆钮，1 = 搜索框 + 取消胶囊。
@@ -207,7 +205,7 @@ internal fun HomeTopActions(
                 TopAppBarSearchButton(
                     state = searchState,
                     style = searchStyle,
-                    onClick = onSearchExpand,
+                    onClick = { if (!searching) onSearchExpand() },
                     contentDescription = "搜索",
                 )
             }
@@ -232,7 +230,8 @@ internal fun HomeTopActions(
             Box {
                 ProvideGlassHostTransform(scale = shrink, alpha = shrink) {
                     HomeRoundAction(
-                        onClick = { onInbox(inboxSource) },
+                        // 点开搜索那一刻起就归搜索：缩小的途中还在原处，按到也不算
+                        onClick = { if (!searching) onInbox(inboxSource) },
                         source = inboxSource,
                     ) {
                         InboxBell(

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.sports
 
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -344,7 +345,7 @@ internal class CampusSportsViewModel(
             reviewedDestination = null
             showBriefMessage(if (cleared) "已手动解除本地限制，未重试；学校仍可能处理中。"
                 else "核对期间出现新的办理记录，请先刷新后确认。")
-        } catch (e: Exception) { showBriefMessage(FriendlyError.of(e, "解除本机办理限制")) }
+        } catch (e: Exception) { showFailure(FriendlyError.of(e, "解除本机办理限制")) }
     }
 
     fun enterFitnessService(name: String, target: SportsDestination) {
@@ -362,7 +363,7 @@ internal class CampusSportsViewModel(
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) {
                 failure(e)
-                showBriefMessage(FriendlyError.of(e, "读取学校功能状态"))
+                showFailure(FriendlyError.of(e, "读取学校功能状态"))
             } finally { busy = false }
         }
     }

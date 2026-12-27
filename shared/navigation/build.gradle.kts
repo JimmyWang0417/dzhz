@@ -8,6 +8,11 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":shared:model"))
+            api(libs.dzhz.ui)
+        }
+        jvmTest.dependencies {
+            // 返回手势：离屏场景里真走一遍导航
+            implementation(compose.desktop.currentOs)
         }
     }
 }

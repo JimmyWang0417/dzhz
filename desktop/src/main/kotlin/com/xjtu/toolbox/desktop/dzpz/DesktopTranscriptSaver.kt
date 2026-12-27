@@ -4,6 +4,7 @@ import com.xjtu.toolbox.desktop.DesktopZyxfSaver
 import com.xjtu.toolbox.desktop.userDownloadsDir
 import com.xjtu.toolbox.dzpz.TranscriptSaveSink
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -24,6 +25,6 @@ object DesktopTranscriptSaver : TranscriptSaveSink {
                 bytes.size.toLong()
             }
         }
-        showBriefMessage(if (path != null) "已保存到 $path" else "保存失败，请检查下载目录能否写入")
+        if (path != null) showBriefMessage("已保存到 $path") else showFailure("保存失败，请检查下载目录能否写入")
     }
 }

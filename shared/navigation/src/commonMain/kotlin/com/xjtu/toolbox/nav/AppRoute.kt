@@ -6,7 +6,7 @@ import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.util.decodeUrlComponentOrNull
 import com.xjtu.toolbox.util.encodeUrlComponent
 import kotlinx.serialization.Serializable
-import top.yukonga.miuix.kmp.nav.core.NavKey
+import io.github.dzhz.ui.nav.PageRoute
 
 /**
  * 应用里所有能去的地方，全应用唯一的一套路由。打开一律走 [com.xjtu.toolbox.main.AppRouter.open]。
@@ -18,8 +18,8 @@ import top.yukonga.miuix.kmp.nav.core.NavKey
  * （页面状态以 toString 为键）。属性都写成 getter，不占序列化字段。
  */
 @Serializable
-sealed interface AppRoute : NavKey {
-    val id: String
+sealed interface AppRoute : PageRoute {
+    override val id: String
 
     /** 进入前要先登录的站点。null = 无需登录可直达。 */
     val loginType: LoginType? get() = null

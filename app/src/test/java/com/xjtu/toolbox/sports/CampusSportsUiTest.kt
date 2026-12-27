@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -30,7 +31,6 @@ import kotlinx.datetime.LocalDate
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
@@ -47,7 +47,7 @@ class CampusSportsUiTest {
     @Test fun liveRunEntryLivesOnTheHomePageAndBackReturnsThere() {
         val source = CampusSportsViewModelTest.FakeSource()
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CampusSportsScreen(source, object : FitnessSource {
                     override suspend fun years() = emptyList<FitnessYear>()
                     override suspend fun score(yearNum: String): FitnessScore = error("Unexpected score")
@@ -64,7 +64,7 @@ class CampusSportsUiTest {
     @Test fun liveRunEntryAndBackDoNotAnimateTheWebViewOverTheNativePage() {
         val source = CampusSportsViewModelTest.FakeSource()
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CampusSportsScreen(source, object : FitnessSource {
                     override suspend fun years() = emptyList<FitnessYear>()
                     override suspend fun score(yearNum: String): FitnessScore = error("Unexpected score")
@@ -105,7 +105,7 @@ class CampusSportsUiTest {
     @Test fun featureEntryAndBackAnimateInOppositeDirections() {
         val source = CampusSportsViewModelTest.FakeSource()
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CampusSportsScreen(source, object : FitnessSource {
                     override suspend fun years() = emptyList<FitnessYear>()
                     override suspend fun score(yearNum: String): FitnessScore = error("Unexpected score")
@@ -150,7 +150,7 @@ class CampusSportsUiTest {
     @Test fun courseClickDetailBackAndSectionSwitchComposeWithoutStaleDestinationCast() {
         val source = CampusSportsViewModelTest.FakeSource()
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CampusSportsScreen(source, object : FitnessSource {
                     override suspend fun years() = emptyList<FitnessYear>()
                     override suspend fun score(yearNum: String): FitnessScore = error("Unexpected score")
@@ -178,7 +178,7 @@ class CampusSportsUiTest {
     @Test fun reenteringRunAndCoursesResetsToTheirFirstTabs() {
         val source = CampusSportsViewModelTest.FakeSource()
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CampusSportsScreen(source, object : FitnessSource {
                     override suspend fun years() = emptyList<FitnessYear>()
                     override suspend fun score(yearNum: String): FitnessScore = error("Unexpected score")
@@ -218,7 +218,7 @@ class CampusSportsUiTest {
     @Test fun reenteringStandardsResetsBothSelectorsToTheirFirstOptions() {
         val source = CampusSportsViewModelTest.FakeSource()
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CampusSportsScreen(source, object : FitnessSource {
                     override suspend fun years() = emptyList<FitnessYear>()
                     override suspend fun score(yearNum: String): FitnessScore = error("Unexpected score")
@@ -241,7 +241,7 @@ class CampusSportsUiTest {
     @Test fun tabSwitchKeepsTheToolbarAndSelectorsMountedWhileTheNewBodyLoads() {
         val source = CampusSportsViewModelTest.FakeSource()
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CampusSportsScreen(source, object : FitnessSource {
                     override suspend fun years() = emptyList<FitnessYear>()
                     override suspend fun score(yearNum: String): FitnessScore = error("Unexpected score")
@@ -273,7 +273,7 @@ class CampusSportsUiTest {
     @Test fun categoryChipsKeepDatesScrollableAtLargeFont() {
         val labels = listOf("2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01")
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalDensity provides Density(1f, 1.6f)) {
                     var selected by remember { mutableIntStateOf(0) }
                     Column(Modifier.padding(horizontal = 16.dp)) { SportsFilters(labels, selected) { selected = it } }
@@ -295,7 +295,7 @@ class CampusSportsUiTest {
         }
         var opened = 0
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CampusSportsScreen(source, object : FitnessSource {
                     override suspend fun years() = emptyList<FitnessYear>()
                     override suspend fun score(yearNum: String): FitnessScore = error("Unexpected score")
@@ -316,7 +316,7 @@ class CampusSportsUiTest {
         val page = SportsPage.Run(listOf(SportsTerm("ui-forecast", "测试学期")), "ui-forecast",
             SportsInformation("成绩", emptyList(), SportsRunCounts(39, 0)), null, "记录读取失败", start = LocalDate(2026, 9, 7))
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     SportsRunDashboard(page, LocalDate(2026, 12, 13))
                 }
@@ -341,14 +341,14 @@ class CampusSportsUiTest {
         val page = SportsPage.Run(emptyList(), "combined",
             SportsInformation("成绩", emptyList(), SportsRunCounts(32, 0)), SportsRunRecords(emptyList(), rows, 1, false), start = start)
         compose.setContent {
-            MiuixTheme { Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
+            DzhzTheme { Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
                 SportsRunDashboard(page, LocalDate(2026, 12, 1))
             } }
         }
         compose.onNodeWithText("本周已计入 2 次", substring = true).assertIsDisplayed()
         compose.onNodeWithText("10 次").assertIsDisplayed()
         compose.onNodeWithText("42 分").assertIsDisplayed()
-        compose.onNodeWithContentDescription("第12周，A类2次，B类0次").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 12 周，A 类 2 次，B 类 0 次").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("A 类 2 次 · B 类 0 次 · 2 分").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("记录校对").assertDoesNotExist()
     }
@@ -363,7 +363,7 @@ class CampusSportsUiTest {
         val page = SportsPage.Run(emptyList(), "paged",
             SportsInformation("成绩", emptyList(), SportsRunCounts(39, 0)), records, start = start)
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     SportsRunDashboard(page, LocalDate(2026, 12, 13))
                 }
@@ -372,8 +372,8 @@ class CampusSportsUiTest {
         compose.onNodeWithText("需核对本周记录").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("0–4 次").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("本周已计入 0 次", substring = true).assertDoesNotExist()
-        compose.onNodeWithContentDescription("第1周，已读取A类3次，B类0次").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("第14周，记录待同步").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 1 周，已读取 A 类 3 次，B 类 0 次").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 14 周，记录待同步").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("记录校对").performScrollTo().performClick()
         compose.onNode(hasText("记录尚未加载完整") and hasAnyAncestor(isDialog())).assertIsDisplayed()
     }
@@ -388,7 +388,7 @@ class CampusSportsUiTest {
         var page by mutableStateOf(SportsPage.Run(emptyList(), "refresh",
             SportsInformation("成绩", emptyList(), SportsRunCounts(39, 0)), records, start = start))
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     SportsRunDashboard(page, LocalDate(2026, 12, 13))
                 }
@@ -398,8 +398,8 @@ class CampusSportsUiTest {
         compose.runOnIdle { page = page.copy(recordsError = "记录读取失败") }
         compose.onNodeWithText("本周已计入 0 次", substring = true).assertDoesNotExist()
         compose.onNodeWithText("需核对本周记录").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("第1周，已读取A类3次，B类0次").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("第14周，记录待同步").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 1 周，已读取 A 类 3 次，B 类 0 次").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 14 周，记录待同步").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("记录校对").performScrollTo().performClick()
         compose.onNode(hasText("记录尚未更新完整") and hasAnyAncestor(isDialog())).assertIsDisplayed()
     }
@@ -419,7 +419,7 @@ class CampusSportsUiTest {
             .getSharedPreferences("sports_planning${AccountContext.suffixFor(AccountContext.activeAccountId)}", 0)
             .edit().putString("start_term", "2026-01-05").commit()
         compose.setContent {
-            MiuixTheme { Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
+            DzhzTheme { Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
                 SportsRunDashboard(page, LocalDate(2026, 12, 1))
             } }
         }
@@ -429,8 +429,8 @@ class CampusSportsUiTest {
         chart.assertIsDisplayed()
         status.assertIsDisplayed()
         assertTrue(chart.getUnclippedBoundsInRoot().right <= status.getUnclippedBoundsInRoot().left)
-        compose.onNodeWithContentDescription("第1周，A类4次，B类0次").assertIsDisplayed()
-        compose.onNodeWithContentDescription("第7周，A类0次，B类4次").assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 1 周，A 类 4 次，B 类 0 次").assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 7 周，A 类 0 次，B 类 4 次").assertIsDisplayed()
         compose.onNodeWithText("第 1 周周一").assertDoesNotExist()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
     }
@@ -445,7 +445,7 @@ class CampusSportsUiTest {
         val page = SportsPage.Run(listOf(SportsTerm(term, "测试学期")), term,
             SportsInformation("成绩", emptyList(), SportsRunCounts(10, 2)), records, start = LocalDate(2026, 9, 7))
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     SportsRunDashboard(page, LocalDate(2026, 12, 1))
                 }
@@ -453,9 +453,9 @@ class CampusSportsUiTest {
         }
         compose.onNodeWithText("本周已读取 4 次", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("4 次").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("第13周，已读取A类3次，B类1次").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("第 13 周，已读取 A 类 3 次，B 类 1 次").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("已读取 A 类 3 次 · B 类 1 次 · 3.5 分").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("第2周，记录待同步").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 2 周，记录待同步").performScrollTo().assertIsDisplayed()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
     }
 
@@ -464,7 +464,7 @@ class CampusSportsUiTest {
         val page = SportsPage.Run(emptyList(), "large", SportsInformation("成绩", emptyList(), SportsRunCounts(24, 16)),
             null, start = LocalDate(2026, 9, 21))
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalDensity provides Density(1f, 1.6f)) {
                     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
                         SportsRunDashboard(page, LocalDate(2026, 12, 1))
@@ -476,7 +476,7 @@ class CampusSportsUiTest {
         val status = compose.onNodeWithText("仍可达标").getUnclippedBoundsInRoot()
         val viewport = compose.onRoot().getUnclippedBoundsInRoot()
         assertTrue(ring.bottom <= status.top)
-        listOf("A 类 24 次", "B 类 16 次", "32 分", "仍可达标").forEach { text ->
+        listOf("A 类 24 次", "B 类 16 次", "仍可达标").forEach { text ->
             val bounds = compose.onNodeWithText(text).getUnclippedBoundsInRoot()
             assertTrue(bounds.left >= viewport.left && bounds.right <= viewport.right)
         }
@@ -485,7 +485,7 @@ class CampusSportsUiTest {
     @Test fun sportsDirectoryOpensTheFunctionDirectlyAtLargeFont() {
         val source = CampusSportsViewModelTest.FakeSource()
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalDensity provides Density(1f, 1.6f)) {
                     CampusSportsScreen(source, object : FitnessSource {
                         override suspend fun years() = emptyList<FitnessYear>()
@@ -527,7 +527,7 @@ class CampusSportsUiTest {
         var page by mutableStateOf(SportsPage.Run(listOf(SportsTerm(term, "测试学期")), term,
             SportsInformation("成绩", emptyList(), SportsRunCounts(38, 2)), records(1, 2), start = start))
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     SportsRunDashboard(page, LocalDate(2026, 12, 13))
                 }
@@ -545,7 +545,7 @@ class CampusSportsUiTest {
         val source = CampusSportsViewModelTest.FakeSource()
         source.detail = source.detail.copy(buttonDescription = "请阅读学校课程办理说明。\n".repeat(80), requiresPassCode = false)
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
                     CampusSportsScreen(source, object : FitnessSource {
                         override suspend fun years() = emptyList<FitnessYear>()

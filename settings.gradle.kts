@@ -57,9 +57,21 @@ include(":app")
 // 只在本地/CI 手动跑 generateBaselineProfile 时用到；日常 assemble 不会构建它的测试代码
 include(":baselineprofile")
 include(":core")
-// vendor 进来的 kyant backdrop（见 thirdparty/backdrop/README.md）；根 build.gradle.kts 用
-// dependencySubstitution 把 io.github.kyant0:backdrop 顶替成它，调用点不用改。
-include(":thirdparty:backdrop")
+// 组件库 compose-dzhz-ui（控件、玻璃、转场、卡片板）直接引源码。默认用子模块 thirdparty/compose-dzhz-ui；
+// 同时改库的人在 local.properties 里写 dzhz.ui.dir=本机的库目录，两边一起编。
+val dzhzUiDir = java.util.Properties()
+    .apply { file("local.properties").takeIf { it.isFile }?.inputStream()?.use(::load) }
+    .getProperty("dzhz.ui.dir")?.let(::file) ?: file("thirdparty/compose-dzhz-ui")
+// 刚克隆、或者 CI 没拉子模块时目录是空的，自己拉一次
+if (!dzhzUiDir.resolve("settings.gradle.kts").isFile && dzhzUiDir == file("thirdparty/compose-dzhz-ui")) {
+    providers.exec { commandLine("git", "submodule", "update", "--init", "--depth", "1", "thirdparty/compose-dzhz-ui") }.result.get()
+}
+includeBuild(dzhzUiDir) {
+    dependencySubstitution {
+        substitute(module("io.github.dzhz:ui")).using(project(":ui"))
+        substitute(module("io.github.dzhz:markdown")).using(project(":markdown"))
+    }
+}
 // vendor 进来的 xjtu-dzhz/kmp-pinyin（见 thirdparty/pinyin/README.md）；同样由根 build.gradle.kts 顶替 Maven 坐标。
 include(":thirdparty:pinyin")
 include(":web")
