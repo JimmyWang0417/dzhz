@@ -39,6 +39,7 @@ import com.xjtu.toolbox.agent.bot.botColorById
 import com.xjtu.toolbox.agent.bot.botShapeById
 import com.xjtu.toolbox.agent.bot.cast.CAST
 import com.xjtu.toolbox.agent.bot.cast.CastCharacter
+import com.xjtu.toolbox.agent.bot.cast.RIG_CAST
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Switch
@@ -99,7 +100,8 @@ fun MobilePidaiAppearancePanel(
                 color = if (plain) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onSurface,
             )
             // 3 列网格：经典小岱打头，后面是全部角色。缩略图直接画角色采出的一帧
-            val choices = listOf<Pair<String, CastCharacter?>>(CLASSIC_ID to null) + CAST.map { it.id to it }
+            val rigs = RIG_CAST.filter { it.id in PidaiRigHost.renderers }
+            val choices = listOf<Pair<String, CastCharacter?>>(CLASSIC_ID to null) + (CAST + rigs).map { it.id to it }
             choices.chunked(3).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { (id, cast) ->
@@ -121,6 +123,9 @@ fun MobilePidaiAppearancePanel(
                 }
             }
 
+            rigs.firstOrNull { it.id == characterId && it.credit.isNotEmpty() }?.let {
+                Text(it.credit, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
             if (supportsPersona) PersonaRow(characterId)
             else Text("当前对话仅使用可见消息，形象设置不改变模型口吻。", style = MiuixTheme.textStyles.body2)
 
