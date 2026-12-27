@@ -18,6 +18,7 @@ import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
@@ -166,7 +167,8 @@ class AttendanceNetworkModeTest {
         }
     }
 
-    @Test fun switchRechecksOnlyTheRouteAndLeavesBusinessCallsToTheCaller() = runTest {
+    // MockEngine 在真实调度器上应答。虚拟时钟会在应答前跳过 networkCheck 的 4 秒超时。
+    @Test fun switchRechecksOnlyTheRouteAndLeavesBusinessCallsToTheCaller() = runBlocking {
         val direct = """{"code":0,"data":true}"""
         val gateway = """{"code":0,"data":false}"""
         with(Fixture(SettingsStore.NETWORK_AUTO, false, direct)) {
@@ -198,6 +200,7 @@ class AttendanceNetworkModeTest {
                 assertEquals(before, requests)
                 assertEquals(0, gateways)
                 viaVpn = true
+                assertEquals(6, probes)
                 val afterSwitch = probes
                 attendance()
                 assertEquals(afterSwitch, probes)
