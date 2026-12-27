@@ -6,7 +6,7 @@
 ## 校园天气
 
 天气数据由 [Open-Meteo](https://open-meteo.com/) 提供，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
-服务端选取兴庆校区附近单点并转换数据结构，客户端将天气代码转换为中文并格式化气温。
+客户端直接查询兴庆校区附近单点，将天气代码转换为中文并格式化气温。
 
 ## 美术素材
 
