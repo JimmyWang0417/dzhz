@@ -915,11 +915,7 @@ private fun ScheduleMainContent(
             icon = Icons.Filled.CalendarMonth,
             modifier = Modifier.fillMaxSize().padding(top = listTopPadding, bottom = contentBottomPadding),
         ) {
-            TextButton(
-                text = "去登录",
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                onClick = { onNavigate(AppRoute.Accounts) },
-            )
+            PillButton("去登录", { onNavigate(AppRoute.Accounts) }, primary = true)
         }
     } else if (vm.errorMessage != null) {
         ErrorState(
