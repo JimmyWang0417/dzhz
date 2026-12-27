@@ -1,13 +1,13 @@
 name: 功能建议
-description: 新功能、交互改进、想接进来的学校服务
+description: 新功能、交互改进或学校服务接入
 title: "[功能] "
 labels: ["✨ Type:Feature", "🕒 State:Awaiting Triage"]
 body:
   - type: textarea
     id: idea
     attributes:
-      label: 想要什么
-      description: 什么场景下缺什么、希望怎么用。截图或别的 App 的做法都可以贴，别带个人信息。
+      label: 需求描述
+      description: 说明使用场景、当前不足和期望效果，可附截图或同类应用的参考。请勿包含个人信息。
     validations:
       required: true
   - type: dropdown
@@ -16,7 +16,7 @@ body:
       label: 优先级
       description: 仅供排期参考，以维护者标签为准。
       options:
-        - 高：影响日常使用，急需
-        - 中：有会更好，正常排期
-        - 低：锦上添花，以后再说
+        - 高：影响日常使用
+        - 中：正常排期
+        - 低：可延后处理
       default: 1
