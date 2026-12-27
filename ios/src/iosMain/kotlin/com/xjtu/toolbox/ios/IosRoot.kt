@@ -117,7 +117,11 @@ private fun IosAccountRoot(
     val scope = rememberCoroutineScope()
     val bulletins = remember { IosBulletins(scope) }
     LaunchedEffect(accounts) { withContext(Dispatchers.Default) { accounts.restore() } }
-    LaunchedEffect(options.demo) { if (!options.demo) bulletins.check() }
+    LaunchedEffect(options.demo) {
+        // 进入演示时作废真实账号的待执行探测，离开时再按当前网络复查。
+        if (accounts.current().committed) IosNetwork.recheckPath()
+        if (!options.demo) bulletins.check()
+    }
 
     // 演示账号不碰真实账号，两边的数据、页面都分开
     val demo = remember(options.demo) { if (options.demo) DemoScheduleHost() else null }

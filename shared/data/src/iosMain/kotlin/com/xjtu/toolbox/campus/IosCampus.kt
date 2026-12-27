@@ -110,6 +110,10 @@ class IosAccounts(
     /** 设置里改了「连接方式」之后调用，换一份会话。 */
     suspend fun applyNetworkMode() = ktor.applyNetworkMode()
 
+    /** 系统默认网络变化时调用，含断网和在线网络之间的切换。探测在共享层异步执行。 */
+    fun onNetworkChanged(online: Boolean, enabled: () -> Boolean = { true }) =
+        ktor.onNetworkChanged(online, enabled)
+
     /** 当前账号的会话；没登录或账号正在切换时是 null。 */
     fun session(state: IosAccountState = current()): IosCampusSession? {
         val account = state.active?.takeIf { state.committed && !state.unavailable } ?: return null

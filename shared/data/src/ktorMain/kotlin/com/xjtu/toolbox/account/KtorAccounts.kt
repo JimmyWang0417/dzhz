@@ -172,6 +172,17 @@ internal class KtorAccounts(
         }
     }
 
+    /** 与偏好变更分开。只在事件发生时已提交的自动会话上探测，切号后不替新账号执行。 */
+    fun onNetworkChanged(online: Boolean, enabled: () -> Boolean = { true }) {
+        val owner = committed.value ?: return
+        val epoch = visibleEpoch.value ?: return
+        if (vpn == null || !owner.usesNetworkMode(SettingsStore.NETWORK_AUTO)) return
+        owner.networkChanges.changed(online) {
+            enabled() && committed.value === owner && ownsSession(epoch, owner.account.accountId) &&
+                networkMode() == SettingsStore.NETWORK_AUTO && allSitesViaWebVpn() == owner.allSitesViaWebVpn
+        }
+    }
+
     /** 在账号切换所用的同一把锁内重新绑定已提交账号。 */
     suspend fun applyNetworkMode() = change {
         val previous = liveSession() ?: return@change

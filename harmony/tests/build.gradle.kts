@@ -58,7 +58,7 @@ val sharedTests = tasks.register<Sync>("sharedTests") {
         include("**/schedule/JwxtScheduleParserTest.kt", "**/schedule/SchoolCourseApiCoreTest.kt", "**/faculty/FacultyDirectSourceTest.kt")
         include("**/library/LibraryPagesTest.kt", "**/library/LibraryPortableTest.kt")
         include("**/degree/AppDegreeSourceCoreTest.kt", "**/jwapp/ScoreApiCoreTest.kt")
-        include("**/auth/CasFormTest.kt", "**/account/AccountTransactionsJvmTest.kt")
+        include("**/auth/CampusNetworkChangesTest.kt", "**/auth/CasFormTest.kt", "**/account/AccountTransactionsJvmTest.kt")
         include("**/jiaocai/TextbookQueryTest.kt")
         include("**/lms/LmsStudyStatsTest.kt", "**/lms/LmsClassroomTest.kt", "**/lms/LmsLearningRecordsTest.kt", "**/lms/LmsCourseToolsTest.kt")
         include("**/lms/LmsActivityMediaTest.kt", "**/lms/LmsReplayApiTest.kt", "**/lms/LmsCourseCatalogTest.kt")

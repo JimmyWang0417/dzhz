@@ -13,6 +13,8 @@ import kotlinx.coroutines.withContext
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSBundle
 import platform.Foundation.NSData
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSURL
 import platform.Foundation.create
 import platform.Network.nw_path_get_status
@@ -23,10 +25,12 @@ import platform.Network.nw_path_monitor_start
 import platform.Network.nw_path_status_satisfied
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationDidBecomeActiveNotification
 import platform.UIKit.UIViewController
 import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowScene
 import platform.UIKit.popoverPresentationController
+import platform.darwin.dispatch_async
 import platform.darwin.dispatch_queue_create
 import platform.posix.memcpy
 
@@ -92,17 +96,30 @@ internal val IOS_BUILD: Int get() = infoText("CFBundleVersion").toIntOrNull() ?:
 internal object IosNetwork {
     private val state = MutableStateFlow<Boolean?>(null)
     val online: StateFlow<Boolean?> = state.asStateFlow()
+    private val queue = dispatch_queue_create("com.xjtu.toolbox.network", null)
     private var started = false
 
     fun start() {
         if (started) return
         started = true
         val monitor = nw_path_monitor_create()
-        nw_path_monitor_set_queue(monitor, dispatch_queue_create("com.xjtu.toolbox.network", null))
+        nw_path_monitor_set_queue(monitor, queue)
         nw_path_monitor_set_update_handler(monitor) { path ->
-            state.value = nw_path_get_status(path) == nw_path_status_satisfied
+            val available = nw_path_get_status(path) == nw_path_status_satisfied
+            state.value = available
+            // Wi-Fi 与蜂窝网络切换时可能连续两次在线，不能只订阅去重后的 online。
+            onIosNetworkChanged(available)
         }
         nw_path_monitor_start(monitor)
+        // 从系统设置或 VPN 应用切回时，分流规则可能已变，但默认路径仍是同一个 Wi-Fi。
+        NSNotificationCenter.defaultCenter.addObserverForName(
+            UIApplicationDidBecomeActiveNotification, `object` = null, queue = NSOperationQueue.mainQueue,
+        ) { _ -> recheckPath() }
+    }
+
+    /** 和系统换网回调同队列读取最新状态，不用排队前的在线状态覆盖断网事件。 */
+    fun recheckPath() {
+        dispatch_async(queue) { onIosNetworkChanged(state.value == true) }
     }
 }
 

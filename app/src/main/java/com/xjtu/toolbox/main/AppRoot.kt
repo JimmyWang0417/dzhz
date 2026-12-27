@@ -4,9 +4,9 @@ import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.dev.DemoOptions
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.LinkProperties
-import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
@@ -753,20 +753,19 @@ private fun CampusCardResumeRefresh(loginState: AppLoginState) {
 internal fun NetworkChangeWatcher(loginState: AppLoginState, window: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    DisposableEffect(Unit) {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, window, loginState) {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
         var job: Job? = null
-        // 这一轮防抖里默认网络换过（WiFi / 数据互切），而不只是同一张网的属性变化
-        val switched = java.util.concurrent.atomic.AtomicBoolean(false)
-        fun trigger(reason: String) {
+        fun trigger(reason: String, resumeOnly: Boolean = false) {
             job?.cancel()
             job = scope.launch {
                 // 只等 0.3 秒并掉同一波回调：新网络没起来时探测会判「没网」而不改判，后续回调还会再探
                 delay(300L)
-                val networkSwitched = switched.getAndSet(false)
+                if (resumeOnly && !AppWindows.isActive(window)) return@launch
                 try {
-                    Log.d("Network", "Network changed ($reason, switched=$networkSwitched), re-evaluating access mode")
-                    val modeChanged = withContext(Dispatchers.IO) { loginState.onNetworkChanged(networkSwitched) }
+                    Log.d("Network", "Network changed ($reason), re-evaluating access mode")
+                    val modeChanged = withContext(Dispatchers.IO) { loginState.onNetworkChanged() }
                     // 看前台那个窗口的栈顶：被一镜到底的独立页盖住时，主界面的栈顶不是用户眼前那一页
                     val window = AppWindows.active
                     val current = window?.currentRoute()
@@ -776,7 +775,7 @@ internal fun NetworkChangeWatcher(loginState: AppLoginState, window: String) {
                     }
                     // 断网那几秒没拉成的首页数据补一轮（各源仍按 TTL，断网失败不记退避）。
                     // 单独起协程：下一次网络回调会取消本 job，别把跑到一半的刷新也带走
-                    if (loginState.isLoggedIn && com.xjtu.toolbox.home.HomeStatsRefresher.isOnline(context)) {
+                    if (!resumeOnly && loginState.isLoggedIn && HomeStatsRefresher.isOnline(context)) {
                         scope.launch {
                             com.xjtu.toolbox.home.HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType)
                             com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
@@ -789,42 +788,44 @@ internal fun NetworkChangeWatcher(loginState: AppLoginState, window: String) {
                 }
             }
         }
-        // 默认网络的指纹：哪张网、什么类型、是否通过验证、地址。注册回调时系统会把当前网络原样再报一遍，
-        // 移动数据下信号强弱一变也会回调，指纹没变都不算数；网络本身换了才算「换了网络」
-        fun fingerprint(network: Network?): Pair<Network?, String> {
-            val caps = network?.let { cm?.getNetworkCapabilities(it) }
-            val addrs = network?.let { cm?.getLinkProperties(it) }?.linkAddresses?.joinToString { it.address.hostAddress.orEmpty() }
-            return network to "${caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)}:" +
-                "${caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)}:" +
-                "${caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN)}:" +
-                "${caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)}:$addrs"
-        }
-        val last = java.util.concurrent.atomic.AtomicReference(fingerprint(cm?.activeNetwork))
-        loginState.hasNetwork = HomeStatsRefresher.isOnline(context)
-        // online 取回调自带的网络状态：网络刚恢复时 activeNetwork 常还没更新，回读会误判没网
-        fun onChange(reason: String, online: Boolean) {
-            val now = fingerprint(cm?.activeNetwork)
-            val prev = last.getAndSet(now)
-            if (!AppWindows.isActive(window)) return
-            // 回调在后台线程，切回主线程改 Compose 状态
-            scope.launch { loginState.hasNetwork = online }
-            if (now == prev) return
-            if (now.first != prev.first) {
-                loginState.sessionManager?.evictConnections()
-                switched.set(true)
+        val network = cm?.activeNetwork
+        val capabilities = network?.let { cm?.getNetworkCapabilities(it) }
+        loginState.hasNetwork = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ?: (cm == null)
+        val callback = DefaultNetworkCallback(network, capabilities, network?.let { cm?.getLinkProperties(it) }) { change, online ->
+            if (AppWindows.isActive(window)) {
+                // 在防抖前立即作废旧网络探测。只有默认网络本身换了才信第一次弱判定。
+                loginState.noteNetworkChange(
+                    online,
+                    switched = change == DefaultNetworkCallback.Change.DEFAULT_NETWORK,
+                    routeChanged = change == DefaultNetworkCallback.Change.ROUTE,
+                )
+                // 离线时取消在途探测，等恢复后再清旧连接并判断，不把断网当成校外。
+                if (online) trigger(change.name) else job?.cancel()
             }
-            trigger(reason)
         }
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = onChange("onAvailable", true)
-            override fun onLost(network: Network) = onChange("onLost", false)
-            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
-                onChange("onCapabilitiesChanged", caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
-            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) = onChange("onLinkPropertiesChanged", true)
-        }
-        runCatching { cm?.registerDefaultNetworkCallback(callback) }
+        runCatching { cm?.registerDefaultNetworkCallback(callback, Handler(Looper.getMainLooper())) }
             .onFailure { Log.w("Network", "registerDefaultNetworkCallback failed: ${it.message}") }
-        onDispose { runCatching { cm?.unregisterNetworkCallback(callback) } }
+
+        // VPN 内部换节点可能没有系统事件。真正从后台回来时补探一次，不重复拉取首页数据。
+        var stopped = false
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) stopped = true
+            if (event == Lifecycle.Event.ON_RESUME && stopped) {
+                stopped = false
+                if (callback.vpnOnline && loginState.isLoggedIn && job?.isActive != true &&
+                    loginState.networkModeSetting == CredentialStore.NETWORK_AUTO
+                ) {
+                    loginState.noteNetworkChange(online = true, switched = false, routeChanged = true)
+                    trigger("VPN resume", resumeOnly = true)
+                }
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            job?.cancel()
+            runCatching { cm?.unregisterNetworkCallback(callback) }
+        }
     }
 }
 

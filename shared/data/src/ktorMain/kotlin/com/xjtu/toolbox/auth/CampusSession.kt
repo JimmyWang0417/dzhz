@@ -44,6 +44,7 @@ import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import io.ktor.http.takeFrom
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
@@ -152,9 +153,35 @@ internal class CampusSession(
     internal var pluginWebVpnClient: CasClient? = null
     private var webSsoMark: Pair<YwtbLogin, Long>? = null
 
-    private data class CampusVerdict(val onCampus: Boolean, val checkedAt: Long, val afterSwitch: Boolean = false)
-    private val networkSignal = MutableStateFlow(Any())
-    private val lastVerdict = MutableStateFlow<CampusVerdict?>(null)
+    private val verdicts = CampusVerdicts()
+
+    internal val networkChanges: CampusNetworkChanges = CampusNetworkChanges(
+        scope = CoroutineScope(lifetime + Dispatchers.IO),
+        sessionLock = lock,
+        probe = {
+            client.hooks.accessGuard?.invoke()
+            readCampusNetwork { lock.withLock { (sites[LoginType.YWTB] as? YwtbLogin)?.idToken } }
+        },
+        apply = ::applyCampusNetwork,
+    )
+
+    /** 只解除走错路径的绑定。已在途的请求仍使用原客户端，下一次访问才按新路径登录。 */
+    private fun applyCampusNetwork(onCampus: Boolean) {
+        verdicts.switched(CampusVerdict(
+            onCampus, Clock.System.now().toEpochMilliseconds(), networkChanges.revision(),
+        ))
+        for (type in sites.keys.toList()) {
+            if (gatewayCodec != null && followsChangedRoute(type, allSitesViaWebVpn, type in gatewaySites.value, onCampus)) {
+                removeSite(type)
+            }
+        }
+        if (activeTextbookMode != null && automaticTextbookVpn == onCampus) {
+            automaticTextbookVpn = !onCampus
+            publishReadySites()
+        }
+        // 教室按有效授权优先选路，旧路径的授权不能压过刚确认的结果。
+        classroomSessions[onCampus]?.login = null
+    }
 
     fun applyIdentityType(type: AccountType) {
         identityType.value = type
@@ -231,9 +258,12 @@ internal class CampusSession(
         }
     }
 
-    internal fun cachedOnCampusForPlugin(): Boolean? {
+    internal fun cachedOnCampusForPlugin(): Boolean? = cachedOnCampus()
+
+    private fun cachedOnCampus(afterSwitchOnly: Boolean = false): Boolean? {
         CampusNetworkCheck.forcedOnCampus(networkMode())?.let { return it }
-        val last = lastVerdict.value ?: return null
+        val last = verdicts.read(afterSwitchOnly) ?: return null
+        if (last.revision != networkChanges.revision()) return null
         return last.onCampus.takeIf {
             campusVerdictFresh(last.checkedAt, Clock.System.now().toEpochMilliseconds())
         }
@@ -927,14 +957,11 @@ internal class CampusSession(
 
     internal suspend fun isOnCampus(mode: String, online: Boolean?, force: Boolean = false): Boolean? = inSession {
         if (online == false) {
-            lastVerdict.value = null
+            verdicts.clear()
             return@inSession null
         }
         CampusNetworkCheck.forcedOnCampus(mode)?.let { return@inSession it }
-        val last = lastVerdict.value
-        if (!force && last != null && campusVerdictFresh(last.checkedAt, Clock.System.now().toEpochMilliseconds())) {
-            return@inSession last.onCampus
-        }
+        if (!force) cachedOnCampus()?.let { return@inSession it }
         directoryOffCampus(mode) { online }?.not()
     }
 
@@ -967,7 +994,14 @@ internal class CampusSession(
                     webVpnExpired = false
                 }
                 val auth = buildSiteLogin(type, interactive, fresh)
-                authenticate(auth, type.name, type.label, interactive)
+                val viaVpn = auth.client.isolatedOrigins?.throughVpn == true
+                preparingRoute({
+                    if (gatewayCodec != null && type != LoginType.LIBRARY && type != LoginType.VENUE &&
+                        followsCampusNetwork(type.followsNetworkByDefault, allSitesViaWebVpn)
+                    ) forgetFailedRoute(viaVpn)
+                }) {
+                    authenticate(auth, type.name, type.label, interactive)
+                }
                 sites[type] = auth
                 validatedAt[auth] = validationClock.markNow()
                 publishReadySites()
@@ -1020,7 +1054,7 @@ internal class CampusSession(
         val onCampus = if (gatewayCodec == null) CampusNetworkCheck.forcedOnCampus(mode) else onCampusLocked(mode)
         if (onCampus != false) return client
         val scoped = gateways.getOrPut(jar) { createGateway(origins) }.value
-        ensureGateway(scoped, interactive)
+        preparingRoute({ forgetFailedRoute(true) }) { ensureGateway(scoped, interactive) }
         return scoped
     }
 
@@ -1058,9 +1092,12 @@ internal class CampusSession(
                 val vpn = resolveTextbookVpn(legacy)
                 val session = textbookSession(vpn)
                 session.login?.let { return@withLock session.client to it }
-                if (vpn) ensureGateway(session.client, interactive)
-                val login = JiaocaiLogin(session.client, visitor, key, requireHttpsCredentials = true)
-                authenticate(login, LoginType.JIAOCAI.name, LoginType.JIAOCAI.label, interactive)
+                val login = preparingRoute({ if (!legacy) forgetTextbookRoute(session.client) }) {
+                    if (vpn) ensureGateway(session.client, interactive)
+                    JiaocaiLogin(session.client, visitor, key, requireHttpsCredentials = true).also {
+                        authenticate(it, LoginType.JIAOCAI.name, LoginType.JIAOCAI.label, interactive)
+                    }
+                }
                 session.login = login
                 validatedAt[login] = validationClock.markNow()
                 publishReadySites()
@@ -1080,7 +1117,7 @@ internal class CampusSession(
         if (legacy) return true
         return forced ?: automaticTextbookVpn ?: run {
             val token = (sites[LoginType.YWTB] as? YwtbLogin)?.idToken
-            (probeOnCampus { token }?.not() ?: textbookNeedsVpn()).also {
+            ((cachedOnCampus(afterSwitchOnly = true) ?: probeOnCampus { token })?.not() ?: textbookNeedsVpn()).also {
                 automaticTextbookVpn = it
                 publishReadySites()
             }
@@ -1135,12 +1172,17 @@ internal class CampusSession(
         throw cancelled
     } catch (failure: Exception) {
         if (failure !is CasOriginRejected && isReachabilityFailure(failure)) {
-            lock.withLock {
-                automaticTextbookVpn = null
-                publishReadySites()
-            }
+            lock.withLock { forgetTextbookRoute(isolated) }
         }
         throw failure
+    }
+
+    private fun forgetTextbookRoute(isolated: CasClient) {
+        val vpn = automaticTextbookVpn ?: return
+        if (textbookSessions[vpn]?.client !== isolated) return
+        forgetFailedRoute(vpn)
+        automaticTextbookVpn = null
+        publishReadySites()
     }
 
     private fun isTextbookExpired(
@@ -1207,7 +1249,7 @@ internal class CampusSession(
                 }
                 check(binding.client.isolatedOrigins is ClassroomOrigins)
                 val now = Clock.System.now().toEpochMilliseconds()
-                val grant = binding.login?.takeIf { it.isValidAt(now) } ?: run {
+                val grant = binding.login?.takeIf { it.isValidAt(now) } ?: preparingRoute({ forgetFailedRoute(vpn) }) {
                     if (vpn) ensureGateway(binding.client, interactive)
                     val login = JsLogin(binding.client, visitor, key)
                     authenticate(login, "js", "智慧教室平台", interactive)
@@ -1256,7 +1298,10 @@ internal class CampusSession(
     }
 
     private suspend fun invalidateClassroom(binding: SiteBinding<JsGrant>, grant: JsGrant) = lock.withLock {
-        if (binding.login === grant) binding.login = null
+        if (binding.login === grant) {
+            forgetFailedRoute(binding.client.isolatedOrigins?.throughVpn == true)
+            binding.login = null
+        }
     }
 
     private fun isClassroomExpired(code: Int, body: String): Boolean =
@@ -1359,14 +1404,29 @@ internal class CampusSession(
         )
     } catch (failure: IOException) {
         currentCoroutineContext().ensureActive()
-        if (shouldDropSiteOnFailure(type, failure)) {
-            lock.withLock {
-                if (sites[type] === site) {
-                    lastVerdict.value = null
-                    removeSite(type)
-                }
+        if (shouldDropSiteOnFailure(type, failure)) lock.withLock {
+            if (sites[type] === site) {
+                forgetFailedRoute(type in gatewaySites.value)
+                removeSite(type)
             }
         }
+        throw failure
+    }
+
+    // VPN 在内部换节点可能没有系统通知。仅作废失败路径的提示，下一次业务访问再探测。
+    private fun forgetFailedRoute(viaVpn: Boolean) {
+        if (CampusNetworkCheck.forcedOnCampus(networkMode()) == null) verdicts.failed(viaVpn)
+    }
+
+    // 首次登录失败时尚未发布站点绑定，业务请求的清理逻辑不会运行。
+    private inline fun <T> preparingRoute(onFailure: () -> Unit, prepare: () -> T): T = try {
+        prepare()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        if (failure !is CasOriginRejected && failure !is AccountSwitchedException &&
+            isReachabilityFailure(failure)
+        ) onFailure()
         throw failure
     }
 
@@ -1377,54 +1437,38 @@ internal class CampusSession(
             CampusNetworkCheck.forcedOnCampus(networkMode()) == null
 
     private suspend fun onCampusLocked(mode: String): Boolean? =
-        CampusNetworkCheck.forcedOnCampus(mode) ?: lastVerdict.value?.takeIf {
-            it.afterSwitch && campusVerdictFresh(it.checkedAt, Clock.System.now().toEpochMilliseconds())
-        }?.onCampus ?: probeOnCampus {
+        CampusNetworkCheck.forcedOnCampus(mode) ?: cachedOnCampus(afterSwitchOnly = true) ?: probeOnCampus {
             (sites[LoginType.YWTB] as? YwtbLogin)?.idToken
         }
 
     /** A network notification must never replay a business request or authenticate a site. */
-    internal suspend fun refreshNetworkRoute(online: () -> Boolean?, current: () -> Boolean) = inSession {
-        if (networkMode() != SettingsStore.NETWORK_AUTO || !current()) return@inSession
-        val signal = Any()
-        networkSignal.value = signal
-        lastVerdict.value = null
-        if (online() == false) return@inSession
-        val onCampus = readCampusVerdict {
-            lock.withLock { (sites[LoginType.YWTB] as? YwtbLogin)?.idToken }
-        } ?: return@inSession
-        lock.withLock {
-            currentCoroutineContext().ensureActive()
-            if (!lifetime.isActive || networkSignal.value !== signal || !current() ||
-                networkMode() != SettingsStore.NETWORK_AUTO || online() == false) return@withLock
-            lastVerdict.value = CampusVerdict(onCampus, Clock.System.now().toEpochMilliseconds(), afterSwitch = true)
-            val viaVpn = !onCampus
-            // Fixed gateway clients and ordinary direct-only sites retain their own bindings.
-            if (gatewayCodec != null) {
-                val stale = sites.keys.filter { type ->
-                    type != LoginType.LIBRARY && type != LoginType.VENUE &&
-                        followsCampusNetwork(type.followsNetworkByDefault, allSitesViaWebVpn) &&
-                        (type in gatewaySites.value) != viaVpn
-                }
-                stale.forEach(::removeSite)
-            }
-            activeTextbookMode = SettingsStore.NETWORK_AUTO
-            automaticTextbookVpn = viaVpn
-            classroomSessions[!viaVpn]?.login = null
-            publishReadySites()
+    internal suspend fun refreshNetworkRoute(online: () -> Boolean?, current: () -> Boolean) {
+        if (networkMode() != SettingsStore.NETWORK_AUTO || !lifetime.isActive) return
+        val probe = networkChanges.changed(online() != false) {
+            lifetime.isActive && current() && networkMode() == SettingsStore.NETWORK_AUTO && online() != false
+        } ?: return
+        try {
+            probe.join()
+        } catch (cancelled: CancellationException) {
+            // 页面离开时只取消本次探测，避免干扰随后到达的新事件。
+            probe.cancel()
+            throw cancelled
         }
     }
 
     private suspend fun probeOnCampus(currentToken: suspend () -> String?): Boolean? {
-        val signal = networkSignal.value
-        val previous = lastVerdict.value
-        val result = readCampusVerdict(currentToken)
-        if (signal !== networkSignal.value) return null
-        lastVerdict.compareAndSet(previous, result?.let { CampusVerdict(it, Clock.System.now().toEpochMilliseconds()) })
-        return result
+        val revision = networkChanges.revision()
+        val previous = verdicts.read(false)
+        val result = readCampusNetwork(currentToken)
+        networkChanges.commit(revision) {
+            verdicts.probed(previous, result?.let {
+                CampusVerdict(it, Clock.System.now().toEpochMilliseconds(), revision)
+            })
+        }
+        return result.takeIf { networkChanges.revision() == revision }
     }
 
-    private suspend fun readCampusVerdict(currentToken: suspend () -> String?): Boolean? {
+    private suspend fun readCampusNetwork(currentToken: suspend () -> String?): Boolean? {
         val result = try {
             withTimeoutOrNull(CampusNetworkCheck.TIMEOUT_MS) {
                 val token = currentToken()
