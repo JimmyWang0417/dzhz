@@ -190,6 +190,7 @@ internal interface KtorBleTransportHandle {
 }
 
 internal interface KtorGameSurfaceHandle {
+    val ready: Boolean
     fun display(bounds: Rect, state: MergeDisplay)
     fun close()
 }

@@ -28,7 +28,7 @@ internal class CdnRoomSource(
         if (buildings.isEmpty()) return emptyList()
         return withContext(dispatcher) {
             lock.withLock {
-                val data = cdn.day(date, force) { fetch(it) }
+                val data = cdn.day(date, force, requiredCampus = campus) { fetch(it) }
                 cdn.select(data, campus, buildings)
             }
         }

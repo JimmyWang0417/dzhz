@@ -42,7 +42,12 @@ internal class PaymentCodeApiCore(
             throw RuntimeException("${operation}失败，响应格式错误")
         }
         if (root == null || (root["success"] as? JsonPrimitive)?.content?.equals("true", ignoreCase = true) != true) {
-            throw RuntimeException("${operation}失败")
+            // 只转达加餐券选择的简短业务提示，不回显付款码响应或整段报文。
+            val reason = if (endpoint == PaymentEndpoint.SELECTION) {
+                (root?.get("msg") as? JsonPrimitive)?.content?.trim()
+                    ?.takeIf { it.length in 1..120 && it.all { c -> c in '一'..'龥' || c in " ，。！？、：（）" } }
+            } else null
+            throw RuntimeException("${operation}失败" + (reason?.let { "：$it" } ?: ""))
         }
         return root
     }

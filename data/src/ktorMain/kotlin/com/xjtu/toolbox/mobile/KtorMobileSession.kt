@@ -181,6 +181,7 @@ import com.xjtu.toolbox.sports.publishFitness
 import com.xjtu.toolbox.termreport.ReportMusic
 import com.xjtu.toolbox.termreport.SharedReportViewer
 import com.xjtu.toolbox.termreport.TermReportPage
+import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.LocalPageVisible
 import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.util.CampusTimeZone
@@ -1410,6 +1411,7 @@ private fun bindKtorAccount(
                                     },
                                     onDisposeSurface = surface::close,
                                 )
+                                if (visible && !surface.ready) LoadingState(message = null, modifier = modifier)
                             }
                         },
                         community = { current ->

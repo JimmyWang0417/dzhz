@@ -4,8 +4,16 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.jsoup.Jsoup
 
-/** 列表条目取标题：两份解析（手机 / 桌面的 jsoup、公共层的 HtmlDom）对同一段列表要给出一样的标题。 */
+/** 列表条目取标题：旧版 jsoup 参考实现和现用的公共 HtmlDom 解析器对同一段列表要给出一样的标题。 */
 class NoticeListTitleTest {
+
+    // 保留旧解析器作独立对照。生产端已统一使用 CampusNoticeSite。
+    private fun noticeTitleOf(aTag: org.jsoup.nodes.Element): String = aTag.attr("title").ifBlank {
+        aTag.select("h3, h4, h5").firstOrNull { it.text().isNotBlank() }?.text()
+            ?: aTag.selectFirst("p:nth-child(2)")?.text()
+            ?: aTag.selectFirst("p")?.text()
+            ?: aTag.ownText().ifBlank { aTag.text() }
+    }.trim()
 
     private fun jsoupTitles(html: String) =
         Jsoup.parse(html).select("li > a").map { noticeTitleOf(it) }

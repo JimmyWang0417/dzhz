@@ -67,6 +67,14 @@ class MobileBulletins(
         }
     }
 
+    /** 切号后只用缓存同步新账号的收纳，不触发启动弹窗或网络请求。 */
+    fun reconcileInboxForAccount() = commit {
+        if (updates?.isCurrent() == false) return@commit
+        items = store.peekCached()
+        syncInbox()
+        updateHero()
+    }
+
     private fun syncInbox() {
         val active = applicable().filterNot { it.isPoll }
         InboxStore.replace(InboxCategories.BULLETIN, active.map(OwnInbox::bulletin))

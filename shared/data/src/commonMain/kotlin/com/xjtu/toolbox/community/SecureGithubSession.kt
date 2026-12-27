@@ -27,7 +27,12 @@ class SecureGithubSession internal constructor(private val store: KeyValueStore)
 
     // A caller can retain a repository across a dispatcher hop. Even the default accessor
     // must bind the login generation now, before the queued operation asks for a token.
-    override val repository: GithubDiscussionsRepository get() = discussions(_viewer.value)
+    private var cachedRepository: Pair<GithubViewer?, GithubDiscussionsRepository>? = null
+    override val repository: GithubDiscussionsRepository get() = synchronizedBlock(lock) {
+        val active = _viewer.value
+        cachedRepository?.takeIf { it.first == active }?.second
+            ?: discussions(active).also { cachedRepository = active to it }
+    }
 
     override fun repositoryFor(viewer: GithubViewer): GithubDiscussionsRepository = discussions(viewer)
 

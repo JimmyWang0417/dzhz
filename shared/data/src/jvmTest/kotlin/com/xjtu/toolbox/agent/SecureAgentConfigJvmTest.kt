@@ -29,7 +29,7 @@ class SecureAgentConfigJvmTest {
     }
 
     @Test
-    fun offlineOcrPersistsWhileOfflineVoiceAloneDoesNotAndSearchKeyRoundTrips() {
+    fun devicePreferencesAloneDoNotCreateCredentialsAndSearchKeyRoundTrips() {
         val vault = MemoryStore()
         val store = SecureAgentConfig { vault }
         val defaults = AgentConfig()
@@ -41,7 +41,7 @@ class SecureAgentConfigJvmTest {
             defaults.copy(assistantName = "测试助手"),
             defaults.copy(thinkingEnabled = false),
             defaults.copy(searchEngine = AgentConfig.SEARCH_OFF),
-            defaults.copy(offlineOcr = true),
+            defaults.copy(offlineOcr = true, assistantName = "测试助手"),
         )) {
             store.save("owner", profile)
             assertEquals(profile, store.load("owner"))
@@ -51,8 +51,8 @@ class SecureAgentConfigJvmTest {
         assertFalse(store.contains("owner"))
 
         store.save("owner", defaults.copy(offlineVoice = true, offlineOcr = true))
-        assertTrue(store.contains("owner"))
-        assertEquals(defaults.copy(offlineOcr = true), store.load("owner"))
+        assertFalse(store.contains("owner"))
+        assertNull(store.load("owner"))
         store.clear("owner")
 
         val searchCfg = AgentConfig(

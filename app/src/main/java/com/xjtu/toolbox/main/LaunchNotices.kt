@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.main
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
@@ -73,7 +74,22 @@ class LaunchNotices(
 
     private var pendingUpdate: AppUpdateInfo? = null
 
-    suspend fun check() {
+    private var checkStarted = false
+
+    suspend fun checkOnce() = checkOnce(::check)
+
+    internal suspend fun checkOnce(action: suspend () -> Unit) {
+        if (checkStarted) return
+        checkStarted = true
+        try {
+            action()
+        } catch (e: CancellationException) {
+            checkStarted = false
+            throw e
+        }
+    }
+
+    private suspend fun check() {
         if (credentialStore.lastRunVersion != BuildConfig.VERSION_NAME) {
             credentialStore.lastRunVersion = BuildConfig.VERSION_NAME
         }
@@ -91,6 +107,8 @@ class LaunchNotices(
                     track = credentialStore.updateTrack,
                 )
                 credentialStore.lastAutoUpdateCheckAt = System.currentTimeMillis()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w("AppUpdater", "startup update check failed", e)
             }
@@ -187,14 +205,17 @@ internal fun shouldAutoCheckUpdate(isPrBuild: Boolean, lastCheckAt: Long, now: L
     isPrBuild || now - lastCheckAt >= AppUpdater.AUTO_CHECK_INTERVAL_MS
 
 @Composable
-fun rememberLaunchNotices(credentialStore: CredentialStore): LaunchNotices {
+fun rememberLaunchNotices(credentialStore: CredentialStore, accountId: String?): LaunchNotices {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val notices = remember { LaunchNotices(context, credentialStore, scope) }
     LaunchedEffect(notices) {
-        notices.check()
+        notices.checkOnce()
         // 冷启动对完账之后才开始跟：收纳里清除一条公告，首页公告条立刻撤下
         notices.bulletins.observeInbox()
+    }
+    LaunchedEffect(notices, accountId) {
+        if (notices.checkFinished) notices.bulletins.reconcileInboxForAccount()
     }
     return notices
 }

@@ -76,17 +76,18 @@ class AccountStoreJvmTest {
     }
 
     @Test
-    fun `表里有坏条目或整表坏掉时，照样能登录、改密、删号`() {
+    fun `坏条目不妨碍展示，恢复完整表后可以登录改密和删号`() {
         val store = AccountStore()
-        raw.putString("accounts", """[{"password":"no-id"},{"accountId":"2210000001","password":"p"}]""")
+        val damaged = """[{"password":"no-id"},{"accountId":"2210000001","password":"p"}]"""
+        raw.putString("accounts", damaged)
+        assertEquals(listOf("2210000001"), store.list().map { it.accountId })
+        assertFailsWith<SecureStoreUnavailable> { store.upsert(Account(accountId = "2210000002")) }
+        assertEquals(damaged, raw.getString("accounts"))
+        raw.putString("accounts", """[{"accountId":"2210000001","password":"p"}]""")
         store.upsert(Account(accountId = "2210000002", password = "q"), setActive = true)
         assertEquals("n", store.update("2210000001") { it.copy(password = "n") }?.password)
         store.remove("2210000001")
         assertEquals(listOf("2210000002"), store.list().map { it.accountId })
-
-        raw.putString("accounts", """[{"accountId":"221""")
-        store.upsert(Account(accountId = "2210000003", password = "r"))
-        assertEquals(listOf("2210000003"), store.list().map { it.accountId })
     }
 
     @Test

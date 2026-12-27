@@ -66,15 +66,16 @@ class GithubCommunityJvmTest {
     }
 
     @Test
-    fun `退出后用同一账号重新登录，之前拿到的取数对象接着能用`() {
+    fun `同一登录期间复用取数对象，退出再登录不能让旧请求借用新凭据`() {
         val token = GithubDeviceAccessToken(CommunityFakeUpstream.ACCESS_TOKEN, "bearer", emptySet())
+        runBlocking { session.signIn(token) }.getOrThrow()
         val before = session.repository
         assertSame(before, session.repository, "社区页拿它当 remember 的键")
-        runBlocking { session.signIn(token) }.getOrThrow()
         session.signOut()
         assertTrue(runBlocking { before.viewerLogin() }.isFailure)
         runBlocking { session.signIn(token) }.getOrThrow()
-        assertEquals(session.login.value, runBlocking { before.viewerLogin() }.getOrThrow())
+        assertTrue(runBlocking { before.viewerLogin() }.isFailure)
+        assertEquals(session.login.value, runBlocking { session.repository.viewerLogin() }.getOrThrow())
     }
 
     @Test

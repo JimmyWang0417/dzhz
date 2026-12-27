@@ -43,7 +43,7 @@ internal class RoomCdn(
         }
     }
 
-    inline fun day(date: String, force: Boolean = false, get: (String) -> RoomResponse): JsonObject {
+    inline fun day(date: String, force: Boolean = false, requiredCampus: String? = null, get: (String) -> RoomResponse): JsonObject {
         val day = today().toString()
         if (!force) snapshot(date, day)?.let { return it }
         require(LocalDate.parse(date).toString() == date)
@@ -55,6 +55,7 @@ internal class RoomCdn(
         if (response.status !in 200..299) throw RuntimeException("请求失败: HTTP " + response.status)
         val data = response.body.safeParseJsonObject()
         check(data.values.any { it is JsonObject }) { "空教室课表为空" }
+        if (requiredCampus != null && data.obj(requiredCampus) == null) throw NoDataException("暂无 $requiredCampus 的数据")
         cache?.writeJson("cdn_day_$date", response.body)
         remember(date, day, data, Clock.System.now().toEpochMilliseconds())
         return data

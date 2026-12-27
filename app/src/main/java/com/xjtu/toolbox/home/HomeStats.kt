@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.notification.NotificationSource
+
 import android.content.Context
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.data.DataCache
@@ -169,6 +171,7 @@ object HomeStats {
         title: String,
         markUnseen: Boolean = true,
         unseenLink: String? = null,
+        unseenSource: NotificationSource? = null,
     ): Boolean = runCatching {
         val prefs = context.getSharedPreferences("home_stats_cursor", Context.MODE_PRIVATE)
         val prev = prefs.getString(KEY_LATEST_NOTICE, null)
@@ -179,6 +182,7 @@ object HomeStats {
             val link = unseenLink
             if (link.isNullOrBlank()) editor.remove("proactive_notice_unseen_link")
             else editor.putString("proactive_notice_unseen_link", link)
+            editor.putString("proactive_notice_unseen_source", unseenSource?.name)
         }
         editor.apply()
         // 首次记录不算"新通知"：这是基线，报出来等于把一条老通知当新的推一次
@@ -198,6 +202,13 @@ object HomeStats {
             ?.takeIf { it.isNotBlank() }
     }.getOrNull()
 
+    /** 未读通知是哪个来源发的；旧版本没存，返回 null。 */
+    fun unseenNoticeSource(context: Context): NotificationSource? = runCatching {
+        val name = context.getSharedPreferences("home_stats_cursor", Context.MODE_PRIVATE)
+            .getString("proactive_notice_unseen_source", null)
+        NotificationSource.entries.firstOrNull { it.name == name }
+    }.getOrNull()
+
     /** 提醒已经冒过，清掉待提醒标记，避免重复推同一条。 */
     fun clearUnseenNotice(context: Context) {
         runCatching {
@@ -205,6 +216,7 @@ object HomeStats {
                 .edit()
                 .remove("proactive_notice_unseen")
                 .remove("proactive_notice_unseen_link")
+                .remove("proactive_notice_unseen_source")
                 .apply()
         }
     }

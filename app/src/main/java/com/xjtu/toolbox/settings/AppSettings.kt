@@ -145,13 +145,19 @@ private class AppSettingsHost(
 
     /** 插件管理整页；只有 Android 端能加载 dex。 */
     override val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit) = { onBack ->
-        com.xjtu.toolbox.plugin.PluginsPage(
+        com.xjtu.toolbox.plugin.PluginManagement(
+            route = com.xjtu.toolbox.nav.AppRoute.Plugins,
             onBack = onBack,
-            onOpenDetail = { id -> com.xjtu.toolbox.plugin.PluginLauncher.openDetail?.invoke(id) },
+            navigate = { com.xjtu.toolbox.plugin.PluginLauncher.openDetail?.invoke(it.pluginId) },
         )
     }
 
-    override val projectStoryPage: @Composable () -> Unit = { com.xjtu.toolbox.termreport.ProjectStoryBody(openUri) }
+    override val projectStoryPage: @Composable () -> Unit = {
+        com.xjtu.toolbox.termreport.ProjectStoryBody(
+            openUrl = openUri,
+            installed = remember(context) { com.xjtu.toolbox.termreport.installDate(context) },
+        ) { com.xjtu.toolbox.termreport.loadProjectStory() }
+    }
 
     override val developerOptionsEnabled: Boolean get() = com.xjtu.toolbox.dev.DemoOptions.enabled
 
@@ -172,7 +178,6 @@ private class AppSettingsHost(
 
     override val noticeSection: @Composable () -> Unit = { NoticeAndReminderSection(context, scope) }
     override val launcherShortcutPreference: @Composable () -> Unit = { com.xjtu.toolbox.shortcuts.LauncherShortcutPreference() }
-    override val transitionPreference: @Composable () -> Unit = { com.xjtu.toolbox.sharedview.SeamlessPreference() }
 
     override val dataPrivacySection: @Composable () -> Unit = { DataPrivacySection(context, scope) }
 

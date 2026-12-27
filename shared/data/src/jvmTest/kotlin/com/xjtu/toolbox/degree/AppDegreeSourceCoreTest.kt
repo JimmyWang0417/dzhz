@@ -203,7 +203,7 @@ class AppDegreeSourceCoreTest {
 
     @Test
     fun `取消和切号终止预热且格式错误不包含上游正文`() = runTest {
-        for (failure in listOf(CancellationException("合成取消"), AccountSwitchedException("教务"), IOException("预热失败"))) {
+        for (failure in listOf(CancellationException("合成取消"), AccountSwitchedException("教务"), AuthExpiredException("教务"))) {
             val fixture = Fixture { throw failure }
             val error = assertFailsWith<Exception> {
                 AppDegreeSourceCore(fixture.request, grades = { emptyList() }).fetch()
@@ -211,6 +211,12 @@ class AppDegreeSourceCoreTest {
             assertSame(failure, error)
             assertEquals("currentUser.do", fixture.calls.single().endpoint)
         }
+        val timeout = IOException("预热失败")
+        val unavailable = Fixture { throw timeout }
+        assertSame(timeout, assertFailsWith<IOException> {
+            AppDegreeSourceCore(unavailable.request, grades = { emptyList() }).fetch()
+        })
+        assertEquals(listOf("currentUser.do", "index.do"), unavailable.calls.map { it.endpoint })
         val fixture = Fixture { if (it.endpoint == "grpyfacx.do") """{"XH":"synthetic-id",""" else warmup(it) }
         val error = assertFailsWith<RuntimeException> {
             AppDegreeSourceCore(fixture.request, grades = { emptyList() }).fetch()

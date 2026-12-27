@@ -20,7 +20,6 @@ import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.RequestCodes
-import com.xjtu.toolbox.util.toJavaTime
 import com.xjtu.toolbox.util.toKx
 import com.xjtu.toolbox.weather.CampusWeather
 import com.xjtu.toolbox.weather.CampusWeatherStore
@@ -125,10 +124,10 @@ internal object DynamicScheduleScheduler {
             val now = ZonedDateTime.now(CampusZoneId)
             val nowMs = now.toInstant().toEpochMilli()
             val allCourses = courses + custom
-            val termStart = term?.let { ScheduleCache.readStartDate(cache, it) }?.toJavaTime()
-            val holidays = HolidayApi.peekCached(cache).keys.map { it.toJavaTime() }.toSet()
-            val plan = planDynamicSchedule(allCourses, termStart, now, holidays)
+            val termStart = term?.let { ScheduleCache.readStartDate(cache, it) }
+            val holidays = HolidayApi.peekCached(cache).keys
             val instant = Instant.fromEpochMilliseconds(nowMs)
+            val plan = planDynamicSchedule(allCourses, termStart, instant, holidays)
             val weather = if (notifyOn && !plan.ongoing && plan.current != null) CampusWeatherStore.cached(instant) else null
             val venueRain = weather?.cachedReservationRainHint(cache, account, instant)
             val classRain = plan.current?.let { item ->
@@ -151,7 +150,7 @@ internal object DynamicScheduleScheduler {
                 AutoDndScheduler.restore(context)
                 return@withLock
             }
-            val todayItems = todayScheduleItems(allCourses, termStart, now, holidays)
+            val todayItems = todayScheduleItems(allCourses, termStart, instant, holidays)
             // 跨楼「该出发」：只在显示的是下一节（未开始）时生效，出发时刻本身也是一次唤醒
             val walk = if (isWalkHintOn(context) && !plan.ongoing) {
                 plan.current?.let { walkPlanFor(todayItems, it) }

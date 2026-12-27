@@ -449,7 +449,7 @@ private const val AGENT_IMAGE_DIR = "agent_images"
 
 private const val AGENT_IMAGE_TAG = "AgentVision"
 
-private fun agentImageDir(context: Context, suffix: String = AccountContext.safeSuffix()): File =
+internal fun agentImageDir(context: Context, suffix: String = AccountContext.safeSuffix()): File =
     File(context.filesDir, "$AGENT_IMAGE_DIR$suffix")
         .apply { mkdirs() }
 

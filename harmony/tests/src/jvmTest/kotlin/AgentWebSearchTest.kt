@@ -437,7 +437,7 @@ class AgentWebSearchTest {
             respond(response.second, response.first, extraHeaders)
         }.use { http ->
             val tools = KtorDeepSeekWebTools(
-                apiKey = "sk-fake-deepseek-web",
+                apiKey = "synthetic-search-token",
                 localFetch = { url -> if ("mp.weixin.qq.com" in url) "本地公众号正文" else null },
                 client = http,
             )
@@ -468,7 +468,7 @@ class AgentWebSearchTest {
             """.trimIndent()
             val searchOut = tools.execute("web_search", """{"query":"创新港 班车","limit":50}""")
             assertEquals(listOf("/v1/tools/search"), paths)
-            assertEquals("Bearer sk-fake-deepseek-web", lastAuth)
+            assertEquals("Bearer synthetic-search-token", lastAuth)
             assertTrue(lastBody!!.contains("\"count\":20"), lastBody)
             assertTrue(searchOut.contains("[1] 创新港班车｜https://gs.xjtu.edu.cn/1.htm｜研究生院｜2026-09-01｜班车 时刻 调整"), searchOut)
             assertTrue(searchOut.contains("[2] 无摘要｜https://example.com/｜只有短摘要"), searchOut)
@@ -524,12 +524,12 @@ class AgentWebSearchTest {
 
             // Non-HTTPS baseUrl is rejected without sending credentials.
             val beforeInsecure = hits
-            val insecure = KtorDeepSeekWebTools(apiKey = "sk-test", baseUrl = "http://api.deepseek.com", client = http)
+            val insecure = KtorDeepSeekWebTools(apiKey = "synthetic-search-token", baseUrl = "http://api.deepseek.com", client = http)
             assertEquals(ToolReply.failed("web_search", "invalid_base_url"), insecure.execute("web_search", """{"query":"z"}"""))
             assertEquals(beforeInsecure, hits)
 
             // Stale account cancels immediately.
-            val stale = KtorDeepSeekWebTools(apiKey = "sk-test", client = http, current = { false })
+            val stale = KtorDeepSeekWebTools(apiKey = "synthetic-search-token", client = http, current = { false })
             assertFailsWith<CancellationException> { stale.execute("web_search", """{"query":"z"}""") }
         }
     }

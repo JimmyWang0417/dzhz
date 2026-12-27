@@ -24,9 +24,10 @@ internal fun Route.webVpnRoutes() {
                 WEBVPN_FROM_VPN -> {
                     val original = WebVpnUtil.getOriginalUrl(url)
                         ?: return@post call.respondBadRequestMessage(WEBVPN_NOT_A_GATEWAY_URL_MESSAGE)
-                    call.respond(
-                        ApiEnvelope.ok(WebVpnConvertData(direction = direction, url = original)),
-                    )
+                    val urlWithoutRoot = if (original.substringAfter("://").substringAfter('/', "") == "" &&
+                        original.endsWith('/') && '?' !in original && '#' !in original
+                    ) original.dropLast(1) else original
+                    call.respond(ApiEnvelope.ok(WebVpnConvertData(direction = direction, url = urlWithoutRoot)))
                 }
 
                 else -> call.respondBadRequestMessage(

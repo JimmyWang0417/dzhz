@@ -4,6 +4,7 @@ import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.JwxtEndpoint
 import com.xjtu.toolbox.auth.JwxtSite
 import com.xjtu.toolbox.auth.AccountSwitchedException
+import com.xjtu.toolbox.auth.SessionExpiredException
 import com.xjtu.toolbox.jwapp.TermScore
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.score.ScoreCalculator
@@ -81,10 +82,21 @@ class AppDegreeSourceCore internal constructor(
      * 首页的 changeAppRole 切换全局身份，setJwCommonAppRole 设置应用身份。
      */
     private suspend fun enterApp(site: DegreeJwxtRequest, app: JwxtEndpoint) {
-        val student = traced("GET currentUser") {
-            val text = site.request(JwxtEndpoint.CURRENT_USER.url, null, emptyMap())
-            val groups = text.parseDegreeJson()["datas"]?.jsonObject?.get("userGroups") as? JsonArray
-            groups?.map { it.jsonObject }?.firstOrNull { it["roleName"].safeStringOrNull() == "学生" }
+        // 查不到当前身份不挡后面：多数账号本来就是「学生」，直接进应用照样能查
+        val student = try {
+            traced("GET currentUser") {
+                val text = site.request(JwxtEndpoint.CURRENT_USER.url, null, emptyMap())
+                val groups = text.parseDegreeJson()["datas"]?.jsonObject?.get("userGroups") as? JsonArray
+                groups?.map { it.jsonObject }?.firstOrNull { it["roleName"].safeStringOrNull() == "学生" }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AccountSwitchedException) {
+            throw e
+        } catch (e: SessionExpiredException) {
+            throw e
+        } catch (_: Exception) {
+            null
         }
         val roleId = student?.get("roleId").safeStringOrNull()
         if (roleId != null && student?.get("currentRole")?.toString() != "true") {

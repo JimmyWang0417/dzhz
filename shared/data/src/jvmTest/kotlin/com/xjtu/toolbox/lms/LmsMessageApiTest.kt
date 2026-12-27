@@ -40,11 +40,13 @@ class LmsMessageApiTest {
     }
 
     @Test
-    fun `没交过的作业提交次数是 0`() = runTest {
+    fun `仅明确返回零才视为未提交，缺失次数不能据此重发作业`() = runTest {
         for (row in listOf("""{"id":3}""", """{"id":3,"user_submit_count":null}""")) {
             val reader = LmsActivityReader({ AppJson.parseToJsonElement(row).jsonObject }, { 1 }, { _, _ -> emptyList() })
-            assertEquals(0, reader.submitCount(3))
+            assertFailsWith<IllegalStateException> { reader.submitCount(3) }
         }
+        val zero = LmsActivityReader({ AppJson.parseToJsonElement("""{"id":3,"user_submit_count":0}""").jsonObject }, { 1 }, { _, _ -> emptyList() })
+        assertEquals(0, zero.submitCount(3))
     }
 
     @Test

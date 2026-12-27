@@ -186,7 +186,8 @@ object MobileHomeSummaries {
         val lines = notices.take(4).map { HomeLine(it.shortLabel(today), it.link) }
         val headline = lines.firstOrNull()?.text ?: return
         val key = AppRoute.Notification.id
-        out[key] = (out[key] ?: HomeStat()).copy(value = headline, lines = lines)
+        val current = out[key]
+        out[key] = (current ?: HomeStat()).copy(value = current?.value?.takeIf { it.isNotBlank() } ?: headline, lines = lines)
     }
 
     /** 完整课表与订阅到齐之前，先用已到达的本地记录补上明细。 */
