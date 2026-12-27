@@ -12,8 +12,5 @@ host/entry/src/main/resources/rawfile/
 *.p7b
 *.cer
 *.hap
-*.app
-*.csr
-*.dpapi
 *.jks
 local.properties

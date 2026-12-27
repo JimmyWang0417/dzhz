@@ -652,7 +652,7 @@ if (baseline) {
       const [{ abilityName, moduleName, bundleName, parameters }] = shortcut.wants
       assert.equal(abilityName, ability.name)
       assert.equal(moduleName, manifest.name)
-      assert.equal(bundleName, 'com.xjtu.toolbox.hm')
+      assert.equal(bundleName, 'com.xjtu.toolbox.harmony')
       assert.equal(parameters.dzhzShortcut, 'xjtu://' + shortcut.shortcutId.slice(6))
     }
 

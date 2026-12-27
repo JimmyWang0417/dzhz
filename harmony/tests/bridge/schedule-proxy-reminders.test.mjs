@@ -56,7 +56,7 @@ function setup({ allowed = true, initialRows = [], now = 1_800_000_000_000, quot
     preferences: { getPreferences: async () => ({}) },
     wantAgent: {},
   })
-  const context = { abilityInfo: { bundleName: 'com.xjtu.toolbox.hm', moduleName: 'entry', name: 'EntryAbility' } }
+  const context = { abilityInfo: { bundleName: 'com.xjtu.toolbox.harmony', moduleName: 'entry', name: 'EntryAbility' } }
   const sync = async items => JSON.parse(await syncScheduleProxyReminders(context, JSON.stringify(items)))
   return { sync, syncRaw: body => syncScheduleProxyReminders(context, body), rows, cancelled, published, notifications }
 }

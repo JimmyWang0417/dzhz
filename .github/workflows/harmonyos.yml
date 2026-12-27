@@ -152,17 +152,6 @@ jobs:
           key: harmony-linux-${{ hashFiles('harmony/**/oh-package-lock.json5', 'harmony/tools/build.sh', 'harmony/tools/sdk.sh', 'harmony/tools/sources.sh', 'harmony/gradle.properties', 'harmony/client/build.gradle.kts', 'harmony/client/c_export_entry_points.txt') }}
       - name: Compile Kotlin/Native, package and validate the unsigned HAP
         run: harmony/tools/build.sh --skip-tests "$ABI"
-      - name: Build unsigned AppGallery App Pack from the verified HAP
-        run: |
-          set -euo pipefail
-          source harmony/tools/sdk.sh
-          out=harmony/build/artifacts/appgallery
-          mkdir -p "$out"
-          python3 -B harmony/tools/app_pack.py \
-            "harmony/build/artifacts/$ABI/dzhz-$ABI-unsigned.hap" \
-            "$OHOS_SDK_HOME/toolchains/lib/app_packing_tool.jar" \
-            "$out/dzhz-unsigned.app"
-          (cd "$out" && sha256sum dzhz-unsigned.app > SHA256SUMS.sha256)
       - name: Report runner memory and disk usage
         if: always()
         run: |
@@ -188,16 +177,6 @@ jobs:
           retention-days: 14
           compression-level: 0
           path: harmony/build/artifacts/${{ env.ABI }}/
-      - name: Upload unsigned App Pack separately
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: dzhz-appgallery-unsigned-${{ github.sha }}
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 0
-          path: |
-            harmony/build/artifacts/appgallery/dzhz-unsigned.app
-            harmony/build/artifacts/appgallery/SHA256SUMS.sha256
       - name: Report build and runtime status
         env:
           URL: ${{ steps.package.outputs.artifact-url }}

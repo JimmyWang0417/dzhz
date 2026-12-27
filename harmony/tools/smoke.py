@@ -15,7 +15,7 @@ from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 ANDROID_PACKAGE = 'com.xjtu.toolbox'
-HARMONY_BUNDLE = 'com.xjtu.toolbox.hm'
+HARMONY_BUNDLE = 'com.xjtu.toolbox.harmony'
 
 
 def harmony_nodes(root):
