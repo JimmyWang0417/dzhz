@@ -7,6 +7,7 @@ import com.xjtu.toolbox.library.BookResult
 import com.xjtu.toolbox.library.LibraryApi
 import com.xjtu.toolbox.library.LibraryCampus
 import com.xjtu.toolbox.library.LibraryPages
+import com.xjtu.toolbox.library.LibraryPageLog
 import com.xjtu.toolbox.library.LibrarySeatQr
 import com.xjtu.toolbox.library.LibrarySeatStatus
 import com.xjtu.toolbox.library.LibrarySession
@@ -31,6 +32,8 @@ private class SiteBackedLibrarySession(private val site: SiteSession) : LibraryS
     override suspend fun fetch(request: Request): Response = site.executeWithReAuth(request)
 
     override fun authExpired(siteName: String) = SessionExpiredException(siteName)
+
+    override fun onMyPage(html: String, finalUrl: String, booking: MyBookingInfo?) = LibraryPageLog.record(html, finalUrl, booking)
 }
 
 /** `:shared:model` 的 [LibrarySource] 在桌面端的实现 —— 真取数（`:data` 的 [LibraryApi] + 真会话）。 */
@@ -52,6 +55,8 @@ class DesktopLibrarySource(site: SiteSession) : LibrarySource {
 
     /** 学校 `/qseatuist` 的座位布局 + `/static/images/ui10/` 的底图/状态图都在，平面图照旧。 */
     override val hasSeatPlan: Boolean get() = true
+
+    override val keepsLog: Boolean get() = true
 
     override suspend fun campus(): LibraryCampus? =
         withContext(Dispatchers.IO) { api.getCurrentCampus() }

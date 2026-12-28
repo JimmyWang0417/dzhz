@@ -27,6 +27,8 @@ class AppLibrarySource(
     /** 学校 `/qseatuist` 的座位布局 + `/static/images/ui10/` 的底图/状态图都在，平面图照旧。 */
     override val hasSeatPlan: Boolean get() = true
 
+    override val keepsLog: Boolean get() = true
+
     override suspend fun campus(): LibraryCampus? =
         withContext(Dispatchers.IO) { api.getCurrentCampus() }
 

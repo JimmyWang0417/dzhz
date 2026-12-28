@@ -9,6 +9,9 @@ interface LibrarySource {
     /** 本端有没有「座位布局 + 平面图底图」这两个端点。campus-api 没有 ⇒ Web 是 false（见接口 KDoc）。 */
     val hasSeatPlan: Boolean
 
+    /** 本端会不会把预约记进 [LibraryLog]。网页和演示不记，也就没有「我的图书馆」。 */
+    val keepsLog: Boolean get() = false
+
     // ─── 读（两端都有）─────────────────────────────────────────
 
     /** 账号当前所在校区（学校页 `select#rplace` 的选中项）。认不出返回 null（原样保留 App 的语义：不猜一个校区出来）。 */

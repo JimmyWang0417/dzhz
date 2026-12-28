@@ -17,6 +17,7 @@ class MobileLibrarySource(
 ) : LibrarySource {
     override val canBook = true
     override val hasSeatPlan = true
+    override val keepsLog = true
 
     private suspend fun <T> withSession(block: suspend LibraryService.() -> T): T = withContext(io) {
         if (!current()) throw AccountSwitchedException("图书馆")

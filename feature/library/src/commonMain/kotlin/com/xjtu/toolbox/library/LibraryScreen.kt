@@ -170,6 +170,8 @@ private class LibraryPageState(
     var pullRefreshing by mutableStateOf(false)
     /** 「切换区域」弹窗。 */
     var areaSheetOpen by mutableStateOf(false)
+    /** 「我的图书馆」弹窗。 */
+    var habitsOpen by mutableStateOf(false)
     /** 弹窗里看整层图还是看列表：记住上次的选择。 */
     var floorPlanInSheet by mutableStateOf(prefs.getBoolean(KEY_FLOOR_PLAN_IN_SHEET, false))
         private set
@@ -333,6 +335,17 @@ private class LibraryPageState(
         else vm.pickSeat(areaCode, seatId)
     }
 
+    /** 「我的图书馆」里点了常坐的座位：记录里只有区域名，对得上区域码就过去选中它（不预约）。 */
+    fun goToSeat(areaName: String, seatId: String) {
+        val known = LibraryQrArea.entries.firstOrNull { it.areaLabel == areaName }
+        val code = vm.floorAreas.entries.firstOrNull { it.value == areaName }?.key ?: known?.takeIf { it.campus == campus }?.code
+        when {
+            code != null -> suggest(code, seatId)
+            known != null -> showBriefMessage("这个座位在${known.campus.displayName}校区")
+            else -> showBriefMessage("没有找到「$areaName」，请手动切换区域")
+        }
+    }
+
     private companion object {
         const val KEY_FLOOR_PLAN_IN_SHEET = "area_picker_floor_plan"
     }
@@ -384,6 +397,7 @@ private fun LibraryToolbarActions(
                         option(mode, selected = vm.viewMode == mode) { vm.changeViewMode(mode) }
                     }
             }
+            if (source.keepsLog) option("我的图书馆") { s.habitsOpen = true }
             // 有重绘标注的区域可以退回学校原图：低频的开关，收在菜单里，不占地图
             if (vm.viewMode == VIEW_PLAN && hasPlanMap(vm.selectedAreaCode)) {
                 var redraw by s.seatPlanUi.redraw
@@ -407,6 +421,12 @@ private fun LibraryPageContent(
     SeatConfirmDialog(s, pageVisible.value)
     ConfirmActionDialog(s, pageVisible.value)
     LibraryAreaSheet(s, pageVisible.value)
+    LibraryHabitsSheet(
+        show = pageVisible.value && s.habitsOpen,
+        cards = { LibraryLog.readCards(com.xjtu.toolbox.account.AccountContext.activeAccountId) },
+        onDismiss = { s.habitsOpen = false },
+        onSeat = { area, seat -> s.habitsOpen = false; s.goToSeat(area, seat) },
+    )
 
     // 下拉指示器只跟随真实的下拉手势：进入页面 / 切换区域等程序触发的加载
     // 由内容区的 LoadingState 呈现，避免页面自己"演"一次下拉刷新动画。

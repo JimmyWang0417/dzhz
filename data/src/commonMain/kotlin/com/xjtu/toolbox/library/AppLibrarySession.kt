@@ -20,18 +20,20 @@ class AppLibrarySession(private val site: SiteSession) : LibrarySession {
 
     override fun authExpired(siteName: String) = AuthExpiredException(siteName)
 
-    /** 顺手把这页上的预约卡和当前状态记进 [LibraryLog]（学期总结用）。解析、写盘都在后台，不拖调用方。 */
-    override fun onMyPage(html: String, finalUrl: String, booking: MyBookingInfo?) {
+    override fun onMyPage(html: String, finalUrl: String, booking: MyBookingInfo?) = LibraryPageLog.record(html, finalUrl, booking)
+}
+
+/** 顺手把「我的预约」页上的预约卡和当前状态记进 [LibraryLog]。解析、写盘都在后台，不拖调用方。 */
+object LibraryPageLog {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun record(html: String, finalUrl: String, booking: MyBookingInfo?) {
         val account = AccountContext.activeAccountId
-        logScope.launch {
+        scope.launch {
             runCatching {
                 LibraryLog.recordCards(account, LibraryPages.parseCards(html, finalUrl))
                 LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText)
             }
         }
-    }
-
-    private companion object {
-        val logScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }
