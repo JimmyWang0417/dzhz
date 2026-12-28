@@ -40,7 +40,7 @@ fun PidaiPushPreferences() {
             )
             WeeklyReportRow(enabled = ProactiveRules.proactiveLevel != ProactiveLevel.OFF)
             Text(
-                "后台任务使用你的 API Key，每天最多 ${PidaiJobWorker.DAILY_BUDGET} 次，仅使用已同步的数据。",
+                "后台任务使用你的 API Key，每天最多 ${PidaiJobWorker.DAILY_BUDGET} 次。简报仅使用已同步的数据；定时任务经你同意后可查询登录后的数据。",
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted,
             )

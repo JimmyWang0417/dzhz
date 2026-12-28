@@ -77,7 +77,7 @@
 - 哪一页不要小岱，由那一页自己调 `PidaiHideOrb()`（全屏视频、实时乐跑），不在舞台里认路由。
 - 新的一端实现 `PidaiStageEnv`（全部有默认值），再把 `PidaiStageHost` 盖在所有页面上面。
 - 该不该冒气泡、冒哪句由公共的 `ProactiveRules` 定，冷却、划掉次数、说过的闲话都存在 `pidai_proactive`。各端给一份 `ProactiveSource`：手上有什么就填什么，没有的留空，那条提醒就不触发，不要拿默认值充数。安卓是 `AndroidProactiveSource`，桌面和网页共用 `ShellProactiveSource`。
-- 后台简报、系统通知只有安卓有（`PidaiJobs`）。
+- 后台简报、系统通知只有安卓有（`PidaiJobs`）。简报只读本机缓存；定时任务在建的时候得到用户同意（`campus_data`）才静默登录查询课表、成绩等，要短信验证或密码失效时按没查到处理，不重试。
 - 网页要接着 serve 并登录后才放小岱，因为对话在服务端。整页对话和卡片用同一份会话（`WebAgent`），卡片收起不打断正在生成的回答。
 - 网页的系统提示由服务端拼，角色口吻在那里不生效，所以不显示那一栏。
 - 形象和停靠位置按设备存（`pidai_appearance`、`pidai_orb`），不跟账号走。

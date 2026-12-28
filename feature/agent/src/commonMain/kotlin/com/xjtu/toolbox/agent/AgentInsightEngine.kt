@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.nowOnCampus
@@ -41,7 +42,9 @@ class AgentInsightEngine(
 
     private fun cacheKey(spec: InsightSpec, input: String) = "${spec.id}:${input.length}:${input.hashCode()}"
 
-    override fun cached(spec: InsightSpec, input: String): InsightOutcome.Ok? {
+    override fun cached(spec: InsightSpec, input: String): InsightOutcome.Ok? = cached(store, spec, input)
+
+    private fun cached(store: KeyValueStore, spec: InsightSpec, input: String): InsightOutcome.Ok? {
         val raw = store.getString(cacheKey(spec, input)) ?: return null
         val obj = runCatching { AppJson.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
         val at = obj["at"]?.jsonPrimitive?.longOrNull ?: return null
@@ -53,9 +56,11 @@ class AgentInsightEngine(
     override suspend fun run(spec: InsightSpec, input: String, force: Boolean, onProgress: (String) -> Unit): InsightOutcome {
         val config = host.loadConfig()
         if (!config.isConfigured) return InsightOutcome.Unavailable
+        // 结果记在开始时的账号名下：生成要好一会儿，中间可能换了账号
+        val store = store
         return lockFor(spec.id).withLock {
             val now = Clock.System.now().toEpochMilliseconds()
-            cached(spec, input)?.takeIf { !force && now - it.at < spec.ttlMs }?.let { return@withLock it }
+            cached(store, spec, input)?.takeIf { !force && now - it.at < spec.ttlMs }?.let { return@withLock it }
             try {
                 val log = StringBuilder()
                 val json = withContext(host.io) { generate(spec, input, config, log, onProgress) }

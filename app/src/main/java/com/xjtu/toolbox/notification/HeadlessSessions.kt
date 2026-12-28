@@ -42,9 +42,14 @@ internal object HeadlessSessions {
      * 不收 `Context` 的理由见 [manager]（账号表不再要宿主句柄）。
      */
     suspend fun site(type: LoginType): SiteSession? {
+        return ready()?.silentSite(type)
+    }
+
+    /** 同 [manager]，并按当前网络选好直连还是 WebVPN。要连着用几个站点时拿它。 */
+    suspend fun ready(): SessionManager? {
         val manager = manager() ?: return null
         if (manager !== SessionManager.active) pickAccessMode(manager)
-        return manager.silentSite(type)
+        return manager
     }
 
     /** 后台临时会话。 */

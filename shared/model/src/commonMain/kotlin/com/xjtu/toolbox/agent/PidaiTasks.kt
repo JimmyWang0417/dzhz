@@ -20,6 +20,7 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -35,6 +36,8 @@ data class PidaiTask(
     /** 1=周一 … 7=周日；空 = 每天。 */
     val days: List<Int> = emptyList(),
     val lastRun: Long = 0L,
+    /** 用户同意过这件任务在后台查询登录后的数据（课表、成绩等）。旧任务没问过，一律为 false。 */
+    val campusData: Boolean = false,
 )
 
 object PidaiTaskStore {
@@ -166,7 +169,7 @@ object PidaiTaskAgentTools : AgentTools {
                 tool(
                     "task",
                     "小岱的后台定时任务，到点把结果推送到通知和「消息收纳」：add 新建，list 列出，cancel 取消。" +
-                        "后台只能查公开通知、联网搜索、校园地图，查不了要登录的课表、成绩。最多 ${PidaiTaskStore.MAX_TASKS} 个。",
+                        "后台默认只有公开通知、联网搜索、校园地图；课表、考试、成绩、作业、考勤、校园卡、图书馆预约要带 campus_data=true 才查得到。最多 ${PidaiTaskStore.MAX_TASKS} 个。",
                     mapOf(
                         "action" to buildJsonObject {
                             put("type", "string")
@@ -176,6 +179,10 @@ object PidaiTaskAgentTools : AgentTools {
                         "prompt" to prop("add：到点要做的事，写成给自己的指令，如「看教务处有没有奖学金通知，有就列出来」。"),
                         "time" to prop("add：每天几点，HH:mm。"),
                         "days" to prop("add：MON,TUE,WED,THU,FRI,SAT,SUN 逗号分隔。缺省：每天。"),
+                        "campus_data" to buildJsonObject {
+                            put("type", "boolean")
+                            put("description", "add：任务要查登录后的数据时为 true。缺省：false。")
+                        },
                         "keyword" to prop("cancel：任务内容里的关键词。"),
                     ),
                     listOf("action"),
@@ -186,15 +193,20 @@ object PidaiTaskAgentTools : AgentTools {
 
     override fun rateLimitKeyOf(toolName: String): String? = null
 
+    private fun wantsCampusData(args: JsonObject): Boolean = (args["campus_data"] as? JsonPrimitive)?.booleanOrNull == true
+
     /** 新建、取消后台任务都要用户点头：任务每天自己跑、能联网、会花 API 额度。 */
     override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrNull() ?: return null
         fun arg(k: String) = args[k].safeStringOrNull()?.trim()?.takeIf { it.isNotEmpty() }
         val action = if (toolName == "task") arg("action") else toolName
+        val campus = if (wantsCampusData(args)) {
+            "\n每次运行会在后台登录学校系统，查询课表、成绩、作业等数据，并发送给你选的模型服务商。"
+        } else ""
         return when (action) {
             "add", "schedule_task" -> ToolApproval(
                 "允许小岱新建后台任务？",
-                "每天 ${arg("time").orEmpty()}${arg("days")?.let { "（$it）" }.orEmpty()}：${arg("prompt").orEmpty()}\n到点会自动运行，可能联网，会用你的 API 额度。",
+                "每天 ${arg("time").orEmpty()}${arg("days")?.let { "（$it）" }.orEmpty()}：${arg("prompt").orEmpty()}\n到点会自动运行，可能联网，会用你的 API 额度。$campus",
                 ToolApproval.Kind.PERSISTENT,
             )
             "cancel", "cancel_task" -> ToolApproval("允许小岱取消后台任务？", "包含「${arg("keyword").orEmpty()}」的任务", ToolApproval.Kind.PERSISTENT)
@@ -228,14 +240,15 @@ object PidaiTaskAgentTools : AgentTools {
                     prompt = prompt, hour = h, minute = m, days = days.distinct().sorted(),
                     // 今天已经过点的不补跑，从下一次开始
                     lastRun = Clock.System.now().toEpochMilliseconds(),
+                    campusData = wantsCampusData(args),
                 )
                 if (!PidaiTaskStore.add(accountId, task)) return "error: limit_reached; max: ${PidaiTaskStore.MAX_TASKS}"
                 onChanged?.invoke()
-                "ok: scheduled; time: $time; days: ${arg("days") ?: "every_day"}; prompt: $prompt"
+                "ok: scheduled; time: $time; days: ${arg("days") ?: "every_day"}; campus_data: ${task.campusData}; prompt: $prompt"
             }
             "list", "list_tasks" -> PidaiTaskStore.all(accountId).takeIf { it.isNotEmpty() }?.joinToString("\n") { t ->
                 val days = if (t.days.isEmpty()) "每天" else t.days.joinToString(",") { DAY_CODES[it - 1] }
-                "- ${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')} $days｜${t.prompt}"
+                "- ${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')} $days｜${t.prompt}${if (t.campusData) "｜可查登录后的数据" else ""}"
             } ?: ToolReply.empty("tasks")
             "cancel", "cancel_task" -> {
                 val kw = arg("keyword") ?: return ToolReply.missing("keyword")

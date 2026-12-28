@@ -10,14 +10,20 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.restoreIfNeeded
 import com.xjtu.toolbox.auth.AppLoginState
+import com.xjtu.toolbox.auth.SilentReAuth
+import com.xjtu.toolbox.auth.StaleSessionOperation
+import com.xjtu.toolbox.auth.checkSessionGuard
+import com.xjtu.toolbox.auth.withSessionGuard
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.inbox.SelfTodoStore
+import com.xjtu.toolbox.notification.HeadlessSessions
 import com.xjtu.toolbox.notification.ReminderNotifier
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
@@ -25,6 +31,8 @@ import com.xjtu.toolbox.util.safeStringOrNull
 import com.xjtu.toolbox.widget.ScheduleWidgetUpdater
 import com.xjtu.toolbox.widget.WidgetCourse
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.plus
 import java.util.concurrent.TimeUnit
 import kotlin.time.Clock
@@ -35,7 +43,9 @@ private const val TAG = "PidaiJobs"
  * 小岱的主动任务：早上一份今日简报、晚上一份明日预告（「主动提醒」为「少」时只有早报），
  * 外加用户在对话里交代的定时任务（[PidaiTaskStore]）。结果进「消息收纳」并发通知。
  *
- * 后台**不登录学校系统**：课表、余额读本机缓存，工具只给不用登录的那几件（公开通知、联网、校园地图）。
+ * 简报**不登录学校系统**：课表、余额读本机缓存，工具只给不用登录的那几件（公开通知、联网、校园地图）。
+ * 定时任务只有建的时候用户同意过（[PidaiTask.campusData]）才查登录后的数据，走 [HeadlessSessions] 静默登录：
+ * 要短信验证或密码失效就当查不到，不重试。
  * 要用户自己的 API Key，每天最多 [DAILY_BUDGET] 次调用；没配 Key 或「主动提醒」关了就什么都不做。
  */
 class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -61,13 +71,9 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
             ) {
                 runWeekly(app, engine, today)
             }
-            PidaiTaskStore.due(now).forEach { task ->
-                // 零点后补跑的记在前一天名下，不和当天正常那次抢同一条收纳
-                val day = PidaiTaskStore.dueDate(now, task) ?: now.date
-                PidaiTaskStore.markRun(task.id, Clock.System.now().toEpochMilliseconds())
-                if (!PidaiJobBudget.take(app, today)) return@forEach
-                runBrief(app, engine, taskSpec(task.prompt), "task:${task.id}", "今天：$today\n任务：${task.prompt}", day)
-            }
+            runTasks(app, engine, now)
+            Result.success()
+        } catch (_: StaleSessionOperation) {
             Result.success()
         } catch (e: CancellationException) {
             throw e
@@ -77,12 +83,45 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
     }
 
+    /** 到点的定时任务。任务是谁建的就只替谁跑：中途换了账号，剩下的全部作废。 */
+    private suspend fun runTasks(context: Context, engine: AgentInsightEngine, now: LocalDateTime) {
+        val owner = AccountContext.activeAccountId
+        val tasks = PidaiTaskStore.due(now, PidaiTaskStore.all(owner)).ifEmpty { return }
+        // 现建后台会话会推进切号代数，要在记代数之前建好
+        val manager = if (tasks.any { it.campusData }) HeadlessSessions.ready() else null
+        val epoch = AccountContext.switchEpoch
+        withSessionGuard({ owner == AccountContext.activeAccountId && epoch == AccountContext.switchEpoch }) {
+            for (task in tasks) {
+                checkSessionGuard()
+                // 零点后补跑的记在前一天名下，不和当天正常那次抢同一条收纳
+                val day = PidaiTaskStore.dueDate(now, task) ?: now.date
+                PidaiTaskStore.markRun(owner, task.id, Clock.System.now().toEpochMilliseconds())
+                val today = now.date.toString()
+                if (!PidaiJobBudget.take(context, today)) continue
+                val input = "今天：$today\n任务：${task.prompt}"
+                val key = "task:${task.id}"
+                if (!task.campusData) runBrief(context, engine, TASK, key, input, day)
+                // 会话过期要重登时也不发短信、不弹窗
+                else withContext(SilentReAuth()) {
+                    val login = AppLoginState().apply {
+                        sessionManager = manager
+                        accountId = owner.orEmpty()
+                        activeUsername = owner.orEmpty()
+                        accountType = AccountContext.activeAccountType
+                    }
+                    runBrief(context, AgentInsightEngine(AndroidAgentHost(context, login)), CAMPUS_TASK, key, input, day)
+                }
+            }
+        }
+    }
+
     private suspend fun runBrief(context: Context, engine: AgentInsightEngine, spec: InsightSpec, key: String, input: String, day: kotlinx.datetime.LocalDate = nowOnCampus().date) {
         if (key == "morning" || key == "evening") PidaiJobBudget.take(context, nowOnCampus().date.toString())
         val ok = engine.run(spec, input, force = true) as? InsightOutcome.Ok ?: return
         val title = InboxRules.markdownToPlain(ok.json["title"].safeStringOrNull().orEmpty())
         val body = InboxRules.markdownToPlain(ok.json["body"].safeStringOrNull().orEmpty())
         if (title.isEmpty() || body.isEmpty()) return
+        checkSessionGuard()
         post(context, key, title, body, day)
     }
 
@@ -150,6 +189,11 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
         /** 后台能用的工具：都不用登录。 */
         private val BACKGROUND_TOOLS = setOf("get_notifications", "web_search", "web_fetch", "wechat_search", "campus_map", "app_guide", "search_campus_guide", "calculate")
 
+        /** 用户同意后，定时任务另外能查的：只读。站点都登记在 [HeadlessSessions]。 */
+        private val CAMPUS_TOOLS = setOf(
+            "get_calendar", "get_schedule", "get_exam_schedule", "get_grades", "get_lms", "get_attendance", "get_card_info", "get_library",
+        )
+
         private val MORNING_BRIEF = InsightSpec(
             id = "pidai_morning",
             tools = setOf("get_notifications", "campus_map", "search_campus_guide"),
@@ -184,12 +228,16 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
             """.trimIndent() + PLAIN_TEXT,
         )
 
-        private fun taskSpec(prompt: String) = InsightSpec(
+        private val TASK = taskSpec(BACKGROUND_TOOLS, "后台没有登录学校系统，只能用给你的工具。")
+
+        private val CAMPUS_TASK = taskSpec(BACKGROUND_TOOLS + CAMPUS_TOOLS, "任务需要的数据没查到时，写明哪一项没查到。")
+
+        private fun taskSpec(tools: Set<String>, note: String) = InsightSpec(
             id = "pidai_task",
-            tools = BACKGROUND_TOOLS,
+            tools = tools,
             ttlMs = 0,
             instruction = """
-任务：执行用户交给你的定时任务，结果会作为推送发给他。后台没有登录学校系统，只能用给你的工具。
+任务：执行用户交给你的定时任务，结果会作为推送发给他。$note
 没发现值得告诉他的，就输出 {"title":"","body":""}，不要硬凑。
 只输出：{"title":"不超过 16 字","body":"不超过 150 字"}
             """.trimIndent() + PLAIN_TEXT,
