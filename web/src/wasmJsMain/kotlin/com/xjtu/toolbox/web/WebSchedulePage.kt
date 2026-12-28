@@ -23,6 +23,7 @@ import com.xjtu.toolbox.core.net.CampusAccountsApi
 import com.xjtu.toolbox.core.net.CampusApi
 import com.xjtu.toolbox.demo.AccountPageScope
 import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.CustomCourse
@@ -54,15 +55,22 @@ internal suspend fun readScheduleOwner(client: HttpClient, mode: ApiMode): WebSc
     }
 }
 
+private const val SCHEDULE_OWNER_KEY = "web_schedule_owner"
+
+/** 天气面板只读缓存，不认领或清空其他账号的课表。 */
+internal fun ownsScheduleCache(
+    owner: WebScheduleOwner,
+    cache: KeyValueStore = keyValueStore(WebScheduleHost.SCHEDULE_CACHE_STORE),
+): Boolean = cache.getString(SCHEDULE_OWNER_KEY) == Sha256.hex(owner.key)
+
 /** 学校课表缓存仍与首页共用。其他设备切号不会触发本地清缓存，要在挂载新账号前补查。 */
 private fun bindScheduleCache(owner: WebScheduleOwner) {
     val cache = keyValueStore(WebScheduleHost.SCHEDULE_CACHE_STORE)
-    val key = "web_schedule_owner"
     val next = Sha256.hex(owner.key)
-    val previous = cache.getString(key)
+    val previous = cache.getString(SCHEDULE_OWNER_KEY)
     if (previous == next) return
     if (previous != null) cache.clear()
-    cache.putString(key, next)
+    cache.putString(SCHEDULE_OWNER_KEY, next)
 }
 
 /** 直接打开日程或刷新也要确认账号，不能依赖用户先进入账号管理页。 */

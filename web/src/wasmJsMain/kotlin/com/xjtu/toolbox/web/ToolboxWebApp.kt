@@ -642,6 +642,7 @@ private fun AppPage(
 
         AppRoute.Main -> WebHomeScreen(
             client = client,
+            serveAuthorized = serveAuthorized,
             mode = mode,
             demo = demo,
             insets = insets,

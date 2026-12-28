@@ -21,6 +21,7 @@ import com.xjtu.toolbox.home.HomeCards
 import com.xjtu.toolbox.home.HomeGlanceItem
 import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeHost
+import com.xjtu.toolbox.home.HomeWeatherDay
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.home.HomeInboxSummary
 import com.xjtu.toolbox.home.HomeNextUp
@@ -73,11 +74,15 @@ internal fun DesktopHomeScreen(
             // 开学日期缺失（或还没同步过课表）与「接下来两周真没课」不是一件事，
             // 屏上那两句说法不同 —— 判据与 `:app` 的 `AppHomeHost` 逐条一致。
             val missing = schedule == null || start == null
+            val holidays = if (demo == null && !missing) host.holidays.peekCached(cache).keys else emptySet()
             DesktopHomeData(
+                weatherDay = if (demo != null) null else HomeWeatherDay.fromCache(
+                    today, schedule, holidays, accountId, host.customCourses::getByTerm,
+                ),
                 nextUp = if (demo != null) demo.nextUp(campusNow) else if (missing) null else HomeHero.find(
                     courses = schedule.courses,
                     startOfTerm = start,
-                    holidayDates = host.holidays.peekCached(cache).keys,
+                    holidayDates = holidays,
                     route = AppRoute.Schedule,
                 ),
                 scheduleDataMissing = missing,
@@ -87,6 +92,7 @@ internal fun DesktopHomeScreen(
             )
         }
         state.nextUp = data.nextUp
+        state.weatherDay = data.weatherDay
         state.scheduleDataMissing = data.scheduleDataMissing
         state.weekNumber = data.weekNumber
         state.stats = data.stats
@@ -120,6 +126,7 @@ internal fun DesktopHomeScreen(
 internal class DesktopHomeState {
     /** 下一项安排；null = 还没算出来或真没有（由 [scheduleDataMissing] / [isLoaded] 分开说）。 */
     var nextUp by mutableStateOf<HomeNextUp?>(null)
+    var weatherDay by mutableStateOf<HomeWeatherDay?>(null)
 
     /** 第一次读盘回来了没有（没回来时说「正在读取本机课表…」）。 */
     var isLoaded by mutableStateOf(false)
@@ -181,6 +188,8 @@ internal class DesktopHomeHost(
     override val audience: AccountType = if (demo == null) AccountContext.activeAccountType else AccountType.UNDERGRADUATE
 
 
+    @Composable
+    override fun weatherDay() = state.weatherDay
     override val greetingName: String = demo?.student?.name.orEmpty()
     override val showsCampusWeather: Boolean get() = demo == null
 
@@ -254,6 +263,7 @@ internal val DESKTOP_OPENABLE_ROUTE_IDS: Set<String> = buildSet {
 
 /** 首页那一次读盘的结果（几样一起算完再上屏，免得一次重组里重读几遍）。 */
 private data class DesktopHomeData(
+    val weatherDay: HomeWeatherDay?,
     val nextUp: HomeNextUp?,
     val scheduleDataMissing: Boolean,
     val weekNumber: Int,

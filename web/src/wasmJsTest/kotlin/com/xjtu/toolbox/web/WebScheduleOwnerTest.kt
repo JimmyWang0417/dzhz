@@ -6,6 +6,7 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.CustomCourse
 import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.schedule.ScheduleCapability
+import com.xjtu.toolbox.util.Sha256
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
@@ -28,6 +29,23 @@ import kotlinx.coroutines.test.runTest
 class WebScheduleOwnerTest {
     private val alice = WebScheduleOwner("web:serve:alice", "同一打码")
     private val bob = WebScheduleOwner("web:serve:bob", "同一打码")
+
+    @Test
+    fun weatherPanelOnlyAcceptsMatchingCacheWithoutClaimingOrClearingIt() {
+        val cache = keyValueStore("test-web-weather-schedule-owner")
+        try {
+            cache.remove("web_schedule_owner")
+            assertFalse(ownsScheduleCache(alice, cache))
+            assertNull(cache.getString("web_schedule_owner"))
+            cache.putString("web_schedule_owner", Sha256.hex(alice.key))
+            cache.putString("course", "cached")
+            assertFalse(ownsScheduleCache(bob, cache))
+            assertTrue(ownsScheduleCache(alice, cache))
+            assertEquals("cached", cache.getString("course"))
+        } finally {
+            cache.clear()
+        }
+    }
 
     @Test
     fun resolutionTimeoutLeavesCachedTimetableReadableAndCustomCoursesHidden() = runTest {

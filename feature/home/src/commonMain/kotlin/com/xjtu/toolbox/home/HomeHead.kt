@@ -31,6 +31,7 @@ import kotlin.time.Clock
 import io.github.dzhz.ui.page.tabSwipeZone
 import io.github.dzhz.ui.effect.BlurRevealText
 import com.xjtu.toolbox.ui.skin.AppSkins
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.runtime.Composable
@@ -133,32 +135,25 @@ internal fun HomeGreeting(
     drawn: Boolean = true,
 ) {
     val name = host.greetingName
-    val weatherLabel = if (host.showsCampusWeather) {
-        val weather by CampusWeatherStore.snapshots.collectAsState()
-        val minute = rememberCampusNow()
-        remember(weather, minute) {
-            weather?.takeIf { it.isUsable(Clock.System.now()) }?.current?.label
-        }
-    } else null
     val greeting = AppSkins.greeting()
     val bright = head.head.lightInk || LocalIsDarkTheme.current
     Column(modifier.then(if (touchable) Modifier.tabSwipeZone() else Modifier.clearAndSetSemantics {})) {
         Row(Modifier.heightIn(min = lineHeight).padding(end = lineEnd), verticalAlignment = Alignment.CenterVertically) {
             val today = todayOnCampus()
             val week = host.weekNumber.takeIf { HomeCard.WEEK_NUMBER in host.honoredCards && it in 1..MAX_TEACHING_WEEK }
-            Text(
-                listOfNotNull(
-                    if (week != null) "第 $week 周 · ${WEEKDAY_NAMES_ZH[today.dayOfWeek.ordinal]}" else host.dateLabel,
-                    weatherLabel,
-                    SolarTerms.today(),
-                ).joinToString(" · "),
-                fontSize = TextSizes.Note,
-                color = head.head.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                // 字号大、放不下时先省日期：网络状态能点开看明细，不能被挤没
-                modifier = Modifier.weight(1f, fill = false),
-            )
+            // 天气单独接收点击，日期可以省略，给右侧网络状态和版本按钮留出空间。
+            Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
+                val date = if (week != null) "第 $week 周 · ${WEEKDAY_NAMES_ZH[today.dayOfWeek.ordinal]}" else host.dateLabel
+                Text(
+                    listOfNotNull(date, SolarTerms.today()).joinToString(" · "),
+                    fontSize = TextSizes.Note,
+                    color = head.head.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                GreetingWeather(host, head.head.muted, touchable)
+            }
             host.statusLine?.let {
                 Spacer(Modifier.width(10.dp))
                 HeroStatusLine(it, head.head.muted, bright = bright, busy = host.pullRefreshing, touchable = touchable)
@@ -448,4 +443,29 @@ private fun DatedRow(item: HeadItem, now: LocalDateTime, onClick: () -> Unit) {
         hint = if (parts.size > 1) parts.first() else "",
         onClick = onClick,
     )
+}
+
+@Composable
+private fun GreetingWeather(host: HomeHost, tint: Color, touchable: Boolean) {
+    if (!host.showsCampusWeather) return
+    val weather by CampusWeatherStore.snapshots.collectAsState()
+    val minute = rememberCampusNow()
+    val forecast = remember(weather, minute) {
+        weather?.takeIf { it.isUsable(Clock.System.now()) }
+    } ?: return
+    val label = forecast.current.label ?: return
+    var open by remember { mutableStateOf(false) }
+    if (touchable && open) {
+        HomeWeatherSheet(forecast, host.weatherDay()) { open = false }
+    }
+    Row(
+        modifier = if (touchable) Modifier.clickable(
+            onClickLabel = "查看逐时天气与课程",
+            role = androidx.compose.ui.semantics.Role.Button,
+        ) { open = true } else Modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(" · $label", fontSize = TextSizes.Note, color = tint, maxLines = 1)
+        Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(14.dp), tint = tint)
+    }
 }

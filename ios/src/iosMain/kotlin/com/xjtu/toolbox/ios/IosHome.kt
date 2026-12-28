@@ -20,6 +20,7 @@ import com.xjtu.toolbox.home.HomeCard
 import com.xjtu.toolbox.home.HomeGlanceItem
 import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeHost
+import com.xjtu.toolbox.home.HomeWeatherDay
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.home.HomeNextUp
 import com.xjtu.toolbox.home.HomeQuickRoutes
@@ -85,6 +86,7 @@ internal class IosHomeData(
     val scheduleMissing: Boolean,
     val weekNumber: Int,
     val stats: Map<String, HomeStat>,
+    val weatherDay: HomeWeatherDay? = null,
 )
 
 /** 只读本机缓存，一个请求都不发。 */
@@ -102,11 +104,14 @@ private suspend fun readIosHome(workspace: IosWorkspace, now: LocalDateTime): Io
     val missing = schedule == null || start == null
     val custom = if (term == null) emptyList()
         else host.customCourses.getByTerm(workspace.accountId, term).map { it.toCourseItem() }
+    val holidays = if (missing) emptySet() else host.holidays.peekCached(cache).keys
+    val courses = schedule?.courses.orEmpty() + custom
     return IosHomeData(
+        weatherDay = HomeWeatherDay.from(today, start, courses, holidays),
         nextUp = if (missing) null else HomeHero.find(
-            courses = schedule.courses + custom,
+            courses = courses,
             startOfTerm = start,
-            holidayDates = host.holidays.peekCached(cache).keys,
+            holidayDates = holidays,
             now = now,
             route = AppRoute.Schedule,
         ),
@@ -119,6 +124,7 @@ private suspend fun readIosHome(workspace: IosWorkspace, now: LocalDateTime): Io
 @Stable
 internal class IosHomeState(pinned: List<String>?) {
     var nextUp by mutableStateOf<HomeNextUp?>(null)
+    var weatherDay by mutableStateOf<HomeWeatherDay?>(null)
     var loaded by mutableStateOf(false)
     var scheduleMissing by mutableStateOf(false)
     var weekNumber by mutableIntStateOf(0)
@@ -135,6 +141,7 @@ internal class IosHomeState(pinned: List<String>?) {
 
     fun show(data: IosHomeData) {
         nextUp = data.nextUp
+        weatherDay = data.weatherDay
         scheduleMissing = data.scheduleMissing
         weekNumber = data.weekNumber
         local = data.stats
@@ -196,6 +203,8 @@ internal class IosHomeHost(
 
     override val audience: AccountType get() = workspace.accountType
     override val showsCampusWeather: Boolean get() = demo == null
+    @Composable
+    override fun weatherDay() = state.weatherDay
     override val greetingName: String =
         demo?.student?.name ?: workspace.session?.cachedProfile()?.name?.ifBlank { null } ?: workspace.nickname.orEmpty()
     override val dateLabel: String = homeDateLabel(today)
