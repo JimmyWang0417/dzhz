@@ -110,6 +110,9 @@ interface SettingsHost {
     /** 打开一个外链（关于与致谢那几行的项目主页 / 许可证）。 */
     val onOpenUrl: (String) -> Unit
 
+    /** 投喂订单里附的来源，写「版本_系统」；null = 不显示投喂入口（演示账号）。 */
+    val sponsorSource: String? get() = null
+
     /** 底栏的约束（哪些功能能放、小岱占不占一格）；默认不限。 */
     val bottomBarRules: BottomBarRules get() = BottomBarRules()
 

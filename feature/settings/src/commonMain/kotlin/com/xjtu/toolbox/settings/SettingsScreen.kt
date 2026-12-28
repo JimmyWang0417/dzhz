@@ -8,6 +8,7 @@ import io.github.dzhz.ui.lists.PreferenceItem
 import com.xjtu.toolbox.ui.PrivateThings
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.VisibilityOff
 import io.github.dzhz.ui.page.PageLevelContent
@@ -156,6 +157,7 @@ fun SettingsScreen(
     var bottomTabs by remember { mutableStateOf(BottomBarTabs.barIds(store.bottomBar, accountType, barRules)) }
     var defaultTab by remember { mutableStateOf(BottomBarTabs.defaultTab(store.defaultTab, bottomTabs)) }
     var showBottomBarDialog by remember { mutableStateOf(false) }
+    var showSponsor by remember { mutableStateOf(host.sponsorSource != null && SponsorPrefs.takeOpen()) }
     var networkMode by remember { mutableStateOf(store.networkMode) }
     var allSitesViaWebVpn by remember { mutableStateOf(store.allSitesViaWebVpn) }
     var showQuickActionsOn by remember { mutableStateOf(store.showQuickActions) }
@@ -201,6 +203,7 @@ fun SettingsScreen(
     if (showHomeHeroDialog) {
         HomeHeroAppearanceDialog(store = store, onDismiss = { showHomeHeroDialog = false })
     }
+    host.sponsorSource?.let { SponsorSheet(showSponsor, it, host.onOpenUrl, onDismiss = { showSponsor = false }) }
     if (showBottomBarDialog) {
         BottomBarDialog(
             candidates = BottomBarTabs.candidates(accountType, barRules),
@@ -647,6 +650,9 @@ fun SettingsScreen(
         host.dataPrivacySection?.let {
             add(SettingsGroup(GROUP_DATA_PRIVACY, "数据与隐私", Icons.Default.CloudSync, cTeal, it))
         }
+        if (host.sponsorSource != null) {
+            add(SettingsGroup(GROUP_SPONSOR, "投喂小岱", Icons.Default.Favorite, cOrange, fullPage = true, fullPageTarget = SPONSOR_SHEET))
+        }
         add(SettingsGroup(GROUP_ABOUT, "关于", Icons.Default.Info, cBlue, aboutGroup))
         // 开发者选项（#843）放列表**末尾**；选中态和二级页都按稳定键保存，动态增删分类不会错位。
         // 主开关关着（或异常退出保持旧值）时整条不出现
@@ -707,7 +713,9 @@ fun SettingsScreen(
             twoPane = twoPane,
             onOpenAccounts = onOpenAccounts,
             onOpenGroup = { key -> openGroupKey = key; page = NO_PAGE },
-            onOpenFullPage = { target -> openGroupKey = null; page = target },
+            onOpenFullPage = { target ->
+                if (target == SPONSOR_SHEET) showSponsor = true else { openGroupKey = null; page = target }
+            },
             modifier = Modifier.underPageLevel(groupLevel, aboutLevel, customLevel, agentLevel, pluginsLevel, developerLevel),
         )
         PageLevelContent(groupLevel, onBack = { openGroupKey = null }) {
@@ -916,12 +924,15 @@ private const val STORY_PAGE = -6
 private const val PLUGINS_PAGE = -7
 /** 开发者选项整页（#843）：host.developerPage 接了才有。 */
 private const val DEVELOPER_PAGE = -8
+/** 不是页，点了打开投喂面板。 */
+private const val SPONSOR_SHEET = -9
 
 private const val GROUP_APPEARANCE = "appearance"
 private const val GROUP_GENERAL = "general"
 private const val GROUP_NOTICE = "notice"
 private const val GROUP_AGENT = "agent"
 private const val GROUP_DATA_PRIVACY = "data_privacy"
+private const val GROUP_SPONSOR = "sponsor"
 private const val GROUP_ABOUT = "about"
 private const val GROUP_DEVELOPER = "developer"
 

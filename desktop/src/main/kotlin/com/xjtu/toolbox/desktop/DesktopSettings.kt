@@ -116,6 +116,8 @@ internal class DesktopSettingsHost(
 
     /** 打开外链：桌面用 `Main.kt` 里那个 `openInBrowser`（`java.awt.Desktop.browse`）。 */
     override val onOpenUrl: (String) -> Unit = { openInBrowser(it) }
+    override val sponsorSource: String =
+        "${DesktopBuildConfig.VERSION_NAME}_${System.getProperty("os.name").orEmpty().substringBefore(' ').lowercase()}"
 }
 
 /**

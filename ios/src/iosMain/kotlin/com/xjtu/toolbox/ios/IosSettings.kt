@@ -102,6 +102,7 @@ private class IosSettingsHost(
     override val onNetworkModeChanged: (() -> Unit)? = { applyNetworkMode(workspace.accounts) }
     override fun onAppearanceChanged() = workspace.refreshAppearance()
     override val onOpenUrl: (String) -> Unit = { openInSafari(it) }
+    override val sponsorSource: String = "${IOS_VERSION}_ios"
 }
 
 /** 换连接方式会把整个 [IosWorkspace] 换掉，放在它自己的作用域里会把自己取消在半路。 */

@@ -40,6 +40,7 @@ internal fun DesktopProfileScreen(
         accountCount = accountCount,
         bottomPadding = bottomPadding,
         onNavigate = onNavigate,
+        sponsor = demo == null,
     ) {
         // 退出登录单独一张：危险操作不和日常入口挤在一组里
         ProfileMenuGroup {

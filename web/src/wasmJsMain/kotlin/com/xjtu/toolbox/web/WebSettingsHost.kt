@@ -93,6 +93,7 @@ internal class WebSettingsHost(
 
     /** 打开外链：浏览器就是 `window.open(..., 'noopener')`（与 `Data.kt` 里那一份同一个实现）。 */
     override val onOpenUrl: (String) -> Unit = { openInNewTab(it) }
+    override val sponsorSource: String = "web"
 }
 
 /** 「数据与隐私」组（接上）：两行归档动作 + WebDAV 云端备份 + 一行结果文本；未登录态默认禁止写入凭据族 store。 */

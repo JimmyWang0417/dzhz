@@ -41,11 +41,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.Dp
+import com.xjtu.toolbox.settings.SponsorPrefs
+import io.github.dzhz.ui.page.LocalPageVisible
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -243,6 +250,34 @@ fun ProfileTipsRow(tint: Color, onNavigate: (AppRoute) -> Unit) =
         onClick = { onNavigate(AppRoute.Tips) }, route = AppRoute.Tips,
     )
 
+/** 「投喂小岱」只在第一次看到「我的」时出现，离开后不再显示，之后在设置里找。[gap] 是和上一组的间距。 */
+@Composable
+fun ProfileSponsorOnce(tint: Color, onNavigate: (AppRoute) -> Unit, modifier: Modifier = Modifier, gap: Dp = 0.dp) {
+    var show by remember { mutableStateOf(!SponsorPrefs.seen) }
+    if (!show) return
+    val visible = LocalPageVisible.current.value
+    var looked by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            looked = true
+            SponsorPrefs.seen = true
+        } else if (looked) {
+            show = false
+        }
+    }
+    if (gap > 0.dp) Spacer(Modifier.height(gap))
+    ProfileMenuGroup(modifier) {
+        ProfileMenuRow(
+            Icons.Default.Favorite, tint, "投喂小岱", subtitle = "自愿支援，之后可在设置中找到",
+            onClick = {
+                SponsorPrefs.requestOpen()
+                onNavigate(AppRoute.Settings)
+            },
+            route = AppRoute.Settings,
+        )
+    }
+}
+
 @Composable
 fun ProfileFeedbackRow(tint: Color, onNavigate: (AppRoute) -> Unit) =
     ProfileMenuRow(
@@ -260,6 +295,8 @@ fun AccountProfileContent(
     bottomPadding: androidx.compose.ui.unit.Dp,
     onNavigate: (AppRoute) -> Unit,
     topPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    /** 演示账号不显示投喂入口。 */
+    sponsor: Boolean = false,
     extra: @Composable ColumnScope.() -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -301,6 +338,7 @@ fun AccountProfileContent(
                     onClick = { onNavigate(AppRoute.Settings) }, route = AppRoute.Settings,
                 )
             }
+            if (sponsor) ProfileSponsorOnce(Color(0xFFFFA726), onNavigate)
             extra()
         }
     }

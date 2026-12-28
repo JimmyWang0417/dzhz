@@ -57,6 +57,7 @@ import com.xjtu.toolbox.account.ProfileFeedbackRow
 import com.xjtu.toolbox.account.ProfileHeroCard
 import com.xjtu.toolbox.account.ProfileMenuGroup
 import com.xjtu.toolbox.account.ProfileMenuRow
+import com.xjtu.toolbox.account.ProfileSponsorOnce
 import com.xjtu.toolbox.account.ProfileTipsRow
 import com.xjtu.toolbox.account.AccountActivation
 import com.xjtu.toolbox.account.applyDetectedAccountType
@@ -498,6 +499,7 @@ internal fun ProfileTab(
                 ProfileMenuGroup(Modifier.enterOnce()) {
                     ProfileFeedbackRow(TINT_BLUE, onNavigate)
                 }
+                if (demo == null) ProfileSponsorOnce(TINT_ORANGE, onNavigate, Modifier.enterOnce(), gap = PROFILE_GAP)
                 Spacer(Modifier.height(PROFILE_GAP))
 
                 // 退出登录单独一张：危险操作不和日常入口挤在一组里

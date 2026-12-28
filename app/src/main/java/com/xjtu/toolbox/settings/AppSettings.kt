@@ -187,6 +187,7 @@ private class AppSettingsHost(
 
     /** 打开外链。 */
     override val onOpenUrl: (String) -> Unit = { openUri(it) }
+    override val sponsorSource: String = "${BuildConfig.VERSION_NAME}_android"
 
     override val serviceIcon: (com.xjtu.toolbox.nav.AppRoute) -> androidx.compose.ui.graphics.vector.ImageVector =
         com.xjtu.toolbox.home.HomeIcons::of

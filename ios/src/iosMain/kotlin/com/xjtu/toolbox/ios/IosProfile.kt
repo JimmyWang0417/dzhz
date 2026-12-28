@@ -52,6 +52,7 @@ internal fun IosProfileScreen(context: IosPageContext, frame: PageFrame) {
         bottomPadding = frame.bottomPadding,
         topPadding = frame.topPadding,
         onNavigate = context.open,
+        sponsor = demo == null,
     ) {
         // 单独一张，不和日常入口挤在一组里
         ProfileMenuGroup {
