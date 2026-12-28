@@ -1,7 +1,6 @@
 preserve_hierarchy: true
-commit_message: "chore(l10n): sync Crowdin translations"
+commit_message: 'chore(l10n): sync Crowdin translations'
 append_commit_message: false
-
 files:
   - source: /**/src/commonMain/l10n/zh-CN.json
     translation: /%original_path%/%locale%.json
