@@ -129,18 +129,29 @@ class LmsReminder(
 
     private val pending = mutableListOf<ReminderState.LmsReceipt>()
 
-    /** 每轮每类只保留最新一批。即使文案相同，也不能用上一轮的回执提交这一轮的游标。 */
+    /** 每个账号每类只保留最新一批。即使文案相同，也不能用上一轮的回执提交这一轮的游标。 */
     private fun prepare(
         kind: ReminderKind,
         owner: String,
         expected: Int?,
+        session: String? = null,
         post: (Set<String>, Boolean) -> List<Batch>,
     ): List<ReminderMessage> = synchronizedBlock(pending) {
-        pending.removeAll { it.kind == kind }
-        val receipts = state.prepareLmsCheck(kind, owner, expected, post)
+        pending.removeAll { it.kind == kind && it.account == owner }
+        val receipts = state.prepareLmsCheck(kind, owner, expected, session, post)
         pending.addAll(receipts)
         receipts.map { it.batch.message }
     }
+
+    // Android 和桌面已在采集阶段写入缓存，无需再合并待办或写一次收纳。
+    // 与异步宿主共用按账号生成的回执，投递成功后才推进各自的游标。
+    internal fun prepareCollectedDue(items: List<LmsDue>, owner: String, generation: Int, session: String) =
+        prepare(ReminderKind.LMS, owner, generation, session) { seen, _ -> listOfNotNull(dueBatch(items, seen)) }
+
+    internal fun prepareVisibleMessages(items: List<LmsNotification>, owner: String, generation: Int, session: String) =
+        prepare(ReminderKind.LMS_MESSAGE, owner, generation, session) { seen, dueOn ->
+            messageBatches(items, seen, dueOn, owner)
+        }
 
     fun onDelivery(message: ReminderMessage, delivered: Boolean) {
         val receipt = synchronizedBlock(pending) {
