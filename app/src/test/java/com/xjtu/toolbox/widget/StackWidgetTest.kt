@@ -39,11 +39,11 @@ class StackWidgetTest {
             assertEquals(selected, cards(101))
             assertEquals(selected.reversed(), cards(102))
             restore(intArrayOf(101, 102), intArrayOf(102, 103))
-            assertEquals(StackWidgetCard.entries, cards(101))
+            assertEquals(StackWidgetCard.DEFAULT, cards(101))
             assertEquals(selected, cards(102))
             assertEquals(selected.reversed(), cards(103))
             remove(intArrayOf(102))
-            assertEquals(StackWidgetCard.entries, cards(102))
+            assertEquals(StackWidgetCard.DEFAULT, cards(102))
         }
         assertEquals(selected, StackWidgetCard.decode("todo,unknown,balance,todo"))
         assertNull(StackWidgetCard.fromKey("settings"))
@@ -100,6 +100,7 @@ class StackWidgetTest {
                 StackWidgetCard.TODO -> R.id.widget_todo_title
                 StackWidgetCard.BALANCE -> R.id.widget_card_balance
                 StackWidgetCard.SCHEDULE -> R.id.widget_course_desc
+                StackWidgetCard.BUS -> R.id.widget_todo_title
             }
             return row.findViewById<TextView>(textId).text.toString()
         }

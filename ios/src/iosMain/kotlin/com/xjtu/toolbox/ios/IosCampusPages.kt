@@ -234,7 +234,10 @@ private fun rememberSeatReminderRequest(): SeatReminderRequest {
 
 @Composable
 internal fun IosBusPage(context: IosPageContext) {
-    BusScreen(source = if (context.demo != null) DemoBusSource else iosBus, onBack = context.back)
+    BusScreen(
+        source = if (context.demo != null) DemoBusSource else iosBus, onBack = context.back,
+        requestReminder = if (context.demo != null) null else rememberSeatReminderRequest(),
+    )
 }
 
 @Composable

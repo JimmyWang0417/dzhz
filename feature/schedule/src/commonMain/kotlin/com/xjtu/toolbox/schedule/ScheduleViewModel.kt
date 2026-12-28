@@ -18,6 +18,10 @@ import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.checkSessionGuard
 import com.xjtu.toolbox.auth.withSessionGuard
+import com.xjtu.toolbox.cache.SavedPages
+import com.xjtu.toolbox.venue.VenueOrderCache
+import com.xjtu.toolbox.venue.bookings
+import com.xjtu.toolbox.venue.toCalendarEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,6 +30,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -33,6 +40,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.atStartOfDayIn
@@ -78,7 +86,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         scope = viewModelScope,
         days = SYSTEM_CALENDAR_DAYS,
         today = { nowOnCampus().date },
-        load = { from, to -> withContext(host.io) { host.systemCalendarEvents(from, to) } },
+        load = { from, to -> withContext(host.io) { host.outsideEvents(from, to) } },
         onLoaded = { systemCalendarEvents = it; calendarRevision++ },
         onError = { Log.w(TAG, "system calendar read failed: ${it.message}") },
     )
@@ -523,7 +531,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     fun refreshSystemCalendar(today: LocalDate) = systemCalendar.refresh(today)
 
     /** 日程页在前台时调用：监听系统日历库变化，防抖后重读；调用方取消（退到后台）即注销监听。 */
-    suspend fun watchSystemCalendar() = systemCalendar.watch(host.systemCalendarChanges(), host::onSystemCalendarChanged)
+    suspend fun watchSystemCalendar() = systemCalendar.watch(
+        // 场馆订单变了也重读：它和系统日历一起进时间轴
+        merge(host.systemCalendarChanges(), VenueOrderCache.revision.drop(1).map { }), host::onSystemCalendarChanged,
+    )
 
     /** 把系统日历的一条填进新建日程的草稿；全天的、不在本学期的填不了，返回 false。 */
     fun draftFromCalendar(event: SystemCalendarEvent): Boolean {
@@ -1491,6 +1502,20 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         /** 系统日历显示多少天：今天 + 「接下来」的 7 天。 */
         const val SYSTEM_CALENDAR_DAYS = 8
     }
+}
+
+/** 课表之外的日程：系统日历，加上场馆订好的场地。场馆的读本机存着的订单，读不到不影响系统日历。 */
+internal suspend fun ScheduleHost.outsideEvents(from: Instant, to: Instant): List<SystemCalendarEvent> {
+    val account = login.accountId.ifEmpty { null } ?: return systemCalendarEvents(from, to)
+    val venues = try {
+        VenueOrderCache.readForReminder(SavedPages(cache(account)), account)?.value.orEmpty()
+            .bookings().filter { it.end > from && it.begin < to }.map { it.toCalendarEvent() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
+    }
+    return if (venues.isEmpty()) systemCalendarEvents(from, to) else (systemCalendarEvents(from, to) + venues).sortedBy { it.begin }
 }
 
 /** 判断「同一条日程」：不看主键和创建时刻。 */

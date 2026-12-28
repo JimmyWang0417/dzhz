@@ -105,6 +105,7 @@ internal object DemoOptions {
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(app)
             com.xjtu.toolbox.notification.StudySeatReminders.requestSync(app)
             com.xjtu.toolbox.notification.SwipeReminders.requestSync(app)
+            com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(app)
         }
         return true
     }

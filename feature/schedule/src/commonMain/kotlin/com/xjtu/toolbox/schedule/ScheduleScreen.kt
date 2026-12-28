@@ -91,6 +91,7 @@ import kotlinx.datetime.plus
 import com.xjtu.toolbox.nav.AppRoute
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.util.campusTimeHint
+import com.xjtu.toolbox.venue.isVenueBooking
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.LocalMorphSourceTracker
 import io.github.dzhz.ui.overlay.ElementSheet
@@ -183,7 +184,7 @@ fun ScheduleScreen(
     LaunchedEffect(s.firstTab) { if (s.selectedTab < s.firstTab) s.selectedTab = s.firstTab }
     val d = rememberScheduleData(s, campusNow)
 
-    ScheduleDialogs(s, campusNow.date, icsExportAction(s, d.courses), systemCalendarPanel)
+    ScheduleDialogs(s, campusNow.date, icsExportAction(s, d.courses), systemCalendarPanel, onNavigate)
     ReportSchedulePidai(s, d)
     if (s.showWallpaper) wallpaperEditor?.invoke(d.courses, vm.currentWeek) { s.showWallpaper = false }
 
@@ -441,6 +442,7 @@ private fun ScheduleDialogs(
     today: LocalDate,
     onExportIcs: (() -> Unit)?,
     systemCalendarPanel: (@Composable (onIcs: (String) -> Unit, onExport: (() -> Unit)?, onDismiss: () -> Unit) -> Unit)?,
+    onNavigate: (AppRoute) -> Unit,
 ) {
     val vm = s.vm
     val host = s.host
@@ -452,13 +454,16 @@ private fun ScheduleDialogs(
             val event = entry.item
             SystemCalendarEventSheet(
                 entry = entry,
-                onOpen = { if (!host.openSystemCalendar(event)) showBriefMessage("没有能打开这条日程的日历应用") },
+                onOpen = {
+                    if (event.isVenueBooking) onNavigate(AppRoute.Venue)
+                    else if (!host.openSystemCalendar(event)) showBriefMessage("没有能打开这条日程的日历应用")
+                },
                 // 存成自建日程要接着弹编辑框：弹层不演收起，当场移出（元素同时放回来）
                 onSave = {
                     s.calendarSheets.remove(entry)
                     if (vm.draftFromCalendar(event)) s.showAddCourseDialog = true
                     else showBriefMessage("全天、跨天或不在本学期的日程存不了")
-                }.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored && !event.allDay },
+                }.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored && !event.allDay && !event.isVenueBooking },
                 onDismiss = { s.calendarSheets.remove(entry) },
             )
         }
@@ -1536,7 +1541,7 @@ private fun ScheduleTabContent(
                     val (from, to) = SystemCalendarRules.queryWindow(TermWeeks.dateOf(startOfTerm, 1, 1), pageWeeks * 7)
                     try {
                         kotlinx.coroutines.withContext(host.io) {
-                            termCalendar(startOfTerm, pageWeeks, host.systemCalendarEvents(from, to).withoutSaved(customCourses, startOfTerm))
+                            termCalendar(startOfTerm, pageWeeks, host.outsideEvents(from, to).withoutSaved(customCourses, startOfTerm))
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
@@ -1697,7 +1702,7 @@ private fun rememberWeekData(
         value = if (days == null) emptyList() else {
             val (from, to) = SystemCalendarRules.queryWindow(days.first(), 7)
             try {
-                kotlinx.coroutines.withContext(host.io) { host.systemCalendarEvents(from, to) }
+                kotlinx.coroutines.withContext(host.io) { host.outsideEvents(from, to) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {

@@ -59,6 +59,9 @@ object RequestCodes {
     const val REMINDER_STUDY_SEAT = 2118
     /** 下课前没刷上卡提醒，点开去考勤页。 */
     const val REMINDER_SWIPE = 2119
+    /** 场馆快开始、校车快发车，点开去各自的页面。 */
+    const val REMINDER_VENUE = 2134
+    const val REMINDER_BUS = 2135
     /** 学堂消息按组加下标，预留 2120–2129。PendingIntent 不比较 extras，复用会覆盖别组的跳转。 */
     const val REMINDER_LMS_MESSAGE = 2120
     /** 更新包下载的通知：点开回应用、取消、继续、安装。 */
@@ -78,6 +81,7 @@ object RequestCodes {
     const val PLUGIN_TIMER_ALARM = 5021
     const val STUDY_SEAT_ALARM = 5022
     const val SWIPE_REMINDER_ALARM = 5023
+    const val TIMED_REMINDER_ALARM = 5024
     const val SMART_WIDGET_REFRESH = 5040
     /** 待办、通知小组件跨天 / 到期重画（见 WidgetRollover）。 */
     const val TODO_WIDGET_ROLLOVER = 5050

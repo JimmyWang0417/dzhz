@@ -27,6 +27,7 @@ object VenueOrderCache {
 
     private suspend fun persist(pages: SavedPages, owner: String?, saved: Saved<List<OrderInfo>>) {
         if (!owner.isNullOrBlank()) latest[owner] = saved
+        VenueReminders.sync(owner, saved.value)
         pages.write(PAGE, StoredPage(saved.value, saved.at))
     }
 
@@ -57,6 +58,7 @@ object VenueOrderCache {
     suspend fun invalidate(owner: String) = lock.withLock {
         latest.remove(owner)
         cancellations.remove(owner)
+        VenueReminders.clear(owner)
         changes.update { it + 1 }
     }
 }

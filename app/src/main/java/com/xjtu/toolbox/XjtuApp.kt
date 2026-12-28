@@ -148,6 +148,11 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             canRemind = { com.xjtu.toolbox.notification.ReminderNotifier.canPost(this@XjtuApp) }
             onChanged = { com.xjtu.toolbox.notification.StudySeatReminders.requestSync(this@XjtuApp) }
         }
+        // 场馆快开始、校车快发车：存储在 :shared:model，排闹钟、发通知在这边
+        com.xjtu.toolbox.notification.TimedReminders.apply {
+            supported = true
+            onChanged = { com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(this@XjtuApp) }
+        }
         // 小游戏全服榜的服务端地址（构建期可覆盖，见 app/build.gradle.kts；空串 = 不出现排行榜）
         com.xjtu.toolbox.game.board.LeaderboardApi.install(BuildConfig.LEADERBOARD_BASE_URL)
         CampusProbe.init(this)
@@ -174,6 +179,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             com.xjtu.toolbox.notification.LibraryCountdownNotifier.syncFromStore(this@XjtuApp)
             com.xjtu.toolbox.notification.StudySeatReminders.sync(this@XjtuApp)
             com.xjtu.toolbox.notification.SwipeReminders.sync(this@XjtuApp)
+            com.xjtu.toolbox.notification.TimedReminderAlarms.sync(this@XjtuApp)
             com.xjtu.toolbox.notification.NoticeWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.notification.ScheduleWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.notification.LmsDeadlineScheduler.apply(this@XjtuApp)

@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.bus
 
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.emptyroom.SeatReminderRequest
 import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -36,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,9 +70,16 @@ private val TWO_PANE_MIN_WIDTH = 600.dp
 private val SIDE_PANE_WIDTH = 300.dp
 private val CARD_SHAPE = RoundedCornerShape(18.dp)
 
-/** 校车查询：今明后三天的时刻表。时间打头，一眼看到下一班和余量；字都放在卡片里，换日期时整表重新入场。 */
+/**
+ * 校车查询：今明后三天的时刻表。时间打头，一眼看到下一班和余量；字都放在卡片里，换日期时整表重新入场。
+ * [requestReminder] 向系统要通知权限，发不了通知的端不传；[cardPin] 见 [BusCardPin]。
+ */
 @Composable
-fun BusScreen(source: BusSource, onBack: () -> Unit) {
+fun BusScreen(source: BusSource, onBack: () -> Unit, requestReminder: SeatReminderRequest? = null, cardPin: BusCardPin? = null) {
+    val account = AccountContext.activeAccountId
+    val remind = remember(account, requestReminder) {
+        if (account.isNullOrBlank() || requestReminder == null) null else BusRemindUi(account, requestReminder)
+    }
     val vm: BusViewModel = viewModel { BusViewModel(source, pages = com.xjtu.toolbox.cache.savedPages(source)) }
     val listState = rememberLazyStaggeredGridState()
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
@@ -122,7 +133,7 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                         Modifier.width(SIDE_PANE_WIDTH).fillMaxHeight().verticalScroll(rememberScrollState())
                             .padding(start = 16.dp, end = 8.dp, top = 8.dp + page.top, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) { BusFilters(vm, today, shown.size, narrowSearch = true) }
+                    ) { BusFilters(vm, today, cardPin, narrowSearch = true) }
                 }
                 DropRefresh(
                     refreshing = vm.isLoading && vm.runs != null,
@@ -142,7 +153,7 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                         if (!twoPane) {
                             fullLineItem(key = "filters") {
                                 Column(Modifier.enterOnce(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    BusFilters(vm, today, shown.size, narrowSearch = false)
+                                    BusFilters(vm, today, cardPin, narrowSearch = false)
                                 }
                             }
                         }
@@ -169,13 +180,13 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                                 items(groups.size, key = { "${vm.date}_${vm.category}_${groups[it].first}" }) { index ->
                                     val (period, runs) = groups[index]
                                     Box(Modifier.enterOnce()) {
-                                        RunGroup(period, runs, nextKey, expanded, toggle)
+                                        RunGroup(period, runs, nextKey, expanded, vm.date, remind, toggle)
                                     }
                                 }
                                 if (departed.isNotEmpty()) {
                                     fullLineItem(key = "departed_${vm.date}") {
                                         Box(Modifier.enterOnce()) {
-                                            DepartedGroup(departed, showDeparted, { showDeparted = !showDeparted }, expanded, toggle)
+                                            DepartedGroup(departed, showDeparted, { showDeparted = !showDeparted }, expanded, vm.date, toggle)
                                         }
                                     }
                                 }
@@ -192,8 +203,7 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
 private fun runKey(run: BusRun) = "${run.time}_${run.lineName}_${run.plate}"
 
 @Composable
-private fun BusFilters(vm: BusViewModel, today: LocalDate, count: Int, narrowSearch: Boolean) {
-    val cs = DzhzTheme.colors
+private fun BusFilters(vm: BusViewModel, today: LocalDate, cardPin: BusCardPin?, narrowSearch: Boolean) {
     SearchField(
         query = vm.query,
         onQueryChange = { vm.query = it },
@@ -212,6 +222,13 @@ private fun BusFilters(vm: BusViewModel, today: LocalDate, count: Int, narrowSea
                 listOf("") + vm.categories, vm.category.orEmpty(), { vm.category = it.ifEmpty { null } }, label = { it.removeSuffix("班车").ifEmpty { "全部" } },
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
+            val current = BusCardFilter(vm.query.trim(), vm.category)
+            // 搜不到车的筛选不给放，免得卡片一直空着
+            if (cardPin != null && cardPin.filter != current && (current.isEmpty || vm.shown.isNotEmpty())) TextLink(
+                if (current.isEmpty) "桌面卡片显示全部班次" else "桌面卡片只显示「${current.label}」",
+                onClick = { cardPin.pin(current) },
+                modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp),
+            )
             NoticeBar(BusRules.BOARDING_TIP, Modifier.padding(horizontal = 12.dp).padding(top = 6.dp), tone = NoticeTone.Info)
         }
     }
@@ -219,7 +236,9 @@ private fun BusFilters(vm: BusViewModel, today: LocalDate, count: Int, narrowSea
 
 /** 一个时段一张卡，标题在卡片里，一行一班。 */
 @Composable
-private fun RunGroup(period: String, runs: List<BusRun>, nextKey: String?, expanded: String?, onToggle: (String) -> Unit) {
+private fun RunGroup(
+    period: String, runs: List<BusRun>, nextKey: String?, expanded: String?, date: LocalDate, remind: BusRemindUi?, onToggle: (String) -> Unit,
+) {
     val cs = DzhzTheme.colors
     SolidCard(Modifier.fillMaxWidth()) {
         // 不套 animateContentSize：行内展开自己会长高，外层再追一层动画，下面的卡就会慢半拍才挪
@@ -228,30 +247,40 @@ private fun RunGroup(period: String, runs: List<BusRun>, nextKey: String?, expan
                 Text(period, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.muted, modifier = Modifier.weight(1f))
                 Text("${runs.size} 班", style = DzhzTheme.type.note, color = cs.muted)
             }
-            Rows(runs, nextKey, expanded, departed = false, onToggle)
+            Rows(runs, nextKey, expanded, departed = false, date, remind, onToggle)
         }
     }
 }
 
 @Composable
-private fun Rows(runs: List<BusRun>, nextKey: String?, expanded: String?, departed: Boolean, onToggle: (String) -> Unit) {
-    val cs = DzhzTheme.colors
+private fun Rows(
+    runs: List<BusRun>, nextKey: String?, expanded: String?, departed: Boolean, date: LocalDate, remind: BusRemindUi?, onToggle: (String) -> Unit,
+) {
     runs.forEachIndexed { i, run ->
         val key = runKey(run)
-        RunRow(run, isNext = key == nextKey, departed = departed, isExpanded = expanded == key) { onToggle(key) }
+        RunRow(run, isNext = key == nextKey, departed = departed, isExpanded = expanded == key, footer = {
+            val on = remind?.stateOf(date, run)
+            if (on != null) TextLink(
+                if (on) "取消提醒" else "发车前 ${BusReminders.AHEAD_MINUTES} 分钟提醒",
+                onClick = { remind.set(date, run, !on) },
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }) { onToggle(key) }
     }
 }
 
 /** 今天已发车的收在一张卡里，默认折叠。 */
 @Composable
-private fun DepartedGroup(runs: List<BusRun>, open: Boolean, onToggleOpen: () -> Unit, expanded: String?, onToggle: (String) -> Unit) {
+private fun DepartedGroup(
+    runs: List<BusRun>, open: Boolean, onToggleOpen: () -> Unit, expanded: String?, date: LocalDate, onToggle: (String) -> Unit,
+) {
     SolidCard(Modifier.fillMaxWidth()) {
-        ExpandRow("今天已发车 ${runs.size} 班", open, onToggleOpen) { Column { Rows(runs, null, expanded, departed = true, onToggle) } }
+        ExpandRow("今天已发车 ${runs.size} 班", open, onToggleOpen) { Column { Rows(runs, null, expanded, departed = true, date, remind = null, onToggle) } }
     }
 }
 
 @Composable
-private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: Boolean, onClick: () -> Unit) {
+private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: Boolean, footer: @Composable () -> Unit, onClick: () -> Unit) {
     val cs = DzhzTheme.colors
     val faded = if (departed) cs.muted else cs.ink
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -288,6 +317,7 @@ private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: 
                     color = cs.muted,
                     modifier = Modifier.padding(top = 6.dp),
                 )
+                footer()
             }
         }
     }

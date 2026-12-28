@@ -15,6 +15,7 @@ import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderRules
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.notification.SelfTodoReminderPlan
+import com.xjtu.toolbox.notification.TimedReminders
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.CourseItem
@@ -90,6 +91,7 @@ internal object IosReminderPlan {
             }
             addAll(IosTodoReminders.plan(accountId, now))
             addAll(studySeat(accountId, now))
+            addAll(timed(accountId, now))
             addAll(IosLibraryReminders.plan(accountId))
         }
         return IosScheduledNotices(notices, reservation)
@@ -166,6 +168,11 @@ internal object IosReminderPlan {
         val at = StudySeatRules.remindAt(seat, time) ?: return emptyList()
         val (title, text) = StudySeatRules.reminderText(seat, campusDateTimeOf(at))
         return listOf(IosNotice("seat", title, text, "xjtu://empty_room", at, "seat"))
+    }
+
+    /** 场馆快开始、校车快发车。过了点的系统已经弹过，不再排。 */
+    private fun timed(accountId: String, now: Long): List<IosNotice> = TimedReminders.all(accountId, now).filter { it.at > now }.map {
+        IosNotice("timed:${it.id}", it.title, it.text, "xjtu://${it.route}", it.at, it.route)
     }
 
     const val SCHEDULE_LINK = "xjtu://schedule"

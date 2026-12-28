@@ -34,6 +34,7 @@ import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.weekdayZh
+import com.xjtu.toolbox.venue.isVenueBooking
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration.Companion.milliseconds
@@ -102,7 +103,7 @@ internal fun ExamDetailSheet(
     }
 }
 
-/** 系统日历的一条：看时间地点，去系统日历里改，或存成自建日程（[onSave] 为 null 时不能存）。 */
+/** 系统日历的一条：看时间地点，去系统日历里改，或存成自建日程（[onSave] 为 null 时不能存）。订好的场地也用这张。 */
 @Composable
 internal fun SystemCalendarEventSheet(
     entry: DetailSheet<SystemCalendarEvent>,
@@ -122,12 +123,13 @@ internal fun SystemCalendarEventSheet(
         DetailFacts {
             FactRow(Icons.Default.CalendarMonth, calendarEventWhenText(event))
             if (event.location.isNotBlank()) FactRow(Icons.Default.Place, event.location, selectable = true)
-            if (event.calendarName.isNotBlank()) FactRow(Icons.Default.Event, "来自系统日历「${event.calendarName}」")
+            if (event.isVenueBooking) FactRow(Icons.Default.Event, "体育场馆预约")
+            else if (event.calendarName.isNotBlank()) FactRow(Icons.Default.Event, "来自系统日历「${event.calendarName}」")
         }
         Spacer(Modifier.height(14.dp))
         // 去系统日历：页面马上要换走，不演收起
         PillButton(
-            text = "在系统日历中打开",
+            text = if (event.isVenueBooking) "查看场馆预约" else "在系统日历中打开",
             onClick = { onDismiss(); onOpen() },
             modifier = Modifier.fillMaxWidth(),
             primary = true,

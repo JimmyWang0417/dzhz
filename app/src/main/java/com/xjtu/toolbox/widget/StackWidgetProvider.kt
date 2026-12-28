@@ -74,6 +74,12 @@ internal object StackWidgetUpdater {
         update(context, manager, manager.getAppWidgetIds(provider(context)))
     }
 
+    /** 桌面上有没有哪张小组件放了 [card]。 */
+    fun shows(context: Context, card: StackWidgetCard): Boolean {
+        val prefs = StackWidgetPreferences(context)
+        return runCatching { AppWidgetManager.getInstance(context).getAppWidgetIds(provider(context)).any { card in prefs.cards(it) } }.getOrDefault(false)
+    }
+
     fun provider(context: Context) = ComponentName(context, StackWidgetProvider::class.java)
 
     /** 返回本次真正提交给 AppWidgetManager 的实例，供配置页确认保存。 */
@@ -100,6 +106,7 @@ internal object StackWidgetUpdater {
             runCatching { CampusCardWidgetUpdater.loadContent(context) }
                 .getOrDefault(CampusCardWidgetUpdater.Content(balance = -1f))
         } else null
+        val bus = if (StackWidgetCard.BUS in needed) runCatching { BusCardPage.load(context, nowAt, demo) }.getOrNull() else null
         val isCurrent = { epoch == AccountContext.switchEpoch && generation == DemoOptions.generation }
         var published: Set<Int> = emptySet()
         DemoOptions.publishWidgetIfCurrent(generation, onStale = { requestUpdate(context) }) {
@@ -122,6 +129,7 @@ internal object StackWidgetUpdater {
                         StackWidgetCard.TODO -> TodoWidgetUpdater.buildContent(
                             context, todos, now, width * 0.9f, height * 0.9f, scale,
                         )
+                        StackWidgetCard.BUS -> BusCardPage.build(context, bus ?: BusCardPage.Content(null, ""), width * 0.9f, height * 0.9f, scale)
                     }
                 }
                 val views = WidgetScale.responsive(manager, id) { w, h ->
@@ -133,7 +141,7 @@ internal object StackWidgetUpdater {
                 val retryAt = (System.currentTimeMillis() + 60_000).takeIf { published.size < active.size }
                 WidgetRollover.schedule(
                     context, StackWidgetProvider::class.java, RequestCodes.STACK_WIDGET_ROLLOVER,
-                    nextRefreshAt(nowAt, schedule?.today.orEmpty(), TodoWidgetUpdater.nextChange(todoSnapshot, now), retryAt),
+                    nextRefreshAt(nowAt, schedule?.today.orEmpty(), TodoWidgetUpdater.nextChange(todoSnapshot, now), listOfNotNull(retryAt, bus?.nextChange(nowAt)).minOrNull()),
                 )
             }
         }

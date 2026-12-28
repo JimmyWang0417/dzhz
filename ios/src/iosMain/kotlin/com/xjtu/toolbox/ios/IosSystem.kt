@@ -5,6 +5,7 @@ import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.todaySummaryOf
 import com.xjtu.toolbox.demo.LocalDemoAccountSettings
 import com.xjtu.toolbox.emptyroom.StudySeatHooks
+import com.xjtu.toolbox.notification.TimedReminders
 import com.xjtu.toolbox.inbox.SelfTodoHooks
 import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.notification.ReminderKind
@@ -34,6 +35,8 @@ internal object IosSystem {
         SelfTodoHooks.onChanged = { _, _, _ -> IosSignals.scheduleChanged() }
         StudySeatHooks.canRemind = { IosNotify.allowed }
         StudySeatHooks.onChanged = { IosSignals.scheduleChanged() }
+        TimedReminders.supported = true
+        TimedReminders.onChanged = { IosSignals.scheduleChanged() }
     }
 
     /**

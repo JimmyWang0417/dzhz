@@ -21,6 +21,7 @@ import com.xjtu.toolbox.util.RequestCodes
 internal object ReminderNotifier {
     private val options = com.xjtu.toolbox.dev.DemoOptions
     private const val TAG_PERSONAL = "personal_reminder"
+    private const val EXTRA_OWNER = "xjtu.owner"
 
     /** 演示模式的「通知剧本」（开发者选项）：只在演示期间发，退出演示即撤，和真实个人通知分开打标。 */
     private const val TAG_DEMO = "demo_script"
@@ -94,6 +95,31 @@ internal object ReminderNotifier {
         // 换了教室再提醒是另一件事，要再响一次
         alertOnce = false,
     )
+
+    /** 场馆快开始、校车快发车。一条提醒一个通知，同时到点也不互相顶掉；[owner] 已经不是当前账号就不发。 */
+    fun notifyTimed(context: Context, owner: String, item: TimedReminder): Boolean {
+        val bus = item.route == AppRoute.CampusBus.id
+        return post(
+            context = context,
+            id = ("timed:${item.id}").hashCode(),
+            requestCode = if (bus) RequestCodes.REMINDER_BUS else RequestCodes.REMINDER_VENUE,
+            channel = AppNotificationChannels.CHANNEL_REMINDER,
+            icon = R.drawable.ic_notification_app,
+            title = item.title,
+            text = item.text,
+            route = if (bus) AppRoute.CampusBus else AppRoute.Venue,
+            alertOnce = false,
+            owner = owner,
+        )
+    }
+
+    /** 收掉 [notifyTimed] 发的、不属于 [owner] 的那些（null = 都收）。 */
+    fun cancelTimedExcept(context: Context, owner: String?) {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager.activeNotifications.filter { shown ->
+            shown.tag == TAG_PERSONAL && shown.notification.extras.getString(EXTRA_OWNER).let { it != null && it != owner }
+        }.forEach { manager.cancel(it.tag, it.id) }
+    }
 
     /** 下课前还没查到刷卡记录：要趁还没下课处理，走会响的渠道。 */
     fun notifySwipe(context: Context, title: String, text: String): Boolean = post(
@@ -366,6 +392,8 @@ internal object ReminderNotifier {
         demoScript: Boolean = false,
         /** 同一件事多轮复查时只响第一次；每次都是新内容的（学堂新消息）传 false。 */
         alertOnce: Boolean = true,
+        /** 这条属于哪个账号：发的那一刻换了账号就不发，并记在通知上供 [cancelTimedExcept] 认。 */
+        owner: String? = null,
     ): Boolean {
         val generation = options.generation
         // 真实通知只在非演示时发，剧本通知只在演示时发
@@ -394,10 +422,12 @@ internal object ReminderNotifier {
             .setOnlyAlertOnce(alertOnce)
             .setContentIntent(pending)
         actions.forEach { builder.addAction(it) }
+        if (owner != null) builder.addExtras(android.os.Bundle().apply { putString(EXTRA_OWNER, owner) })
         if (style != null) builder.setStyle(style) else builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
         var posted = false
         options.publishIfCurrent(generation) {
-            if (options.isActive() == demoScript) {
+            val current = owner == null || owner == com.xjtu.toolbox.account.AccountStore().activeAccountId()
+            if (options.isActive() == demoScript && current) {
                 val manager = context.getSystemService(android.app.NotificationManager::class.java)
                 if (!demoScript && id != NoticeNotifier.NOTIFICATION_ID && manager.activeNotifications.any {
                     it.id == id && it.tag == null && it.notification.channelId == channel

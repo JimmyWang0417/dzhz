@@ -164,7 +164,9 @@ internal object IosNotify {
             val body = if (index == recipient && rain != null) "${notice.body} · ${rain.text}" else notice.body
             notice.copy(id = PLAN_PREFIX + notice.id, body = body)
         }
-        val gone = previous - next.map { it.id }.toSet()
+        // 马上要响的不重排，原来排着的那条也别撤
+        val imminent = planned.notices.filter { (it.at ?: 0L) in (soonest - 1_000L)..soonest }.map { PLAN_PREFIX + it.id }
+        val gone = previous - next.map { it.id }.toSet() - imminent.toSet()
         if (gone.isNotEmpty()) center.removePendingNotificationRequestsWithIdentifiers(gone.toList())
         next.forEach { add(it) }
     }
