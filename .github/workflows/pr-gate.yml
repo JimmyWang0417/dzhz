@@ -27,6 +27,7 @@ on:
       - '.github/*.md'
       - '**/README.md'
       - 'docs/**'
+      - 'crowdin.yml'
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/DISCUSSION_TEMPLATE/**'
       - '.github/scripts/**'
