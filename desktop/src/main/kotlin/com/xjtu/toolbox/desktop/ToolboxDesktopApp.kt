@@ -520,6 +520,7 @@ internal val DESKTOP_SUPPORTED_ROUTES = listOf(
     AppRoute.Notification to "通知公告",
     AppRoute.YellowPage to "黄页",
     AppRoute.CampusBus to "校车查询",
+    AppRoute.CampusMap() to "校园地图",
     AppRoute.Faculty to "教师检索",
     AppRoute.Transcript to "电子成绩单",
     AppRoute.Coupon to "加餐券",
@@ -729,6 +730,7 @@ private fun DesktopCampusPage(
             onBack = back,
             errorText = { FriendlyError.of(it, "加载黄页") },
         )
+        is AppRoute.CampusMap -> com.xjtu.toolbox.campusmap.CampusMapScreen(initialPlace = route.place, onBack = back)
         AppRoute.CampusBus -> com.xjtu.toolbox.bus.BusScreen(
             source = if (demo != null) DemoBusSource
             else remember { com.xjtu.toolbox.bus.BusApi(yellowPageClient) },

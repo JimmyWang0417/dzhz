@@ -733,6 +733,7 @@ private fun WebToolsPage(
             onBack = back,
             errorText = { FriendlyError.of(it, "加载黄页") },
         )
+        is AppRoute.CampusMap -> com.xjtu.toolbox.campusmap.CampusMapScreen(initialPlace = route.place, onBack = back)
         AppRoute.CampusBus -> if (demo != null) {
             com.xjtu.toolbox.bus.BusScreen(source = DemoBusSource, onBack = back)
         } else if (mode != ApiMode.SERVE) {

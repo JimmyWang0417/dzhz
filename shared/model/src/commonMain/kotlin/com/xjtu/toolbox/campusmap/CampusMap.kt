@@ -82,7 +82,7 @@ object CampusMaps {
     /** 在 [campus]（缺省全部校区）里找一个地点：先认别名，再全名，再「包含」。 */
     fun find(query: String, campus: String? = null): Pair<CampusMapData, CampusPlace>? {
         val q = buildingOf(query)
-        val maps = campus?.let { c -> listOfNotNull(of(c)) }?.ifEmpty { null } ?: all
+        val maps = (campus ?: campusOf(query))?.let { c -> listOfNotNull(of(c)) }?.ifEmpty { null } ?: all
         for (pass in 0..2) {
             for (m in maps) {
                 val target = CAMPUS_ALIASES[m.campus]?.get(q) ?: ALIASES[q] ?: q
@@ -115,9 +115,18 @@ object CampusMaps {
     fun originOf(query: String, campus: String? = null): Origin? =
         find(query, campus)?.let { (m, p) -> Origin(m, p, "${p.name}（${m.campus}）") }
 
-    /** 「主楼A-403」「西2东-1203」→ 楼名；本来就是楼名的原样返回。 */
-    fun buildingOf(location: String): String =
-        location.trim().substringBefore('-').substringBefore('－').trim().ifBlank { location.trim() }
+    /** 「主楼A-403」「兴庆校区 主楼 A305」→ 楼名；本来就是楼名的原样返回。 */
+    fun buildingOf(location: String): String {
+        val place = location.trim()
+        val inCampus = campusOf(place)?.let { place.removePrefix(it).trim() }?.ifBlank { null } ?: place
+        return inCampus.substringBefore('-').substringBefore('－').trim().replace(SPACED_ROOM, "$1").ifBlank { place }
+    }
+
+    /** 开头写着的校区。 */
+    private fun campusOf(location: String): String? = GENERATED_CAMPUS_MAPS.firstOrNull { location.trim().startsWith(it.campus) }?.campus
+
+    /** 空格隔开的教室号，留下前面的座号：「主楼 A305」→「主楼A」。 */
+    private val SPACED_ROOM = Regex("\\s+([A-Za-z]?)\\d{3,}$")
 
     /** 两点的直线距离（米）。 */
     fun distanceMeters(a: CampusPlace, b: CampusPlace): Double {

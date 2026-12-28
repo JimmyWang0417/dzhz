@@ -69,6 +69,12 @@ class AppRouteTest {
     }
 
     @Test
+    fun `校园地图带着地点来回一致`() {
+        assertEquals(AppRoute.CampusMap(), appRouteOf("campus_map"))
+        assertEquals(AppRoute.CampusMap("主楼A-403"), appRouteOf(AppRoute.CampusMap("主楼A-403").id))
+    }
+
+    @Test
     fun `社区帖子编号来回一致`() {
         assertEquals(AppRoute.CommunityPost(42), appRouteOf(AppRoute.CommunityPost(42).id))
         assertNull(appRouteOf("community/0"))

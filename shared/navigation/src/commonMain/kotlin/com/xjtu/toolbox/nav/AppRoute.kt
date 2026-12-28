@@ -164,6 +164,10 @@ sealed interface AppRoute : PageRoute {
         // 页面自己登教务和移动教务
         override val needsNetwork get() = true
     }
+    /** 校园地图。[place] 是要看的地点：楼名或教室号（主楼A-403），空着看整个校区。 */
+    @Serializable data class CampusMap(val place: String = "") : AppRoute {
+        override val id get() = if (place.isBlank()) "campus_map" else "campus_map?place=${encode(place)}"
+    }
     @Serializable data object CampusBus : AppRoute {
         override val id get() = "campus_bus"
         override val needsNetwork get() = true
@@ -329,7 +333,7 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
 
 /**
  * 把 [AppRoute.id] 解析回路由；认不出返回 null（可能是旧版本存下的快捷方式），调用方别闪退。
- * 带参数的：`lms?courseId=`、`browser?url=&then=`、`jiaocai1_reader/<ssno>?title=`，参数 URL 编码。
+ * 带参数的：`lms?courseId=`、`browser?url=&then=`、`campus_map?place=`、`jiaocai1_reader/<ssno>?title=`，参数 URL 编码。
  */
 fun appRouteOf(id: String): AppRoute? {
     simpleRoutes[id]?.let { return it }
@@ -363,6 +367,7 @@ fun appRouteOf(id: String): AppRoute? {
             }
         }
         path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty(), external = param("external") == "1")
+        path == "campus_map" -> AppRoute.CampusMap(param("place").orEmpty())
         path == "plugins" -> AppRoute.Plugins
         path.startsWith("plugin-web/") -> path.removePrefix("plugin-web/")
             .takeIf { it.isNotBlank() }

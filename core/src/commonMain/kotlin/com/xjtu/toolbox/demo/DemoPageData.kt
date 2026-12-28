@@ -35,7 +35,7 @@ private val demoRoutes = setOf<AppRoute>(
     AppRoute.Library, AppRoute.SchoolCalendar, AppRoute.CampusBus, AppRoute.EmptyRoom, AppRoute.DegreeProgress,
 )
 
-fun AppRoute.isAvailableInDemo(): Boolean = this in demoRoutes || this is AppRoute.Lms || this is AppRoute.NoticeDetail
+fun AppRoute.isAvailableInDemo(): Boolean = this in demoRoutes || this is AppRoute.Lms || this is AppRoute.NoticeDetail || this is AppRoute.CampusMap
 
 class DemoTextbooks(private val host: DemoScheduleHost) : JiaocaiSource, JiaocaiTermTextbooks {
     private suspend fun books() = checkNotNull(host.session.source).textbooks(host.student.studentId)

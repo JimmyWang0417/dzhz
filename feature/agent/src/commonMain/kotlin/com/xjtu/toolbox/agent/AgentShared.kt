@@ -113,6 +113,7 @@ fun agentNavSuggestions(shownTools: List<String>): List<Pair<String, String>> =
             "get_card_info"                     -> "校园卡"     to AppRoute.CampusCard
             "get_notifications"                 -> "通知公告"   to AppRoute.Notification
             "search_yellow_page"                -> "校园黄页"   to AppRoute.YellowPage
+            "campus_map"                        -> "校园地图"   to AppRoute.CampusMap()
             "get_campus_bus"                    -> "校车查询"   to AppRoute.CampusBus
             "activity"                          -> "第二课堂"   to AppRoute.SsActivity
             "get_degree_progress"               -> "学业进度"   to AppRoute.DegreeProgress

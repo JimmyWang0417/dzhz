@@ -170,7 +170,7 @@ class AppPageDeps(
 fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
     is AppRoute.Main, is AppRoute.PaymentCode, is AppRoute.Schedule, is AppRoute.Agent, is AppRoute.Zyxf -> false
     is AppRoute.Lms, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail,
-    is AppRoute.DownloadManager -> true
+    is AppRoute.DownloadManager, is AppRoute.CampusMap -> true
     else -> route in standaloneHostedRoutes
 }
 
@@ -773,6 +773,14 @@ private class PageEnv(
                     onAskAgent = { sendToPidai(it, router::open) },
                 )
             }
+        }
+        page<AppRoute.CampusMap> { route ->
+            val mapContext = LocalContext.current
+            com.xjtu.toolbox.campusmap.CampusMapScreen(
+                initialPlace = route.place,
+                onBack = back,
+                locate = { com.xjtu.toolbox.agent.AgentLocation.current(mapContext) },
+            )
         }
         page<AppRoute.CampusBus> {
             val busContext = LocalContext.current

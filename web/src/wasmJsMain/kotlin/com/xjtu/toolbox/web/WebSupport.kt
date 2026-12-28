@@ -39,6 +39,7 @@ internal object WebSupport {
         AppRoute.SchoolCalendar::class,
         AppRoute.Fitness::class,
         AppRoute.YellowPage::class,
+        AppRoute.CampusMap::class,
         AppRoute.CampusBus::class,
         AppRoute.Notification::class,
         // 仲英学辅：资料站的下载/预览只在 Android 端，这里只给外链

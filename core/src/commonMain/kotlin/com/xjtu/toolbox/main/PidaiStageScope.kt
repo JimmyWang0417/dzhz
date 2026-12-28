@@ -61,6 +61,7 @@ private fun fallbackRouteTitle(route: AppRoute): String? = when (route) {
     is AppRoute.Plugin -> "插件"
     is AppRoute.NoticeDetail -> "通知详情"
     is AppRoute.CommunityPost -> "社区帖子"
+    is AppRoute.CampusMap -> "校园地图"
     AppRoute.Jiaocai1 -> "教材全文"
     is AppRoute.Jiaocai1Reader -> route.title.ifBlank { "教材阅读" }
     else -> null
