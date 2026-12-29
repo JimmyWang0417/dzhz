@@ -405,7 +405,7 @@ class MainActivity : AppWindowActivity() {
                 ?: return@launch
             val notice = when {
                 material.unsupported -> if (material.hasContent) AppStrings.current.mainSharePartialUnsupported else AppStrings.current.mainShareUnsupported
-                target.imageCount > target.imageUris.size -> AppStrings.current.mainShareImageLimitDynamic(target.imageUris.size, target.imageUris.size)
+                target.imageCount > target.imageUris.size -> AppStrings.current.mainShareImageLimitDynamic(target.imageUris.size)
                 else -> null
             }
             notice?.let { com.xjtu.toolbox.platform.showBriefMessage(it) }
