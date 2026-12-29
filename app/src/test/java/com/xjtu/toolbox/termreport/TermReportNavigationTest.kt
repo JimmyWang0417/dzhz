@@ -30,6 +30,11 @@ import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.testing.ComposeTestApplication
 import com.xjtu.toolbox.util.AppJson
+import java.io.IOException
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -53,8 +58,34 @@ class TermReportNavigationTest {
         node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith("还没读到") && "成绩" in it }
     }
 
+    /**
+     * 报告生成和学期列表重算会多次查询校历。这里验证本地回填，使用用例预置的学期，
+     * 避免真实校历的连接超时耗尽界面等待预算。只拦校历地址，退出时恢复原选择器。
+     */
+    private fun withOfflineCalendar(test: () -> Unit) {
+        val previous = ProxySelector.getDefault()
+        val offline = object : ProxySelector() {
+            override fun select(uri: URI?): List<Proxy> {
+                if (uri?.host == "workflow.xjtu.edu.cn" && uri.path == "/selectpage/site/calendar/getData") {
+                    throw IOException("offline calendar fixture")
+                }
+                return previous?.select(uri) ?: listOf(Proxy.NO_PROXY)
+            }
+
+            override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) {
+                previous?.connectFailed(uri, sa, ioe)
+            }
+        }
+        try {
+            ProxySelector.setDefault(offline)
+            test()
+        } finally {
+            ProxySelector.setDefault(previous)
+        }
+    }
+
     @Test
-    fun returningBeforeScoresAreCachedRefreshesTheViewerAndPreservesTheArchive() {
+    fun returningBeforeScoresAreCachedRefreshesTheViewerAndPreservesTheArchive() = withOfflineCalendar {
         val context = RuntimeEnvironment.getApplication()
         initAndroidPlatform(context)
         val account = AccountContext.activeAccountId
