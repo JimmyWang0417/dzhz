@@ -35,14 +35,16 @@ import platform.darwin.dispatch_queue_create
 import platform.posix.memcpy
 
 /** 用系统浏览器（Safari）或对应的 App 打开外链。要在主线程调。 */
-internal fun openInSafari(url: String) {
+internal fun openInSafari(url: String) = openInSafari(url) {}
+
+internal fun openInSafari(url: String, onLaunched: () -> Unit) {
     val target = NSURL.URLWithString(url)
     if (target == null) {
         showFailure("网址无法打开")
         return
     }
     UIApplication.sharedApplication.openURL(target, emptyMap<Any?, Any?>()) { opened ->
-        if (!opened) showFailure("网址无法打开")
+        if (opened) onLaunched() else showFailure("网址无法打开")
     }
 }
 

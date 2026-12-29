@@ -80,6 +80,8 @@ class AttendanceViewModel(
     /** 学校当前的学期；只存它的，翻去看的旧学期不存。 */
     private var currentTerm: String? = null
     private var returningFromCheckIn = false
+    private var pendingCheckInDay: String? = null
+    private var loadingTerm = false
 
     init { load() }
 
@@ -90,6 +92,7 @@ class AttendanceViewModel(
     }
 
     fun load(fromPull: Boolean = false, term: String = mutable.value.menuTermBh.ifBlank { savedTerm }) {
+        loadingTerm = true
         val switching = mutable.value.loaded && term != mutable.value.termBh
         // 正显示着上次那份、没有另选学期：还按打开时那样查，不然学校换了新学期会一直停在旧的
         val asked = if (mutable.value.savedAt != null && !switching) savedTerm else term
@@ -120,6 +123,7 @@ class AttendanceViewModel(
                 throw e
             } catch (e: Exception) {
                 if (!isCurrent) return@restart
+                if (e is AccountSwitchedFailure || e is SessionExpiredFailure) pendingCheckInDay = null
                 val strings = AttendanceStrings.current
                 val errorText = FriendlyError.uiText(e) { AttendanceStrings.of(it).actionLoadAttendance }
                 val before = mutable.value
@@ -132,6 +136,11 @@ class AttendanceViewModel(
                         eventChannel.send(AttendanceEvent.Message(strings.switchTermFailed(name, errorText.resolve())))
                     }
                     else -> eventChannel.send(AttendanceEvent.Message(strings.refreshFailed(errorText.resolve())))
+                }
+            } finally {
+                if (isCurrent) {
+                    loadingTerm = false
+                    refreshCheckInIfReady()
                 }
             }
         }
@@ -165,12 +174,16 @@ class AttendanceViewModel(
                 throw e
             } catch (e: Exception) {
                 if (!isCurrent) return@launch
+                if (e is AccountSwitchedFailure || e is SessionExpiredFailure) pendingCheckInDay = null
                 if (e is SessionExpiredFailure) eventChannel.send(AttendanceEvent.AuthExpired)
                 else mutable.update {
                     it.copy(streamsErrorText = FriendlyError.uiText(e) { lang -> AttendanceStrings.of(lang).actionLoadStreams })
                 }
             } finally {
-                if (isCurrent) mutable.update { it.copy(streamsLoading = false) }
+                if (isCurrent) {
+                    mutable.update { it.copy(streamsLoading = false) }
+                    refreshCheckInIfReady()
+                }
             }
         }
     }
@@ -183,8 +196,17 @@ class AttendanceViewModel(
     internal fun onCheckInResume(day: String = todayOnCampus().toString()) {
         if (!returningFromCheckIn) return
         returningFromCheckIn = false
+        pendingCheckInDay = day
+        refreshCheckInIfReady()
+    }
+
+    /** 返回时可能还在切换学期或重试流水。等当前请求结束后，再核对最终显示的学期。 */
+    private fun refreshCheckInIfReady() {
+        val day = pendingCheckInDay ?: return
         val now = mutable.value
-        if (!now.loaded || now.loading || now.refreshing || now.streamsLoading || !source.capabilities.streams) return
+        if (loadingTerm || now.streamsLoading) return
+        pendingCheckInDay = null
+        if (!now.loaded || !source.capabilities.streams) return
         val term = now.terms.firstOrNull { it.bh == now.termBh } ?: return
         if ((term.startDate.isBlank() || term.endDate.isBlank()) && term.bh != currentTerm) return
         if (term.startDate > day || term.endDate.isNotBlank() && term.endDate < day) return
@@ -202,14 +224,19 @@ class AttendanceViewModel(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (e: Exception) {
-                if (!isCurrent || e is AccountSwitchedFailure) return@launch
+                if (!isCurrent) return@launch
+                if (e is AccountSwitchedFailure || e is SessionExpiredFailure) pendingCheckInDay = null
+                if (e is AccountSwitchedFailure) return@launch
                 if (e is SessionExpiredFailure) eventChannel.send(AttendanceEvent.AuthExpired)
                 else {
                     val error = FriendlyError.uiText(e) { AttendanceStrings.of(it).actionLoadStreams }
                     eventChannel.send(AttendanceEvent.Message(AttendanceStrings.current.refreshFailed(error.resolve())))
                 }
             } finally {
-                if (isCurrent) mutable.update { it.copy(streamsLoading = false) }
+                if (isCurrent) {
+                    mutable.update { it.copy(streamsLoading = false) }
+                    refreshCheckInIfReady()
+                }
             }
         }
     }

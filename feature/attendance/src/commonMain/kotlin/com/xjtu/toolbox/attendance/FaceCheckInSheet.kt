@@ -27,9 +27,18 @@ import io.github.dzhz.ui.theme.DzhzTheme
 import kotlinx.coroutines.CancellationException
 
 /** 学校手机页的课程和通用签到都在首页内切换。系统浏览器自行登录，不传账号或会话。 */
-fun faceCheckInLauncher(accountType: AccountType?, openInBrowser: (String) -> Unit): (() -> Unit)? {
+fun interface FaceCheckInLauncher {
+    fun open(onLaunched: () -> Unit)
+}
+
+fun faceCheckInLauncher(
+    accountType: AccountType?,
+    openInBrowser: (String, () -> Unit) -> Unit,
+): FaceCheckInLauncher? {
     if (accountType != AccountType.UNDERGRADUATE) return null
-    return { openInBrowser("https://bk-kq.xjtu.edu.cn/studenth5/student/home") }
+    return FaceCheckInLauncher { onLaunched ->
+        openInBrowser("https://bk-kq.xjtu.edu.cn/studenth5/student/home", onLaunched)
+    }
 }
 
 @Composable
@@ -107,14 +116,16 @@ internal fun FaceCheckInSheet(
     }
 }
 
-internal fun FaceCheckInCourse.note(strings: AttendanceStringsTable): String = when (status) {
-    FaceCheckInStatus.RECORDED -> strings.faceRecorded
-    FaceCheckInStatus.NOT_REQUIRED -> strings.faceNotRequired
-    FaceCheckInStatus.ENDED -> strings.faceEnded
-    FaceCheckInStatus.UNKNOWN -> strings.faceUnknown
-    FaceCheckInStatus.ENABLED, FaceCheckInStatus.DISABLED -> buildList {
-        add(if (status == FaceCheckInStatus.ENABLED) strings.faceEnabled else strings.faceDisabled)
-        if (normalWindow.isNotBlank()) add(strings.faceNormalWindow(normalWindow))
-        if (lateWindow.isNotBlank()) add(strings.faceLateWindow(lateWindow))
-    }.joinToString("\n")
-}
+internal fun FaceCheckInCourse.note(strings: AttendanceStringsTable): String = buildList {
+    val state = when (status) {
+        FaceCheckInStatus.RECORDED -> strings.faceRecorded
+        FaceCheckInStatus.NOT_REQUIRED -> strings.faceNotRequired
+        FaceCheckInStatus.ENDED -> strings.faceEnded
+        FaceCheckInStatus.UNKNOWN -> strings.faceUnknown
+        FaceCheckInStatus.ENABLED -> strings.faceEnabled
+        FaceCheckInStatus.DISABLED -> strings.faceDisabled
+    }
+    add(state)
+    if (normalWindow.isNotBlank()) add(strings.faceNormalWindow(normalWindow))
+    if (lateWindow.isNotBlank()) add(strings.faceLateWindow(lateWindow))
+}.joinToString("\n")

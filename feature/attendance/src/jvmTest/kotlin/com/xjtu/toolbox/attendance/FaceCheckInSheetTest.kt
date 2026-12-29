@@ -61,7 +61,10 @@ class FaceCheckInSheetTest {
                         source = source,
                         onBack = { error("意外返回") },
                         onOpenIclassface = { error("误入快速考勤流水") },
-                        onOpenFaceCheckIn = faceCheckInLauncher(AccountType.UNDERGRADUATE) { opened += it },
+                        onOpenFaceCheckIn = faceCheckInLauncher(AccountType.UNDERGRADUATE) { url, onLaunched ->
+                            opened += url
+                            onLaunched()
+                        },
                     )
                 }
             }

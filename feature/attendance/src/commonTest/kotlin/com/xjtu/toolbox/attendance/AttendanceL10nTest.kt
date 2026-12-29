@@ -42,13 +42,17 @@ class AttendanceL10nTest {
             "本节课未开放人脸签到\n正常签到 07:45–08:00\n迟到签到 08:01–08:15",
             course.copy(status = FaceCheckInStatus.DISABLED).note(zh),
         )
+        assertEquals(
+            "请在学校页面查看签到状态\n正常签到 07:45–08:00\n迟到签到 08:01–08:15",
+            course.copy(status = FaceCheckInStatus.UNKNOWN).note(zh),
+        )
     }
 
     @Test
     fun faceCheckInOpensOnlyTheOfficialUndergraduatePage() {
         val urls = mutableListOf<String>()
         for (type in listOf(null, AccountType.POSTGRADUATE, AccountType.UNDERGRADUATE)) {
-            faceCheckInLauncher(type) { urls += it }?.invoke()
+            faceCheckInLauncher(type) { url, _ -> urls += url }?.open { error("取消选择不应标记已打开") }
         }
         assertEquals(listOf("https://bk-kq.xjtu.edu.cn/studenth5/student/home"), urls)
     }

@@ -44,6 +44,8 @@ import com.xjtu.toolbox.auth.ensureLmsWebSso
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.browser.BrowserScreen
+import com.xjtu.toolbox.browser.ExternalBrowserLauncher
+import com.xjtu.toolbox.browser.ExternalBrowserPickerSheet
 import com.xjtu.toolbox.browser.SchoolLinksScreen
 import com.xjtu.toolbox.browser.browserEntryUrl
 import com.xjtu.toolbox.browser.browserCarriesCampusSession
@@ -371,6 +373,7 @@ private class PageEnv(
                     savedState = { createSavedStateHandle() },
                 )
             } else WithSite("new_attendance") { site ->
+                val browser = remember(attendanceContext, site) { ExternalBrowserLauncher(attendanceContext) }
                 AttendanceScreen(
                     // 包一层：这一页每次现拉的流水要顺手落盘、并重画智能卡片。
                     // 不包的话卡片只能等日程页的考勤角标去写缓存，页面对了卡片还错（见那个类的注释）。
@@ -382,9 +385,10 @@ private class PageEnv(
                     },
                     onBack = back,
                     onOpenIclassface = { router.open(AppRoute.Iclassface) },
-                    onOpenFaceCheckIn = faceCheckInLauncher(loginState.accountType) { openPublicUrl(attendanceContext, it) },
+                    onOpenFaceCheckIn = faceCheckInLauncher(loginState.accountType, browser::open),
                     savedState = { createSavedStateHandle() },
                 )
+                ExternalBrowserPickerSheet(browser)
             }
         }
         page<AppRoute.JwappScore> {

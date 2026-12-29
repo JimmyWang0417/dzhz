@@ -67,7 +67,7 @@ fun AttendanceScreen(
     /** 「快速考勤流水」（`AppRoute.Iclassface`）那一屏的入口。 */
     onOpenIclassface: (() -> Unit)? = null,
     /** 本科生正式账号才提供，打开学校学生移动端。 */
-    onOpenFaceCheckIn: (() -> Unit)? = null,
+    onOpenFaceCheckIn: FaceCheckInLauncher? = null,
     /** 宿主的 saved state（「上次选的学期」在进程被回收后要还在）。 */
     savedState: CreationExtras.() -> SavedStateHandle = { SavedStateHandle() },
 ) {
@@ -87,8 +87,7 @@ fun AttendanceScreen(
             onDismiss = { showCheckIn = false },
             onOpen = {
                 showCheckIn = false
-                onOpenFaceCheckIn()
-                vm.leavingForCheckIn()
+                onOpenFaceCheckIn.open(vm::leavingForCheckIn)
             },
         )
     }
