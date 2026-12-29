@@ -264,7 +264,15 @@ internal class IosBrowserModel(
         }
         val scheme = target.substringBefore(':').lowercase()
         if (pageFilter != null && (action.targetFrame?.mainFrame != false || scheme !in setOf("about", "data", "blob", "https")) &&
-            pageFilter?.invoke(target) == false) return cancel
+            pageFilter?.invoke(target) == false) {
+            if (action.targetFrame?.mainFrame == true && !shown) {
+                progress = null
+                failure = IosBrowserFailure("课堂仅支持校内教学页面，请重试")
+            } else if (tapped) {
+                showBriefMessage(BLOCKED_LINK)
+            }
+            return cancel
+        }
         if (scheme != "http" && scheme != "https") {
             if (scheme == "about" || scheme == "blob" || scheme == "data") return allow
             openApp(scheme, target, tapped, action.sourceFrame.mainFrame)

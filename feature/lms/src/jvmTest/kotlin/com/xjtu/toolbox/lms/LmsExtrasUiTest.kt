@@ -12,7 +12,9 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -213,6 +215,32 @@ class LmsExtrasUiTest {
         assertShown("签到成功")
         assertHidden("确认签到")
         assertEquals(2, source.requests.count { it == "rollcalls" })
+    }
+
+    @Test
+    fun numberRollcallRemapsSelectionAndComposingRangeAfterPaste() {
+        val pasted = TextFieldValue("0 912", TextRange(3), TextRange(1, 3))
+        assertEquals(TextFieldValue("0912", TextRange(2), TextRange(1, 2)), normalizeRollcallCode(pasted))
+        val reversed = TextFieldValue("0 1 2 3", TextRange(7, 2), TextRange(1, 2))
+        assertEquals(TextFieldValue("0123", TextRange(4, 1)), normalizeRollcallCode(reversed))
+    }
+
+    @Test
+    fun numberRollcallTapsMoveCaretToPopulatedCells() = screen(initialCourseId = 1, width = 340) {
+        source.pending = listOf(LmsClassroomItem("数字签到", numberRollcall = LmsNumberRollcall(1, 9, 7)))
+        openExtra("课堂签到")
+        val bounds = codeField().boundsInRoot
+        tap(bounds.center.x, bounds.center.y)
+        insertCode("0123")
+        for (index in listOf(2, 0, 3, 1)) {
+            tap(bounds.left + bounds.width * (index + 0.5f) / 4, bounds.center.y)
+            assertEquals(TextRange(index), codeField().config.getOrNull(SemanticsProperties.TextSelectionRange))
+        }
+        backspace()
+        assertCode("123", focused = true)
+        insertCode(" 0")
+        assertCode("0123", focused = true)
+        assertEquals(TextRange(1), codeField().config.getOrNull(SemanticsProperties.TextSelectionRange))
     }
 
     @Test

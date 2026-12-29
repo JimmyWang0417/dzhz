@@ -514,7 +514,7 @@ fun BrowserScreen(
     // 进页先把统一认证的登录态补新（#1020，网站导航）：补完把新 TGC 重新注进 WebView。
     // 初始注入的那份可能早就过期了——App 各站点会话比统一认证活得久（#454、#918）。
     // [webSsoOnDemand]（#1056 学校链接）的首载走 [openCampus]：按加载那一刻的访问方式决定直连还是网关地址。
-    val deferredInitialLoad = webSsoOnDemand && prepareWebSso != null
+    val deferredInitialLoad = (webSsoOnDemand || classroom) && prepareWebSso != null
     var initialLoaded by remember(requireConfirmedStorage, site, cookieClient) {
         mutableStateOf(initialUrl.isNotBlank() && policy == null && !deferredInitialLoad)
     }
@@ -671,10 +671,15 @@ fun BrowserScreen(
     }
     // 地址后到：WebView 已建好但当时没有可加载的，这时补加载
     // （#1056：学校链接的首载统一从这里走，factory 里不提前 loadUrl）
-    LaunchedEffect(initialUrl, webViewRef, storageReady, deferredInitialLoad) {
+    LaunchedEffect(initialUrl, webViewRef, storageReady, deferredInitialLoad, prepareWebSso) {
         if (!storageReady) return@LaunchedEffect
         val web = webViewRef ?: return@LaunchedEffect
         if (initialLoaded || initialUrl.isBlank()) return@LaunchedEffect
+        if (classroom && deferredInitialLoad) {
+            // 课堂首请求要带补新后的登录态。若短信验证耗时，后续登录跳转仍由 holdForWebSso 接管。
+            withTimeoutOrNull(SSO_WAIT_MS) { startWarmUp()?.join() }
+            if (!isActive || webViewRef !== web || !storageReady) return@LaunchedEffect
+        }
         if (web is GestureLockedWebView && !web.checkBinding()) return@LaunchedEffect
         initialLoaded = true
         if (deferredInitialLoad) {
