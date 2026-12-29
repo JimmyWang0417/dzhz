@@ -148,8 +148,7 @@ object HomeStats {
         snapshot(context)
     }
 
-    fun saveSnapshot(context: Context, stats: Map<String, HomeStat>) {
-        val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
+    fun saveSnapshot(context: Context, stats: Map<String, HomeStat>, account: String?) {
         runCatching { DataCache(context, account).write(SNAPSHOT_KEY, stats) }
         held = Held(account, stats)
     }
@@ -310,20 +309,21 @@ object HomeStats {
                 out[AppRoute.Library.id] = HomeStat(fact.seat, detail)
             }
 
-            // ── 校园卡：余额 + 最近一笔消费 ──
-            runCatching {
-                com.xjtu.toolbox.card.CampusCardCache.load(context)
-            }.getOrNull()?.let { snap ->
-                val balance = snap.cardInfo.balance
-                val last = snap.transactions.firstOrNull()
-                out["campus_card"] = HomeStat(
-                    "¥${"%.2f".format(balance)}",
+            // 前台刷新只写独立余额；按月保存的流水快照可能还停在上次打开校园卡时。
+            val account = AccountContext.activeAccountId
+            val snap = runCatching { com.xjtu.toolbox.card.CampusCardCache.load(context, account) }.getOrNull()
+            val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(context, account)
+            com.xjtu.toolbox.card.cardBalance(prefs.getFloat("card_balance_cache", Float.NaN), snap)?.let { balance ->
+                val transactions = snap?.transactions.orEmpty()
+                val last = transactions.firstOrNull()
+                out[AppRoute.CampusCard.id] = HomeStat(
+                    "¥%.2f".format(balance),
                     when {
                         balance < 20.0 -> AppStrings.current.homeCardLowBalance
                         last != null -> AppStrings.current.homeCardLastTx(last.merchant.take(8), "%+.2f".format(last.amount))
                         else -> AppStrings.current.homeCardBalance
                     },
-                    lines = snap.transactions.take(4).map { t -> HomeLine("${t.merchant.take(10)}  ${"%+.2f".format(t.amount)}") },
+                    lines = transactions.take(4).map { t -> HomeLine("${t.merchant.take(10)}  ${"%+.2f".format(t.amount)}") },
                 )
             }
 

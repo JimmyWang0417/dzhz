@@ -112,6 +112,15 @@ internal data class ShownRange(
         if (kind == TimeRange.CUSTOM) formatRangeChip(start, end) else strings.cardRangeRecent(kind.localizedLabel(strings))
 }
 
+/** 页面、ViewModel 和缓存使用同一代账号。即使切回同一个账号也不会命中已失效的页面。 */
+internal data class CardPageOwner(
+    val accountId: String? = AccountContext.activeAccountId,
+    val epoch: Long = AccountContext.switchEpoch,
+) {
+    val key: String get() = "campus_card:$epoch:$accountId"
+    fun isCurrent(): Boolean = AccountContext.activeAccountId == accountId && AccountContext.switchEpoch == epoch
+}
+
 /** 校园卡的 ViewModel。 */
 internal class CampusCardViewModel(
     /** 本端的取数 + 落盘实现（Android = `AppCampusCardSource`，Web = `CampusCardNetApi`）。 */
@@ -120,6 +129,7 @@ internal class CampusCardViewModel(
     /** 见类 KDoc：Android = 刷新桌面小组件；Web = 空。 */
     private val onBalanceChanged: () -> Unit = {},
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val owner: CardPageOwner = CardPageOwner(),
 ) : ViewModel() {
     private val eventChannel = Channel<CampusCardEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
@@ -143,15 +153,19 @@ internal class CampusCardViewModel(
     private var customStart: LocalDate = saved.get<String>(KEY_START)?.let(LocalDate::parse) ?: todayOnCampus().minus(1, DateTimeUnit.MONTH)
     private var customEnd: LocalDate = saved.get<String>(KEY_END)?.let(LocalDate::parse) ?: todayOnCampus()
     private val requests = LatestRequest(viewModelScope)
+    private val accountId = owner.accountId
+    private fun switched() = !owner.isCurrent()
 
     val range: Pair<LocalDate, LocalDate> get() = timeRange.resolve(customStart, customEnd)
 
     init {
         viewModelScope.launch {
+            if (switched()) return@launch
             // 缓存覆盖的区间可能比当前范围宽：先裁到当前范围，首屏与网络结果一致，不会闪一下多出来的面板
             //（裁剪由端口做：`snapshot(from, to)` 返回的就是这一段）
             val (start, end) = range
-            val cached = source.snapshot(start, end)
+            val cached = source.snapshot(start, end, accountId)
+            if (switched()) return@launch
             if (cached != null) {
                 cardInfo = cached.cardInfo
                 show(cached.transactions, ShownRange(timeRange, start, end, cached.savedAt))
@@ -184,6 +198,7 @@ internal class CampusCardViewModel(
     /** 换上新流水：统计在后台算好，再连同它的范围一次性换上。 */
     private suspend fun show(all: List<Transaction>, range: ShownRange) {
         val computed = withContext(Dispatchers.Default) { computeStats(all, range.start, range.end) }
+        if (switched()) return
         transactions = all
         stats = computed
         shown = range
@@ -218,12 +233,10 @@ internal class CampusCardViewModel(
      * 流水失败时页面留在原来那段（菜单也退回去），常驻提示和重试；两样都没有才给整页错误。
      */
     fun load(silent: Boolean = false) {
+        if (switched()) return
         val hasContent = transactions.isNotEmpty() || cardInfo != null
         if (silent || hasContent) isReloadingRange = true else isLoading = true
         errorMessage = null
-        // 发请求前定下账号和范围，缓存读写都落在它名下；中途切了账号，结果直接丢弃
-        val accountId = AccountContext.activeAccountId
-        fun switched() = AccountContext.activeAccountId != accountId
         val kind = timeRange
         val (start, end) = range
         requests.restart {
@@ -249,13 +262,16 @@ internal class CampusCardViewModel(
                 }
                 all.onSuccess { list ->
                     show(list, ShownRange(kind, start, end, now()))
+                    if (!isCurrent || switched()) return@restart
                     transactionsError = null
-                    cardInfo?.let { card ->
-                        source.persist(card, list, start, end, accountId)
-                        onBalanceChanged()
-                    }
+                    // 卡信息失败时，cardInfo 仍是旧余额；不能把它当作本次结果写进缓存。
+                    info.getOrNull()?.let { card -> source.persist(card, list, start, end, accountId) }
                 }
-                if (info.isSuccess || all.isSuccess) eventChannel.send(CampusCardEvent.CacheUpdated)
+                if (!isCurrent || switched()) return@restart
+                if (info.isSuccess) {
+                    onBalanceChanged()
+                    eventChannel.send(CampusCardEvent.CacheUpdated)
+                }
                 info.exceptionOrNull()?.takeIf { all.isSuccess && cardInfo != null }?.let {
                     val strings = CampusStrings.current
                     eventChannel.send(CampusCardEvent.Message(strings.cardBalanceUpdateFailed(FriendlyError.of(it, strings.cardActionLoadBalance))))
@@ -306,7 +322,7 @@ internal class CampusCardViewModel(
 
     fun loadMore() {
         val range = shown ?: return
-        if (isLoadingMore) return
+        if (isLoadingMore || switched()) return
         isLoadingMore = true
         val held = transactions
         requests.current.launch {
@@ -322,17 +338,20 @@ internal class CampusCardViewModel(
                 val known = held.mapTo(HashSet()) { it.uniqueKey() }
                 val fresh = more.filter { known.add(it.uniqueKey()) }
                 // 拉的过程中换了范围或刷新过列表：这批结果对不上了，丢掉
-                if (fresh.isNotEmpty() && isCurrent && transactions === held) {
+                if (fresh.isNotEmpty() && isCurrent && !switched() && transactions === held) {
                     val all = held + fresh
-                    stats = withContext(Dispatchers.Default) { computeStats(all, range.start, range.end) }
+                    val computed = withContext(Dispatchers.Default) { computeStats(all, range.start, range.end) }
+                    if (!isCurrent || switched() || transactions !== held) return@launch
+                    stats = computed
                     transactions = all
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!isCurrent || switched()) return@launch
                 if (e is SessionExpiredFailure) {
                     eventChannel.send(CampusCardEvent.AuthExpired)
-                } else if (isCurrent) {
+                } else {
                     eventChannel.send(CampusCardEvent.Message(CampusStrings.current.cardLoadMoreFailed))
                 }
             } finally {

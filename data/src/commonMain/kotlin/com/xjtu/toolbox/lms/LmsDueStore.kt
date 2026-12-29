@@ -50,13 +50,33 @@ object LmsDueStore {
     fun save(items: List<LmsDue>, account: String): List<LmsDue> = synchronized(writeLock) {
         val kv = store(account)
         val merged = mergeDue(readItems(kv), items)
+        persist(kv, merged, account)
+        merged
+    }
+
+    /** 只更新这门课的这份作业，原截止与截止来源不变。与首页、提醒共用一把锁和待办发布路径。 */
+    fun confirmSubmitted(account: String, courseId: Int, activityId: Int) = synchronized(writeLock) {
+        val kv = store(account)
+        val current = readItems(kv)
+        val updated = confirmSubmitted(current, courseId, activityId, Instant.now().toEpochMilli())
+        if (updated != current) persist(kv, updated, account)
+    }
+
+    internal fun confirmSubmitted(items: List<LmsDue>, courseId: Int, activityId: Int, observedAt: Long) =
+        items.map { item ->
+            if (item.courseId == courseId && item.activityId == activityId && !item.exam && !item.submitted &&
+                item.fetchedAt <= observedAt
+            ) item.copy(submitted = true, fetchedAt = observedAt, deadlineConfirmedAt = item.confirmedAt)
+            else item
+        }
+
+    private fun persist(kv: KeyValueStore, merged: List<LmsDue>, account: String) {
         kv.putStringDurably(WITH_SOURCE, AppJson.encodeToString(merged))
         InboxStore.setTodosDurably(
             InboxCategories.LMS,
             OwnInbox.lmsTodos(merged),
             account.ifEmpty { null },
         )
-        merged
     }
 
     fun load(account: String): List<LmsDue> = runCatching { readItems(store(account)) }.getOrDefault(emptyList())

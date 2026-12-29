@@ -1,6 +1,14 @@
 package com.xjtu.toolbox.card
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.datetime.LocalDate
@@ -37,6 +45,37 @@ fun android.content.SharedPreferences.todayCardFloat(key: String): Float {
     return if (day == java.time.LocalDate.now(zone).toString()) getFloat(key, -1f) else -1f
 }
 
+
+internal data class CardAmounts(val balance: Float? = null, val dailyRate: Float = -1f)
+
+private fun SharedPreferences.amounts() = CardAmounts(
+    getFloat("card_balance_cache", Float.NaN).takeIf { it.isFinite() },
+    getFloat("card_daily_rate_cache", -1f),
+)
+
+/** 首页和仍在栈内的校园卡页都直接观察当前账号的余额，不必等整段流水取完。 */
+@Composable
+internal fun rememberCardAmounts(accountId: String): CardAmounts {
+    if (accountId.isBlank()) return CardAmounts()
+    val context = LocalContext.current
+    val prefs = remember(context, accountId) { CampusCardCache.cardPrefs(context, accountId) }
+    var amounts by remember(prefs) { mutableStateOf(prefs.amounts()) }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == "card_balance_cache" || key == "card_daily_rate_cache") {
+                amounts = prefs.amounts()
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        amounts = prefs.amounts()
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return amounts
+}
+
+/** 余额独立更新，旧流水快照只提供明细。旧版没有独立缓存时仍能读快照。 */
+internal fun cardBalance(cached: Float?, snapshot: CampusCardSnapshot?): Double? =
+    cached?.takeIf { it.isFinite() }?.toDouble() ?: snapshot?.cardInfo?.balance
 
 object CampusCardCache {
     private const val PREFS_PREFIX = "campus_card_data_cache"

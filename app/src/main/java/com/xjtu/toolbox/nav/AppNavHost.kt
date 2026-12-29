@@ -32,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import com.xjtu.toolbox.account.AccountManager
 import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.AppAccountPhotoSource
@@ -164,6 +166,15 @@ class AppPageDeps(
     override val login: SiteLoginHost get() = loginState
     override val isDemo: Boolean get() = demo != null
     override fun isOnline(): Boolean = context.isOnline()
+
+    // 离开学堂去网页提交时页面可能退出组合。返回同一账号须沿用原缓存实例才能恢复详情和复查标记。
+    private var lmsCache: Pair<Pair<String, Long>, StoreLmsCache>? = null
+    internal fun lmsCache(account: String, epoch: Long): StoreLmsCache {
+        val owner = account to epoch
+        return lmsCache?.takeIf { it.first == owner }?.second
+            ?: StoreLmsCache(com.xjtu.toolbox.data.DataCache(context, account.ifEmpty { null }), Dispatchers.IO)
+                .also { lmsCache = owner to it }
+    }
 }
 
 /**
@@ -491,8 +502,14 @@ private class PageEnv(
                 )
             } else AwaitSite(loginState, "campus_card", onTimeout = back) { site ->
                 val cardContext = LocalContext.current
+                val cardAccount = loginState.accountId
+                // 同账号重新登录时站点实例可能不变，清理会话时版本号会变化。
+                val cardSession = remember(site, cardAccount, loginState.campusCardCacheVersion) {
+                    loginState.retrySession()
+                }
                 CampusCardScreen(
-                    source = remember(site) { AppCampusCardSource(site, appCampusCardStore(cardContext)) },
+                    source = remember(site, cardSession) { AppCampusCardSource(site, appCampusCardStore(cardContext)) },
+                    cachedBalance = com.xjtu.toolbox.card.rememberCardAmounts(cardAccount).balance?.toDouble(),
                     onBack = back,
                     // 跟着设置实时变：直接读存储只在进页那一刻读一次，页面开着时切风格不会跟过来
                     glass = io.github.dzhz.ui.glass.LocalGlassStyle.current,
@@ -590,6 +607,7 @@ private class PageEnv(
                 val lmsScope = rememberCoroutineScope()
                 var lmsWebOpen by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
                 val accountId = loginState.accountId
+                val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
                 val hintPrefs = remember { lmsContext.getSharedPreferences("feature_hints", Context.MODE_PRIVATE) }
                 // 入口路由带着深链参数往下传：会话过期重新登录后回到同一门课、同一个活动
                 androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.lms.LocalLmsRoute provides route) { LmsScreen(
@@ -605,8 +623,14 @@ private class PageEnv(
                     initialActivityId = activityId,
                     initialBulletinId = route.bulletinId,
                     initialMessages = route.messages,
-                    cacheStore = remember(accountId) {
-                        StoreLmsCache(com.xjtu.toolbox.data.DataCache(lmsContext, accountId.ifEmpty { null }), Dispatchers.IO)
+                    cacheStore = deps.lmsCache(accountId, epoch),
+                    homeworkScope = LocalLifecycleOwner.current.lifecycleScope,
+                    onHomeworkSubmitted = { course, activity ->
+                        withContext(Dispatchers.IO) {
+                            if (accountId.isNotEmpty() && accountId == com.xjtu.toolbox.account.AccountContext.activeAccountId &&
+                                epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch
+                            ) com.xjtu.toolbox.lms.LmsDueStore.confirmSubmitted(accountId, course, activity)
+                        }
                     },
                     showFirstUseHint = !hintPrefs.getBoolean("lms_hint_shown", false),
                     onFirstUseHintRead = { hintPrefs.edit().putBoolean("lms_hint_shown", true).apply() },

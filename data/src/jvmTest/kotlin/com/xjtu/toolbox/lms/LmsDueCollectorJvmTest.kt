@@ -63,6 +63,21 @@ class LmsDueCollectorJvmTest {
         LmsDue(courseId = 1, activityId = id, title = "作业$id", deadline = deadline, submitted = submitted, exam = exam)
 
     @Test
+    fun submittedDetailUpdatesOnlyMatchingHomeworkAndSurvivesEarlierRefresh() {
+        val item = due(7, "2026-12-10T00:00:00Z").copy(fetchedAt = 10)
+        val otherCourse = item.copy(courseId = 2)
+        val exam = item.copy(exam = true)
+        val updated = LmsDueStore.confirmSubmitted(listOf(item, otherCourse, exam), 1, 7, 30)
+        assertEquals(listOf(false, false), updated.drop(1).map { it.submitted })
+        assertEquals(10L, updated.first().deadlineConfirmedAt)
+        assertEquals(listOf("lms:2:7", "lms:exam:1:7"), OwnInbox.lmsTodos(updated).map { it.id })
+        val delayed = LmsDueStore.mergeDue(updated, listOf(item.copy(fetchedAt = 20)), now)
+        assertTrue(delayed.first().submitted)
+        val reopened = LmsDueStore.mergeDue(delayed, listOf(item.copy(fetchedAt = 40)), now)
+        assertFalse(reopened.first().submitted)
+    }
+
+    @Test
     fun `还在待办里的一律没交，哪怕旧记录写着已交`() {
         val merged = LmsDueCollector.merge(listOf(todo(7, "2026-12-10T00:00:00Z")), listOf(due(7, "2026-12-10T00:00:00Z", submitted = true)), now)
         assertEquals(listOf(false), merged.map { it.submitted })

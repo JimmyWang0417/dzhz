@@ -340,13 +340,13 @@ object HomeStatsRefresher {
             }
         },
 
-        // 校园卡：30 分钟一次。会主动登录，余额缓存才不会因没进过校园卡页而一直为空。
-        Source(AppRoute.CampusCard, 30 * 60 * 1000L, LoginType.CAMPUS_CARD) { ctx, site ->
+        // 冷启动可能没有已登录的站点，五分钟后允许静默续期。失败仍沿用统一退避。
+        Source(AppRoute.CampusCard, 5 * 60 * 1000L, LoginType.CAMPUS_CARD) { ctx, site ->
             site ?: return@Source null
             withContext(Dispatchers.IO) {
                 val ok = com.xjtu.toolbox.card.refreshCampusCardCache(ctx, site, ::roundIsCurrent)
                 if (!ok) return@withContext null
-                val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(ctx)
+                val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(ctx, roundAccount)
                 val balance = prefs.getFloat("card_balance_cache", -1f)
                 if (balance < 0f) return@withContext null
                 val spend = prefs.todayCardFloat("card_today_spend_cache")
