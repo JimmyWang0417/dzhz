@@ -40,32 +40,70 @@ class Iso(private val ox: Float, private val oy: Float, val scale: Float) {
 
 /** 竖屏默认视野宽度（世界单位）。 */
 private const val VIEW_UNITS = 5f
+private val Size.defaultScale get() = minOf(width, height * 0.6f) / VIEW_UNITS
 
-// 给移动台预留完整摆幅，避免来回摆动时反复缩放。落稳后按实际停住的位置取景。
+/** 远景只跟随镜头平移，不随起跳的缩放来回摆动。 */
+internal fun Iso.landmarkShift(size: Size): Float =
+    if (scale > 0f) (p(0f, 0f, 0f).x - size.width / 2) * size.defaultScale / scale * 0.05f / COS30 else 0f
+
+private const val SHADOW_X = 0.08f
+private const val SHADOW_Z = -0.22f
+private const val SHADOW_SCALE = 1.05f
+
+// 移动台以轨道中点和完整摆幅取景；落稳后以实际停住的位置取景。
 private val Pad.centerX get() = (if (moving) baseX - baseZ else x - z) * COS30
-private val Pad.halfWidth get() =
-    half * (if (round) ELLIPSE_X else 2f * COS30) + (if (moving) MOVE_AMPLITUDE * COS30 else 0f)
+private val Pad.radiusX get() = half * (if (round) ELLIPSE_X else 2f * COS30)
+private val Pad.travelX get() = if (moving) MOVE_AMPLITUDE * COS30 else 0f
+private val Pad.leftEdge get() = centerX - travelX - radiusX
+// 阴影右移 0.30 × cos30 并放大 5%，也包住杯把（1.02 倍半径 + 0.125，含描边）。
+private val Pad.rightEdge get() = centerX + travelX + radiusX * SHADOW_SCALE + (SHADOW_X - SHADOW_Z) * COS30
 
-/** 保留镜头跟随和横屏的高度限制，同时保证脚下及所有可选台面都在画面内（#1441）。 */
-internal fun HopGame.projection(size: Size, camX: Float, camZ: Float): Iso {
-    var left = current.centerX - current.halfWidth
-    var right = current.centerX + current.halfWidth
+/** 投影到画面内的脚下台与全部下一跳目标（#1441）。 */
+internal fun HopGame.projection(size: Size, previous: Iso? = null, dt: Float = 0f): Iso {
+    var left = current.leftEdge
+    var right = current.rightEdge
     for (pad in targets) {
-        left = minOf(left, pad.centerX - pad.halfWidth)
-        right = maxOf(right, pad.centerX + pad.halfWidth)
+        left = minOf(left, pad.leftEdge)
+        right = maxOf(right, pad.rightEdge)
     }
-    // 分叉时两端的台面可能比默认视野还宽。两侧各留 4%，只在必要时拉远镜头。
-    val span = right - left
-    val usable = size.width * 0.92f
-    val scale = minOf(minOf(size.width, size.height * 0.6f) / VIEW_UNITS, usable / span)
-    val centered = size.width / 2 - (left + right) * 0.5f * scale
-    val pan = ((usable - span * scale) * 0.5f).coerceAtLeast(0f)
-    val requested = size.width / 2 - (camX - camZ) * COS30 * scale
-    return Iso(
-        requested.coerceIn(centered - pan, centered + pan),
-        size.height * 0.62f + (camX + camZ) * SIN30 * scale,
-        scale,
+    // 落地才会生成下一组台子。飞行中逐渐为落脚点两侧腾出视野，避免新目标出现时单帧缩放。
+    // 随难度为常见间距预留空间，开局无需每跳都拉到最远。落地后仍以实际台面边界为准。
+    if (phase == HopPhase.FLYING && targets.isNotEmpty()) {
+        val landing = aimTarget
+        val difficulty = (score / 120f).coerceIn(0f, 1f)
+        val reach = 3f + 1.2f * difficulty + landing.travelX
+        val t = smoothstep(flightProgress)
+        left += minOf(0f, landing.centerX - reach - left) * t
+        right += maxOf(0f, landing.centerX + reach - right) * t
+    }
+    val margin = size.width * 0.04f
+    val maxScale = minOf(size.defaultScale, (size.width - 2 * margin) / (right - left))
+    val anchorX = (current.x - current.z) * COS30
+    val anchorY = (current.x + current.z) * SIN30
+    val toLeft = anchorX - left
+    val toRight = right - anchorX
+    val minX = margin + toLeft * maxScale
+    val maxX = maxOf(minX, size.width - margin - toRight * maxScale)
+    val fx = focusX
+    val fz = focusZ
+    val targetX = (size.width / 2 + (anchorX - (fx - fz) * COS30) * maxScale).coerceIn(minX, maxX)
+    val targetY = size.height * 0.62f + ((fx + fz) * SIN30 - anchorY) * maxScale
+
+    // 换台时以落脚点上一帧的位置为起点，避免按新目标硬移镜头。平移途中若空间不足，
+    // 只把视野临时拉远，随后随镜头回到常规比例。传送出口可能在旧画面之外，直接重新取景。
+    val old = previous?.p(current.x, current.z, 0f)
+    if (old == null || old.x <= margin || old.x >= size.width - margin) {
+        return Iso(targetX - anchorX * maxScale, targetY + anchorY * maxScale, maxScale)
+    }
+    val k = (dt * 5f).coerceIn(0f, 1f)
+    val x = old.x + (targetX - old.x) * k
+    val y = old.y + (targetY - old.y) * k
+    val scale = minOf(
+        previous.scale + (maxScale - previous.scale) * k,
+        (x - margin) / toLeft,
+        (size.width - margin - x) / toRight,
     )
+    return Iso(x - anchorX * scale, y + anchorY * scale, scale)
 }
 
 private fun Color.shade(f: Float) = Color((red * f).coerceIn(0f, 1f), (green * f).coerceIn(0f, 1f), (blue * f).coerceIn(0f, 1f), alpha)
@@ -192,16 +230,16 @@ private fun lookOf(pad: Pad): Look = when {
 fun DrawScope.drawPadShadow(pad: Pad, iso: Iso) {
     val alpha = 0.13f * (1f - pad.fade)
     if (alpha <= 0f) return
-    val sx = pad.x + 0.08f
-    val sz = pad.z - 0.22f
+    val sx = pad.x + SHADOW_X
+    val sz = pad.z + SHADOW_Z
     val y = -PAD_HEIGHT
     if (pad.round) {
         val c = iso.p(sx, sz, y)
-        val rx = pad.half * ELLIPSE_X * iso.scale * 1.05f
-        val ry = pad.half * ELLIPSE_Y * iso.scale * 1.05f
+        val rx = pad.half * ELLIPSE_X * iso.scale * SHADOW_SCALE
+        val ry = pad.half * ELLIPSE_Y * iso.scale * SHADOW_SCALE
         drawOval(Color.Black, Offset(c.x - rx, c.y - ry), Size(rx * 2, ry * 2), alpha = alpha)
     } else {
-        val h = pad.half * 1.05f
+        val h = pad.half * SHADOW_SCALE
         quad(iso.p(sx - h, sz - h, y), iso.p(sx + h, sz - h, y), iso.p(sx + h, sz + h, y), iso.p(sx - h, sz + h, y), Color.Black, alpha)
     }
     if (pad.kind == PadKind.MOVING && pad.moving) {
