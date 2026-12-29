@@ -9,6 +9,7 @@ kotlin {
     sourceSets {
         jvmTest.dependencies {
             implementation(compose.desktop.currentOs)
+            implementation(libs.navigationevent.compose)
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
@@ -20,6 +21,7 @@ kotlin {
             api(project(":shared:network"))
             // 头像用 Coil（全 KMP）；`coil-network-okhttp` 留在 :app。正文渲染在 :shared:designsystem 的 GithubMarkdown。
             api(libs.coil.compose)
+            implementation(libs.jetbrains.markdown)
         }
     }
 }

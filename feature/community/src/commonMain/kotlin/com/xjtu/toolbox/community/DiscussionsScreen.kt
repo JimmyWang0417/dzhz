@@ -74,11 +74,14 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.motion.sharedContainer
 import io.github.dzhz.ui.motion.sharedText
-import io.github.dzhz.ui.motion.sharedReveal
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.CircleShape
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import com.xjtu.toolbox.ui.markdown.markdownSummary
+import org.intellij.markdown.MarkdownElementTypes as Elements
+import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
+import org.intellij.markdown.parser.MarkdownParser
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.fields.TextField
 
@@ -348,6 +351,7 @@ private fun DiscussionCard(
     val strings = CommunityStrings.current
     val summary = remember(discussion.body) { markdownSummary(discussion.body, imageAlt = false) }
     val images = remember(discussion.body) { extractDiscussionImages(discussion.body) }
+    val bodyMotion = PostShared.Body(discussion.id, images.isNotEmpty())
     val timeLabel = communityTime(discussion.updatedAt.ifEmpty { discussion.createdAt })
     val metaText = if (timeLabel.isNotEmpty()) "$timeLabel · #${discussion.number}" else "#${discussion.number}"
     val topReactions = remember(discussion.reactions) {
@@ -396,8 +400,8 @@ private fun DiscussionCard(
                 color = colors.muted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                // 点开时这两行展开成整篇正文，返回时收回来
-                modifier = Modifier.fillMaxWidth().sharedReveal(PostShared.body(discussion.id)),
+                // 纯文字帖的摘要展开成整篇正文，图片帖跟随整卡转场
+                modifier = Modifier.fillMaxWidth().then(bodyMotion.reveal()),
             )
         }
         if (images.isNotEmpty()) {
@@ -412,17 +416,15 @@ private fun DiscussionCard(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val liked = discussion.reactions.mine(LIKE)
             val likes = discussion.reactions.count(LIKE)
-            // 赞的胶囊和详情主帖互动栏里的那个是同一个东西，点开时飞过去
-            Box(Modifier.sharedContainer(PostShared.like(discussion.id), CircleShape)) {
+            Box(bodyMotion.like()) {
                 LikeButton(liked, likes, onToggleLike, enabled = discussion.canReact)
             }
-            // 已有的表情和详情主帖互动栏里那几个是同一组胶囊，点开时各自飞过去
             topReactions.forEach { reaction ->
                 ReactionPill(
                     reaction,
                     enabled = false,
                     onToggle = null,
-                    modifier = Modifier.sharedContainer(PostShared.reaction(discussion.id, reaction.content), CircleShape),
+                    modifier = bodyMotion.reaction(reaction.content),
                 )
             }
             Spacer(Modifier.weight(1f))
@@ -481,18 +483,26 @@ private fun DiscussionPollPreview(poll: GithubPoll) {
 private val MD_IMAGE_REGEX = Regex("""!\[[^\]]*]\(\s*<?(https?://[^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)""")
 private val HTML_IMG_REGEX = Regex("""<img\b[^>]*\bsrc\s*=\s*["'](https?://[^"'\s>]+)["']""", RegexOption.IGNORE_CASE)
 
-/** 从帖子 Markdown 正文提取图片 URL（跳过代码块，按出现顺序去重）。 */
-internal fun extractDiscussionImages(markdown: String): List<String> {
-    if (markdown.isBlank()) return emptyList()
-    val result = LinkedHashSet<String>()
-    var fenced = false
-    for (line in markdown.lines()) {
-        val trimmed = line.trimStart()
-        if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-            fenced = !fenced
-            continue
+/** 与正文一样按 GFM 匹配成对的反引号。代码示例里的图片不应产生缩略图或改变转场。 */
+private fun withoutImageExamples(markdown: String): String {
+    if ('`' !in markdown && "~~~" !in markdown) return markdown
+    val chars = markdown.toCharArray()
+    fun visit(node: ASTNode) {
+        when (node.type) {
+            Elements.CODE_SPAN, Elements.CODE_FENCE, Elements.CODE_BLOCK ->
+                chars.fill(' ', node.startOffset, node.endOffset)
+            else -> node.children.forEach(::visit)
         }
-        if (fenced) continue
+    }
+    visit(MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(markdown))
+    return chars.concatToString()
+}
+
+/** 从帖子 Markdown 正文提取图片 URL，按出现顺序去重。 */
+internal fun extractDiscussionImages(markdown: String): List<String> {
+    if ("![" !in markdown && !markdown.contains("<img", ignoreCase = true)) return emptyList()
+    val result = LinkedHashSet<String>()
+    for (line in withoutImageExamples(markdown).lineSequence()) {
         MD_IMAGE_REGEX.findAll(line).forEach { m -> result += m.groupValues[1] }
         HTML_IMG_REGEX.findAll(line).forEach { m -> result += m.groupValues[1] }
     }
