@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.attendance
 
+import com.xjtu.toolbox.platform.readBundledText
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
@@ -7,9 +8,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Assume
 
 class FaceNavigationTest {
+    private val navigation = runBlocking { readBundledText("face-navigation.js") }
     private val generic = FaceCheckInTarget()
     private val course = FaceCheckInTarget(
         FaceCheckInCourse(
@@ -21,10 +24,10 @@ class FaceNavigationTest {
     @Test
     fun neverAutomatesFullPortalOrInterpolatesCourseText() {
         assertFailsWith<IllegalArgumentException> {
-            faceNavigationScript(FaceCheckInTarget(web = true), FaceStep.OPEN)
+            faceNavigationScript(navigation, FaceCheckInTarget(web = true), FaceStep.OPEN)
         }
         for (step in FaceStep.entries) {
-            val script = faceNavigationScript(course, step)
+            val script = faceNavigationScript(navigation, course, step)
             assertFalse(script.contains(course.course!!.name))
             assertFalse(script.contains("getUserMedia"))
             assertFalse(script.contains("submit("))
@@ -43,7 +46,7 @@ class FaceNavigationTest {
         val script = buildString {
             for ((label, target) in listOf("generic" to generic, "course" to course)) {
                 for (step in FaceStep.entries) {
-                    appendLine("const $label$step = () => " + faceNavigationScript(target, step) + ";")
+                    appendLine("const $label$step = () => " + faceNavigationScript(navigation, target, step) + ";")
                 }
             }
             appendLine(requireNotNull(FaceNavigationTest::class.java.getResourceAsStream("/attendance/face-navigation.cjs"))

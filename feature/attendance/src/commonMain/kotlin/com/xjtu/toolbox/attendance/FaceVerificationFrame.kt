@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
+import com.xjtu.toolbox.platform.readBundledText
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
@@ -24,15 +25,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 学校没有独立的核验 URL。点「打开相机」后，只沿学生端现有入口进入 FaceCheckIn。
  * 不读取凭据、图像或识别结果，不操作核验页的相机、提交和重试按钮。
  */
-private const val servicesTab = "服务" // l10n-ignore 校方页面控件
-private const val profileTab = "我的" // l10n-ignore 校方页面控件
-private const val homeTab = "首页" // l10n-ignore 校方页面控件
-private const val cameraEntry = "人脸签到" // l10n-ignore 校方页面控件
-private const val pendingProfile = "学生身份加载中" // l10n-ignore 校方页面文案
-
 internal enum class FaceStep { ACCOUNT, OPEN, REQUESTED, ENTERED }
 
-internal fun faceNavigationScript(target: FaceCheckInTarget, step: FaceStep): String {
+internal fun faceNavigationScript(script: String, target: FaceCheckInTarget, step: FaceStep): String {
     require(!target.web)
     val course = target.course
     // 不把来自课程的原文作为脚本；包括引号、换行、反斜杠在内逐个 UTF-16 码元编码。
@@ -43,62 +38,9 @@ internal fun faceNavigationScript(target: FaceCheckInTarget, step: FaceStep): St
         if (it.length >= 8) it.take(8) else it.take(5) + ":00"
     }.orEmpty()
     val enteringCourse = course?.takeIf { step == FaceStep.OPEN }
-    val tab = when {
-        step == FaceStep.ACCOUNT -> profileTab
-        course == null -> servicesTab
-        else -> homeTab
-    }
-    return """
-        (() => {
-          if (location.origin !== 'https://bk-kq.xjtu.edu.cn' || location.pathname !== '/studenth5/student/home') return 'wait';
-          const face = document.querySelector('main.portal .face-page');
-          if (face) {
-            if (${step == FaceStep.OPEN || step == FaceStep.ACCOUNT}) return 'failed';
-            if (!!face.querySelector('.checkin-header') !== ${course != null}) return 'failed';
-            if (!face.querySelector('.camera video') || !face.querySelector('.actions')) return 'wait';
-            const header = face.querySelector(':scope > header');
-            if (header && !header.hidden) header.hidden = true;
-            return 'ready';
-          }
-          if (${step == FaceStep.ENTERED}) return 'closed';
-          if (${step == FaceStep.REQUESTED}) return 'wait';
-          const text = el => (el?.textContent || '').trim();
-          const button = (root, selector, title) => {
-            const matches = Array.from(root.querySelectorAll(selector)).filter(el => text(el) === title);
-            return matches.length === 1 && !matches[0].disabled ? matches[0] : null;
-          };
-          const tab = button(document, 'main.portal > nav > button', '$tab');
-          if (!tab) return 'wait';
-          if (!tab.classList.contains('active')) { tab.click(); return 'wait'; }
-          if (${step == FaceStep.ACCOUNT}) {
-            const profile = document.querySelector('main.portal .mine-page .profile-top');
-            const id = text(profile?.querySelector('small'));
-            return id && id !== '$pendingProfile' && text(profile.querySelector('strong')) ? 'account' : 'wait';
-          }
-          let open;
-          if (${course == null}) {
-            open = button(document, 'main.portal .service-page .quick > button', '$cameraEntry');
-          } else {
-            const courses = document.querySelectorAll('main.portal .today-course-list > article.course-card');
-            if (!courses.length) return 'wait';
-            const matches = Array.from(courses).filter(el => {
-              const when = text(el.querySelector('.course-info p')).replace(/\s/g, '');
-              const room = text(el.querySelector('.course-info p:last-child'));
-              const time = ${literal(if (enteringCourse != null) hours else "")};
-              const expectedRoom = ${literal(enteringCourse?.classroom.orEmpty())};
-              const teacher = ${literal(enteringCourse?.teacher.orEmpty())};
-              return text(el.querySelector('.course-head strong')) === ${literal(if (enteringCourse != null) title else "")} &&
-                (!time || when.endsWith(time)) && (!expectedRoom || room === expectedRoom) &&
-                (!teacher || text(el.querySelector('.course-head small')) === teacher);
-            });
-            if (matches.length !== 1) return 'failed';
-            open = button(matches[0], 'footer .face-actions > button', '$cameraEntry');
-          }
-          if (!open) return 'wait';
-          open.click();
-          return 'requested';
-        })()
-    """.trimIndent()
+    val fields = if (enteringCourse == null) "" else listOf(title, hours, enteringCourse.classroom, enteringCourse.teacher)
+        .joinToString(", ", prefix = ", ") { literal(it) }
+    return "($script)('$step', ${course != null}$fields)"
 }
 
 /** 仅允许官方核验控件和必要的统一认证页面可见。用户主动选择网页版时不运行定位脚本。 */
@@ -127,7 +69,15 @@ fun FaceVerificationFrame(
     LaunchedEffect(target, lifecycle, checkAccount) {
         var step = if (checkAccount) FaceStep.ACCOUNT else FaceStep.OPEN
         var waiting = 0
-        val scripts = FaceStep.entries.associateWith { faceNavigationScript(target, it) }
+        val script = try {
+            readBundledText("face-navigation.js")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+            return@LaunchedEffect
+        }
+        val scripts = FaceStep.entries.associateWith { faceNavigationScript(script, target, it) }
         while (!failed) {
             if (lifecycle.currentState != Lifecycle.State.RESUMED) {
                 delay(300)
@@ -165,7 +115,10 @@ fun FaceVerificationFrame(
                         close()
                         return@LaunchedEffect
                     }
-                    "failed" -> failed = true
+                    "failed" -> {
+                        failed = true
+                        return@LaunchedEffect
+                    }
                 }
             }
             showingProfile = false

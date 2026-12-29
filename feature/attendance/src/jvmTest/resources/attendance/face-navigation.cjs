@@ -46,8 +46,9 @@ assert.equal(courseACCOUNT(), 'account')
 assert.deepEqual(clicks, ['我的'])
 assert.equal(courseOPEN(), 'wait')
 entry.disabled = true
-assert.equal(courseOPEN(), 'wait')
+assert.equal(courseOPEN(), 'failed')
 entry.disabled = false
+assert.deepEqual(clicks, ['我的', '首页'])
 courses.push(row)
 assert.equal(courseOPEN(), 'failed')
 courses = [{...row, querySelector: () => text('同名异地')}]
@@ -67,6 +68,10 @@ assert.equal(genericREQUESTED(), 'failed')
 face = null
 assert.equal(courseENTERED(), 'closed')
 assert.equal(genericOPEN(), 'wait')
+generic.disabled = true
+assert.equal(genericOPEN(), 'failed')
+generic.disabled = false
+assert.deepEqual(clicks, ['我的', '首页', '本课', '服务'])
 assert.equal(genericOPEN(), 'requested')
 assert.equal(genericREQUESTED(), 'wait')
 face = {querySelector: key => key === '.checkin-header' ? null : {}}

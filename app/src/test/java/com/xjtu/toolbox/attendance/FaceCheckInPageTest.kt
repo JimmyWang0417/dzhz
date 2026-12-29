@@ -63,6 +63,35 @@ class FaceCheckInPageTest {
         }
     }
 
+    @Test fun disabledEntryRequiresAnotherUserAttemptEvenIfItReopens() {
+        var allowed = false
+        var evaluations = 0
+        compose.setContent {
+            DzhzTheme {
+                var attempt by remember { mutableIntStateOf(0) }
+                key(attempt) {
+                    FaceVerificationFrame(
+                        target = FaceCheckInTarget(),
+                        onClose = {},
+                        onRetry = { attempt++ },
+                        pageUrl = { FACE_CHECK_IN_URL },
+                        evaluate = {
+                            evaluations++
+                            if (allowed) "requested" else "failed"
+                        },
+                    ) {}
+                }
+            }
+        }
+        compose.waitUntil(5_000) { evaluations > 0 }
+        compose.onNodeWithText("重试").assertExists()
+        compose.runOnIdle { allowed = true }
+        compose.mainClock.advanceTimeBy(20_000)
+        compose.runOnIdle { assertEquals(1, evaluations) }
+        compose.onNodeWithText("重试").performClick()
+        compose.waitUntil(5_000) { evaluations > 1 }
+    }
+
     @Test fun switchedAccountWhileLoginPendingNeverLoadsThePage() {
         val cookie = CompletableDeferred<Unit>()
         var active = true
