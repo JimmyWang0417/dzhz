@@ -14,6 +14,21 @@ import kotlin.test.assertTrue
 
 class LmsCourseCatalogTest {
     @Test
+    fun outlineUsesCurrentSubmissionStatusBeforeHistoricalCount() = runBlocking {
+        val catalog = LmsCourseCatalog { path ->
+            if ("/homework-activities?" in path) json(
+                """{"homework_activities":[
+                    {"id":1,"type":"homework","submission_status":"submitted"},
+                    {"id":2,"type":"homework","status":"returned","user_submit_count":1},
+                    {"id":3,"type":"homework","is_draft":true,"submitted":true},
+                    {"id":4,"type":"homework","submitted":false,"user_submit_count":1}
+                ]}""",
+            ) else json("""{"activities":[]}""")
+        }
+        assertEquals(mapOf(1 to true, 2 to false, 3 to false, 4 to false), catalog.outline(7).homeworkSubmitted)
+    }
+
+    @Test
     fun schoolSectionsPageAndClaimExactlyTheApkActivities() = runBlocking {
         val visited = mutableListOf<String>()
         val catalog = LmsCourseCatalog { path ->

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.lms.l10n.LmsStrings
 import com.xjtu.toolbox.ui.l10n.CommonStrings
@@ -43,11 +44,29 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+
+/** 只采信本作业的当前版本。退回、重交与草稿都可能带着历史提交次数。 */
+internal fun LmsActivity.submissionStatus(): Boolean? {
+    val rows = submissionList?.list.orEmpty().filter { it.activityId == 0 || it.activityId == id }
+    val current = rows.firstOrNull { it.isLatestVersion } ?: rows.maxByOrNull { it.id }
+    return when {
+        current == null -> null
+        current.isDraft || current.isRedo || current.status in setOf("draft", "redo", "returned", "not_submitted") -> false
+        current.status in setOf("submitted", "graded", "pending_review") -> true
+        else -> !current.submittedAt.isNullOrBlank() && current.status.isBlank()
+    }
+}
 
 internal enum class HomeworkState { LOADING, FALLBACK, READY, PARTIAL }
 
@@ -125,8 +144,10 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
     private fun applyOutline(courseId: Int, outline: LmsCourseOutline, live: Boolean) {
         outlines[courseId] = outline
         activities[courseId] = outline.activities
-        if (live) submittedById.putAll(outline.homeworkSubmitted)
-        else outline.homeworkSubmitted.forEach { (id, done) -> if (done && submittedById[id] == null) submittedById[id] = true }
+        outline.homeworkSubmitted.forEach { (id, done) ->
+            if (live && id !in details) submittedById[id] = done
+            else if (done && submittedById[id] == null) submittedById[id] = true
+        }
     }
 
     suspend fun syncBulletins(source: LmsSource, courseId: Int) {
@@ -138,9 +159,103 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
     /** 作业 id → 交过没有。列表接口不给 `user_submit_count`，看作业时由 [syncSubmitted] 逐条查详情补上。 */
     private val submittedById = mutableStateMapOf<Int, Boolean>()
 
-    /** 打开过详情的以详情为准（刚交完返回就能更新），否则用 [syncSubmitted] 查到的；null = 还不知道。 */
     fun submitted(activity: LmsActivity): Boolean? =
-        details[activity.id]?.let { it.userSubmitCount > 0 } ?: submittedById[activity.id]
+        if (activity.type == LmsActivityType.HOMEWORK) submittedById[activity.id] else null
+
+    private val account = AccountContext.activeAccountId
+    private val epoch = AccountContext.switchEpoch
+    private class DetailRequest(val fromSubmission: Boolean) {
+        val result = CompletableDeferred<LmsActivity?>()
+    }
+    private val detailRequests = mutableMapOf<Int, DetailRequest>()
+    private val submissionWrites = Mutex()
+    var openedSubmission: Int? = null
+
+    private fun ownsAccount() = account == AccountContext.activeAccountId && epoch == AccountContext.switchEpoch
+
+    private suspend fun saveSubmitted() = submissionWrites.withLock {
+        if (ownsAccount()) writeSafe { disk?.writeSubmitted(submittedById.filterValues { it }) }
+    }
+
+    /** 网页没有提交结果回调。返回后只重查这一份，旧详情请求晚到也不能写回。 */
+    suspend fun refreshHomework(
+        source: LmsSource,
+        activity: LmsActivity,
+        fromSubmission: Boolean,
+        onSubmitted: suspend (Int, Int) -> Unit,
+    ): LmsActivity? {
+        val id = activity.id
+        // 重进详情只等宿主的复查。页面再次退出时，取消等待不会连带取消复查。
+        while (!fromSubmission) {
+            val pending = detailRequests[id]?.takeIf { it.fromSubmission } ?: break
+            val result = pending.result.await()
+            if (!ownsAccount()) return null
+            if (result != null) return result
+            // 复查失败或已被下一次提交取代，重新检查后才允许发普通请求。
+        }
+        val token = DetailRequest(fromSubmission)
+        detailRequests[id] = token
+        var result: LmsActivity? = null
+        try {
+            result = fetchHomework(source, activity, token, onSubmitted)
+            return result
+        } finally {
+            if (detailRequests[id] === token) detailRequests.remove(id)
+            token.result.complete(result)
+        }
+    }
+
+    private suspend fun fetchHomework(
+        source: LmsSource,
+        activity: LmsActivity,
+        token: DetailRequest,
+        onSubmitted: suspend (Int, Int) -> Unit,
+    ): LmsActivity? {
+        val id = activity.id
+        val fromSubmission = token.fromSubmission
+        suspend fun current(): Boolean {
+            currentCoroutineContext().ensureActive()
+            return ownsAccount() && detailRequests[id] === token
+        }
+        if (!current()) return null
+        var loaded = source.activityDetail(id, activity)
+        if (!current()) return null
+        // 提交页关闭时详情和提交记录可能还未同步，稍后复查一次，不轮询整门课。
+        if (fromSubmission && loaded.submissionStatus() == null && loaded.userSubmitCount == 0) {
+            delay(1000)
+            if (!current()) return null
+            loaded = tryHomework { source.activityDetail(id, activity) } ?: loaded
+        }
+        if (!current()) return null
+        // 历史提交次数也包含退回的版本。没有当前记录时，只让作业栏的明确确认撤下首页提醒。
+        val confirmed = fromSubmission && loaded.submissionStatus() == null &&
+            tryHomework { id in source.completedHomework(activity.courseId) } == true
+        if (!current()) return null
+        return applyHomework(loaded, activity, onSubmitted, confirmed || !source.supportsSubmissionList && loaded.userSubmitCount > 0)
+    }
+
+    suspend fun applyHomework(
+        loaded: LmsActivity,
+        activity: LmsActivity,
+        onSubmitted: suspend (Int, Int) -> Unit,
+        confirmed: Boolean = false,
+    ): LmsActivity? {
+        if (!ownsAccount() || loaded.type != LmsActivityType.HOMEWORK || loaded.id != activity.id ||
+            (loaded.courseId != 0 && loaded.courseId != activity.courseId)
+        ) return null
+        val id = activity.id
+        val status = loaded.submissionStatus() ?: true.takeIf { confirmed }
+        details[id] = loaded
+        val previous = submittedById[id]
+        // 拉不到记录和次数为零都不能推翻作业栏已确认的提交。
+        submittedById[id] = status ?: previous ?: (loaded.userSubmitCount > 0)
+        if (status == true) writeSafe { onSubmitted(activity.courseId, id) }
+        if (status != null && (status || previous == true)) {
+            restoreSubmitted()
+            saveSubmitted()
+        }
+        return loaded
+    }
 
     /**
      * 查过的「交没交」结论是否已经从盘上捞过一遍。
@@ -179,6 +294,7 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
                 launch {
                     submissionGate.withPermit {
                         val count = tryHomework { source.userSubmitCount(a.id) } ?: return@withPermit
+                        if (a.id in details || !ownsAccount()) return@withPermit
                         submittedById[a.id] = count > 0
                         if (count > 0) changed = true
                     }
@@ -186,7 +302,7 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
             }
         }
         // 只记已交，避免刚交完返回还显示没交。
-        if (changed) writeSafe { disk?.writeSubmitted(submittedById.filterValues { it }) }
+        if (changed) saveSubmitted()
     }
 
     var homeworkState by mutableStateOf(HomeworkState.LOADING)
@@ -197,12 +313,15 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
     /** 与课程列表并行取。空列表也是成功，只有本端没接或查询失败才逐课查。 */
     suspend fun loadHomework(source: LmsSource) {
         if (homeworkState != HomeworkState.LOADING) return
+        restoreSubmitted()
         tryHomework { disk?.readTodos() }?.let(::showTodos)
         val todos = tryHomework { source.todos() }
         if (todos == null) {
             homeworkState = HomeworkState.FALLBACK
             return
         }
+        // 实时待办中重新出现的作业可能被退回，不能一直用盘上的旧提交隐藏它。
+        todos.filter { it.type == "homework" && it.id !in details }.forEach { submittedById.remove(it.id) }
         showTodos(todos)
         homeworkState = HomeworkState.READY
         writeSafe { disk?.writeTodos(todos) }
@@ -410,6 +529,9 @@ fun LmsScreen(
     initialMessages: Boolean = false,
     /** 课程内的校方教学组件。只接收课堂模块构造的任务，不能用通用链接代替。 */
     classroomPlayer: (@Composable (LmsClassroomTask, () -> Unit) -> Unit)? = null,
+    /** 直达作业时可能直接退回待办，宿主可让提交后的单次复查活到宿主销毁。 */
+    homeworkScope: CoroutineScope? = null,
+    onHomeworkSubmitted: suspend (courseId: Int, activityId: Int) -> Unit = { _, _ -> },
 ) {
     val authExpiry = LocalAuthExpiry.current
     val strings = LmsStrings.current
@@ -647,6 +769,8 @@ fun LmsScreen(
                 cache = cache,
                 course = page.course,
                 activity = page.activity,
+                homeworkScope = homeworkScope ?: lmsScope,
+                onHomeworkSubmitted = onHomeworkSubmitted,
                 onBack = { goBack() },
                 // 从别处直达这项作业时，给一个去课程页的入口；之后从课程页返回就回到课程列表
                 onOpenCourse = if (page == entryPage) {

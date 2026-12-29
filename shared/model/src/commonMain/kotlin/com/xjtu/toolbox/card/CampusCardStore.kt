@@ -23,7 +23,27 @@ interface CampusCardStore {
         to: LocalDate,
         accountId: String? = AccountContext.activeAccountId,
     )
+
+    /** 只替换流水、范围及其统计，保留已存卡面与余额更新时间。 */
+    suspend fun persistTransactions(
+        transactions: List<Transaction>,
+        from: LocalDate,
+        to: LocalDate,
+        accountId: String? = AccountContext.activeAccountId,
+    ) = Unit
 }
+
+/** 流水和覆盖区间一起替换，保留原卡面和余额更新时间。 */
+fun CampusCardSnapshot.withTransactions(
+    transactions: List<Transaction>,
+    from: LocalDate,
+    to: LocalDate,
+) = copy(
+    transactions = transactions,
+    rangeStart = from.toString(),
+    rangeEnd = to.toString(),
+    transactionsComplete = true,
+)
 
 /** 旧区间只更新余额，不用旧交易覆盖首页和下次进屏所读的近期流水。 */
 fun coversCurrentCardPeriod(to: LocalDate, today: LocalDate = com.xjtu.toolbox.util.todayOnCampus()) =

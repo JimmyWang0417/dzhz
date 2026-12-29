@@ -53,4 +53,14 @@ internal class AppCampusCardSourceCore(
         val cache = store ?: return
         withContext(Dispatchers.IO) { cache.persist(card, transactions, from, to, accountId) }
     }
+
+    override suspend fun persistTransactions(
+        transactions: List<Transaction>,
+        from: LocalDate,
+        to: LocalDate,
+        accountId: String?,
+    ) {
+        val cache = store ?: return
+        withContext(Dispatchers.IO) { cache.persistTransactions(transactions, from, to, accountId) }
+    }
 }
