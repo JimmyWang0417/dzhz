@@ -12,14 +12,36 @@ import kotlinx.datetime.*
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 
-internal enum class AttendanceRead(val path: String, val paged: Boolean) {
-    PROFILE("/student/profile", false),
-    HOME("/student/home", false),
-    FACE_CAPABILITY("/student/face-check-in/capability", false),
-    TERMS("/student/service/timetable/semesters", false),
-    CURRENT_WEEK("/student/pc/home/attendance-statistics", false),
-    RECORDS("/student/pc/attendance-records/page", true),
-    STREAMS("/student/pc/attendance-streams/page", true),
+/** 只提供固定业务路径和单个已核验的课程路径段，客户端不能传入自定义网址。 */
+internal class AttendanceRead private constructor(
+    val path: String,
+    val paged: Boolean = false,
+    val logPath: String = path,
+) {
+    companion object {
+        val PROFILE = AttendanceRead("/student/profile")
+        val HOME = AttendanceRead("/student/home")
+        val FACE_CAPABILITY = AttendanceRead("/student/face-check-in/capability")
+        val FACE_LOCATION = AttendanceRead("/student/face-check-in/location")
+        val COURSE_FACE_CAPABILITY = AttendanceRead("/student/home/face-check-in/capability")
+        val TERMS = AttendanceRead("/student/service/timetable/semesters")
+        val CURRENT_WEEK = AttendanceRead("/student/pc/home/attendance-statistics")
+        val RECORDS = AttendanceRead("/student/pc/attendance-records/page", paged = true)
+        val STREAMS = AttendanceRead("/student/pc/attendance-streams/page", paged = true)
+
+        val fixed = listOf(PROFILE, HOME, FACE_CAPABILITY, FACE_LOCATION, COURSE_FACE_CAPABILITY, TERMS, CURRENT_WEEK, RECORDS, STREAMS)
+
+        private const val COURSE_PREFIX = "/student/home/courses/"
+        private const val LOCATION_SUFFIX = "/ap-location"
+
+        fun courseLocation(courseId: String): AttendanceRead? =
+            if (validFaceCourseId(courseId)) AttendanceRead(COURSE_PREFIX + courseId + LOCATION_SUFFIX, logPath = "course-location") else null
+
+        /** Ktor 重定向校验直接检查编码路径，拒绝斜杠、转义字符和额外路径段。 */
+        fun isCourseLocation(path: String): Boolean =
+            path.startsWith(COURSE_PREFIX) && path.endsWith(LOCATION_SUFFIX) &&
+                validFaceCourseId(path.removePrefix(COURSE_PREFIX).removeSuffix(LOCATION_SUFFIX))
+    }
 }
 
 private fun LocalDate.monday() = minus(dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)

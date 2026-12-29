@@ -107,6 +107,65 @@ class LmsExtrasUiTest {
     }
 
     @Test
+    fun failedRollcallAndEmptyInteractionsStayInTheCourse() = screen(initialCourseId = 1) {
+        source.failing += "currentRollcalls"
+        source.empty += listOf("rollcalls", "interactions", "classroomQuizzes")
+        openExtra("课堂签到")
+        assertShown("暂时无法读取，请刷新重试。")
+        assertHidden("暂无进行中的签到")
+        assertShown("我的签到记录")
+        assertShown("暂无记录")
+        assertTrue(canClick("打开网页版"))
+        assertTrue(openedUrls.isEmpty())
+        assertFalse(hasLabel("请在思源学堂选择本课程，亲自完成签到或作答。"))
+
+        source.failing.clear()
+        source.pending = listOf(LmsClassroomItem("数字签到", numberRollcall = LmsNumberRollcall(1, 9, 7)))
+        click("刷新")
+        assertHidden("暂时无法读取，请刷新重试。")
+        assertShown("4 位签到码")
+        assertFalse("answer" in source.requests)
+        back()
+
+        openExtra("课堂互动")
+        assertShown("暂无进行中的互动")
+        assertShown("本课互动")
+        assertShown("暂无记录")
+        assertHidden("暂时无法读取，请刷新重试。")
+        assertTrue(canClick("打开网页版"))
+        assertTrue(openedUrls.isEmpty())
+        assertFalse(hasLabel("请在思源学堂选择本课程，亲自完成签到或作答。"))
+        source.empty.remove("interactions")
+        click("刷新")
+        assertShown("随堂投票")
+        assertTrue(openedUrls.isEmpty())
+    }
+
+    @Test
+    fun classroomWebFallbackOnlyOpensTheCurrentCourseOnRequest() = screen(initialCourseId = 2) {
+        source.failing += "currentRollcalls"
+        source.empty += listOf("rollcalls", "interactions", "classroomQuizzes")
+        for ((index, title) in listOf("课堂签到", "课堂互动").withIndex()) {
+            openExtra(title)
+            assertEquals(index, openedUrls.size)
+            click("打开网页版")
+            assertEquals(List(index + 1) { "$LMS_SITE_URL/course/2" }, openedUrls)
+            assertHidden(title)
+            assertFalse("answer" in source.requests)
+        }
+    }
+
+    @Test
+    fun classroomWithoutWebHostOnlyShowsNativeActions() = screen(initialCourseId = 1, withWeb = false) {
+        for (title in listOf("课堂签到", "课堂互动")) {
+            openExtra(title)
+            assertTrue(canClick("刷新"))
+            assertFalse(hasLabel("打开网页版"))
+            back()
+        }
+    }
+
+    @Test
     fun emptyCourseStillReachesExtras() = screen(initialCourseId = 2) {
         assertShown("暂无活动或公告")
         openExtra("课堂互动")
@@ -351,6 +410,7 @@ class LmsExtrasUiTest {
         enterCode("0123")
         click("确认签到")
         assertShown("正在签到…")
+        assertFalse(canClick("打开网页版"))
         back()
         answer.complete(Unit)
         openExtra("课堂签到")
@@ -421,6 +481,7 @@ class LmsExtrasUiTest {
         initialActivityId: Int? = null,
         width: Int = 390,
         source: FixtureSource = FixtureSource(),
+        withWeb: Boolean = true,
         block: Driver.() -> Unit,
     ) = SwingUtilities.invokeAndWait {
         val openedUrls = mutableListOf<String>()
@@ -439,7 +500,7 @@ class LmsExtrasUiTest {
                         onBack = { error("不该退出思源学堂") },
                         initialCourseId = initialCourseId,
                         initialActivityId = initialActivityId,
-                        onOpenUrl = { openedUrls += it },
+                        onOpenUrl = if (withWeb) { url -> openedUrls += url } else null,
                         classroomPlayer = { task, _ -> io.github.dzhz.ui.controls.Text(task.url) },
                     )
                 }

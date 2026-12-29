@@ -285,8 +285,8 @@ internal fun ActivityListPage(
         val openUrl: ((String) -> Unit)? = onOpenUrl?.let { open -> { url -> openExtra = null; open(url) } }
         LmsExtraSheet(openExtra, onDismiss = { openExtra = null }) { extra ->
             when (extra) {
-                LmsExtra.ATTENDANCE -> LmsClassroomSection(source, course.id, onOpenTask, cache.rollcallOutcomes)
-                LmsExtra.INTERACTION -> LmsClassroomSection(source, course.id, onOpenTask) {
+                LmsExtra.ATTENDANCE -> LmsClassroomSection(source, course.id, onOpenTask, openUrl, cache.rollcallOutcomes)
+                LmsExtra.INTERACTION -> LmsClassroomSection(source, course.id, onOpenTask, openUrl) {
                     openExtra = LmsExtra.ATTENDANCE
                 }
                 LmsExtra.STUDY_STATS -> LmsStudyStatsSection(source, course.id)

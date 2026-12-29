@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,6 +30,7 @@ internal fun LmsClassroomSection(
     source: LmsSource,
     courseId: Int,
     onOpenTask: ((LmsClassroomTask) -> Unit)?,
+    onOpenUrl: ((String) -> Unit)?,
     outcomes: MutableMap<LmsNumberRollcall, LmsRollcallResult>? = null,
     onAttendance: (() -> Unit)? = null,
 ) {
@@ -125,13 +128,20 @@ internal fun LmsClassroomSection(
                 ClassroomResult(strings.classroomQuizzesTitle, classroomRows { classroom.classroomQuizzes(courseId) }, action = openItem)
             }
         }
-        PillButton(common.refresh, {
-            if (!sending.value) {
-                outcomes?.keys?.filter { it.courseId == courseId }?.forEach { outcomes.remove(it) }
-                success = null
-                revision++
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton(common.refresh, {
+                if (!sending.value) {
+                    outcomes?.keys?.filter { it.courseId == courseId }?.forEach { outcomes.remove(it) }
+                    success = null
+                    revision++
+                }
+            }, Modifier.weight(1f), enabled = !sending.value)
+            if (onOpenUrl != null) {
+                PillButton(strings.classroomOpenWeb, {
+                    if (!sending.value) onOpenUrl(courseToolsUrl(source.siteUrl, courseId))
+                }, Modifier.weight(1f), enabled = !sending.value)
             }
-        }, Modifier.fillMaxWidth(), enabled = !sending.value)
+        }
     }
 }
 

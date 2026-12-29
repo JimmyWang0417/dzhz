@@ -39,6 +39,9 @@ val portableData = listOf(
 )
 val portableSources = tasks.register<Sync>("portableSources") {
     from(rootProject.file("data/src/commonMain/kotlin")) { include(portableData) }
+    // 这些公共源码引用 :data 生成的 DataStrings，iOS 不直接依赖 :data。
+    dependsOn(":data:generateL10n")
+    from(project(":data").layout.buildDirectory.dir("generated/l10n/kotlin"))
     into(layout.buildDirectory.dir("portable"))
 }
 

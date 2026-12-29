@@ -112,10 +112,13 @@ internal class WebViewStorageGuard(
         barrier.clear(beforePublish = {
             requiredInMemory = true
             confirmedInProcess = false
+            val lastOwner = ownerInMemory
             ownerInMemory = null
             // Identity changes must complete even if persistence fails. Admission retains the failure.
             markerFailure = try {
                 // 归属和「待清理」一起落盘：换身份后旧归属不再作数
+                val previous = lastOwner ?: intent.getString(KEY_OWNER, null)
+                if (previous != null && previous != currentOwner()) accountSwitchedInMemory = true
                 val editor = intent.edit().putBoolean("required", true).remove(KEY_OWNER)
                 if (accountSwitchedInMemory) editor.putBoolean(KEY_ACCOUNT_SWITCHED, true)
                 check(editor.commit()) { AppStrings.current.utilWebviewClearStateSaveFailed }
@@ -159,11 +162,11 @@ internal class WebViewStorageGuard(
      * 若系统 WebView 不支持带回调的 DELETE_BROWSING_DATA（已执行 removeAllCookies 与旧版 deleteAllData），
      * 降级放行并返回 false，避免旧版系统 WebView 无法打开所有校内网页。
      */
-    suspend fun awaitReady(requireConfirmed: Boolean = true): Boolean {
+    suspend fun awaitReady(requireConfirmed: Boolean = true, retryUnsupported: Boolean = false): Boolean {
         try {
             synchronized(this) {
                 val failure = barrier.failure
-                if (failure is WebViewCleanupUnsupportedException) return false
+                if (failure is WebViewCleanupUnsupportedException && !retryUnsupported) return false
                 val unfinished = requiredInMemory || intent.getBoolean("required", false)
                 val settled = !unfinished && !barrier.isClearing && failure == null && markerFailure == null
                 val owned = settled && ownedByCurrent()
@@ -205,6 +208,12 @@ internal class WebViewStorageGuard(
         confirmedInProcess = true
         return true
     }
+
+    /** 只认 Cookie 清理完毕、旧接口也已执行但缺完成回调的情况。不能用横幅有无代替判断。 */
+    @Synchronized fun legacyCleanupFor(owner: String): Boolean =
+        owner.isNotBlank() && currentOwner() == owner &&
+            !barrier.isClearing && barrier.failure is WebViewCleanupUnsupportedException &&
+            markerFailure == null && !accountSwitchedInMemory && !intent.getBoolean(KEY_ACCOUNT_SWITCHED, false)
 
     /** 放行认证入口之前记下「从现在起网页数据归谁」。写不进去只影响下次启动多清一遍。 */
     @Synchronized private fun claim() {
@@ -283,6 +292,9 @@ internal object WebViewAccountStorage {
             initializationFailure = error
         }
     }
+    fun legacyCleanupFor(context: Context, owner: String): Boolean =
+        initializationFailure == null && guard(context).legacyCleanupFor(owner)
+
     fun unconfirmedWarning(
         context: Context,
         requireConfirmed: Boolean,
@@ -292,14 +304,18 @@ internal object WebViewAccountStorage {
     }.getOrElse {
         WebViewStorageGuard.defaultUnconfirmedWarning(requireConfirmed)
     }
-    suspend fun awaitReady(context: Context, requireConfirmed: Boolean = true): Boolean {
+    suspend fun awaitReady(
+        context: Context,
+        requireConfirmed: Boolean = true,
+        retryUnsupported: Boolean = false,
+    ): Boolean {
         try {
             val current = guard(context)
             if (initializationFailure != null) {
                 current.clear()
                 initializationFailure = null
             }
-            return current.awaitReady(requireConfirmed)
+            return current.awaitReady(requireConfirmed, retryUnsupported)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {

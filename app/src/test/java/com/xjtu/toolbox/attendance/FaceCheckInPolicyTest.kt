@@ -3,6 +3,7 @@ package com.xjtu.toolbox.attendance
 import android.app.Application
 import android.net.Uri
 import android.webkit.PermissionRequest
+import kotlinx.coroutines.test.runTest
 import okhttp3.Cookie
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +20,41 @@ class FaceCheckInPolicyTest {
     private val origin = "https://bk-kq.xjtu.edu.cn"
     private val video = PermissionRequest.RESOURCE_VIDEO_CAPTURE
     private val audio = PermissionRequest.RESOURCE_AUDIO_CAPTURE
+
+    @Test fun missingOrFailedCookieAcknowledgementDoesNotOpenThePage() = runTest {
+        assertTrue(awaitFaceCookie { it(true) })
+        assertFalse(awaitFaceCookie { it(false) })
+        lateinit var late: (Boolean) -> Unit
+        assertFalse(awaitFaceCookie { late = it })
+        late(true)
+    }
+
+    @Test fun fallbackOnlySharesTicketsWithAnIsolatedProfile() {
+        fun unexpected(): Boolean = error("unexpected fallback")
+        assertEquals(FaceStorage.CONFIRMED, faceStorage(true, ::unexpected, ::unexpected))
+        assertEquals(FaceStorage.ISOLATED, faceStorage(false, { true }, ::unexpected))
+        assertEquals(FaceStorage.SINGLE_ACCOUNT, faceStorage(false, { false }, { true }))
+        assertEquals(FaceStorage.BLOCKED, faceStorage(false, { false }, { false }))
+        assertTrue(FaceStorage.CONFIRMED.shareLogin)
+        assertTrue(FaceStorage.ISOLATED.shareLogin)
+        assertFalse(FaceStorage.SINGLE_ACCOUNT.shareLogin)
+        assertFalse(FaceStorage.BLOCKED.shareLogin)
+    }
+
+    @Test fun profileIsStableForRetriesButNotAcrossUsersOrSessions() {
+        val names = FaceProfileNames()
+        val cleanups = mutableListOf<String>()
+        fun name(owner: String, epoch: Long) = names.forLogin(owner, epoch) { cleanups.add(it) }
+        val first = name("alice", 1)
+        assertFalse(first.contains("alice"))
+        assertEquals(first, name("alice", 1))
+        val switched = name("bob", 1)
+        assertTrue(first != switched)
+        assertTrue(switched != name("bob", 2))
+        assertTrue(first != name("alice", 3))
+        assertEquals(listOf("dzhz-face-"), cleanups)
+        assertTrue(first != FaceProfileNames().forLogin("alice", 1) {})
+    }
 
     @Test fun cameraOnlyForTheStudentMobilePageAndExactOrigin() {
         assertTrue(faceNavigationAllowed(FACE_CHECK_IN_URL))
