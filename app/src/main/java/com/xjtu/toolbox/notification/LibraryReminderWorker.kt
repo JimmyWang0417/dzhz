@@ -142,9 +142,9 @@ class LibraryReminderWorker(
  */
 internal object LibraryPresenceCheck {
     suspend fun run(context: Context): Job? {
-        if (!AutoDndScheduler.isLibraryInsideRecorded(context)) return null
-        if (DemoOptions.isActive()) return null
+        if (DemoOptions.isActive() || !LibraryArrivalWatch.wanted(context)) return null
         val owner = AccountStore().activeAccountId() ?: return null
+        if (AutoDndScheduler.libraryInsideUntil(context, System.currentTimeMillis(), owner) == null) return null
         return try {
             (LibraryBookingProbe.fetch(context, owner) as? LibraryProbeResult.Got)?.dndRefresh
         } catch (e: CancellationException) {

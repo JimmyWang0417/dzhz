@@ -19,6 +19,8 @@ import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.library.AppLibrarySession
 import com.xjtu.toolbox.library.INACTIVE_BOOKING_STATUSES
 import com.xjtu.toolbox.library.LibraryApi
+import com.xjtu.toolbox.library.LibrarySeatFact
+import com.xjtu.toolbox.library.LibrarySeatStore
 import com.xjtu.toolbox.library.LibraryStatus
 import com.xjtu.toolbox.library.MyBookingInfo
 import kotlinx.coroutines.CancellationException
@@ -92,12 +94,28 @@ object LibraryArrivalWatch {
     /** 还在等人进馆：签到按钮缺失时，用预约状态继续复查。 */
     internal fun waiting(booking: MyBookingInfo?): Boolean {
         if (booking == null) return false
-        return when (booking.statusText) {
-            "已预约", "暂离" -> true // l10n-ignore
-            "使用中", in INACTIVE_BOOKING_STATUSES -> false // l10n-ignore
-            else -> LibraryReminderWorker.ACTION_CHECK_IN in booking.actionUrls ||
-                LibraryReminderWorker.ACTION_RETURN in booking.actionUrls
-        }
+        return waiting(booking.statusText, booking.actionUrls.keys)
+    }
+
+    private fun waiting(status: String?, actions: Collection<String>): Boolean = when (status) {
+        "已预约", "暂离" -> true // l10n-ignore
+        "使用中", in INACTIVE_BOOKING_STATUSES -> false // l10n-ignore
+        else -> LibraryReminderWorker.ACTION_CHECK_IN in actions || LibraryReminderWorker.ACTION_RETURN in actions
+    }
+
+    /** 先约座后授权时，从当前账号最近的预约接上复查。不能把过期预约重新计满一小时。 */
+    internal fun resumeAttempt(fact: LibrarySeatFact?, now: Long): Int? {
+        if (fact == null || fact.at <= 0 || now < fact.at || !waiting(fact.status, fact.actions)) return null
+        val elapsed = (now - fact.at) / TimeUnit.MINUTES.toMillis(INTERVAL_MINUTES)
+        return if (elapsed < MAX_CHECKS) elapsed.toInt() + 1 else null
+    }
+
+    internal fun resume(context: Context, owner: String, now: Long) {
+        if (!wanted(context) || AutoDndScheduler.libraryInsideUntil(context, now, owner) != null) return
+        val fact = LibrarySeatStore.pendingArrival(context, AccountContext.suffixFor(owner))
+        val attempt = resumeAttempt(fact, now) ?: return
+        WorkManager.getInstance(context.applicationContext)
+            .enqueueUniqueWork("$UNIQUE:$owner", ExistingWorkPolicy.KEEP, request(owner, attempt))
     }
 
     fun sync(context: Context, booking: MyBookingInfo?, owner: String?) {
@@ -156,9 +174,13 @@ internal object LibraryBookingProbe {
                 result = LibraryProbeResult.Failed
                 return@withSessionGuard
             }
+            val startedAt = System.currentTimeMillis()
             val booking = LibraryApi(AppLibrarySession(site)).fetchMyBooking().getOrThrow()
             DemoOptions.publishIfCurrent(generation) {
                 if (owns()) {
+                    if (!LibraryArrivalWatch.waiting(booking)) {
+                        LibrarySeatStore.markArrivalChecked(context, AccountContext.suffixFor(owner), startedAt)
+                    }
                     val refresh = LibraryStatus.publishPresence(context, booking, owner)
                     result = LibraryProbeResult.Got(booking, refresh)
                 }

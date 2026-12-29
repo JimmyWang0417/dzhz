@@ -122,8 +122,8 @@ object LibrarySeatStore {
     }
 
     /** 拿不到（没约过座 / 换过账号 / 清过数据）返回 null——卡片那一档就不画，不显示占位符。 */
-    fun load(context: Context): LibrarySeatFact? {
-        val p = prefs(context)
+    fun load(context: Context, suffix: String = AccountContext.safeSuffix()): LibrarySeatFact? {
+        val p = prefs(context, suffix)
         val seat = p.getString("seat", null)?.takeIf { it.isNotBlank() } ?: return null
         val at = p.getLong("at", 0L)
         if (at <= 0L) return null
@@ -136,6 +136,16 @@ object LibrarySeatStore {
                 .filter { it.isNotBlank() },
             at = at,
         )
+    }
+
+    /** 后台复查确认预约已结束后，旧的卡片快照不能再把到馆任务排回来。 */
+    internal fun markArrivalChecked(context: Context, suffix: String, startedAt: Long) {
+        prefs(context, suffix).edit().putLong("arrival_checked_at", startedAt).apply()
+    }
+
+    internal fun pendingArrival(context: Context, suffix: String): LibrarySeatFact? {
+        val checked = prefs(context, suffix).getLong("arrival_checked_at", 0L)
+        return load(context, suffix)?.takeIf { it.at > checked }
     }
 
     fun clear(context: Context) {

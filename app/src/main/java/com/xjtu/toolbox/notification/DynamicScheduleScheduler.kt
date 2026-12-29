@@ -18,6 +18,8 @@ import com.xjtu.toolbox.data.AppDatabase
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.RequestCodes
 import com.xjtu.toolbox.util.toJavaTime
@@ -31,6 +33,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 import kotlin.time.Instant
@@ -118,14 +121,16 @@ internal object DynamicScheduleScheduler {
             val courses = term?.let {
                 ScheduleCache.readOptimizedCourses(cache, it, Long.MAX_VALUE)
                     ?: ScheduleCache.readRawCourses(cache, it, Long.MAX_VALUE)
-            }.orEmpty()
-            val custom = term?.let {
+            }
+            val start = term?.let { ScheduleCache.readStartDate(cache, it) }
+            val previous = DndUpgradeSchedule.read(cache, term, start, courses != null, dndOn)
+            val custom = (term ?: previous?.term)?.let {
                 AppDatabase.getInstance(context).customCourseDao().getByTerm(account, it).map { row -> row.toCourseItem() }
             }.orEmpty()
             val now = ZonedDateTime.now(CampusZoneId)
             val nowMs = now.toInstant().toEpochMilli()
-            val allCourses = courses + custom
-            val termStart = term?.let { ScheduleCache.readStartDate(cache, it) }?.toJavaTime()
+            val allCourses = courses.orEmpty() + if (term != null) custom else emptyList()
+            val termStart = start?.toJavaTime()
             val holidays = HolidayApi.peekCached(cache).keys.map { it.toJavaTime() }.toSet()
             val plan = planDynamicSchedule(allCourses, termStart, now, holidays)
             val instant = Instant.fromEpochMilliseconds(nowMs)
@@ -164,7 +169,17 @@ internal object DynamicScheduleScheduler {
                 }
                 else DynamicScheduleNotifier.cancel(context)
                 val dndNext = if (dndOn) {
-                    AutoDndScheduler.apply(context, todayItems, nowMs)
+                    AutoDndScheduler.migrateLibraryOwner(context, account, nowMs)
+                    if (previous == null) {
+                        AutoDndScheduler.apply(context, todayItems, nowMs, account)
+                    } else {
+                        // 过渡数据只用于勿扰。自建日程始终重新查 Room，不能从已清理的缓存恢复。
+                        val fresh = todayScheduleItems(
+                            courses.orEmpty() + custom, previous.start.toJavaTime(), now, holidays,
+                        ).map { it.startAt to it.endAt }
+                        val times = if (courses == null) fresh + previous.times else fresh
+                        AutoDndScheduler.applyWindows(context, times, nowMs, account)
+                    }
                 } else {
                     AutoDndScheduler.restore(context)
                     null
@@ -172,6 +187,8 @@ internal object DynamicScheduleScheduler {
                 val walkWake = walk?.leaveAt?.takeIf { it > nowMs }
                 // 几件事共用一个闹钟：取最早的边界；午夜那一刻也要醒来重排第二天的课。
                 schedule(context, listOfNotNull(nextRefreshAt, dndNext, walkWake).min())
+                if (dndOn) runCatching { LibraryArrivalWatch.resume(context, account, nowMs) }
+                    .onFailure { Log.w("DynamicSchedule", "Unable to resume library arrival watch", it) }
             }
         } catch (e: CancellationException) {
             throw e
@@ -269,6 +286,48 @@ class DynamicScheduleReceiver : BroadcastReceiver() {
             } finally {
                 pending.finish()
             }
+        }
+    }
+}
+
+/** 换包到第一次同步之间，仅保留当日和次日的时间窗。没有课名、地点和教师，不能作为首页或通知的数据源。 */
+@Serializable
+internal data class DndUpgradeSchedule(
+    val term: String,
+    val start: kotlinx.datetime.LocalDate,
+    val times: List<Pair<Long, Long>>,
+    val expires: Long,
+) {
+    companion object {
+        internal const val KEY = "dnd_upgrade_v1"
+
+        fun capture(
+            cache: ScheduleCacheStore,
+            now: ZonedDateTime = ZonedDateTime.now(CampusZoneId),
+        ): Pair<String, String>? {
+            val term = ScheduleCache.readCurrentTerm(cache) ?: return null
+            val start = ScheduleCache.readStartDate(cache, term) ?: return null
+            val courses = ScheduleCache.readOptimizedCourses(cache, term, Long.MAX_VALUE)
+                ?: ScheduleCache.readRawCourses(cache, term, Long.MAX_VALUE).orEmpty()
+            val holidays = HolidayApi.peekCached(cache).keys.map { it.toJavaTime() }.toSet()
+            val times = listOf(now, now.plusDays(1)).flatMap { day ->
+                todayScheduleItems(courses, start.toJavaTime(), day, holidays).map { it.startAt to it.endAt }
+            }
+            val expires = now.toLocalDate().plusDays(2).atStartOfDay(CampusZoneId).toInstant().toEpochMilli()
+            return KEY to AppJson.encodeToString(DndUpgradeSchedule(term, start, times, expires))
+        }
+
+        fun read(
+            cache: DataCache, term: String?, start: kotlinx.datetime.LocalDate?, loaded: Boolean, enabled: Boolean,
+            nowMs: Long = System.currentTimeMillis(),
+        ): DndUpgradeSchedule? {
+            val saved = cache.read<DndUpgradeSchedule>(KEY) ?: return null
+            if (!enabled || nowMs >= saved.expires || (term != null && saved.term != term) ||
+                (start != null && (loaded || start != saved.start))) {
+                cache.invalidate(KEY)
+                return null
+            }
+            return saved
         }
     }
 }

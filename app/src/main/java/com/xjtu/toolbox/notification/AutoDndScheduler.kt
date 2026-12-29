@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.edit
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.schedule.AutoDndAccess
 
 /**
@@ -38,8 +39,13 @@ internal object AutoDndScheduler {
     private const val KEY_LIBRARY_CONFIRMED_AT = "library_confirmed_at"
     /** 亮屏推迟中：熄屏时要立刻补切（见 [onScreenOff]）。 */
     private const val KEY_DEFERRED = "deferred_for_screen"
+    private const val KEY_DEFER_UNTIL = "defer_until"
+    private const val KEY_WINDOW_END = "schedule_end"
+    private const val KEY_LIBRARY_OWNER = "library_owner"
+    private const val KEY_VERIFY_AT = "verify_at"
+    private const val VERIFY_MS = 5_000L
     private const val MARGIN_MS = 3 * 60_000L
-    /** 亮屏暂不切勿扰时，隔多久复查一次；进程活着时熄屏会立刻补切，这只是兜底。 */
+    /** 亮屏最多延后一次；其他勿扰规则生效时也按此间隔复查。 */
     private const val SCREEN_ON_RETRY_MS = 2 * 60_000L
     /**
      * 「在馆」的确认有效期。入座后人可能直接刷闸机走了、再没打开 App：兜底任务每 30 分钟查一次预约续期，
@@ -71,26 +77,50 @@ internal object AutoDndScheduler {
      * 图书馆预约状态查到一次就记一笔（入座 = 「使用中」，暂离、离馆都不算）。在馆时每次确认都续期，
      * 状态变了或续期时返回 true，调用方据此刷新勿扰并重排下一个边界。
      */
-    fun recordLibraryPresence(context: Context, inside: Boolean, nowMs: Long = System.currentTimeMillis()): Boolean {
+    fun recordLibraryPresence(
+        context: Context, inside: Boolean, nowMs: Long = System.currentTimeMillis(),
+        owner: String? = AccountContext.activeAccountId,
+    ): Boolean = synchronized(lock) {
         val p = prefs(context)
-        val was = p.getBoolean(KEY_LIBRARY_INSIDE, false)
+        val was = isLibraryInsideRecorded(context, owner) || (p.getBoolean(KEY_LIBRARY_INSIDE, false) && !p.contains(KEY_LIBRARY_OWNER))
         if (!was && !inside) return false
-        p.edit().putBoolean(KEY_LIBRARY_INSIDE, inside).putLong(KEY_LIBRARY_CONFIRMED_AT, if (inside) nowMs else 0L).apply()
+        p.edit {
+            putBoolean(KEY_LIBRARY_INSIDE, inside)
+            putString(KEY_LIBRARY_OWNER, owner)
+            putLong(KEY_LIBRARY_CONFIRMED_AT, if (inside) nowMs else 0L)
+        }
         return true
     }
 
     /** 记着「在馆」：兜底任务据此决定要不要顺带查一次预约。 */
-    fun isLibraryInsideRecorded(context: Context): Boolean = prefs(context).getBoolean(KEY_LIBRARY_INSIDE, false)
+    fun isLibraryInsideRecorded(context: Context, owner: String? = AccountContext.activeAccountId): Boolean = with(prefs(context)) {
+        getBoolean(KEY_LIBRARY_INSIDE, false) && getString(KEY_LIBRARY_OWNER, null) == owner
+    }
 
     /** 「在馆」这一条现在还作数吗；作数时返回它失效的时刻（过期或闭馆，取早的）。 */
-    private fun libraryInsideUntil(context: Context, nowMs: Long): Long? {
+    internal fun libraryInsideUntil(context: Context, nowMs: Long, owner: String?): Long? {
         val p = prefs(context)
-        if (!p.getBoolean(KEY_LIBRARY_INSIDE, false)) return null
-        val stale = p.getLong(KEY_LIBRARY_CONFIRMED_AT, 0L) + LIBRARY_STALE_MS
-        val at = com.xjtu.toolbox.util.campusDateTimeOf(nowMs)
+        if (!isLibraryInsideRecorded(context, owner)) return null
+        val confirmed = p.getLong(KEY_LIBRARY_CONFIRMED_AT, 0L)
+        if (confirmed > nowMs) return null
+        val stale = confirmed + LIBRARY_STALE_MS
+        // 闭馆时间以确认当日为准，否则 22:50 的确认会在次日零点重新生效。
+        val at = com.xjtu.toolbox.util.campusDateTimeOf(confirmed)
         val minuteOfDay = at.hour * 60 + at.minute
-        val close = nowMs + (LIBRARY_CLOSE_MINUTE - minuteOfDay) * 60_000L - at.second * 1000L
+        val close = Math.floorDiv(confirmed, 60_000L) * 60_000L + (LIBRARY_CLOSE_MINUTE - minuteOfDay) * 60_000L
         return minOf(stale, close).takeIf { it > nowMs }
+    }
+
+    /** 旧版只有全局标志。需要本账号的新鲜入座事实佐证，且不能延长原来的有效期。 */
+    fun migrateLibraryOwner(context: Context, owner: String, nowMs: Long) = synchronized(lock) {
+        val p = prefs(context)
+        if (!p.getBoolean(KEY_LIBRARY_INSIDE, false) || p.contains(KEY_LIBRARY_OWNER)) return@synchronized
+        val fact = com.xjtu.toolbox.library.LibrarySeatStore.load(context, AccountContext.suffixFor(owner))
+        if (fact == null || fact.status != "使用中" || nowMs - fact.at !in 0L until LIBRARY_STALE_MS) return@synchronized // l10n-ignore
+        p.edit {
+            putLong(KEY_LIBRARY_CONFIRMED_AT, minOf(fact.at, p.getLong(KEY_LIBRARY_CONFIRMED_AT, 0L)))
+            putString(KEY_LIBRARY_OWNER, owner)
+        }
     }
 
     /** 熄屏了：亮屏推迟中的那一次马上补切（进程活着时由 App 注册的熄屏广播调）。 */
@@ -102,35 +132,68 @@ internal object AutoDndScheduler {
      * 按今天的课表切勿扰；返回下一个切换时刻（没有则 null）。
      * 没开或没有授权时只做还原，不排闹钟。
      */
-    fun apply(context: Context, items: List<DynamicScheduleItem>, nowMs: Long): Long? {
-        val windows = items.map { it.startAt - MARGIN_MS to it.endAt + MARGIN_MS }
-        val p = prefs(context)
-        val libraryUntil = libraryInsideUntil(context, nowMs)
-        val inside = windows.any { nowMs in it.first until it.second } || libraryUntil != null
-        synchronized(lock) {
-            val nm = manager(context)
-            if (!isEnabled(context) || nm == null || !nm.isNotificationPolicyAccessGranted) {
-                restore(context)
-                return null
-            }
-            val filter = nm.currentInterruptionFilter
-            // 保留课表/图书馆的亮屏推迟，避免用户返座签到时眼前的通知消失（#794）。
-            val defer = inside && owners(context).isEmpty() &&
-                filter in setOf(NotificationManager.INTERRUPTION_FILTER_ALL, NotificationManager.INTERRUPTION_FILTER_UNKNOWN) &&
-                context.getSystemService(PowerManager::class.java)?.isInteractive == true
-            p.edit { putBoolean(KEY_DEFERRED, defer) }
-            if (defer) return nowMs + SCREEN_ON_RETRY_MS
-            if (!setActive(context, COURSE_AND_LIBRARY, inside)) return nowMs + SCREEN_ON_RETRY_MS
+    fun apply(
+        context: Context, items: List<DynamicScheduleItem>, nowMs: Long, owner: String? = AccountContext.activeAccountId,
+    ): Long? = applyWindows(context, items.map { it.startAt to it.endAt }, nowMs, owner)
+
+    fun applyWindows(
+        context: Context, times: List<Pair<Long, Long>>, nowMs: Long, owner: String?,
+    ): Long? = synchronized(lock) {
+        val nm = manager(context)
+        if (!isEnabled(context) || nm == null || !nm.isNotificationPolicyAccessGranted) {
+            restore(context)
+            return null
         }
-        // 同时考虑课表边界和「在馆」确认的失效时刻。
-        return (windows.flatMap { listOf(it.first, it.second) } + listOfNotNull(libraryUntil))
-            .filter { it > nowMs }.minOrNull()
+        val p = prefs(context)
+        val windows = times.map { (start, end) -> start - MARGIN_MS to end + MARGIN_MS }.toMutableList()
+        libraryInsideUntil(context, nowMs, owner)?.let { windows += p.getLong(KEY_LIBRARY_CONFIRMED_AT, 0L) to it }
+        val current = windows.filter { (start, end) -> nowMs in start until end }
+        val boundary = windows.flatMap { listOf(it.first, it.second) }.filter { it > nowMs }.minOrNull()
+        fun retry(at: Long) = minOf(boundary ?: Long.MAX_VALUE, at)
+
+        val lastEnd = p.getLong(KEY_WINDOW_END, Long.MIN_VALUE)
+        // 漏掉下课闹钟后，下一次不相连的课不能沿用上次的「已切换」或亮屏截止时间。
+        if (current.isEmpty() || (lastEnd != Long.MIN_VALUE && current.none { it.first <= lastEnd })) {
+            if (!endSchedule(context)) return retry(nowMs + SCREEN_ON_RETRY_MS)
+        }
+        if (current.isEmpty()) return boundary
+
+        val end = current.maxOf { it.second }
+        val deferUntil = p.getLong(KEY_DEFER_UNTIL, nowMs + SCREEN_ON_RETRY_MS)
+        val defer = nowMs < deferUntil && owners(context).isEmpty() &&
+            nm.currentInterruptionFilter in setOf(NotificationManager.INTERRUPTION_FILTER_ALL, NotificationManager.INTERRUPTION_FILTER_UNKNOWN) &&
+            context.getSystemService(PowerManager::class.java)?.isInteractive == true
+        p.edit {
+            putLong(KEY_WINDOW_END, end)
+            putBoolean(KEY_DEFERRED, defer)
+            putLong(KEY_DEFER_UNTIL, if (defer) deferUntil else nowMs)
+        }
+        if (defer) return retry(deferUntil)
+        if (!setActive(context, COURSE_AND_LIBRARY, true, nowMs) || !p.getBoolean(KEY_APPLIED, false)) {
+            return retry(nowMs + SCREEN_ON_RETRY_MS)
+        }
+        if (p.contains(KEY_VERIFY_AT)) return retry(p.getLong(KEY_VERIFY_AT, nowMs + VERIFY_MS))
+        boundary
     }
 
     fun restore(context: Context) {
-        synchronized(lock) {
-            prefs(context).edit { remove(KEY_DEFERRED) }
-            setActive(context, COURSE_AND_LIBRARY, false)
+        synchronized(lock) { endSchedule(context) }
+    }
+
+    private fun endSchedule(context: Context): Boolean {
+        prefs(context).edit {
+            remove(KEY_DEFERRED)
+            remove(KEY_DEFER_UNTIL)
+            remove(KEY_WINDOW_END)
+        }
+        return setActive(context, COURSE_AND_LIBRARY, false)
+    }
+
+    /** 部分系统异步应用过滤器，收到已生效的广播后不再补写，尊重用户此后手动关闭。 */
+    fun onFilterChanged(context: Context) = synchronized(lock) {
+        val p = prefs(context)
+        if (p.contains(KEY_VERIFY_AT) && manager(context)?.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
+            p.edit { remove(KEY_VERIFY_AT) }
         }
     }
 
@@ -145,7 +208,7 @@ internal object AutoDndScheduler {
     fun setPluginTimerActive(context: Context, active: Boolean) = setActive(context, PLUGIN_TIMERS, active)
 
     /** 两个功能共享勿扰。最后一方退出时，只恢复应用自己的修改。 */
-    private fun setActive(context: Context, owner: String, active: Boolean): Boolean = synchronized(lock) {
+    private fun setActive(context: Context, owner: String, active: Boolean, nowMs: Long = System.currentTimeMillis()): Boolean = synchronized(lock) {
         val p = prefs(context)
         val owners = owners(context)
         val nm = manager(context)
@@ -168,12 +231,32 @@ internal object AutoDndScheduler {
                     clearApplied()
                 }
             }
-            if (next == owners) return true
+            // owners 只表示需求。进场时已有其他勿扰或系统暂时返回 UNKNOWN，仍需等它恢复 ALL。
+            if (!active || next.isEmpty()) {
+                if (next != owners) p.edit { putStringSet(KEY_OWNERS, next) }
+                return true
+            }
             val previous = nm.currentInterruptionFilter
-            val shouldApply = owners.isEmpty() && next.isNotEmpty() &&
-                previous == NotificationManager.INTERRUPTION_FILTER_ALL
-            if (!shouldApply) {
-                p.edit { putStringSet(KEY_OWNERS, next) }
+            val applied = p.getBoolean(KEY_APPLIED, false)
+            if (applied) {
+                if (next != owners) p.edit { putStringSet(KEY_OWNERS, next) }
+                if (!p.contains(KEY_VERIFY_AT)) return true
+                if (previous == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
+                    p.edit { remove(KEY_VERIFY_AT) }
+                    return true
+                }
+                if (nowMs < p.getLong(KEY_VERIFY_AT, 0L)) return true
+                if (previous != NotificationManager.INTERRUPTION_FILTER_ALL) {
+                    p.edit { putLong(KEY_VERIFY_AT, nowMs + SCREEN_ON_RETRY_MS) }
+                    return true
+                }
+                // 只给首次未观测到切换的请求补一次。已生效后用户手动关掉，绝不反复抢开。
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                p.edit { remove(KEY_VERIFY_AT) }
+                return true
+            }
+            if (previous != NotificationManager.INTERRUPTION_FILTER_ALL) {
+                if (next != owners) p.edit { putStringSet(KEY_OWNERS, next) }
                 return true
             }
 
@@ -186,6 +269,9 @@ internal object AutoDndScheduler {
             }
             try {
                 nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                if (nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
+                    p.edit { putLong(KEY_VERIFY_AT, nowMs + VERIFY_MS) }
+                }
             } catch (e: SecurityException) {
                 rollbackApply(p, owners)
                 throw e
@@ -216,6 +302,7 @@ internal object AutoDndScheduler {
     }
 
     private fun SharedPreferences.Editor.clearApplied() {
+        remove(KEY_VERIFY_AT)
         remove(KEY_APPLIED)
         remove(KEY_SWITCHED)
         remove(KEY_SAVED_FILTER)

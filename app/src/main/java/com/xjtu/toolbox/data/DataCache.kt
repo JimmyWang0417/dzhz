@@ -29,18 +29,11 @@ private const val TAG = "DataCache"
  * 进程内按缓存目录共享同一把锁（包括清理），不同账号目录可以并行。
  * 写入先落同目录临时文件，再原子替换；替换失败时保留旧文件。
  */
-class DataCache(
-    context: Context,
-    accountId: String? = AccountContext.activeAccountId,
-) : ScheduleCacheStore {
-    private val appContext = context.applicationContext
-    private val dirName = "data_cache${AccountContext.suffixFor(accountId)}"
-
-    /**
-     * 本实例所属账号的缓存目录。读路径不建目录（不存在即未命中）；只有 [put] 写之前
-     * 才 mkdirs——「清除缓存」或换包清理随时可能把它删掉，所以每次写都要确认一次。
-     */
-    private val cacheDir: File = File(appContext.cacheDir, dirName)
+class DataCache private constructor(private val cacheDir: File) : ScheduleCacheStore {
+    constructor(
+        context: Context,
+        accountId: String? = AccountContext.activeAccountId,
+    ) : this(File(context.applicationContext.cacheDir, "data_cache${AccountContext.suffixFor(accountId)}"))
 
     private val lock = directoryLock(cacheDir)
     /** ── [ScheduleCacheStore] 的五个一行转发 ── */
@@ -86,7 +79,10 @@ class DataCache(
          * 只动 cacheDir 里的 DataCache，SharedPreferences 与 filesDir 里的持久状态
          * （账号、会话、考勤、校园卡、课表变更快照）已 keep，不受影响。
          */
-        fun clearIfPackageChanged(context: Context) {
+        fun clearIfPackageChanged(
+            context: Context,
+            migrate: ((ScheduleCacheStore) -> Pair<String, String>?)? = null,
+        ) {
             // attachBaseContext 阶段 applicationContext 还是 null，直接用传进来的 base context
             val app = context.applicationContext ?: context
             val prefs = app.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
@@ -101,7 +97,16 @@ class DataCache(
             val dirs = app.cacheDir.listFiles { f -> f.isDirectory && f.name.startsWith("data_cache") }
             // deleteRecursively 失败只返回 false、不一定抛异常，必须看返回值
             val allCleared = dirs != null && dirs.all { dir ->
-                runCatching { deleteDirectory(dir) }
+                runCatching {
+                    synchronized(directoryLock(dir)) {
+                        // 只允许用当前模型重新生成独立的数据，绝不把原缓存文件带入新版。
+                        val cache = DataCache(dir)
+                        val entry = runCatching { migrate?.invoke(cache) }.getOrNull()
+                        deleteDirectory(dir).also { cleared ->
+                            if (cleared && entry != null) cache.put(entry.first, entry.second)
+                        }
+                    }
+                }
                     .onFailure { Log.w(TAG, "clear ${dir.name} failed", it) }
                     .getOrDefault(false)
             }

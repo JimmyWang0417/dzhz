@@ -74,7 +74,11 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         com.xjtu.toolbox.dev.DemoOptions.restore(base)
         // 进程里最早的钩子，早于所有 ContentProvider（WorkManager 自动初始化后可能立刻
         // 跑 Worker）和 onCreate。换包后的旧格式缓存必须在任何代码读到它之前清掉，见方法注释。
-        com.xjtu.toolbox.data.DataCache.clearIfPackageChanged(base)
+        com.xjtu.toolbox.data.DataCache.clearIfPackageChanged(base) { cache ->
+            if (com.xjtu.toolbox.notification.AutoDndScheduler.isEnabled(base)) {
+                com.xjtu.toolbox.notification.DndUpgradeSchedule.capture(cache)
+            } else null
+        }
         // 首帧 AppLoginStateViewModel 要读账号表、协议版本；趁装 Provider 的空档在后台先解锁
         com.xjtu.toolbox.data.SecurePrefs.prewarm(
             base,
@@ -125,10 +129,16 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             this,
             object : android.content.BroadcastReceiver() {
                 override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
-                    com.xjtu.toolbox.notification.AutoDndScheduler.onScreenOff(context)
+                    val dnd = com.xjtu.toolbox.notification.AutoDndScheduler
+                    when (intent.action) {
+                        android.content.Intent.ACTION_SCREEN_OFF -> dnd.onScreenOff(context)
+                        android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> dnd.onFilterChanged(context)
+                    }
                 }
             },
-            android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF),
+            android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF).apply {
+                addAction(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+            },
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         // 桌面小组件那条缝：InboxStore 在 :core，写一次收纳就该重画一次小组件，
