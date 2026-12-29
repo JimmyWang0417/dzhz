@@ -31,6 +31,18 @@ class AutoQuietPolicyTest {
     fun aFailedCheckWaitsAnotherRoundInsteadOfRepeatingAtOnce() {
         assertEquals(30 * minute, AutoQuietPolicy.libraryRefreshAt(0L, 0L, null))
         assertEquals(60 * minute, AutoQuietPolicy.libraryRefreshAt(30 * minute, 0L, 30 * minute))
-        assertNull(AutoQuietPolicy.libraryRefreshAt(60 * minute, 0L, 60 * minute))
+        assertEquals(90 * minute, AutoQuietPolicy.libraryRefreshAt(60 * minute, 0L, 60 * minute))
+        assertNull(AutoQuietPolicy.libraryUntil(90 * minute, 0L))
+        assertEquals(130 * minute, AutoQuietPolicy.libraryRefreshAt(100 * minute, 0L, 100 * minute))
+    }
+
+    @Test
+    fun rechecksStayWithinTheVisitEvenIfTheClockChanges() {
+        val closing = 15 * 60 * minute // 校园时间 23:00
+        val before = closing - 31 * minute
+        assertEquals(closing - minute, AutoQuietPolicy.libraryRefreshAt(before, 0L, before))
+        assertNull(AutoQuietPolicy.libraryRefreshAt(closing - 30 * minute, 0L, closing - 30 * minute))
+        assertNull(AutoQuietPolicy.libraryRefreshAt(closing, 0L, null))
+        assertNull(AutoQuietPolicy.libraryRefreshAt(0L, minute, null))
     }
 }

@@ -70,6 +70,19 @@ class DndSessionTest {
     }
 
     @Test
+    fun aRefreshBeforeTheBroadcastAlsoRespectsScreenOnDismissal() {
+        val blocked = DndSession().schedule(0L, DndFilter.ON).session
+        val refreshed = blocked.schedule(minute, DndFilter.OFF, screenOn = true)
+        assertEquals(DndAction.NONE, refreshed.action)
+        assertNull(refreshed.recheckAt)
+        assertTrue(refreshed.session.declined)
+        assertFalse(refreshed.session.otherDnd)
+        val lateBroadcast = refreshed.session.filterChanged(DndFilter.OFF, screenOn = false)
+        assertEquals(DndAction.NONE, lateBroadcast.schedule(5 * minute).action)
+        assertEquals(DndAction.ENABLE, blocked.schedule(minute, DndFilter.OFF, screenOn = false).action)
+    }
+
+    @Test
     fun manualOffAfterTakingOverIsNeverUndone() {
         for (now in listOf(minute, 20 * minute)) {
             val step = held().schedule(now, DndFilter.OFF)

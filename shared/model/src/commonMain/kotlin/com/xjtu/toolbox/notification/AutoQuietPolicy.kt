@@ -57,8 +57,9 @@ object AutoQuietPolicy {
         }
 
     fun libraryRefreshAt(nowMs: Long, confirmedAt: Long, attemptedAt: Long?): Long? {
-        val until = libraryUntil(nowMs, confirmedAt) ?: return null
-        return nextRefresh(nowMs, confirmedAt, attemptedAt).takeIf { it < until }
+        // 已过 90 分钟就停止按在馆处理，但到闭馆前仍可重新确认，不能漏排下一次复查。
+        if (!libraryVisitOpen(nowMs, confirmedAt)) return null
+        return nextRefresh(nowMs, confirmedAt, attemptedAt).takeIf { it < libraryCloseAt(confirmedAt) }
     }
 
     fun combineBulletinDeadlines(

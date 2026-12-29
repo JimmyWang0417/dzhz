@@ -59,11 +59,12 @@ data class DndSession(
         screenOn: Boolean,
         scheduleEnd: Long? = this.scheduleEnd,
     ): DndStep {
-        val joined = copy(owners = owners + owner, scheduleEnd = scheduleEnd)
+        // 闹钟复查可能先于系统广播。两种入口都要记住亮屏时关闭其他勿扰的选择。
+        val joined = copy(owners = owners + owner, scheduleEnd = scheduleEnd).filterChanged(filter, screenOn)
         return when {
             joined.declined -> DndStep(joined)
             joined.held -> joined.verify(nowMs, filter)
-            filter == DndFilter.ON -> DndStep(joined.copy(otherDnd = true), recheckAt = nowMs + OTHER_DND_RETRY_MS)
+            filter == DndFilter.ON -> DndStep(joined, recheckAt = nowMs + OTHER_DND_RETRY_MS)
             filter == DndFilter.UNKNOWN -> DndStep(joined, recheckAt = nowMs + RETRY_MS)
             // 切上去时部分系统会收起通知栏里的通知，人正看着手机就先缓一缓（#794）。插件计时是用户当场点的，不缓
             screenOn && joined.owners == setOf(DndOwner.SCHEDULE) -> joined.defer(nowMs)
