@@ -48,6 +48,7 @@ data class MobileHomeSchedule(
     val loaded: Boolean = false,
     val missing: Boolean = false,
     val freeGap: String? = null,
+    val weatherDay: HomeWeatherDay? = null,
 )
 
 /** 首页 Hero 里那两项本地推算：「第 N 周」与「下一项安排」。 */
@@ -179,6 +180,7 @@ object HomeHero {
                 freeGapHint(todayScheduleItems(courses, start, instant, holidayDates), instant.toEpochMilliseconds())
             }.getOrNull()
         },
+        weatherDay = if (synced) HomeWeatherDay.from(today, startOfTerm, courses, holidayDates) else null,
         weekNumber = weekNumber(startOfTerm, today),
         loaded = true,
         missing = startOfTerm == null || !synced,

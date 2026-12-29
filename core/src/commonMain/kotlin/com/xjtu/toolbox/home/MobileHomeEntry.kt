@@ -153,6 +153,7 @@ fun rememberMobileHome(
     )
     val mealNow = rememberUpdatedState(mealHint)
     val gapNow = rememberUpdatedState(schedule.freeGap)
+    val weatherDayNow = rememberUpdatedState(schedule.weatherDay.takeIf { loggedIn && !demo })
     val dndNow = rememberUpdatedState(classDndEnabled)
     val inboxNow = rememberUpdatedState(if (demo) null else rememberMobileInboxSummary(inboxAccountId))
     val seatAccountNow = rememberUpdatedState(studySeatAccount)
@@ -193,6 +194,7 @@ fun rememberMobileHome(
             override val extraServices get() = servicesNow.value
             override val audience get() = audienceNow.value
             override val greetingName get() = greetingNow.value
+            override fun weatherDay() = weatherDayNow.value
             override val weekNumber get() = weekNow.value
             override val studySeatAccount get() = seatAccountNow.value
             override val nextUp get() = if (demo) nextNow.value else

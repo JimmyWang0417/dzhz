@@ -106,7 +106,7 @@ class MiuixAdapterTest(unittest.TestCase):
                 try:
                     result = self.run_gradle(task)
                     self.assertNotEqual(result.returncode, 0, result.stdout)
-                    self.assertIn(f"Miuix 0.9.5-rc03 compatibility source changed: {relative}", result.stdout)
+                    self.assertIn(f"Miuix 0.9.5-rc03 compatibility source changed: {relative.as_posix()}", result.stdout)
                 finally:
                     source.write_bytes(content)
 

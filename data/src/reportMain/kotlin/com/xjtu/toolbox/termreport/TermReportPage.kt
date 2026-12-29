@@ -250,7 +250,11 @@ fun TermReportPage(
                         ?.let { showBriefMessage("体测没补上：${it.note.ifBlank { "已跳过" }}") }
                 }
                 runCatching {
-                    val r = loadTermReport(env, term, refreshProjectStory = fillMissing)
+                    val r = loadTermReport(
+                        env, term,
+                        refreshProjectStory = fillMissing,
+                        refreshCalendar = pendingSource == null,
+                    )
                     if (switched() || (pendingSource != null && r.missing.any { it.second == pendingSource })) return@launch
                     val html = r.toHtml(topInsetPx = htmlTopInset, bottomInsetPx = htmlBottomInset, logoDataUri = logoDataUri())
                     // 自动补全仅更新这次查看的报告，避免用不完整的缓存覆盖原存档。
@@ -279,8 +283,8 @@ fun TermReportPage(
                     display(it)
                     pendingSourceId = null
                     reloadSaved()
-                    // 生成时可能从教务补到了往年的学期（resolveTerm）：往期列表重算一次
-                    runCatching { status = env.calendar.status(com.xjtu.toolbox.util.todayOnCampus(), history = true) }
+                    // 自动补项只刷新当前手账，主动生成后再重算往期列表。
+                    if (pendingSource == null) runCatching { status = env.calendar.status(com.xjtu.toolbox.util.todayOnCampus(), history = true) }
                     if (archive && pendingSource != null) showBriefMessage("已补上这一块，原来那份总结也还在")
                 }.onFailure { e ->
                     if (e is CancellationException) throw e

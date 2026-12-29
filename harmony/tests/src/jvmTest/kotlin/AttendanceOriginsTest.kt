@@ -49,8 +49,12 @@ class AttendanceOriginsTest {
         for (base in listOf(undergraduate, graduate)) {
             checkTarget("$base/auth/cas/login/student-pc?loginRequestId=test&ticket=fixture", false)
             checkTarget("$base/auth/cas/exchange", true)
-            for (read in AttendanceRead.fixed + assertNotNull(AttendanceRead.courseLocation("123"))) checkTarget(base + read.path, read.paged)
+            for (read in AttendanceRead.fixed) checkTarget(base + read.path, read.paged)
         }
+        val course = assertNotNull(AttendanceRead.courseLocation("123"))
+        checkTarget(undergraduate + course.path, false)
+        assertNull(policy.wire(Url(graduate + course.path)))
+        assertFalse(policy.canPost(Url(graduate + course.path)))
         checkTarget(IclassfaceLogin.LOGIN_URL, true)
         checkTarget("https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?code=fixture", false)
         checkTarget(IclassfaceLogin.BASE_URL + "/oauth/callback/xjtu_new?code=fixture", false)
