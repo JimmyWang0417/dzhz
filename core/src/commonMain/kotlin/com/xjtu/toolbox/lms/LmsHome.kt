@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.data.l10n.DataStrings
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.error.CampusAuthenticationBlocked
 import com.xjtu.toolbox.error.SessionExpiredFailure
@@ -54,7 +54,7 @@ suspend fun loadLmsHome(
     val deadlinesOk = optionalRead { collectDeadlines() } != null
     if (!current()) return null
     // null 表示没有课程，会清除旧缓存。全失败必须走异常路径保留上一份摘要。
-    val strings = DataStrings.current
+    val strings = CoreStrings.current
     check(failed < inTerm.size) { strings.lmsHomeAllCoursesFailed }
     if (failed == 0 && deadlinesOk) return lmsHomeSummary(perCourse)
     val notice = when {
@@ -78,7 +78,7 @@ fun lmsHomeSummary(
     now: Instant = Clock.System.now(),
     notice: String? = null,
 ): HomeStat {
-    val strings = DataStrings.current
+    val strings = CoreStrings.current
     val inTerm = perCourse.map { it.first }
     val wanted = setOf(LmsActivityType.HOMEWORK, LmsActivityType.MATERIAL)
     val all = perCourse.flatMap { (c, acts) -> acts.map { Triple(c.id, c.name, it) } }
@@ -113,7 +113,7 @@ fun lmsHomeSummary(
 /** 按 [now] 重写小字里的截止时间：「数学物理方法 · 周日 23:59 截止」，过了就写「已截止」。没有截止的原样返回。 */
 fun HomeStat.withLmsDue(now: Instant = Clock.System.now()): HomeStat {
     val due = Instant.fromEpochMilliseconds(dueAt ?: return this)
-    val strings = DataStrings.current
+    val strings = CoreStrings.current
     val course = detail.orEmpty().substringBefore(SEPARATOR)
     val text = if (due <= now) strings.lmsHomeOverdue else strings.lmsHomeDueAt(dueLabel(due, now))
     return copy(detail = course + SEPARATOR + text)
@@ -121,7 +121,7 @@ fun HomeStat.withLmsDue(now: Instant = Clock.System.now()): HomeStat {
 
 /** 仅在读取时标记旧数据，不能把旧摘要写回去延长它的有效期。 */
 fun unavailableLmsHome(cached: HomeStat?, lastUpdate: Instant?): HomeStat {
-    val strings = DataStrings.current
+    val strings = CoreStrings.current
     if (cached == null) return HomeStat(strings.lmsHomeSyncFailedTitle, strings.lmsHomePullToRetry)
     val time = lastUpdate?.toLocalDateTime(CampusTimeZone)
     val stamp = if (time == null) strings.lmsHomeLastData else
@@ -135,7 +135,7 @@ private const val SEPARATOR = " · "
 private const val COURSE_MAX_CHARS = 10
 
 /** 课程名里自带的分隔符换掉、空名补上，[withLmsDue] 才总能把课程名和截止时间分开。 */
-private fun shortCourse(name: String, strings: com.xjtu.toolbox.data.l10n.DataStringsTable = DataStrings.current): String {
+private fun shortCourse(name: String, strings: com.xjtu.toolbox.core.l10n.CoreStringsTable = CoreStrings.current): String {
     val plain = name.trim().replace(SEPARATOR, " ").ifBlank { strings.lmsHomeUntitledCourse }
     return if (plain.length <= COURSE_MAX_CHARS) plain else plain.take(COURSE_MAX_CHARS - 1) + "…"
 }

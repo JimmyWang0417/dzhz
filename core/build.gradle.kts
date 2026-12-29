@@ -40,6 +40,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             // 拆出去的共享层与功能模块：:core 只剩壳（shell），用 api 转发给 :app / :web / :desktop / :server。
+            // The shared mobile shell still uses MIUIX controls and exposes them to its hosts.
+            api(libs.miuix.ui.kmp)
             api(project(":shared:model"))
             api(project(":shared:navigation"))
             api(project(":shared:designsystem"))

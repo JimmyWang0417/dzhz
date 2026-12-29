@@ -18,6 +18,7 @@ val stringTables = listOf(
     stringsTask("shared/navigation", "navigation", "NavigationStrings"),
     stringsTask("shared/data", "shared.data", "SharedDataStrings"),
     stringsTask("data", "data", "DataStrings"),
+    stringsTask("core", "core", "CoreStrings"),
     stringsTask("feature/lms", "lms", "LmsStrings"),
     stringsTask("feature/schedule", "schedule", "ScheduleStrings"),
     stringsTask("feature/settings", "settings", "SettingsStrings"),

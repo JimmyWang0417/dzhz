@@ -194,6 +194,7 @@ fun rememberMobileHome(
             override val extraServices get() = servicesNow.value
             override val audience get() = audienceNow.value
             override val greetingName get() = greetingNow.value
+            @Composable
             override fun weatherDay() = weatherDayNow.value
             override val weekNumber get() = weekNow.value
             override val studySeatAccount get() = seatAccountNow.value
