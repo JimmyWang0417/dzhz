@@ -624,7 +624,7 @@ private fun TermCard(term: DegreeTerm, initiallyOpen: Boolean, gradesMissing: Bo
                         DegreeCourseStatus.PASSED -> strings.degreePassed
                         DegreeCourseStatus.FAILED -> strings.degreeNotPassed
                         DegreeCourseStatus.NOT_TAKEN -> if (gradesMissing) strings.degreeUnknownStatus else strings.degreeNotTaken
-                        DegreeCourseStatus.IN_PROGRESS -> null // 课程名旁已有在修标签
+                        DegreeCourseStatus.IN_PROGRESS -> null // 在修标签和说明由 CourseRowContent 统一处理
                         DegreeCourseStatus.OTHER -> course.statusText.ifBlank { strings.degreeUnknownStatus }
                     }
                     CourseRow(course, row.nodeId, actions, status)
@@ -881,6 +881,8 @@ private fun CourseRowContent(c: DegreeCourse, modifier: Modifier, status: String
     val strings = ScoreStrings.current
     val passed = c.status == DegreeCourseStatus.PASSED
     val note = status ?: when {
+        // 手动确认或按名称匹配会占用课程名旁的标签位，改在下一行显示在修状态。
+        c.status == DegreeCourseStatus.IN_PROGRESS && (c.userConfirmed || c.matchedByName) -> strings.degreeInProgressTag
         passed || c.userConfirmed || c.matchedByName -> null
         c.status == DegreeCourseStatus.NOT_TAKEN -> c.plannedTerm?.let { strings.degreePlannedTerm(it) }
         c.status == DegreeCourseStatus.IN_PROGRESS -> null
