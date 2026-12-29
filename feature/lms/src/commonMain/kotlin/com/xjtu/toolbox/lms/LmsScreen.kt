@@ -77,6 +77,8 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
     /** 「课程 id/栏目」→ 栏内选中的类型；放这里而不是页内 remember，看完详情返回还在原来的筛选上。 */
     val selectedTypes = mutableStateMapOf<String, String?>()
     val details = mutableStateMapOf<Int, LmsActivity>()
+    /** 只在本次学堂会话内保留结果。收起面板后仍需手动刷新才能解除不确定状态，不存签到码。 */
+    val rollcallOutcomes = mutableStateMapOf<LmsNumberRollcall, LmsRollcallResult>()
     /** 学校公告与学堂消息。 */
     val messages = LmsMessagesState { LmsReminderPreferences().filterCompletedLms }
     val forumTopics = mutableStateMapOf<Int, List<LmsForumTopic>>()

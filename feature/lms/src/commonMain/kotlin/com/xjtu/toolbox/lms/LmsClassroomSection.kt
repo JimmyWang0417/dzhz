@@ -7,7 +7,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -24,9 +23,15 @@ import io.github.dzhz.ui.theme.DzhzTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** 课堂签到（[attendance]）或课堂互动。进行中和历史独立加载，单个接口异常不隐藏另一项；刷新后重新核对。 */
+/** 课堂签到传入会话内的 [outcomes]，课堂互动不传。进行中和历史独立加载。 */
 @Composable
-internal fun LmsClassroomSection(source: LmsSource, courseId: Int, attendance: Boolean, onOpenUrl: ((String) -> Unit)?) {
+internal fun LmsClassroomSection(
+    source: LmsSource,
+    courseId: Int,
+    onOpenUrl: ((String) -> Unit)?,
+    outcomes: MutableMap<LmsNumberRollcall, LmsRollcallResult>? = null,
+) {
+    val attendance = outcomes != null
     val classroom = source.classroom ?: return
     if (courseId <= 0) return
     key(source, courseId, attendance) {
@@ -34,9 +39,8 @@ internal fun LmsClassroomSection(source: LmsSource, courseId: Int, attendance: B
         val sending = remember { mutableStateOf(false) }
         var success by remember { mutableStateOf<String?>(null) }
         key(revision) {
-            // 表单可能因异步结果重排而暂时移出前五条。提交任务和结果保留到本轮刷新结束。
+            // 列表重排移除单行时不取消提交；面板关闭时取消请求，保留未确认状态。
             val scope = rememberCoroutineScope()
-            val outcomes = remember { mutableStateMapOf<LmsNumberRollcall, LmsRollcallResult>() }
             val current = classroomRows {
                 if (attendance) classroom.currentRollcalls(courseId) else classroom.ongoingInteractions(courseId)
             }
@@ -62,7 +66,7 @@ internal fun LmsClassroomSection(source: LmsSource, courseId: Int, attendance: B
                     empty = if (attendance) "暂无进行中的签到" else "暂无进行中的互动",
                     action = { item ->
                         openItem(item)
-                        item.numberRollcall?.let { target ->
+                        if (outcomes != null) item.numberRollcall?.let { target ->
                             val submit = classroom.submitNumberRollcall
                             if (submit == null) {
                                 val url = classroomActionUrl(courseId, LmsClassroomAction("number_rollcall", target.id))
@@ -82,6 +86,8 @@ internal fun LmsClassroomSection(source: LmsSource, courseId: Int, attendance: B
                                                 revision++
                                             }
                                         } catch (cancel: CancellationException) {
+                                            // PUT 可能已到达学堂，重新打开面板不能直接重试。
+                                            outcomes[target] = LmsRollcallResult.UNKNOWN
                                             throw cancel
                                         } catch (_: Exception) {
                                             outcomes[target] = LmsRollcallResult.UNKNOWN
@@ -107,7 +113,13 @@ internal fun LmsClassroomSection(source: LmsSource, courseId: Int, attendance: B
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton("刷新", { success = null; revision++ }, Modifier.weight(1f), enabled = !sending.value)
+            PillButton("刷新", {
+                if (!sending.value) {
+                    outcomes?.keys?.filter { it.courseId == courseId }?.forEach { outcomes.remove(it) }
+                    success = null
+                    revision++
+                }
+            }, Modifier.weight(1f), enabled = !sending.value)
             if (onOpenUrl != null) PillButton("在学堂查看", {
                 val path = if (attendance) "rollcall/student-history" else "interactions"
                 onOpenUrl("$LMS_H5_BASE_URL/course/$courseId/$path")

@@ -124,6 +124,14 @@ class LmsLearningRecordsTest {
             parseUnplayedSegments(json("""{"segments":[[0,0.2],[7.5,8.1]]}""")))
     }
 
+    @Test fun timeAliasesAreUsedWhenPrimarySegmentFieldsAreNullOrAbsent() {
+        val data = json("""{"segments":[
+            {"start":null,"end":null,"start_time":7,"end_time":9},
+            {"start_time":10,"end_time":12}
+        ]}""")
+        assertEquals(listOf(LmsUnplayedSegment(7, 9), LmsUnplayedSegment(10, 12)), parseUnplayedSegments(data))
+    }
+
     @Test fun malformedRecordsNeverReportNoWorkRemaining() {
         assertFailsWith<IllegalStateException> { parseUnplayedSegments(json("""{"error":"bad response"}""")) }
         assertFailsWith<IllegalStateException> { parseUnplayedSegments(json("[[40,0]]")) }

@@ -120,7 +120,8 @@ internal fun parseUnplayedSegments(data: JsonElement): List<LmsUnplayedSegment> 
     data.records("unplayed_segments", "segments") { item ->
         val (start, end) = when (item) {
             is JsonArray -> item.getOrNull(0).seconds() to item.getOrNull(1).seconds()
-            is JsonObject -> (item["start"] ?: item["start_time"]).seconds() to (item["end"] ?: item["end_time"]).seconds()
+            is JsonObject -> (item["start"].seconds() ?: item["start_time"].seconds()) to
+                (item["end"].seconds() ?: item["end_time"].seconds())
             else -> return@records null
         }
         if (start == null || end == null || end <= start) return@records null
