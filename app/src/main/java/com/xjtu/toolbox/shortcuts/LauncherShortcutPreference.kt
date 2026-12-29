@@ -25,7 +25,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -49,7 +49,7 @@ internal fun LauncherShortcutPreference() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     LauncherPreference { show = true }
-    if (show) OverlayBottomSheet(show = true, title = AppStrings.current.shortcutsTitle, onDismissRequest = { show = false }) {
+    RoundSheet(show = show, title = AppStrings.current.shortcutsTitle, onDismissRequest = { show = false }) {
         Column {
             Text(AppStrings.current.launcherShortcutPreferenceLongPressIconUpShortcuts(limit),
                 style = MiuixTheme.textStyles.footnote1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))

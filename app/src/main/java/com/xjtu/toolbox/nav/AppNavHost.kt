@@ -124,6 +124,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.github.dzhz.ui.nav.ExpandOrigins
+import io.github.dzhz.ui.nav.Recede
+import io.github.dzhz.ui.nav.TabPageTransition
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
@@ -241,8 +244,8 @@ private fun MainEntry(backStack: NavBackStack, mainContent: @Composable () -> Un
         Box(
             Modifier.fillMaxSize().drawBehind {
                 if (!ExpandOrigins.coveredFromOrigin.value) return@drawBehind
-                // 跟飞回那一块的进度走（见 recedeDepth），落地时正好不压暗，不在结束那帧一下子变亮
-                val dim = ButtonZoom.RECEDE_DIM * ButtonZoom.recedeDepth(navScope.relativeDepth).coerceIn(0f, 1f)
+                // 跟飞回那一块的进度走（见 Recede.ofRoot），落地时正好不压暗，不在结束那帧一下子变亮
+                val dim = Recede.dim(Recede.ofRoot(navScope.relativeDepth))
                 if (dim > 0f) drawRect(androidx.compose.ui.graphics.Color.Black.copy(alpha = dim))
             },
         )

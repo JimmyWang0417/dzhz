@@ -33,7 +33,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.overlay.ElementSheet
 
 /** 原系统日历入口的 Android 授权及读取绑定。 */
 @Composable
@@ -118,7 +118,7 @@ internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit)
     // 同窗口弹层：关掉时先演完滑出再交给调用方移出（返回键、跟手返回、点外部、下拉都走这里）；
     // 正文的滚动、导航条避让由弹层自己做
     var visible by remember { mutableStateOf(true) }
-    RoundSheet(
+    ElementSheet(
         visible = visible,
         onDismissRequest = { visible = false },
         onDismissed = onDismiss,

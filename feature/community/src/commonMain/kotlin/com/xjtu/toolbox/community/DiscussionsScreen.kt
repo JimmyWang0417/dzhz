@@ -468,10 +468,25 @@ private fun DiscussionPollPreview(poll: GithubPoll) {
     }
 }
 
+private fun withoutImageExamples(markdown: String): String {
+    if ('`' !in markdown && "~~~" !in markdown) return markdown
+    val chars = markdown.toCharArray()
+    fun visit(node: ASTNode) {
+        when (node.type) {
+            Elements.CODE_SPAN, Elements.CODE_FENCE, Elements.CODE_BLOCK ->
+                chars.fill(' ', node.startOffset, node.endOffset)
+            else -> node.children.forEach(::visit)
+        }
+    }
+    visit(MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(markdown))
+    return chars.concatToString()
+}
+
+/** 从帖子 Markdown 正文提取图片 URL，按出现顺序去重。 */
 internal fun extractDiscussionImages(
     markdown: String,
     supports: (String) -> Boolean = ::supportsMarkdownImage,
-): List<String> = communityImageUrls(markdown).filter(supports)
+): List<String> = communityImageUrls(withoutImageExamples(markdown)).filter(supports)
 
 /** GitHub 的「已解答」绿、「已关闭」紫、置顶橙。 */
 val COMMUNITY_GREEN = Color(0xFF2DA44E)

@@ -81,13 +81,13 @@ fun androidZyxfHost(context: Context, demo: Boolean = false): ZyxfBrowseHost {
  */
 @Composable
 fun CouiZyxfSearchHeader(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
-    val backdrop = rememberGlassBackdrop(parent = LocalWallpaperBackdrop.current.couiSource(), sampleOnly = true)
+    val backdrop = rememberGlassBackdrop(parent = LocalWallpaperBackdrop.current.liveSource(), sampleOnly = true)
     val state = rememberGlassSearchBarState(expanded = true)
     Box(Modifier.fillMaxWidth()) {
         Box(
             Modifier
                 .matchParentSize()
-                .couiBackdrop(backdrop)
+                .glassBackdrop(backdrop)
                 .background(pageBackgroundColor),
         )
         SearchBar(

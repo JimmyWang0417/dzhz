@@ -282,7 +282,7 @@ object MobileHomeSummaries {
             }.take(3)
             val lines = starts.map { d ->
                 val days = (d.toEpochDays() - today.toEpochDays()).toInt()
-                CoreStrings.current.homeHolidayCountdown(holidays[d], d.monthNumber, d.dayOfMonth, days)
+                CoreStrings.current.homeHolidayCountdown(holidays.getValue(d), d.monthNumber, d.dayOfMonth, days)
             }
             if (calendar?.lines.isNullOrEmpty()) out.lines(calendarKey, "", CoreStrings.current.homeNextHoliday, lines.map { HomeLine(it) })
         }

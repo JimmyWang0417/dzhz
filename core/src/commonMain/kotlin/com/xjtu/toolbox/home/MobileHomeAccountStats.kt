@@ -155,7 +155,7 @@ fun cachedLibraryHome(
     val nextDay = campusEpochMsOf(LocalDateTime(today.plus(1, DateTimeUnit.DAY), LocalTime(0, 0)))
     val summary = bookingHomeStat(MyBookingInfo(seat.seat, seat.area, seat.status, emptyMap()))
     return CachedHomeStat(
-        summary.copy(detail = CoreStrings.current.mobileHomeAccountStatsLastChecked(campusClockText(seat.at), summary.detail)),
+        summary.copy(detail = CoreStrings.current.mobileHomeAccountStatsLastChecked(campusClockText(seat.at), summary.detail.orEmpty())),
         minOf(seat.at + interval, nextDay - 1),
     )
 }

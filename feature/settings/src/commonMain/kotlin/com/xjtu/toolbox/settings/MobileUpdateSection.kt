@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun MobileUpdateSection(updates: MobileUpdates) {
     val scope = rememberCoroutineScope()
-    val status by updates.status.collectAsState()
+    val status = updates.status.collectAsState().value
     var busy by remember(updates) { mutableStateOf(false) }
     val release = status as? MobileUpdateStatus.Available
     val summary = when (status) {

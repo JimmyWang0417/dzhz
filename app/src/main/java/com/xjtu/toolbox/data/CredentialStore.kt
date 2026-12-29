@@ -104,6 +104,8 @@ class CredentialStore(context: Context) {
     private val settings by lazy { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) }
 
 
+    val navBarStyle: String get() = settings.navBarStyle
+
     /** 见 [SettingsStore.wideNavigationOnRight]。 */
     var wideNavigationOnRight: Boolean
         get() = settings.wideNavigationOnRight
@@ -279,6 +281,7 @@ class CredentialStore(context: Context) {
 
         const val SCHEDULE_SOURCE_JWXT = SettingsStore.SCHEDULE_SOURCE_JWXT
         const val SCHEDULE_SOURCE_ATTENDANCE = SettingsStore.SCHEDULE_SOURCE_ATTENDANCE
+        const val NAV_STYLE_FLOATING = SettingsStore.NAV_STYLE_FLOATING
         const val DARK_MODE_SYSTEM = SettingsStore.DARK_MODE_SYSTEM
         const val DARK_MODE_LIGHT = SettingsStore.DARK_MODE_LIGHT
         const val DARK_MODE_DARK = SettingsStore.DARK_MODE_DARK

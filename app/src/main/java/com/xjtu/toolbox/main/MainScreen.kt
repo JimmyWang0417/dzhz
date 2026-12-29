@@ -33,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.Stable
@@ -311,9 +312,9 @@ internal fun MainScreen(
                 shown = { shown.value },
                 // 子页上的悬浮球接手时由锚点把这颗整颗藏起（同一帧硬切，见 PidaiStageHost）
                 anchor = pidaiStage.barAnchor,
-                inRail = form == com.xjtu.toolbox.shell.ShellBarAccessoryForm.RAIL,
+                inRail = form == com.xjtu.toolbox.shell.ShellBarAccessoryForm.SIDE,
                 motion = pidaiStage.barMotion,
-                strolls = form != com.xjtu.toolbox.shell.ShellBarAccessoryForm.RAIL && !search.expanded && !pidaiStage.hover,
+                strolls = form != com.xjtu.toolbox.shell.ShellBarAccessoryForm.SIDE && !search.expanded && !pidaiStage.hover,
                 voice = pidaiStage.voice,
                 onTap = pidai.onTap,
                 onHoldStart = pidai.onHoldStart,
@@ -457,7 +458,7 @@ internal fun MainScreen(
                     // 玻璃按钮和投影必须留在未缩放的坐标空间内。
                     BottomTab.PROFILE -> Box(Modifier.fillMaxSize().graphicsLayer {
                         val scale = androidx.compose.ui.util.lerp(
-                            1f, io.github.dzhz.ui.nav.ButtonZoom.RECEDE_SCALE, qr.progress.value,
+                            1f, io.github.dzhz.ui.nav.Recede.SCALE, qr.progress.value,
                         )
                         scaleX = scale
                         scaleY = scale
@@ -731,30 +732,41 @@ private fun RevealOverlay(
     }
     if (!shown) return
     // 一层淡灰压住后面的内容（底栏也在覆盖层下面），和子页转场的变暗同一个意思
-    Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = io.github.dzhz.ui.nav.ButtonZoom.RECEDE_DIM * progress.value)) }) {
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = io.github.dzhz.ui.nav.Recede.dim(progress.value))) }) {
         Box(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     val t = progress.value
-                    if (from != null && size.width > 0f) {
-                        io.github.dzhz.ui.nav.ButtonZoom.apply(this, from, size, t, screenCornerPx)
-                        alpha = io.github.dzhz.ui.nav.ButtonZoom.contentAlpha(t)
+                    if (from != null && size.width > 0f && size.height > 0f) {
+                        val window = androidx.compose.ui.geometry.lerp(from, androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero, size), t)
+                        io.github.dzhz.ui.nav.ButtonZoom.draw(this, window, t, from, size, screenCornerPx)
+                        alpha *= io.github.dzhz.ui.nav.ButtonZoom.contentAlpha(t)
                     } else {
                         alpha = t
                     }
                 },
         ) { content() }
         if (from != null && button != null) {
-            var full by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
-            Box(Modifier.fillMaxSize().onSizeChanged { full = androidx.compose.ui.geometry.Size(it.width.toFloat(), it.height.toFloat()) }) {
-                com.xjtu.toolbox.nav.ButtonMorphCover(
-                    from, { full }, { progress.value }, screenCornerPx, MiuixTheme.colorScheme.surface,
-                    // 圆钮本身是玻璃、只有一圈白色微光：面板从透明长起，贴近按钮时不带深色投影
-                    restFill = Color.Transparent,
-                    restShadow = false,
-                ) { button.content(Modifier.fillMaxSize()) }
-            }
+            button.content(
+                Modifier.fillMaxSize().layout { measurable, constraints ->
+                    val width = constraints.maxWidth
+                    val height = constraints.maxHeight
+                    val full = androidx.compose.ui.geometry.Rect(0f, 0f, width.toFloat(), height.toFloat())
+                    val t = progress.value
+                    val window = androidx.compose.ui.geometry.lerp(from, full, t)
+                    val face = measurable.measure(
+                        androidx.compose.ui.unit.Constraints.fixed(
+                            window.width.toInt().coerceAtLeast(1), window.height.toInt().coerceAtLeast(1),
+                        ),
+                    )
+                    layout(width, height) {
+                        face.placeWithLayer(window.left.toInt(), window.top.toInt()) {
+                            alpha = io.github.dzhz.ui.nav.ButtonZoom.coverAlpha(t)
+                        }
+                    }
+                },
+            )
         }
     }
 }

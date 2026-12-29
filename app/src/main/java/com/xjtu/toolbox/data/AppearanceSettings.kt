@@ -22,6 +22,8 @@ class AppearanceSettings private constructor(context: Context) {
     private val _customDarkColorHex = MutableStateFlow(store.customDarkColorHex)
     val customDarkColorHex: StateFlow<String> = _customDarkColorHex.asStateFlow()
     private val _dynamicColor = MutableStateFlow(store.dynamicColor)
+    private val _navBarStyle = MutableStateFlow(store.navBarStyle)
+    val navBarStyle: StateFlow<String> = _navBarStyle.asStateFlow()
     private val _wideNavigationOnRight = MutableStateFlow(store.wideNavigationOnRight)
     private val _reducedEffects = MutableStateFlow(store.reducedEffects)
     private val _showQuickActions = MutableStateFlow(store.showQuickActions)
@@ -46,6 +48,7 @@ class AppearanceSettings private constructor(context: Context) {
     @field:androidx.annotation.Keep
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         _darkMode.value = store.darkMode
+        _navBarStyle.value = store.navBarStyle
         _dynamicColor.value = store.dynamicColor
         _customColorHex.value = store.customColorHex
         _customDarkColorHex.value = store.customDarkColorHex
