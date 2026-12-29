@@ -50,6 +50,7 @@ import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.platform.BackHandler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import okhttp3.Cookie
 
@@ -58,16 +59,22 @@ internal fun faceLoginCookies(cookies: List<Cookie>): List<Cookie> = cookies.fil
     it.domain in faceLoginHosts && it.name == "TGC" && it.expiresAt > System.currentTimeMillis()
 }
 
-private suspend fun prepareFaceLogin(site: SiteSession, active: () -> Boolean) {
+/** 认证 Cookie 未写入或回调丢失时不发起首个请求。页面销毁后的回调无效。 */
+internal suspend fun awaitFaceCookie(write: ((Boolean) -> Unit) -> Unit): Boolean =
+    withTimeoutOrNull(8_000L) {
+        suspendCancellableCoroutine<Boolean> { continuation ->
+            write { saved -> if (continuation.isActive) continuation.resume(saved) }
+        }
+    } == true
+
+private suspend fun prepareFaceLogin(site: SiteSession, manager: CookieManager, active: () -> Boolean) {
     val jar = site.client.cookieJar as? PersistentCookieJar ?: return
-    val manager = CookieManager.getInstance()
     for (cookie in faceLoginCookies(faceLoginHosts.flatMap { jar.loadAllForHost(it) })) {
         if (!active()) return
-        suspendCancellableCoroutine { continuation ->
-            manager.setCookie("https://${cookie.domain}${cookie.path}", serializeCookieForWebView(cookie)) {
-                if (continuation.isActive) continuation.resume(Unit)
-            }
+        val saved = awaitFaceCookie { done ->
+            manager.setCookie("https://${cookie.domain}${cookie.path}", serializeCookieForWebView(cookie)) { done(it) }
         }
+        check(saved)
     }
 }
 
@@ -102,7 +109,7 @@ internal fun FaceCheckInScreen(site: SiteSession, accountId: String, onBack: () 
     ) { page ->
         if (!closing) key(attempt) {
             Box(Modifier.fillMaxSize().padding(top = page.top).imePadding()) {
-                FaceCheckInPage(site, ::active, onRetry = { attempt++ })
+                FaceCheckInPage(site, owner, epoch, ::active, onRetry = { attempt++ })
             }
         }
     }
@@ -110,12 +117,19 @@ internal fun FaceCheckInScreen(site: SiteSession, accountId: String, onBack: () 
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: () -> Unit) {
+private fun FaceCheckInPage(
+    site: SiteSession,
+    owner: String,
+    epoch: Long,
+    active: () -> Boolean,
+    onRetry: () -> Unit,
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val strings = AppStrings.current
     val common = CommonStrings.current
-    var ready by remember { mutableStateOf(false) }
+    var storage by remember { mutableStateOf<FaceStorage?>(null) }
+    var cookies by remember { mutableStateOf<CookieManager?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var webProgress by remember { mutableIntStateOf(0) }
     var currentWebView by remember { mutableStateOf<WebView?>(null) }
@@ -132,6 +146,7 @@ private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: (
         if (currentWebView !== web) return
         camera.cancel()
         currentWebView = null
+        cookies = null
         web.releaseSafely()
     }
     var systemResult by remember { mutableStateOf<Boolean?>(null) }
@@ -148,7 +163,7 @@ private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: (
         finishPermission()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (ready && !active()) failure = strings.faceCheckInAccountSwitched
+        if (storage != null && !active()) failure = strings.faceCheckInAccountSwitched
         finishPermission()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
@@ -161,12 +176,15 @@ private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: (
     }
     LaunchedEffect(Unit) {
         try {
-            if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = true)) {
-                failure = strings.faceCheckInWebviewAccountUnconfirmed
-                return@LaunchedEffect
+            val result = prepareFaceStorage(context, owner)
+            when {
+                !active() -> failure = strings.faceCheckInAccountSwitched
+                result == FaceStorage.BLOCKED -> {
+                    storage = result
+                    failure = strings.faceCheckInWebviewAccountUnconfirmed
+                }
+                else -> storage = result
             }
-            if (active()) prepareFaceLogin(site, active)
-            if (active()) ready = true else failure = strings.faceCheckInAccountSwitched
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
@@ -175,14 +193,39 @@ private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: (
     }
     val error = failure
     if (error != null) {
-        ErrorState(error, onRetry, Modifier.fillMaxSize())
+        ErrorState(error, onRetry.takeUnless { storage == FaceStorage.BLOCKED }, Modifier.fillMaxSize())
         return
     }
-    if (ready) AndroidView(
+    val mode = storage
+    LaunchedEffect(currentWebView) {
+        val web = currentWebView ?: return@LaunchedEffect
+        val manager = cookies ?: return@LaunchedEffect
+        fun valid() = currentWebView === web && failure == null && active()
+        try {
+            if (mode?.shareLogin == true && valid()) prepareFaceLogin(site, manager, ::valid)
+            if (valid()) web.loadUrl(FACE_CHECK_IN_URL)
+            else if (currentWebView === web && failure == null) failure = strings.faceCheckInAccountSwitched
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            if (currentWebView === web) failure = strings.faceCheckInPrepareFailed
+        }
+    }
+    if (mode != null) AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
             WebView(ctx).apply {
                 currentWebView = this
+                if (!active()) {
+                    failure = strings.faceCheckInAccountSwitched
+                    return@apply
+                }
+                val manager = try {
+                    bindFaceStorage(this, mode, owner, epoch)
+                } catch (_: Exception) {
+                    failure = strings.faceCheckInPrepareFailed
+                    return@apply
+                }
                 // 统一认证会话与登录时的移动 UA 绑定。
                 settings.userAgentString = com.xjtu.toolbox.network.APP_UA
                 settings.javaScriptEnabled = true
@@ -192,7 +235,7 @@ private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: (
                 settings.mediaPlaybackRequiresUserGesture = false
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.setGeolocationEnabled(false)
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+                manager.setAcceptThirdPartyCookies(this, false)
                 webChromeClient = object : WebChromeClient() {
                     override fun onProgressChanged(web: WebView, newProgress: Int) { webProgress = newProgress }
                     override fun onPermissionRequest(request: PermissionRequest) = camera.request(request)
@@ -246,7 +289,7 @@ private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: (
                         return true
                     }
                 }
-                if (active()) loadUrl(FACE_CHECK_IN_URL) else failure = strings.faceCheckInAccountSwitched
+                cookies = manager
             }
         },
         onRelease = ::release,
@@ -255,7 +298,8 @@ private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: (
     RoundDialog(
         show = camera.confirming,
         title = strings.faceCheckInCameraDialogTitle,
-        summary = strings.faceCheckInCameraDialogBody(FACE_HOST),
+        summary = if (mode == FaceStorage.SINGLE_ACCOUNT) strings.faceCheckInLegacyCamera(FACE_HOST)
+        else strings.faceCheckInCameraDialogBody(FACE_HOST),
         onDismissRequest = camera::cancel,
     ) {
         DialogButtons(

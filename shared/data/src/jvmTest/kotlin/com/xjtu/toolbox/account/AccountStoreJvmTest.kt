@@ -47,6 +47,19 @@ class AccountStoreJvmTest {
     }
 
     @Test
+    fun onlyActiveAccountRequiresAnIntactSingleAccountTable() {
+        val store = AccountStore()
+        assertFalse(store.isOnlyActiveAccount("alice"))
+        store.upsert(Account("alice"), setActive = true)
+        assertTrue(store.isOnlyActiveAccount("alice"))
+        assertFalse(store.isOnlyActiveAccount("bob"))
+        store.upsert(Account("bob"))
+        assertFalse(store.isOnlyActiveAccount("alice"))
+        raw.putString("accounts", """[{"accountId":"alice"},{}]""")
+        assertFalse(runCatching { store.isOnlyActiveAccount("alice") }.getOrDefault(false))
+    }
+
+    @Test
     fun `解码：坏条目只丢自己，缺学号的丢掉，认不出的枚举落回默认`() {
         val rawJson = """[
             {"accountId":"2210000001","password":"p","accountType":"POSTGRADUATE","nickname":"张三","rsaKeyTime":1,"lastUsedAt":2},

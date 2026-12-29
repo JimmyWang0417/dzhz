@@ -71,6 +71,16 @@ class LmsClassroomTest {
         assertTrue(items.all { it.numberRollcall == null })
     }
 
+    @Test fun emptyStudentRollcallsDoNotProbeTheRestrictedLegacyFlag() = runBlocking {
+        val paths = mutableListOf<String>()
+        val api = LmsClassroomApi({
+            paths += it
+            if (it.endsWith("is-ongoing")) error("403") else json("""{"rollcalls":[]}""")
+        }, { 8 })
+        assertTrue(api.currentRollcalls(7).isEmpty())
+        assertEquals(listOf("api/course/7/student-onprogress-rollcalls"), paths)
+    }
+
     @Test fun currentStudentRouteFallsBackToFlagWithoutInventingARollcall() = runBlocking {
         val paths = mutableListOf<String>()
         val api = LmsClassroomApi({

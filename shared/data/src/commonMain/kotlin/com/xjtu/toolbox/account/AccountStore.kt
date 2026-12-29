@@ -38,6 +38,12 @@ class AccountStore internal constructor(openStore: () -> KeyValueStore) {
 
     fun activeAccountId(): String? = synchronizedBlock(lock) { prefs.getString(KEY_ACTIVE) }
 
+    /** 只有整张账号表均可解码、只保存了当前账号时才允许兼容旧网页存储。 */
+    fun isOnlyActiveAccount(accountId: String): Boolean = synchronizedBlock(lock) {
+        accountId.isNotBlank() && prefs.getString(KEY_ACTIVE) == accountId &&
+            readAccounts(forWrite = true).singleOrNull()?.accountId == accountId
+    }
+
     fun activeAccount(): Account? = synchronizedBlock(lock) {
         val accountId = prefs.getString(KEY_ACTIVE) ?: return@synchronizedBlock null
         readAccountsOrNull()?.firstOrNull { it.accountId == accountId }

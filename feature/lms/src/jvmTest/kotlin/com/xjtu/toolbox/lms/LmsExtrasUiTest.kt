@@ -107,6 +107,39 @@ class LmsExtrasUiTest {
     }
 
     @Test
+    fun failedRollcallAndEmptyInteractionsStayInTheCourse() = screen(initialCourseId = 1) {
+        source.failing += "currentRollcalls"
+        source.empty += listOf("rollcalls", "interactions", "classroomQuizzes")
+        openExtra("课堂签到")
+        assertShown("暂时无法读取，请刷新重试。")
+        assertHidden("暂无进行中的签到")
+        assertShown("我的签到记录")
+        assertShown("暂无记录")
+        assertFalse(hasLabel("打开思源学堂"))
+        assertFalse(hasLabel("请在思源学堂选择本课程，亲自完成签到或作答。"))
+
+        source.failing.clear()
+        source.pending = listOf(LmsClassroomItem("数字签到", numberRollcall = LmsNumberRollcall(1, 9, 7)))
+        click("刷新")
+        assertHidden("暂时无法读取，请刷新重试。")
+        assertShown("4 位签到码")
+        assertFalse("answer" in source.requests)
+        back()
+
+        openExtra("课堂互动")
+        assertShown("暂无进行中的互动")
+        assertShown("本课互动")
+        assertShown("暂无记录")
+        assertHidden("暂时无法读取，请刷新重试。")
+        assertFalse(hasLabel("打开思源学堂"))
+        assertFalse(hasLabel("请在思源学堂选择本课程，亲自完成签到或作答。"))
+        source.empty.remove("interactions")
+        click("刷新")
+        assertShown("随堂投票")
+        assertTrue(openedUrls.isEmpty())
+    }
+
+    @Test
     fun emptyCourseStillReachesExtras() = screen(initialCourseId = 2) {
         assertShown("暂无活动或公告")
         openExtra("课堂互动")

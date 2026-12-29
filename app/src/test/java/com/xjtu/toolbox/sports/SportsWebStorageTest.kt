@@ -412,6 +412,45 @@ class SportsWebStorageTest {
         assertTrue(prefs.getBoolean("required", false))
     }
 
+    @Test fun legacyAdmissionRequiresCompletedCookieClearAndNoAccountTransition() = runTest {
+        val prefs = Restarts("webview-legacy-owner").prefs
+        var owner = "alice"
+        val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+        val guard = WebViewStorageGuard(prefs, WebViewClearBarrier { callbacks.add(it) }, currentOwner = { owner })
+        val attempt = async { guard.awaitReady() }
+        runCurrent()
+        assertFalse(guard.legacyCleanupFor(owner))
+        callbacks.single()(Result.failure(WebViewCleanupUnsupportedException("legacy")))
+        assertFalse(attempt.await())
+        assertTrue(guard.legacyCleanupFor(owner))
+        assertFalse(guard.legacyCleanupFor("bob"))
+        guard.markAccountTransition()
+        owner = "bob"
+        assertFalse(guard.legacyCleanupFor(owner))
+        val restarted = WebViewStorageGuard(prefs, WebViewClearBarrier {
+            it(Result.failure(WebViewCleanupUnsupportedException("legacy")))
+        }, currentOwner = { owner })
+        assertFalse(restarted.awaitReady())
+        assertFalse(restarted.legacyCleanupFor(owner))
+        val recovered = async { guard.awaitReady(retryUnsupported = true) }
+        runCurrent()
+        assertEquals(2, callbacks.size)
+        assertFalse(recovered.isCompleted)
+        callbacks.last()(Result.success(Unit))
+        assertTrue(recovered.await())
+        assertFalse(guard.legacyCleanupFor(owner))
+    }
+
+    @Test fun previousOwnerMismatchBlocksLegacyAdmissionEvenAfterRestart() = runTest {
+        val app = Restarts("webview-legacy-mismatch")
+        assertTrue(app.start { "alice" }.awaitReady())
+        val guard = WebViewStorageGuard(app.prefs, WebViewClearBarrier {
+            it(Result.failure(WebViewCleanupUnsupportedException("legacy")))
+        }, currentOwner = { "bob" })
+        assertFalse(guard.awaitReady())
+        assertFalse(guard.legacyCleanupFor("bob"))
+    }
+
     @Test fun unsupportedWebViewRunsLegacyCleanupAndAdmitsSessionPagesAfterCookiesClear() = runTest {
         val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
             "webview-legacy-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
