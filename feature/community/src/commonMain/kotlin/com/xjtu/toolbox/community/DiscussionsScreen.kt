@@ -78,6 +78,10 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.CircleShape
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import com.xjtu.toolbox.ui.markdown.markdownSummary
+import org.intellij.markdown.MarkdownElementTypes as Elements
+import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
+import org.intellij.markdown.parser.MarkdownParser
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.fields.TextField
 
@@ -479,18 +483,26 @@ private fun DiscussionPollPreview(poll: GithubPoll) {
 private val MD_IMAGE_REGEX = Regex("""!\[[^\]]*]\(\s*<?(https?://[^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)""")
 private val HTML_IMG_REGEX = Regex("""<img\b[^>]*\bsrc\s*=\s*["'](https?://[^"'\s>]+)["']""", RegexOption.IGNORE_CASE)
 
-/** 从帖子 Markdown 正文提取图片 URL（跳过代码块，按出现顺序去重）。 */
-internal fun extractDiscussionImages(markdown: String): List<String> {
-    if (markdown.isBlank()) return emptyList()
-    val result = LinkedHashSet<String>()
-    var fenced = false
-    for (line in markdown.lines()) {
-        val trimmed = line.trimStart()
-        if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-            fenced = !fenced
-            continue
+/** 与正文一样按 GFM 匹配成对的反引号。代码示例里的图片不应产生缩略图或改变转场。 */
+private fun withoutImageExamples(markdown: String): String {
+    if ('`' !in markdown && "~~~" !in markdown) return markdown
+    val chars = markdown.toCharArray()
+    fun visit(node: ASTNode) {
+        when (node.type) {
+            Elements.CODE_SPAN, Elements.CODE_FENCE, Elements.CODE_BLOCK ->
+                chars.fill(' ', node.startOffset, node.endOffset)
+            else -> node.children.forEach(::visit)
         }
-        if (fenced) continue
+    }
+    visit(MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(markdown))
+    return chars.concatToString()
+}
+
+/** 从帖子 Markdown 正文提取图片 URL，按出现顺序去重。 */
+internal fun extractDiscussionImages(markdown: String): List<String> {
+    if ("![" !in markdown && !markdown.contains("<img", ignoreCase = true)) return emptyList()
+    val result = LinkedHashSet<String>()
+    for (line in withoutImageExamples(markdown).lineSequence()) {
         MD_IMAGE_REGEX.findAll(line).forEach { m -> result += m.groupValues[1] }
         HTML_IMG_REGEX.findAll(line).forEach { m -> result += m.groupValues[1] }
     }
