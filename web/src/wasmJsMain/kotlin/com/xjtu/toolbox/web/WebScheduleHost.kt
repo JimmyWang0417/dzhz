@@ -18,7 +18,10 @@ import com.xjtu.toolbox.schedule.ScheduleCapability
 import com.xjtu.toolbox.schedule.ScheduleHost
 import com.xjtu.toolbox.schedule.ScheduleLogin
 import com.xjtu.toolbox.schedule.ScheduleSession
+import com.xjtu.toolbox.schedule.ScheduleChangeEvent
 import com.xjtu.toolbox.schedule.ScheduleChangesMissing
+import com.xjtu.toolbox.schedule.readStaleAs
+import com.xjtu.toolbox.schedule.writeAs
 import com.xjtu.toolbox.schedule.ServedSchedule
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.lms.LmsDue
@@ -108,6 +111,9 @@ internal class WebScheduleHost(
 
     override val session: ScheduleSession = WebScheduleSession(
         if (cacheOnly) null else WebScheduleSource(client, mode, verifiedAccess),
+        owner?.let { cache(it.key) },
+        login.accountId,
+        access::current,
     )
 
     override val holidays: HolidaySource = WebHolidaySource(client, mode, cacheOnly)
@@ -170,13 +176,28 @@ internal class WebScheduleHost(
 }
 
 /** 教务会话那一格：本端没有登录这回事，会话在服务端进程里。 */
-internal class WebScheduleSession(override val source: JwxtScheduleSource?) : ScheduleSession {
+internal class WebScheduleSession(
+    override val source: JwxtScheduleSource?,
+    private val cache: ScheduleCacheStore?,
+    private val accountId: String,
+    private val current: () -> Boolean,
+) : ScheduleSession {
 
     override val isLoggedIn: Boolean get() = source != null
 
     override suspend fun ensureLogin(userInitiated: Boolean): JwxtScheduleSource = checkNotNull(source) { WebStrings.current.scheduleSessionRetryOwner }
 
     override suspend fun reAuthenticate(userInitiated: Boolean): JwxtScheduleSource = ensureLogin(userInitiated)
+
+    private val changes = mutableMapOf<String, List<ScheduleChangeEvent>>()
+    private fun changesKey(termCode: String) = "changes:$accountId:$termCode"
+
+    override fun changeEvents(termCode: String): List<ScheduleChangeEvent> {
+        if (!current()) return emptyList()
+        return changes.getOrPut(termCode) {
+            cache?.readStaleAs<List<ScheduleChangeEvent>>(changesKey(termCode)).orEmpty()
+        }
+    }
 
     override suspend fun fetchSchedule(
         source: JwxtScheduleSource,
@@ -185,6 +206,10 @@ internal class WebScheduleSession(override val source: JwxtScheduleSource?) : Sc
     ): ServedSchedule {
         val result = source.schedule(termCode)
         if (result.changesMissing) throw ScheduleChangesMissing(result.courses)
+        if (!current()) throw CancellationException()
+        changes[termCode] = result.changes
+        // 成功返回空列表也要覆盖旧记录。存储空间不足时仍显示本次结果。
+        cache?.writeAs(changesKey(termCode), result.changes)
         return ServedSchedule(courses = result.courses, sourceKey = SettingsStore.SCHEDULE_SOURCE_JWXT)
     }
 }

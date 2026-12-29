@@ -53,6 +53,7 @@ fun ShellProactiveBubble(
             // 气泡说的事收纳里也有一份：点开就是看过，别让收纳的红点还挂着
             InboxStore.acknowledge(msg.inboxIds, msg.inboxCategory)
             val route = msg.openRoute
+            msg.scheduleChangeHash?.let { com.xjtu.toolbox.schedule.ScheduleChangeFocus.request(it) }
             // 去收纳的气泡说的是某一条消息：落到「消息」栏并打开它，不停在待办
             if (route == AppRoute.Inbox) msg.inboxIds.firstOrNull()?.let(InboxFocus::request)
             if (route != null) {

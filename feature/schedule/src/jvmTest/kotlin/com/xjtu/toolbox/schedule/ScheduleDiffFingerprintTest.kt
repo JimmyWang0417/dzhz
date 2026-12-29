@@ -10,6 +10,18 @@ import kotlin.test.assertNotEquals
  */
 class ScheduleDiffFingerprintTest {
 
+    @Test
+    fun focusMatchesSummaryAndDatedInboxDetails() {
+        val change = ScheduleDiff.Change(ScheduleDiff.Change.Kind.MOVED, "Math", "A → B", "A", "B")
+        val record = ScheduleDiff.Record(0, "term", "jwxt", listOf(change))
+        val id = "schedule:1970-01-01:${change.line().hashCode()}"
+        kotlin.test.assertTrue(record.matches(id))
+        kotlin.test.assertFalse(record.copy(time = 86_400_000).matches(id))
+        kotlin.test.assertFalse(record.matches("exam_change:1"))
+        val summary = requireNotNull(ScheduleDiff.summarize(record.changes))
+        kotlin.test.assertTrue(record.matches(summary.hashCode().toString()))
+    }
+
     private fun course(location: String, weeks: IntRange, total: Int = 16) = CourseItem(
         courseName = "高等数学",
         teacher = "张老师",

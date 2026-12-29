@@ -126,7 +126,7 @@ object JwxtChanges {
                     ),
                 )
             }
-            events += c.toEvent()
+            events += c.toEvent(origin)
         }
         return SourceSchedule(mergeSameSlot(result.map { it.course }), events)
     }
@@ -159,9 +159,10 @@ object JwxtChanges {
             group.first().copy(weekBits = CharArray(len) { i -> if (group.any { it.weekBits.getOrNull(i) == '1' }) '1' else '0' }.concatToString())
         }
 
-    private fun JwxtChange.toEvent() = ScheduleChangeEvent(
-        courseName = courseName,
-        courseCode = courseCode,
+    private fun JwxtChange.toEvent(origin: CourseItem?) = ScheduleChangeEvent(
+        courseName = courseName.ifBlank { origin?.courseName.orEmpty() },
+        courseCode = courseCode.ifBlank { origin?.courseCode.orEmpty() },
+        fromLocation = if (kind == ScheduleChangeEvent.Kind.ADDED) "" else location.ifBlank { origin?.location.orEmpty() },
         kind = kind,
         fromDay = day,
         fromStartSection = start,
@@ -169,7 +170,8 @@ object JwxtChanges {
         toDay = toDay,
         toStartSection = toStart,
         toEndSection = toEnd,
-        toLocation = toLocation,
+        toLocation = if (kind == ScheduleChangeEvent.Kind.CANCELLED) "" else
+            toLocation.ifBlank { location }.ifBlank { origin?.location.orEmpty() },
         weeks = weekList(weeks),
         toWeeks = weekList(toWeeks),
     )

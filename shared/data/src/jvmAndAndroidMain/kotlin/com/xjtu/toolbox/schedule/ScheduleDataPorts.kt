@@ -111,6 +111,8 @@ class DataScheduleSession(
         return bind(site)
     }
 
+    override fun changeEvents(termCode: String) = ScheduleSourceRouter.changeEvents(termCode)
+
     override suspend fun fetchSchedule(
         source: JwxtScheduleSource,
         termCode: String,

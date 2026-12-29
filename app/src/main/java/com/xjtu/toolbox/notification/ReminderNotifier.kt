@@ -228,6 +228,7 @@ internal object ReminderNotifier {
         text = summary,
         style = if (lines.isEmpty()) null else NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")),
         route = AppRoute.Schedule,
+        extras = mapOf(com.xjtu.toolbox.schedule.ScheduleChangeFocus.EXTRA to summary.hashCode().toLong()),
         demoScript = demoScript,
     )
 

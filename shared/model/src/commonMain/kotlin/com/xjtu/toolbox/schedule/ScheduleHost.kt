@@ -190,6 +190,9 @@ interface ScheduleSession {
     /** 用户点「重试」：强制重新认证一次（可能弹短信二验）。 */
     suspend fun reAuthenticate(userInitiated: Boolean = true): JwxtScheduleSource
 
+    /** 最近成功同步的调课记录，按申请时间从早到晚。 */
+    fun changeEvents(termCode: String): List<ScheduleChangeEvent> = emptyList()
+
     /** 按用户选的来源取整学期课表（`:data` 的 `ScheduleSourceRouter`）。 */
     suspend fun fetchSchedule(source: JwxtScheduleSource, termCode: String, userInitiated: Boolean = false): ServedSchedule
 }

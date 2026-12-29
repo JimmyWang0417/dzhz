@@ -61,10 +61,10 @@ class ServeJwxtChangesExamsTextbooksScoreDetailSeatCountTest {
         assertEquals(
             setOf(
                 "courseName", "courseCode", "kind", "fromDay", "fromStartSection", "fromEndSection",
-                "toDay", "toStartSection", "toEndSection", "toLocation", "weeks", "toWeeks",
+                "toDay", "toStartSection", "toEndSection", "toLocation", "weeks", "toWeeks", "fromLocation",
             ),
             change.keys,
-            "`ScheduleChangeEvent` 的十二格（字段名一个不改）",
+            "`ScheduleChangeEvent` 的十三格（字段名一个不改）",
         )
         assertEquals(JwxtFakeUpstream.CHANGE_COURSE, change.optString("courseName"))
         assertEquals(JwxtFakeUpstream.EXAM_CODE, change.optString("courseCode"), "KCH 那一格")
@@ -73,6 +73,7 @@ class ServeJwxtChangesExamsTextbooksScoreDetailSeatCountTest {
         assertEquals(JwxtFakeUpstream.SCHEDULE_1_START, change.optInt("fromStartSection"))
         assertEquals(JwxtFakeUpstream.SCHEDULE_1_END, change.optInt("fromEndSection"))
         assertEquals(JwxtFakeUpstream.SCHEDULE_1_DAY, change.optInt("toDay"))
+        assertEquals(JwxtFakeUpstream.CHANGE_OLD_ROOM, change.optString("fromLocation"))
         assertEquals(JwxtFakeUpstream.CHANGE_NEW_ROOM, change.optString("toLocation"))
         assertEquals(
             listOf(JwxtFakeUpstream.CHANGE_WEEK),

@@ -71,6 +71,17 @@ class JwxtChangesTest {
     }
 
     @Test
+    fun missingRoomsFollowOriginalCourseAndLegacyCacheStillDecodes() {
+        val moved = change("01", weeks = bits(8), day = 2, start = 1, end = 2,
+            toWeeks = bits(9), toDay = 3, toStart = 3, toEnd = 4).copy(location = "")
+        val event = JwxtChanges.apply(listOf(row()), listOf(moved)).changes.single()
+        assertEquals("西2西-307", event.fromLocation)
+        assertEquals(event.fromLocation, event.toLocation)
+        val legacy = kotlinx.serialization.json.Json.decodeFromString<ScheduleChangeEvent>("""{"kind":"CANCELLED"}""")
+        assertEquals("", legacy.fromLocation)
+    }
+
+    @Test
     fun `停课只挖掉那一周`() {
         val cancelled = change("02", weeks = bits(7), day = 2, start = 1, end = 2)
         val course = JwxtChanges.apply(listOf(row()), listOf(cancelled)).courses.single()
@@ -94,6 +105,8 @@ class JwxtChangesTest {
         val result = JwxtChanges.apply(listOf(row()), listOf(roomOnly))
         assertEquals((1..7) + (9..12), result.courses.single { it.location == "西2西-307" }.getWeeks())
         assertEquals(listOf(8), result.courses.single { it.location == "主楼A-103" }.getWeeks())
+        assertEquals("西2西-307", result.changes.single().fromLocation)
+        assertEquals("主楼A-103", result.changes.single().toLocation)
         assertEquals("第8周周二第1-2节换到主楼A-103", result.changes.single().describe())
     }
 

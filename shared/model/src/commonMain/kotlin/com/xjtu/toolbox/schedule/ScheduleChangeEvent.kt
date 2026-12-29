@@ -25,6 +25,8 @@ data class ScheduleChangeEvent(
     val weeks: List<Int> = emptyList(),
     /** 新时段落在哪几周；停课为空。调课可以跨周（第 4 周的课挪到第 6 周周末补）。 */
     val toWeeks: List<Int> = emptyList(),
+    /** 旧版缓存没有原教室。 */
+    val fromLocation: String = "",
 ) {
     enum class Kind { MOVED, CANCELLED, ADDED }
 

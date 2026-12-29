@@ -263,6 +263,9 @@ fun InboxScreen(
             rowTap.take()
             // 事务中心是在网页里办的，App 不知道结果：回来时重拉这一类，办完的那条才会消失
             if (item.category == InboxCategories.SCHOOL_TODO) schoolTodoOpened = true
+            if (item.category == InboxCategories.SCHEDULE && item.id.startsWith("schedule:")) {
+                com.xjtu.toolbox.schedule.ScheduleChangeFocus.request(item.id)
+            }
             onOpen(route)
         }
     }

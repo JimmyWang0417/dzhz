@@ -69,7 +69,11 @@ class ScheduleWeekSwipeTest {
         val header = mutableStateOf<(@Composable () -> Unit)?>(null)
         var scene: ImageComposeScene? = null
         try {
-            val host = scheduleFixtureHost()
+            val host = scheduleFixtureHost(listOf(
+                ScheduleChangeEvent("高等数学", "math", ScheduleChangeEvent.Kind.MOVED,
+                    fromDay = 1, fromStartSection = 1, fromEndSection = 2, weeks = listOf(2), fromLocation = "北楼 201",
+                    toDay = 1, toStartSection = 1, toEndSection = 2, toWeeks = listOf(2), toLocation = "南楼 308"),
+            ))
             edt {
                 scene = ImageComposeScene(width, 844, Density(1f)) {
                     XJTUToolBoxTheme(darkModeOverride = "light") {
@@ -190,9 +194,18 @@ class ScheduleWeekSwipeTest {
 
             click("学期", assertFixedWidth)
             saveFrame("semester")
+            assertTrue(textLabels().any { it.contains("调课记录") })
+            assertTrue(textLabels().any { it.contains("南楼 308") })
+            assertFalse(textLabels().any { it.contains("北楼 201") })
             click("第2周", assertFixedWidth)
             assertFalse("全学期总览" in textLabels())
             click("今日", assertFixedWidth)
+            edt { ScheduleChangeFocus.request(1374) }
+            renderFrames()
+            renderFrames()
+            assertTrue(textLabels().any { it.contains("北楼 201") })
+            assertTrue(textLabels().any { it.contains("南楼 308") })
+            saveFrame("changes")
         } finally {
             edt {
                 scene?.close()

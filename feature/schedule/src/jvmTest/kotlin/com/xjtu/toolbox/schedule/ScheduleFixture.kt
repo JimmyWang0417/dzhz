@@ -6,7 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.datetime.LocalDate
 
 /** 离线课表宿主：本周一开学、共 4 周，周一 1–2 节「高等数学」，第 1、2 周周三各一门实验。 */
-internal fun scheduleFixtureHost(): ScheduleHost {
+internal fun scheduleFixtureHost(changes: List<ScheduleChangeEvent> = emptyList()): ScheduleHost {
     val cache = KeyValueScheduleCacheStore(keyValueStore("schedule"))
     val term = "2026-2027-1"
     val today = nowOnCampus().date
@@ -31,6 +31,7 @@ internal fun scheduleFixtureHost(): ScheduleHost {
             override val hasCredentials = false
         }
         override val session = object : ScheduleSession {
+            override fun changeEvents(termCode: String) = if (termCode == term) changes else emptyList()
             override val source = null
             override val isLoggedIn = false
             override suspend fun ensureLogin(userInitiated: Boolean) = error("offline fixture")
