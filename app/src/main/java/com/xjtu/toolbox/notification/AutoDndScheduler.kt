@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.content.edit
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.library.LibrarySeatStore
 import com.xjtu.toolbox.schedule.AutoDndAccess
 
 /**
@@ -83,7 +84,8 @@ internal object AutoDndScheduler {
         nowMs: Long = System.currentTimeMillis(),
         owner: String? = AccountContext.activeAccountId,
     ): Boolean = synchronized(lock) {
-        if (!inside && !isLibraryInsideRecorded(context, owner)) return false
+        // 现查到已离馆时也要清掉旧版未记账号的在馆标记，避免之后又从卡片快照恢复。
+        if (!inside && !isLibraryInsideRecorded(context, owner) && !isLibraryInsideRecorded(context, null)) return false
         prefs(context).edit {
             putBoolean(KEY_LIBRARY_INSIDE, inside)
             putString(KEY_LIBRARY_OWNER, owner)
@@ -96,11 +98,23 @@ internal object AutoDndScheduler {
     fun isLibraryInsideRecorded(context: Context, owner: String? = AccountContext.activeAccountId): Boolean =
         libraryConfirmedAt(context, owner) != null
 
-    /** 旧版本不记账号，当作当前账号的：过期前会再查一次预约，记错了那时就会改正。 */
+    /** 旧版本不记账号。只凭本账号新鲜的「使用中」快照接续，且不延长旧确认的有效期。 */
+    private fun migrateLibraryOwner(context: Context, owner: String, nowMs: Long) {
+        val previous = libraryConfirmedAt(context, null) ?: return
+        if (!AutoQuietPolicy.libraryVisitOpen(nowMs, previous)) return
+        val fact = LibrarySeatStore.load(context, AccountContext.suffixFor(owner))
+        val at = AutoQuietPolicy.libraryConfirmedAt(fact, deskConfirmedAt = null) ?: return
+        if (AutoQuietPolicy.libraryUntil(nowMs, at) == null) return
+        prefs(context).edit {
+            putLong(KEY_LIBRARY_CONFIRMED_AT, minOf(previous, at))
+            putString(KEY_LIBRARY_OWNER, owner)
+        }
+    }
+
     private fun libraryConfirmedAt(context: Context, owner: String?): Long? {
         val p = prefs(context)
         if (!p.getBoolean(KEY_LIBRARY_INSIDE, false)) return null
-        if (p.contains(KEY_LIBRARY_OWNER) && p.getString(KEY_LIBRARY_OWNER, null) != owner) return null
+        if (p.getString(KEY_LIBRARY_OWNER, null) != owner) return null
         return p.getLong(KEY_LIBRARY_CONFIRMED_AT, 0L)
     }
 
@@ -147,6 +161,7 @@ internal object AutoDndScheduler {
             restore(context)
             return null
         }
+        if (owner != null) migrateLibraryOwner(context, owner, nowMs)
         val margin = AutoQuietPolicy.SCHEDULE_MARGIN_MS
         val library = libraryInsideUntil(context, nowMs, owner)
             ?.let { DndWindow(libraryConfirmedAt(context, owner) ?: nowMs, it) }

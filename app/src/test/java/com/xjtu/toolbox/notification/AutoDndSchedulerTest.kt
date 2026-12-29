@@ -332,6 +332,30 @@ class AutoDndSchedulerTest {
     }
 
     @Test
+    fun legacyLibraryPresenceNeedsFreshEvidenceFromTheSameAccountAndCannotBeExtended() {
+        enable()
+        val at = 60_000L
+        val now = at + 60_000L
+        prefs.edit().putBoolean("library_inside", true).putLong("library_confirmed_at", at).commit()
+        val previous = AccountContext.activeAccountId
+        try {
+            AccountContext.activeAccountId = "one"
+            val booking = MyBookingInfo(seatId = "S1", area = "Test", statusText = "使用中", actionUrls = emptyMap())
+            LibrarySeatStore.save(context, booking, now = now)
+        } finally {
+            AccountContext.activeAccountId = previous
+        }
+
+        assertNull(AutoDndScheduler.apply(context, emptyList(), now, "two"))
+        assertFalse(AutoDndScheduler.isLibraryVisitOpen(context, now, "two"))
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_ALL, nm.currentInterruptionFilter)
+
+        assertEquals(at + AutoDndScheduler.LIBRARY_STALE_MS, AutoDndScheduler.apply(context, emptyList(), now, "one"))
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
+        assertNull(AutoDndScheduler.libraryInsideUntil(context, now, "two"))
+    }
+
+    @Test
     fun libraryPresenceCannotCrossClosingTimeMidnightOrAccounts() {
         val at = 890 * 60_000L // 22:50 campus time
         AutoDndScheduler.recordLibraryPresence(context, true, at, "one")
