@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.bulletin
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import androidx.compose.runtime.*
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.feedback.FeedbackApi
@@ -141,7 +142,7 @@ class MobileBulletins(
             if (!accepted && policy.isCurrent()) {
                 items = runCatching { store.peekCached() }.getOrDefault(items)
                 updateHero()
-                showBriefMessage("未能打开更新渠道，请重试")
+                showBriefMessage(DataStrings.current.mobileBulletinsCouldNotOpenUpdateChannel)
             }
         }
     }
@@ -188,11 +189,11 @@ class MobileBulletins(
         scope.launch {
             val message = try {
                 vote(item.id, selected)
-                "已投票，感谢参与"
+                DataStrings.current.pollVoted
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                "投票没发出去，可到反馈页改投"
+                DataStrings.current.pollVoteFailed
             }
             showBriefMessage(message)
         }
@@ -311,7 +312,7 @@ internal suspend fun resolveMobileBulletin(
     currentCoroutineContext().ensureActive()
     if (updates?.isCurrent() == false || store.isWithdrawn(id)) return null
     val items = result?.items ?: store.cachedJson?.let(BulletinRules::parseFeedOrNull)?.let { store.peekCached() }
-        ?: error("公告列表暂时不可用")
+        ?: error(DataStrings.current.mobileBulletinsAnnouncementsTemporarilyUnavailable)
     val item = items.firstOrNull { it.id == id } ?: return null
     if (updates != null && updates.status.value == MobileUpdateStatus.Failed && !item.isPoll &&
         BulletinRules.isActive(item, Clock.System.now(), version, code) &&
@@ -357,7 +358,7 @@ fun MobileBulletinDetail(
                 {
                     scope.launch {
                         if (!policy.openBulletin(store, notice.noticeId) && policy.isCurrent()) {
-                            showBriefMessage("未能打开更新渠道，请重试")
+                            showBriefMessage(DataStrings.current.mobileBulletinsCouldNotOpenUpdateChannel)
                         }
                     }
                     Unit

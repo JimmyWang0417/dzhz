@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.runtime.*
@@ -15,12 +16,12 @@ fun MobileDataPrivacySection(
     archive: @Composable () -> Unit = {},
 ) {
     var visible by remember { mutableStateOf(runCatching { readExamPlace() }.getOrNull()) }
-    SmallTitle("数据与隐私")
+    SmallTitle(SettingsStrings.current.groupDataPrivacy)
     SettingsCard {
         cacheAndDiagnostics()
         SwitchPreference(
-            title = "桌面小组件显示考场与座位号",
-            summary = if (visible == null) "暂时无法读取设置，请重试" else "关闭时小组件仅显示考试名称与时间",
+            title = SettingsStrings.current.settingsWidgetSensitiveTitle,
+            summary = if (visible == null) SettingsStrings.current.mobileDataPrivacySectionCannotReadSettingsTryAgain else SettingsStrings.current.settingsWidgetSensitiveDesc,
             checked = visible == true,
             startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Teal) },
             onCheckedChange = {
@@ -29,7 +30,7 @@ fun MobileDataPrivacySection(
                     visible = readExamPlace()
                 } catch (_: Exception) {
                     visible = null
-                    com.xjtu.toolbox.platform.showBriefMessage("无法确认设置，请重试")
+                    com.xjtu.toolbox.platform.showBriefMessage(SettingsStrings.current.mobileDataPrivacySectionCannotConfirmSettingsTryAgain)
                 }
             },
         )

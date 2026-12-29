@@ -298,7 +298,7 @@ internal class VenueViewModel(
                 throw e
             } catch (e: Exception) {
                 // 请求发出去之后断了（超时等）：单可能已经下成，不能只说「失败」让人再订一单（#1028）
-                BookingResult.unknown(FriendlyError.of(e, "预订"))
+                BookingResult.unknown(FriendlyError.of(e, CampusStrings.current.venueActionBook))
             } finally {
                 bookingInProgress = false
             }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -24,21 +25,21 @@ import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal fun LazyListScope.sportsFitnessNotices(rows: List<SportsFitnessRecord>, target: SportsDestination.Notices, vm: CampusSportsViewModel) {
-    if (rows.isEmpty()) item { EmptyState("暂无体测公告") }
-    else item { SportsSectionTitle("学校公告") }
+    if (rows.isEmpty()) item { EmptyState(CoreStrings.current.sportsFitnessNoticesEmpty) }
+    else item { SportsSectionTitle(CoreStrings.current.sportsFitnessSchoolNotices) }
     itemsIndexed(rows) { _, row -> SportsChoice(row.title, row.summary, { vm.open(SportsDestination.Notice(row.id)) }, icon = Icons.Outlined.Campaign) }
     val hasPrevious = target.page > 1
     val hasNext = rows.size >= 10
     if (hasPrevious || hasNext) item {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (hasPrevious) TextLink(
-                "上一页",
+                CoreStrings.current.sportsFitnessPrevPage,
                 { vm.open(target.copy(page = target.page - 1), replace = true) },
                 modifier = Modifier.weight(1f),
                 contentPadding = TextLinkDefaults.TouchPadding,
             )
             if (hasNext) TextLink(
-                "下一页",
+                CoreStrings.current.sportsFitnessNextPage,
                 { vm.open(target.copy(page = target.page + 1), replace = true) },
                 modifier = Modifier.weight(1f),
                 contentPadding = TextLinkDefaults.TouchPadding,
@@ -51,11 +52,11 @@ internal fun LazyListScope.sportsFitnessNotices(rows: List<SportsFitnessRecord>,
 internal fun SportsDocument(document: SportsFitnessDocument, onOpenWeb: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SportsFields(document.information.fields, document.information.title)
-        if (document.links.isNotEmpty()) SportsSectionTitle("相关附件")
+        if (document.links.isNotEmpty()) SportsSectionTitle(CoreStrings.current.sportsFitnessAttachments)
         document.links.forEachIndexed { index, raw ->
             val url = runCatching { Url(raw) }.getOrNull()
             if (url != null && url.protocol == URLProtocol.HTTPS && url.user == null && url.password == null && url.host.isNotBlank()) {
-                SportsChoice("附件 / 链接 ${index + 1}", url.segments.lastOrNull().orEmpty(), { onOpenWeb(raw) }, icon = Icons.Outlined.AttachFile)
+                SportsChoice(CoreStrings.current.sportsFitnessAttachmentIdx(index + 1), url.segments.lastOrNull().orEmpty(), { onOpenWeb(raw) }, icon = Icons.Outlined.AttachFile)
             }
         }
     }
@@ -71,10 +72,10 @@ internal fun SportsQrCode(value: String) {
                 quietZoneModules = 1,
                 modifier = Modifier
                     .sizeIn(maxWidth = 280.dp, maxHeight = 280.dp).fillMaxWidth().aspectRatio(1f)
-                    .semantics { contentDescription = "体测二维码" },
+                    .semantics { contentDescription = CoreStrings.current.sportsTitleQrcode },
             )
-            else Text("二维码生成失败，请刷新后重试。")
-            Text("学号：$value", style = MiuixTheme.textStyles.body2)
+            else Text(CoreStrings.current.sportsFitnessContentCouldNotCreateQrCode)
+            Text(CoreStrings.current.sportsFitnessContentStudentId(value), style = MiuixTheme.textStyles.body2)
         }
     }
 }

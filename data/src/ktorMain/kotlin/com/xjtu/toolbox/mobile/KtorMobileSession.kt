@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -496,18 +497,18 @@ private fun bindKtorAccount(
                             platform.textbooks.partition(id),
                         )
                         val homeBytes = accounts.withIdentityLock {
-                            if (!isCurrent()) throw CancellationException("账号已切换")
+                            if (!isCurrent()) throw CancellationException(DataStrings.current.authAccountSwitched)
                             com.xjtu.toolbox.home.HomeRefreshState.visitCache(id, clear)
                         }
                         val officialBytes = if (id.isNotBlank()) {
-                            if (!isCurrent()) throw CancellationException("账号已切换")
+                            if (!isCurrent()) throw CancellationException(DataStrings.current.authAccountSwitched)
                             visitOfficialServicesCache(id, clear, platform::appCacheDirectory)
                         } else 0L
                         homeBytes + officialBytes + visitAppCache(
                             directory, clear,
                             setOf(com.xjtu.toolbox.library.LibraryPlanCache.DIRECTORY, platform.textbooks.textbookPageCacheDir),
                         ) { path ->
-                            if (!isCurrent()) throw CancellationException("账号已切换")
+                            if (!isCurrent()) throw CancellationException(DataStrings.current.authAccountSwitched)
                             owned(path) && !(path.first() == platform.textbooks.textbookPageCacheDir &&
                                 path.getOrNull(1)?.startsWith(platform.textbooks.pageTempPrefix) == true)
                         }
@@ -913,7 +914,7 @@ private fun bindKtorAccount(
                 browser = { page, isDir ->
                     openBrowser(page, isDir, handoff, followLinks = isDir, sessionScope = sessionScope, onOpened = onLanding)
                 },
-                dexUnavailable = { platform.notify("此插件需要 Android DEX 运行环境") },
+                dexUnavailable = { platform.notify(DataStrings.current.ktorMobileSessionPluginRequiresAndroidDexRuntime) },
             )
         }
         fun open(route: AppRoute) = navigate(route) {}
@@ -993,7 +994,7 @@ private fun bindKtorAccount(
                         val link = XjtuDeepLink.parse(intent.text)
                         if (link == null) {
                             val shortcut = platform.shortcuts.resolveUri(intent.text)
-                            if (shortcut != null) open(shortcut) else platform.notify("无法识别该链接")
+                            if (shortcut != null) open(shortcut) else platform.notify(DataStrings.current.commonUnrecognizedLink)
                         } else {
                             link.prompt?.takeIf { it.isNotBlank() }?.let {
                                 AgentPendingPrompt.offer(
@@ -1093,7 +1094,7 @@ private fun bindKtorAccount(
                             .toInstant(CampusTimeZone).toEpochMilliseconds()) / 60_000L)
                             .coerceAtLeast(0L)
                     }
-                    if (remaining != null && remaining <= 10L) "${timer.kind.label}即将到期（${timer.seatId}）" else null
+                    if (remaining != null && remaining <= 10L) DataStrings.current.ktorMobileSessionExpiresSoon(timer.kind.label, timer.seatId) else null
                 },
             )
         }
@@ -1665,7 +1666,7 @@ private fun bindKtorAccount(
                         faceCheckIn = {
                             // Generic web views cannot provide the dedicated camera permission checks.
                             androidx.compose.runtime.LaunchedEffect(Unit) {
-                                com.xjtu.toolbox.platform.showBriefMessage("当前设备暂不支持应用内人脸签到，请使用学校官方入口")
+                                com.xjtu.toolbox.platform.showBriefMessage(DataStrings.current.ktorMobileSessionFaceCheckUnavailableAppDevice)
                                 back()
                             }
                         },

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.officialservices
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import android.util.Log
 import com.xjtu.toolbox.platform.showBriefMessage
 import androidx.compose.foundation.layout.size
@@ -68,7 +69,7 @@ fun OfficialServicesScreen(
                 // 交大齿轮（18 齿，res/drawable/ic_superapp_gear.xml）：用 Icon 才会跟主题变色
                 Icon(
                     painter = painterResource(R.drawable.ic_superapp_gear),
-                    contentDescription = "在浏览器打开移动交大",
+                    contentDescription = AppStrings.current.officialOpenInBrowserDesc,
                     modifier = Modifier.size(22.dp),
                 )
             }

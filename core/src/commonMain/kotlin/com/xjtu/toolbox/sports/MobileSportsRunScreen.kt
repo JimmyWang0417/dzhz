@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -118,8 +119,8 @@ fun MobileSportsLiveRunHost(
             if (controller.failure == null) controller.syncPageScript()
         }
         PageScaffold(
-            title = "实时乐跑",
-            subtitle = if (bgLocationEnabled) "后台定位（实验）已开启" else null,
+            title = CoreStrings.current.pluginsWebuiTargetRun,
+            subtitle = if (bgLocationEnabled) CoreStrings.current.mobileSportsRunScreenBackgroundLocationEnabledExperimental else null,
             onBack = { controller.guardedBack() },
             actions = {
                 SportsRunToolbarActions(

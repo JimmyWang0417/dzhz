@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -29,7 +30,7 @@ fun rememberMobileAuthExpiryHandler(
             last != null && now - last <= 2_000L -> onBack()
             last != null && now - last <= 30_000L -> {
                 scope.launch { invalidateSite(type) }
-                showBriefMessage("重新登录后仍然无法访问，请稍后再试")
+                showBriefMessage(CoreStrings.current.authReloginFailed)
                 onBack()
             }
             else -> {

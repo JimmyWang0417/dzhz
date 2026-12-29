@@ -333,8 +333,8 @@ private fun CouponRecordCard(
                 if (filter == CouponFilter.AVAILABLE) {
                     Spacer(Modifier.height(10.dp))
                     PillButton(
-                        "领取", { onReceive(coupon) }, Modifier.align(Alignment.End), small = true, tonal = true, enabled = canReceive && !isReceiving && coupon.showCardId.isNotBlank(),
-                        phase = if (isReceiving) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "领取中",
+                        CampusStrings.current.couponClaim, { onReceive(coupon) }, Modifier.align(Alignment.End), small = true, tonal = true, enabled = canReceive && !isReceiving && coupon.showCardId.isNotBlank(),
+                        phase = if (isReceiving) ButtonPhase.Busy else ButtonPhase.Idle, busyText = CampusStrings.current.couponClaiming,
                     )
                 }
             }

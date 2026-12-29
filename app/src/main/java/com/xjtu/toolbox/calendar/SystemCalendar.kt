@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.calendar
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
@@ -67,7 +68,7 @@ object SystemCalendar {
                     while (c.moveToNext()) {
                         add(SystemCalendarSource(
                             id = c.getLong(0).toString(),
-                            name = c.getString(1).orEmpty().ifBlank { "未命名日历" },
+                            name = c.getString(1).orEmpty().ifBlank { AppStrings.current.calendarUnnamed },
                             account = c.getString(2).orEmpty(),
                         ))
                     }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.material.icons.Icons
@@ -40,11 +41,11 @@ import kotlinx.coroutines.*
 
 @Composable
 fun ArchiveImportPreference(
-    summary: String = "从 zip 档案导入（默认不覆盖本机数据）",
+    summary: String = SettingsStrings.current.settingsImportArchiveDesc,
     onClick: () -> Unit,
 ) {
     ArrowPreference(
-        title = "导入数据存档",
+        title = SettingsStrings.current.archiveImportTitle,
         summary = summary,
         startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
         onClick = onClick,
@@ -66,9 +67,9 @@ fun AppearanceImportPreference(
     val hasChannelBanner = SettingsRow.CHANNEL_BANNER in host.honoredRows
     val store = remember { keyValueStore(SettingsStore.APP_SETTINGS_FILE) as? ProcessSnapshotStore } ?: return
     MergePreference(
-        title = "导入数据存档",
-        summary = "从 ZIP 补入外观、首页、导航、课表显示、触感、教材阅读偏好和场馆收藏，导入前可预览",
-        empty = "没有可补入的设置",
+        title = SettingsStrings.current.archiveImportTitle,
+        summary = SettingsStrings.current.mobileArchivePreferencePreviewImportMissingAppearanceHome,
+        empty = SettingsStrings.current.dataNoPrefsToImport,
         current = current,
         pick = { pick(AppearanceImport.paths + PortablePreferences.paths) },
         preview = { entries ->
@@ -78,11 +79,11 @@ fun AppearanceImportPreference(
             val labels = plan.labels + extra.map { it.label }
             if (count == 0) null else MergePreview(
                 ArchiveImportDiff(keysAdded = count),
-                "仅补入以下设置，保留已有设置和其他数据。\n" + labels.joinToString("\n"),
+                SettingsStrings.current.mobileArchivePreferenceOnlyAddFollowingSettingsKeep + labels.joinToString("\n"),
             ) { valid ->
                 val written = PortablePreferences.apply(extra, plan.count, valid) { plan.applyTo(store, valid) }
-                if (written == count) "已导入 $count 项设置"
-                else "已导入 $written 项，另有 ${count - written} 项未导入，请重新预览后再试"
+                if (written == count) SettingsStrings.current.mobileArchivePreferenceImportedSettings(count)
+                else SettingsStrings.current.mobileArchivePreferenceImportedItemsPreviewAgainRetry(written, count - written)
             }
         },
     ) {
@@ -103,9 +104,9 @@ fun CourseImportPreference(
     if (account.isBlank() || courses !is KeyValueCustomCourseStore) return
     key(account, courses) {
         MergePreference(
-            title = "从存档导入自建日程",
-            summary = "默认只补入缺少的日程，也可预览后替换匹配项。不修改系统日历",
-            empty = "没有可补入的自建日程",
+            title = SettingsStrings.current.mobileArchivePreferenceImportCustomEventsArchive,
+            summary = SettingsStrings.current.mobileArchivePreferenceAddMissingEventsDefaultReplace,
+            empty = SettingsStrings.current.mobileArchivePreferenceNoCustomEventsAdd,
             current = current,
             pick = { pick(CourseArchiveImport.paths) },
             preview = { entries ->
@@ -115,12 +116,12 @@ fun CourseImportPreference(
                         replacement = plan.mirrorDiff?.let { diff ->
                             MergePreview(diff, requireNotNull(plan.mirrorSummary)) { valid ->
                                 plan.replaceMatching(courses, valid)
-                                "自建日程已按备份更新"
+                                SettingsStrings.current.dataCoursesMirrored
                             }
                         },
                     ) { valid ->
                         plan.applyTo(courses, valid)
-                        "已导入 ${plan.diff.rows.single().added} 条自建日程"
+                        SettingsStrings.current.mobileArchivePreferenceImportedCustomEvents(plan.diff.rows.single().added)
                     }
                 }
             },
@@ -149,7 +150,7 @@ private fun MergePreference(
     var busy by remember { mutableStateOf(false) }
     ArrowPreference(
         title = title,
-        summary = if (busy) "正在处理…" else summary,
+        summary = if (busy) SettingsStrings.current.webdavBusyDefault else summary,
         startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
         onClick = {
             if (!busy && plan == null && current()) {
@@ -165,7 +166,7 @@ private fun MergePreference(
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {
-                        if (current()) showBriefMessage("无法读取存档，请检查文件格式和大小")
+                        if (current()) showBriefMessage(SettingsStrings.current.mobileArchivePreferenceCannotReadArchiveCheckFile)
                     } finally {
                         busy = false
                     }
@@ -201,7 +202,7 @@ private fun MergePreference(
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {
-                        if (current()) showBriefMessage("未能导入，请重新预览后再试")
+                        if (current()) showBriefMessage(SettingsStrings.current.mobileArchivePreferenceImportFailedPreviewAgainRetry)
                     } finally {
                         plan = null
                         busy = false
@@ -221,8 +222,8 @@ fun CourseExportPreference(
     if (account.isBlank() || courses !is KeyValueCustomCourseStore) return
     key(account, courses) {
         ExportPreference(
-            "自建日程", "将当前账号各学期的自建日程另存为 ZIP",
-            "文件未经加密，含账号标识、日程时间、地点和备注。请保存在可信位置。仅包含应用内自建日程。",
+            SettingsStrings.current.mobileArchivePreferenceCustomEvents, SettingsStrings.current.mobileArchivePreferenceSaveCustomEventsAllSemesters,
+            SettingsStrings.current.mobileArchivePreferenceUnencryptedFileContainsAccountId,
             current, save,
         ) { CourseArchiveExport.prepare(account, accountType, platform, version, courses, current) }
     }
@@ -234,8 +235,8 @@ fun PortablePreferenceExport(
     save: suspend (String, ByteArray, () -> Boolean) -> Boolean,
 ) {
     ExportPreference(
-        "偏好与场馆收藏", "将外观、触感反馈、教材纵向滚动和场馆收藏另存为 ZIP",
-        "文件未经加密，包含可迁移的显示设置、触感和阅读偏好及场馆收藏。旧版会忽略外观设置。不含账号、图片、预约记录、书目或阅读进度。",
+        SettingsStrings.current.mobileArchivePreferencePreferencesFavoriteVenues, SettingsStrings.current.mobileArchivePreferenceSaveAppearanceHapticsTextbookScrolling,
+        SettingsStrings.current.mobileArchivePreferenceUnencryptedFileContainsTransferableDisplay,
         current, save,
     ) { PortablePreferences.export(platform, version, preferenceStore(SettingsStore.APP_SETTINGS_FILE), ::preferenceStore) }
 }
@@ -249,9 +250,9 @@ fun FullArchiveExportPreference(
     prepare: suspend () -> ByteArray?,
 ) {
     ExportPreference(
-        "共享数据存档",
-        "导出共享存档 ZIP（账号清单、偏好、收纳/课表数据和小岱会话）",
-        "文件未经加密。包含账号标识、偏好、收纳、课表缓存、小岱会话、成绩文件、自建日程和非本地教材书架。出于安全原因不包含密码、Cookie、模型密钥、临时签名地址、本机文件路径或下载任务，因此这份存档属于部分导出。请保存到可信位置。",
+        SettingsStrings.current.archiveExportSharedTitle,
+        SettingsStrings.current.mobileArchivePreferenceExportSharedZipContainingAccounts,
+        SettingsStrings.current.archiveExportPartialWarning,
         current,
         save,
         prepare,
@@ -318,16 +319,16 @@ fun FullArchiveImportPreference(
                 state = when (outcome) {
                     is SharedArchivePlanOutcome.Planned -> FullImportDialogState.Ready(entries, outcome)
                     is SharedArchivePlanOutcome.AlreadyImported ->
-                        FullImportDialogState.Empty("这份存档已经导入过了", "无需重复导入。")
+                        FullImportDialogState.Empty(SettingsStrings.current.mobileArchivePreferenceArchiveWasAlreadyImported, SettingsStrings.current.mobileArchivePreferenceNoNeedImportAgain)
                     is SharedArchivePlanOutcome.Failed ->
-                        FullImportDialogState.Error("无法读取存档", outcome.reason, retryable = true)
+                        FullImportDialogState.Error(SettingsStrings.current.mobileArchivePreferenceCannotReadArchive, outcome.reason, retryable = true)
                 }
             } catch (cancel: CancellationException) {
                 if (state is FullImportDialogState.Loading) state = FullImportDialogState.Hidden
                 throw cancel
             } catch (_: Exception) {
                 if (latestCurrent()) {
-                    state = FullImportDialogState.Error("无法读取存档", "请检查文件格式和大小", retryable = true)
+                    state = FullImportDialogState.Error(SettingsStrings.current.mobileArchivePreferenceCannotReadArchive, SettingsStrings.current.mobileArchivePreferenceCheckFileFormatSize, retryable = true)
                 } else {
                     state = FullImportDialogState.Hidden
                 }
@@ -338,8 +339,8 @@ fun FullArchiveImportPreference(
     }
 
     ArrowPreference(
-        title = "导入共享数据存档",
-        summary = if (busy) "正在处理…" else "从共享存档 ZIP 导入账号偏好、课表、自建日程、教材书架和小岱会话（默认合并，可预览后替换）",
+        title = SettingsStrings.current.mobileArchivePreferenceImportSharedDataArchive,
+        summary = if (busy) SettingsStrings.current.webdavBusyDefault else SettingsStrings.current.mobileArchivePreferenceImportAccountPreferencesTimetableCustom,
         startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
         onClick = { if (!busy && state is FullImportDialogState.Hidden) startPick() },
     )
@@ -351,7 +352,7 @@ fun FullArchiveImportPreference(
             title = ArchiveImportPrompt.TITLE,
             onDismissRequest = {},
         ) {
-            LoadingState(message = "正在解析共享存档…", compact = true)
+            LoadingState(message = SettingsStrings.current.mobileArchivePreferenceReadingSharedArchive, compact = true)
         }
         is FullImportDialogState.Empty -> RoundDialog(
             show = true,
@@ -364,7 +365,7 @@ fun FullArchiveImportPreference(
                 compact = true,
                 action = {
                     TextLink(
-                        text = "关闭",
+                        text = SettingsStrings.current.optionOff,
                         onClick = { state = FullImportDialogState.Hidden },
                         contentPadding = TextLinkDefaults.TouchPadding,
                     )
@@ -383,7 +384,7 @@ fun FullArchiveImportPreference(
                 compact = true,
                 secondaryAction = {
                     TextLink(
-                        text = "关闭",
+                        text = SettingsStrings.current.optionOff,
                         onClick = { state = FullImportDialogState.Hidden },
                         contentPadding = TextLinkDefaults.TouchPadding,
                     )
@@ -420,16 +421,16 @@ fun FullArchiveImportPreference(
                             state = when (outcome) {
                                 is SharedArchivePlanOutcome.Planned -> loading.copy(mirror = outcome, mirrorLoading = false)
                                 is SharedArchivePlanOutcome.AlreadyImported ->
-                                    FullImportDialogState.Empty("这份存档已经导入过了", "无需重复导入。")
+                                    FullImportDialogState.Empty(SettingsStrings.current.mobileArchivePreferenceArchiveWasAlreadyImported, SettingsStrings.current.mobileArchivePreferenceNoNeedImportAgain)
                                 is SharedArchivePlanOutcome.Failed ->
-                                    FullImportDialogState.Error("无法计算替换差异", outcome.reason, retryable = false)
+                                    FullImportDialogState.Error(SettingsStrings.current.mobileArchivePreferenceCouldNotCalculateReplacementChanges, outcome.reason, retryable = false)
                             }
                         } catch (cancel: CancellationException) {
                             if (state === loading) state = loading.copy(mirrorLoading = false)
                             throw cancel
                         } catch (_: Exception) {
                             if (latestCurrent() && state === loading) {
-                                state = FullImportDialogState.Error("无法计算替换差异", "请重新预览后再试", retryable = false)
+                                state = FullImportDialogState.Error(SettingsStrings.current.mobileArchivePreferenceCouldNotCalculateReplacementChanges, SettingsStrings.current.mobileArchivePreferencePreviewAgainRetry, retryable = false)
                             }
                         } finally {
                             busy = false
@@ -461,16 +462,16 @@ fun FullArchiveImportPreference(
                                     latestOnChanged()
                                 }
                                 is SharedArchiveImportOutcome.AlreadyImported ->
-                                    state = FullImportDialogState.Empty("这份存档已经导入过了", "无需重复导入。")
+                                    state = FullImportDialogState.Empty(SettingsStrings.current.mobileArchivePreferenceArchiveWasAlreadyImported, SettingsStrings.current.mobileArchivePreferenceNoNeedImportAgain)
                                 is SharedArchiveImportOutcome.Failed ->
-                                    state = FullImportDialogState.Error("未能完成导入", outcome.reason, retryable = false)
+                                    state = FullImportDialogState.Error(SettingsStrings.current.mobileArchivePreferenceImportIncomplete, outcome.reason, retryable = false)
                             }
                         } catch (cancel: CancellationException) {
                             if (state === shown) state = FullImportDialogState.Hidden
                             throw cancel
                         } catch (_: Exception) {
                             if (latestCurrent()) {
-                                state = FullImportDialogState.Error("未能完成导入", "请重新预览后再试", retryable = false)
+                                state = FullImportDialogState.Error(SettingsStrings.current.mobileArchivePreferenceImportIncomplete, SettingsStrings.current.mobileArchivePreferencePreviewAgainRetry, retryable = false)
                             } else {
                                 state = FullImportDialogState.Hidden
                             }
@@ -494,20 +495,20 @@ private fun ExportPreference(
     var confirm by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     ArrowPreference(
-        title = "导出$title",
-        summary = if (busy) "正在导出…" else summary,
+        title = SettingsStrings.current.mobileArchivePreferenceExport(title),
+        summary = if (busy) SettingsStrings.current.commonLoadingExporting else summary,
         startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
         onClick = { if (!busy && current()) confirm = true },
     )
     if (confirm) RoundDialog(
-        show = true, title = "导出$title？",
+        show = true, title = SettingsStrings.current.mobileArchivePreferenceExportDetail(title),
         summary = confirmation,
         onDismissRequest = { confirm = false },
     ) {
         Row(Modifier.fillMaxWidth()) {
-            PillButton(text = "取消", onClick = { confirm = false }, modifier = Modifier.weight(1f))
+            PillButton(text = SettingsStrings.current.cancel, onClick = { confirm = false }, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(20.dp))
-            PillButton(text = "选择保存位置", modifier = Modifier.weight(1f), onClick = {
+            PillButton(text = SettingsStrings.current.mobileArchivePreferenceChooseSaveLocation, modifier = Modifier.weight(1f), onClick = {
                 confirm = false
                 if (busy || !current()) return@PillButton
                 busy = true
@@ -517,10 +518,10 @@ private fun ExportPreference(
                             if (current()) prepare() else null
                         }
                         if (zip == null) {
-                            if (current()) showBriefMessage("没有可导出的$title")
+                            if (current()) showBriefMessage(SettingsStrings.current.mobileArchivePreferenceNoExport(title))
                         } else try {
                             if (current() && save("$title.zip", zip, current) && current()) {
-                                showBriefMessage("${title}已导出")
+                                showBriefMessage(SettingsStrings.current.mobileArchivePreferenceExported(title))
                             }
                         } finally {
                             zip.fill(0)
@@ -528,7 +529,7 @@ private fun ExportPreference(
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {
-                        if (current()) showBriefMessage("导出失败，请检查本机数据和保存位置")
+                        if (current()) showBriefMessage(SettingsStrings.current.mobileArchivePreferenceExportFailedCheckLocalData)
                     } finally {
                         busy = false
                     }

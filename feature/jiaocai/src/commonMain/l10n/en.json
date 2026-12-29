@@ -120,5 +120,8 @@
   "action_write_shelf": "Update bookshelf",
   "action_write_progress": "Save reading progress",
   "action_remove_from_shelf": "Remove from bookshelf",
-  "serve_error_with_reason": "{action}: {reason}"
+  "serve_error_with_reason": "{action}: {reason}",
+  "jiaocai1_reader_view_model_bookshelf_update_failed_progress_saved": "Bookshelf update failed. Progress will be saved again on the next page turn.",
+  "jiaocai1_reader_view_model_could_not_add_bookshelf_progress": "Could not add to your bookshelf. Progress will not be recorded this time.",
+  "jiaocai1_reader_view_model_progress_was_not_saved_retry": "Progress was not saved. It will retry on the next page turn."
 }

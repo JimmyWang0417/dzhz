@@ -1,3 +1,4 @@
+// l10n-ignore-file — 与教务、历史缓存一致的学期标准名称。
 package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.attendance.TermCodeMapper

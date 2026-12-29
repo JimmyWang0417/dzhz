@@ -741,7 +741,7 @@ private fun UploadCardContent(
         trailing = {
             when {
                 isDownloading || !attachment.ready -> LoadingArc(size = 20.dp, strokeWidth = 2.dp)
-                attachment.saved -> Icon(Icons.Default.OpenInNew, "打开", Modifier.size(20.dp), tint = done)
+                attachment.saved -> Icon(Icons.Default.OpenInNew, LmsStrings.current.actionOpen, Modifier.size(20.dp), tint = done)
                 // 只有真能取到文件时才画图标
                 source != null && (if (isImage) source.supportsImagePreview else source.supportsDownload) ->
                     Icon(if (isImage) Icons.Default.ZoomIn else Icons.Default.Download, if (isImage) strings.actionPreview else strings.downloadAction, Modifier.size(20.dp), tint = DzhzTheme.colors.accent)
@@ -752,8 +752,8 @@ private fun UploadCardContent(
             // —— 文件早就在本机了，跟学堂关不关没关系。
             if (!attachment.ready) return@click
             if (attachment.saved) {
-                runOnce("打开") {
-                    if (!attachment.open()) showBriefMessage("文件已移除或无法读取")
+                runOnce(LmsStrings.current.actionOpen) {
+                    if (!attachment.open()) showBriefMessage(LmsStrings.current.lmsActivityDetailFileRemovedUnreadable)
                 }
                 return@click
             }
@@ -990,7 +990,7 @@ private fun SubmissionCard(
                                 scope.launch {
                                     try {
                                         val markedName = upload.name.substringBeforeLast('.', upload.name) +
-                                            "_批改版." + upload.name.substringAfterLast('.', "bin")
+                                            LmsStrings.current.lmsActivityDetailGraded + upload.name.substringAfterLast('.', "bin")
                                         val result = jobSource.saveDownload(
                                             LmsDownloadJob(name = markedName, mimeType = upload.type, folder = "", url = upload.attachmentUrl)
                                         )

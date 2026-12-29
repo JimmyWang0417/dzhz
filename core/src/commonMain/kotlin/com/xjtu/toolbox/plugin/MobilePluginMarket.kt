@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import io.github.xjtudzhz.pinyin.matchesSearch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -73,10 +74,15 @@ fun typeColor(isWeb: Boolean, isWebUi: Boolean): Color =
     if (isWebUi) Color(0xFF15803D) else if (isWeb) WebBadgeColor else DexBadgeColor
 
 /** 在线市场的排序方式。 */
-private enum class MarketSort(val label: String) {
-    Hot("热度"),
-    New("最新"),
-    Name("名称"),
+private enum class MarketSort {
+    Hot, New, Name;
+
+    val label: String
+        get() = when (this) {
+            Hot -> CoreStrings.current.pluginsSortHot
+            New -> CoreStrings.current.pluginsSortNew
+            Name -> CoreStrings.current.pluginsSortName
+        }
 }
 
 // ── 在线市场 ────────────────────────────────────────────────────────────────
@@ -120,7 +126,7 @@ fun MarketTab(
                     staleReason = it.staleReason
                     loadError = null
                 }
-                .onFailure { loadError = it.message ?: "目录加载失败" }
+                .onFailure { loadError = it.message ?: CoreStrings.current.pluginMarketLoadFailed }
             loading = false
             refreshing = false
         }
@@ -171,7 +177,7 @@ fun MarketTab(
                     SearchField(
                         query = query,
                         onQueryChange = { query = it },
-                        label = "搜索插件",
+                        label = CoreStrings.current.pluginsSearchLabel,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(10.dp))
@@ -181,7 +187,7 @@ fun MarketTab(
                             AppFilterChip(
                                 selected = sort != MarketSort.Hot,
                                 onClick = { openMenu = "sort" },
-                                label = "排序：${sort.label}",
+                                label = CoreStrings.current.pluginsSortLabel(sort.label),
                                 trailingIcon = { ChipArrow() },
                             )
                             AppDropdownMenu(
@@ -202,7 +208,7 @@ fun MarketTab(
                             AppFilterChip(
                                 selected = types.size != 3,
                                 onClick = { openMenu = "type" },
-                                label = "类型",
+                                label = CoreStrings.current.pluginsTypeLabel,
                                 trailingIcon = { ChipArrow() },
                             )
                             AppDropdownMenu(
@@ -210,7 +216,7 @@ fun MarketTab(
                                 onDismissRequest = { openMenu = null },
                                 morph = MenuMorph.FromTab,
                             ) {
-                                listOf("dex" to "dex 插件", "web" to "web 插件", "web-ui" to "网页界面扩展").forEach { (value, label) ->
+                                listOf("dex" to CoreStrings.current.pluginsTypeDexName, "web" to CoreStrings.current.pluginsTypeWebName, "web-ui" to CoreStrings.current.pluginsTypeWebuiName).forEach { (value, label) ->
                                     check(label, value in types) {
                                         types = if (value in types) types - value else types + value
                                     }
@@ -222,7 +228,7 @@ fun MarketTab(
                             AppFilterChip(
                                 selected = tags.isNotEmpty(),
                                 onClick = { if (allTags.isNotEmpty()) openMenu = "tag" },
-                                label = if (tags.isEmpty()) "标签" else "标签 ${tags.size}",
+                                label = if (tags.isEmpty()) CoreStrings.current.pluginsTagLabel else CoreStrings.current.pluginsTagCountLabel(tags.size),
                                 trailingIcon = { ChipArrow() },
                             )
                             AppDropdownMenu(
@@ -264,7 +270,7 @@ fun MarketTab(
             if (browsing && featured.isNotEmpty()) {
                 item(key = "featured") {
                     Column(Modifier.animateItem().padding(top = 18.dp)) {
-                        MarketSectionHeader("精选")
+                        MarketSectionHeader(CoreStrings.current.pluginsFeatured)
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp),
@@ -284,27 +290,27 @@ fun MarketTab(
             }
 
             if (entries.isEmpty() && loading) {
-                item(key = "loading") { LoadingState(message = "正在加载插件目录…", modifier = Modifier.animateItem()) }
+                item(key = "loading") { LoadingState(message = CoreStrings.current.pluginsCatalogLoading, modifier = Modifier.animateItem()) }
             } else if (shown.isEmpty()) {
                 item(key = "empty") {
                     Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         val error = loadError
                         EmptyState(
                             title = when {
-                                error != null && entries.isEmpty() -> "目录没加载出来"
-                                entries.isEmpty() -> "在线市场还没有插件"
-                                else -> "没有符合条件的插件"
+                                error != null && entries.isEmpty() -> CoreStrings.current.pluginsCatalogLoadErrorTitle
+                                entries.isEmpty() -> CoreStrings.current.pluginsMarketEmptyTitle
+                                else -> CoreStrings.current.pluginsFilterEmptyTitle
                             },
                             subtitle = when {
                                 error != null && entries.isEmpty() -> error
-                                entries.isEmpty() -> "目录里还没有内容。"
-                                else -> "换个关键词，或者放宽筛选条件。"
+                                entries.isEmpty() -> CoreStrings.current.mobilePluginMarketCatalogEmpty
+                                else -> CoreStrings.current.mobilePluginMarketTryDifferentKeywordFewerFilters
                             },
                         )
                         if (entries.isEmpty()) {
                             Row {
-                                if (error != null) TextLink(text = "重试", onClick = { load(force = true) })
-                                TextLink(text = "插件设置", onClick = onOpenSettings, chevron = true)
+                                if (error != null) TextLink(text = CoreStrings.current.retry, onClick = { load(force = true) })
+                                TextLink(text = CoreStrings.current.pluginSettingsLink, onClick = onOpenSettings, chevron = true)
                             }
                         }
                     }
@@ -312,8 +318,8 @@ fun MarketTab(
             } else {
                 item(key = "allHeader") {
                     MarketSectionHeader(
-                        title = if (browsing) "全部插件" else "搜索结果",
-                        trailing = "${shown.size} 个",
+                        title = if (browsing) CoreStrings.current.pluginsAllPlugins else CoreStrings.current.pluginsSearchResults,
+                        trailing = CoreStrings.current.pluginsCountLabel(shown.size),
                         modifier = Modifier.animateItem().padding(top = 18.dp),
                     )
                 }
@@ -425,9 +431,9 @@ fun PluginTile(name: String, iconName: String, isWeb: Boolean, isWebUi: Boolean,
 private fun MarketAction(status: MarketStatus) {
     val cs = MiuixTheme.colorScheme
     val (text, fg, bg) = when (status) {
-        MarketStatus.NotInstalled -> Triple("获取", cs.primary, cs.primary.copy(alpha = 0.12f))
-        MarketStatus.Updatable -> Triple("更新", cs.onPrimary, cs.primary)
-        MarketStatus.Installed -> Triple("已安装", cs.onSurfaceVariantSummary, cs.onSurface.copy(alpha = 0.06f))
+        MarketStatus.NotInstalled -> Triple(CoreStrings.current.mobilePluginMarketGet, cs.primary, cs.primary.copy(alpha = 0.12f))
+        MarketStatus.Updatable -> Triple(CoreStrings.current.pluginsActionUpdate, cs.onPrimary, cs.primary)
+        MarketStatus.Installed -> Triple(CoreStrings.current.pluginsTabInstalled, cs.onSurfaceVariantSummary, cs.onSurface.copy(alpha = 0.06f))
     }
     Text(
         text = text,
@@ -440,7 +446,7 @@ private fun MarketAction(status: MarketStatus) {
 }
 
 fun MarketEntry.downloadCountLabel(formatCount: (Long) -> String): String? =
-    downloadCount?.let { "下载量 ${formatCount(it)}" }
+    downloadCount?.let { CoreStrings.current.pluginsDownloadCount(formatCount(it)) }
 
 /** 横滑精选卡：图标 + 名字作者，两行简介，底下类型与操作。 */
 @Composable
@@ -556,56 +562,56 @@ private fun marketStatus(entry: MarketEntry, installed: Map<String, Int>): Marke
 }
 
 
-private val DemoTags: List<String> = listOf("课表", "通知", "学习", "生活", "工具")
+private val DemoTags: List<String> = listOf("课表", "通知", "学习", "生活", "工具") // l10n-ignore — 插件目录示例数据
 
 fun demoMarket(): List<MarketEntry> = listOf(
     MarketEntry(
         id = "com.example.notice.digest",
-        name = "通知摘要",
-        summary = "把一周的校园通知压成五条，睡前推一次。",
+        name = "通知摘要", // l10n-ignore — 插件目录示例数据
+        summary = "把一周的校园通知压成五条，睡前推一次。", // l10n-ignore — 插件目录示例数据
         isWeb = false,
         version = "1.4.0",
         author = "Hz6826",
-        tags = listOf("学习", "通知"),
+        tags = listOf("学习", "通知"), // l10n-ignore — 插件目录示例数据
         featured = true,
     ),
     MarketEntry(
         id = "com.example.emptyroom.map",
-        name = "空教室地图",
-        summary = "按楼栋画一张热力图，一眼看出哪层还有空教室。",
+        name = "空教室地图", // l10n-ignore — 插件目录示例数据
+        summary = "按楼栋画一张热力图，一眼看出哪层还有空教室。", // l10n-ignore — 插件目录示例数据
         isWeb = true,
         version = "0.8.2",
         author = "Xu Guochao",
-        tags = listOf("学习", "课表"),
+        tags = listOf("学习", "课表"), // l10n-ignore — 插件目录示例数据
         featured = true,
     ),
     MarketEntry(
         id = "com.example.canteen.menu",
-        name = "食堂今日菜单",
-        summary = "四个食堂的菜单和排队提示。",
+        name = "食堂今日菜单", // l10n-ignore — 插件目录示例数据
+        summary = "四个食堂的菜单和排队提示。", // l10n-ignore — 插件目录示例数据
         isWeb = true,
         version = "2.1.0",
         author = "Triangle-GitHub",
-        tags = listOf("生活"),
+        tags = listOf("生活"), // l10n-ignore — 插件目录示例数据
         featured = true,
     ),
     MarketEntry(
         id = "com.example.lms.reminder",
-        name = "作业截止提醒",
-        summary = "思源学堂作业截止前一天提醒，已经交过的不吵。",
+        name = "作业截止提醒", // l10n-ignore — 插件目录示例数据
+        summary = "思源学堂作业截止前一天提醒，已经交过的不吵。", // l10n-ignore — 插件目录示例数据
         isWeb = false,
         version = "1.0.3",
         author = "Xu Guochao",
-        tags = listOf("学习", "通知"),
+        tags = listOf("学习", "通知"), // l10n-ignore — 插件目录示例数据
     ),
     MarketEntry(
         id = "com.example.bus.live",
-        name = "校车实时位置",
-        summary = "校车开到哪了，还有几分钟到站。",
+        name = "校车实时位置", // l10n-ignore — 插件目录示例数据
+        summary = "校车开到哪了，还有几分钟到站。", // l10n-ignore — 插件目录示例数据
         isWeb = true,
         version = "1.2.1",
         author = "Triangle-GitHub",
-        tags = listOf("生活"),
+        tags = listOf("生活"), // l10n-ignore — 插件目录示例数据
     ),
 )
 

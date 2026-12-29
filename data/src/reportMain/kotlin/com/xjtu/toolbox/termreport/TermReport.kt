@@ -97,11 +97,11 @@ data class TermReport(
 }
 
 private fun reportBlocks(term: KnownTerm): List<Pair<String, AppRoute>> = listOfNotNull(
-    "课表" to AppRoute.Schedule,
-    "考勤" to AppRoute.Attendance,
-    "成绩" to AppRoute.JwappScore,
-    "校园卡" to AppRoute.CampusCard,
-    ("体测" to AppRoute.Fitness).takeUnless { term.code.endsWith("-3") },
+    "课表" to AppRoute.Schedule, // l10n-ignore — 手账正文和归档数据沿用中文
+    "考勤" to AppRoute.Attendance, // l10n-ignore — 手账正文和归档数据沿用中文
+    "成绩" to AppRoute.JwappScore, // l10n-ignore — 手账正文和归档数据沿用中文
+    "校园卡" to AppRoute.CampusCard, // l10n-ignore — 手账正文和归档数据沿用中文
+    ("体测" to AppRoute.Fitness).takeUnless { term.code.endsWith("-3") }, // l10n-ignore — 手账正文和归档数据沿用中文
 )
 
 /** 回顾存档时从本机数据判断缺项，保留存档原本的页面和内容。 */
@@ -478,12 +478,12 @@ internal fun libraryStats(account: String?, start: LocalDate, until: LocalDate):
         topArea = cards.map(::areaName).filter { it.isNotBlank() }.groupingBy { it }.eachCount().top(),
         topSeat = cards.filter { it.seat.isNotBlank() }.groupingBy { "${it.area} ${it.seat}".trim() }.eachCount().top()
             ?.takeIf { it.second >= 2 },
-        missed = cards.count { s -> listOf("违约", "未签到", "超时", "爽约").any { it in s.status } },
-        cancelled = cards.count { "取消" in it.status },
+        missed = cards.count { s -> listOf("违约", "未签到", "超时", "爽约").any { it in s.status } }, // l10n-ignore — 手账正文和归档数据沿用中文
+        cancelled = cards.count { "取消" in it.status }, // l10n-ignore — 手账正文和归档数据沿用中文
         perWeekday = weekdays.toList(),
-        earliestIn = marks.filter { (m, _) -> listOf("使用中", "已签到", "已入馆", "在馆").any { it in m.status } }
+        earliestIn = marks.filter { (m, _) -> listOf("使用中", "已签到", "已入馆", "在馆").any { it in m.status } } // l10n-ignore — 手账正文和归档数据沿用中文
             .map { (_, t) -> "%02d:%02d".formatReportFields(t.hour, t.minute) }.filter { it >= "05:00" }.minOrNull(),
-        leaves = marks.count { (m, _) -> "离开" in m.status || "暂离" in m.status },
+        leaves = marks.count { (m, _) -> "离开" in m.status || "暂离" in m.status }, // l10n-ignore — 手账正文和归档数据沿用中文
     )
 }
 
@@ -554,7 +554,7 @@ private suspend fun crossInsights(
     val txs = (termCardTransactions(env, account, term.code)
         ?: env.cardSnapshot(account)?.transactions).orEmpty()
         .filter { tx -> dateOf(tx.time)?.let { it in start..end } == true && tx.amount < 0 }
-    val meals = txs.filter { categoryOf(it) == "餐饮" && it.time.length >= 16 }
+    val meals = txs.filter { categoryOf(it) == "餐饮" && it.time.length >= 16 } // l10n-ignore — 手账正文和归档数据沿用中文
 
     // 1. 早八 × 早餐：有早八的日子里吃早饭的比例 vs 非早八日
     if (courses != null && courses.earlyClasses >= 8 && meals.isNotEmpty()) {
@@ -580,14 +580,14 @@ private suspend fun crossInsights(
             val nonEarlyMealDays = mealDays - earlyDates
             val nonEarlyPct = if (nonEarlyMealDays.size >= 6) nonEarlyMealDays.count { it in breakfastDates } * 100 / nonEarlyMealDays.size else null
             val cmp = when {
-                nonEarlyPct != null && pct >= nonEarlyPct + 12 -> "，比没早八的日子高 ${pct - nonEarlyPct}%"
-                nonEarlyPct != null && nonEarlyPct >= pct + 12 -> "，比没早八的日子低 ${nonEarlyPct - pct}%"
+                nonEarlyPct != null && pct >= nonEarlyPct + 12 -> "，比没早八的日子高 ${pct - nonEarlyPct}%" // l10n-ignore — 手账正文和归档数据沿用中文
+                nonEarlyPct != null && nonEarlyPct >= pct + 12 -> "，比没早八的日子低 ${nonEarlyPct - pct}%" // l10n-ignore — 手账正文和归档数据沿用中文
                 else -> ""
             }
             add(CrossInsight(
                 "sunrise",
-                "早八与早餐",
-                "有早八的 ${earlyWithMeal.size} 天里，你在食堂吃了 $earlyBf 次早饭（$pct%$cmp）",
+                "早八与早餐", // l10n-ignore — 手账正文和归档数据沿用中文
+                "有早八的 ${earlyWithMeal.size} 天里，你在食堂吃了 $earlyBf 次早饭（$pct%$cmp）", // l10n-ignore — 手账正文和归档数据沿用中文
             ))
         }
     }
@@ -616,8 +616,8 @@ private suspend fun crossInsights(
         if (linked >= 2) {
             add(CrossInsight(
                 "moon",
-                "熬夜与次日出勤",
-                "迟到或缺勤的 ${slipDates.size} 天里，有 $linked 天的前一晚过了 23 点还在活跃",
+                "熬夜与次日出勤", // l10n-ignore — 手账正文和归档数据沿用中文
+                "迟到或缺勤的 ${slipDates.size} 天里，有 $linked 天的前一晚过了 23 点还在活跃", // l10n-ignore — 手账正文和归档数据沿用中文
             ))
         }
     }
@@ -633,14 +633,14 @@ private suspend fun crossInsights(
             d in windowStart..exEnd && (h >= 22 || h in 0..3)
         }
         val parts = buildList {
-            if (libCards.size >= 3) add("约了 ${libCards.size} 次图书馆座位")
-            if (examNightMeals >= 3) add("吃了 $examNightMeals 顿夜宵")
+            if (libCards.size >= 3) add("约了 ${libCards.size} 次图书馆座位") // l10n-ignore — 手账正文和归档数据沿用中文
+            if (examNightMeals >= 3) add("吃了 $examNightMeals 顿夜宵") // l10n-ignore — 手账正文和归档数据沿用中文
         }
         if (parts.isNotEmpty()) {
             add(CrossInsight(
                 "flame",
-                "期末冲刺期",
-                "从考前一周到最后一门考完（${windowStart.md()}—${exEnd.md()}），你${parts.joinToString("，")}",
+                "期末冲刺期", // l10n-ignore — 手账正文和归档数据沿用中文
+                "从考前一周到最后一门考完（${windowStart.md()}—${exEnd.md()}），你${parts.joinToString("，")}", // l10n-ignore — 手账正文和归档数据沿用中文
             ))
         }
     }
@@ -653,14 +653,14 @@ private suspend fun crossInsights(
             if (busyCourseDay.index == busySpendDay.index) {
                 add(CrossInsight(
                     "bolt",
-                    "最忙也最舍得花",
-                    "${weekdayName(busyCourseDay.index)}既是课最满的一天，也是校园卡花得最多的一天（共 ¥%.0f）".formatReportFields(busySpendDay.value),
+                    "最忙也最舍得花", // l10n-ignore — 手账正文和归档数据沿用中文
+                    "${weekdayName(busyCourseDay.index)}既是课最满的一天，也是校园卡花得最多的一天（共 ¥%.0f）".formatReportFields(busySpendDay.value), // l10n-ignore — 手账正文和归档数据沿用中文
                 ))
             } else {
                 add(CrossInsight(
                     "coffee",
-                    "上课与消费错峰",
-                    "课最满在${weekdayName(busyCourseDay.index)}，花钱最多却在${weekdayName(busySpendDay.index)}（¥%.0f）".formatReportFields(busySpendDay.value),
+                    "上课与消费错峰", // l10n-ignore — 手账正文和归档数据沿用中文
+                    "课最满在${weekdayName(busyCourseDay.index)}，花钱最多却在${weekdayName(busySpendDay.index)}（¥%.0f）".formatReportFields(busySpendDay.value), // l10n-ignore — 手账正文和归档数据沿用中文
                 ))
             }
         }
@@ -782,7 +782,7 @@ private suspend fun gradeStats(env: ReportAnalysisEnv, account: String?, code: S
             "80–89" to numeric.count { it >= 80 && it < 90 },
             "70–79" to numeric.count { it >= 70 && it < 80 },
             "60–69" to numeric.count { it >= 60 && it < 70 },
-            "60 以下" to numeric.count { it < 60 },
+            "60 以下" to numeric.count { it < 60 }, // l10n-ignore — 手账正文和归档数据沿用中文
         ),
         previousGpa = previous,
         top = list.mapNotNull { item -> level[item]?.let { Triple(item.courseName, scoreLabel(item), it) } }
@@ -812,9 +812,9 @@ fun termShortName(code: String): String {
     val from = parts.getOrNull(0)?.takeLast(2) ?: return code
     val to = parts.getOrNull(1)?.takeLast(2) ?: return code
     return when (parts.getOrNull(2)) {
-        "1" -> "${from}秋"
-        "2" -> "${to}春"
-        "3" -> "${to}夏"
+        "1" -> "${from}秋" // l10n-ignore — 手账正文和归档数据沿用中文
+        "2" -> "${to}春" // l10n-ignore — 手账正文和归档数据沿用中文
+        "3" -> "${to}夏" // l10n-ignore — 手账正文和归档数据沿用中文
         else -> code
     }
 }
@@ -871,7 +871,7 @@ private suspend fun cardStats(
     val quiet = byDay.keys.sorted().zipWithNext().maxByOrNull { (a, b) -> b.toEpochDays() - a.toEpochDays() }
         ?.let { (a, b) -> a.plus(1, DateTimeUnit.DAY) to (b.toEpochDays() - a.toEpochDays() - 1).toInt() }
         ?.takeIf { it.second >= 4 }
-    val meals = spent.filter { categoryOf(it) == "餐饮" && it.time.length >= 16 }
+    val meals = spent.filter { categoryOf(it) == "餐饮" && it.time.length >= 16 } // l10n-ignore — 手账正文和归档数据沿用中文
     val mealDay = meals.groupBy { dateOf(it)!! }
         .mapValues { (_, l) -> l.minOf { it.time.substring(11, 16) } to l.maxOf { it.time.substring(11, 16) } }
         .maxByOrNull { (_, span) -> minutesOf(span.second) - minutesOf(span.first) }
@@ -881,7 +881,7 @@ private suspend fun cardStats(
         activeDays = byDay.size,
         monthly = spent.groupBy { it.time.take(7) }.map { (m, l) -> m to l.sumOf { -it.amount } }.sortedBy { it.first },
         categories = categorizeSpending(txs).toList().take(5),
-        meal = MealReport.build(txs) { categoryOf(it) == "餐饮" },
+        meal = MealReport.build(txs) { categoryOf(it) == "餐饮" }, // l10n-ignore — 手账正文和归档数据沿用中文
         priciest = spent.minByOrNull { it.amount },
         priciestDay = byDay.mapValues { (_, l) -> l.sumOf { -it.amount } }.maxByOrNull { it.value }?.toPair(),
         topWeekday = byDay.entries.groupBy { it.key.dayOfWeek.ordinal }
@@ -900,7 +900,7 @@ internal fun minutesOf(hhmm: String) = (hhmm.take(2).toIntOrNull() ?: 0) * 60 + 
 internal fun gameStats(start: LocalDate, until: LocalDate): GameStats? {
     val rows = GamePlaytime.between(start, until)
     val records = GameStore.titles.mapNotNull { (route, title) ->
-        GameStore.summary(route)?.takeIf { !it.startsWith("继续") }?.let { "$title：$it" }
+        GameStore.summary(route)?.takeIf { !it.startsWith("继续") }?.let { "$title：$it" } // l10n-ignore — 手账正文和归档数据沿用中文
     }
     if (rows.isEmpty() && records.isEmpty()) return null
     val byDay = rows.groupBy { it.first }.mapValues { (_, l) -> l.sumOf { it.third } }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.coupon.CouponFilter
 import com.xjtu.toolbox.coupon.CouponPage
 import com.xjtu.toolbox.coupon.CouponSource
@@ -41,13 +42,13 @@ class CouponHome private constructor(
             val pending = visible.singleOrNull { it.id == PENDING && it.expiresAt == 0L }
             val todo = pending ?: visible.singleOrNull { it.id == EXPIRING && it.expiresAt > now } ?: return null
             val at = campusDateTimeOf(todo.time)
-            val checked = "${at.date.monthNumber}月${at.date.dayOfMonth}日 " + minuteOfDayText(at.hour * 60 + at.minute)
+            val checked = CoreStrings.current.couponHomeDateLabel(at.date.monthNumber, at.date.dayOfMonth) + minuteOfDayText(at.hour * 60 + at.minute)
             val until = todo.time + TTL_MS - 1
-            if (pending != null) return CachedHomeStat(HomeStat("上次有待领券", checked), until)
+            if (pending != null) return CachedHomeStat(HomeStat(CoreStrings.current.couponHomeUnclaimedCouponsLastCheck, checked), until)
             val end = campusDateTimeOf(todo.expiresAt - 1).date
             if (at.date.daysUntil(end) !in 0..WARN_DAYS) return null
             return CachedHomeStat(
-                HomeStat("上次有临期券", "${end.monthNumber}月${end.dayOfMonth}日到期 · 查询于$checked"),
+                HomeStat(CoreStrings.current.couponHomeCouponsExpiringSoonLastCheck, CoreStrings.current.couponHomeExpiresChecked(end.monthNumber, end.dayOfMonth, checked)),
                 minOf(until, todo.expiresAt - 1),
             )
         }
@@ -80,28 +81,28 @@ class CouponHome private constructor(
                 .mapNotNull { runCatching { LocalDate.parse(it.endDate.take(10)) }.getOrNull() }
                 .filter { it >= now }.minOrNull()
             val days = soonest?.let { now.daysUntil(it) }
-            val pendingTitle = "有 $pending 张加餐券没领"
+            val pendingTitle = CoreStrings.current.homeCouponPendingMsg(pending)
             val todos = buildList {
-                if (pending > 0) add(OwnInbox.todo(InboxCategories.COUPON, PENDING, "加餐券",
+                if (pending > 0) add(OwnInbox.todo(InboxCategories.COUPON, PENDING, CoreStrings.current.homeCouponTitle,
                     pendingTitle, AppRoute.Coupon.id))
                 if (soonest != null && days != null && days <= WARN_DAYS) {
-                    add(OwnInbox.todo(InboxCategories.COUPON, EXPIRING, "加餐券",
-                        if (days == 0) "有加餐券今天到期" else "有加餐券 $days 天后到期", AppRoute.Coupon.id,
+                    add(OwnInbox.todo(InboxCategories.COUPON, EXPIRING, CoreStrings.current.homeCouponTitle,
+                        if (days == 0) CoreStrings.current.homeCouponExpiringToday else CoreStrings.current.homeCouponExpiringDays(days), AppRoute.Coupon.id,
                         expiresAt = soonest.plus(1, DateTimeUnit.DAY).atStartOfDayIn(CampusTimeZone).toEpochMilliseconds()))
                 }
             }
             val alert = when {
                 pending > 0 -> pendingTitle
-                days == 0 -> "有加餐券今天就到期了"
-                days != null && days <= WARN_DAYS -> "有加餐券还有 $days 天到期"
+                days == 0 -> CoreStrings.current.homeCouponExpiringTodayNote
+                days != null && days <= WARN_DAYS -> CoreStrings.current.homeCouponExpiringDaysNote(days)
                 else -> null
             }
-            val stat = if (pending == 0 && count == 0) HomeStat("暂无", "没有可领或可用的券", count = 0)
+            val stat = if (pending == 0 && count == 0) HomeStat(CoreStrings.current.homeNoneShort, CoreStrings.current.homeCouponNoneSub, count = 0)
             else HomeStat(
-                if (pending > 0) "$pending 张待领" else "$count 张可用",
+                if (pending > 0) CoreStrings.current.homeCouponPendingCount(pending) else CoreStrings.current.homeCouponUsableCount(count),
                 listOfNotNull(
-                    if (pending > 0 && count > 0) "另有 $count 张可用" else null,
-                    days?.let { if (it == 0) "今天到期" else "最近 $it 天后到期" },
+                    if (pending > 0 && count > 0) CoreStrings.current.homeCouponAlsoUsable(count) else null,
+                    days?.let { if (it == 0) CoreStrings.current.homeCouponTodayExpire else CoreStrings.current.homeCouponDaysExpire(it) },
                 ).joinToString(" · ").ifBlank { null },
                 count = pending + count,
             )

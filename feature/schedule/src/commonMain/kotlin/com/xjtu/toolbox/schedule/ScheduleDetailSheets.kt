@@ -149,11 +149,11 @@ internal fun SystemCalendarEventSheet(
         } else if (opener != null) {
             Spacer(Modifier.height(14.dp))
             if (opener is SystemCalendarOpener.Home) {
-                Text("打开后，请按日期和标题手动查找这条日程。", style = DzhzTheme.type.small)
+                Text(ScheduleStrings.current.scheduleDetailSheetsFindEventDateTitleAfter, style = DzhzTheme.type.small)
                 Spacer(Modifier.height(8.dp))
             }
             PillButton(
-                text = if (opener is SystemCalendarOpener.Home) "打开系统日历首页" else strings.calendarActionOpenSystem,
+                text = if (opener is SystemCalendarOpener.Home) ScheduleStrings.current.scheduleDetailSheetsOpenSystemCalendar else strings.calendarActionOpenSystem,
                 onClick = { onDismiss(); onOpen(opener) },
                 modifier = Modifier.fillMaxWidth(),
                 primary = true,
@@ -161,16 +161,16 @@ internal fun SystemCalendarEventSheet(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            "如需删除此系统日程，请在系统日历详情页点击删除；返回后课表会自动刷新",
+            ScheduleStrings.current.scheduleDetailSheetsDeleteEventItsDetailsPage,
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted,
         )
         Spacer(Modifier.height(8.dp))
         PillButton(
-            text = "复制日程标题",
+            text = ScheduleStrings.current.scheduleDetailSheetsCopyEventTitle,
             onClick = {
                 clipboard.setText(AnnotatedString(eventTitle))
-                showBriefMessage("已复制日程标题")
+                showBriefMessage(ScheduleStrings.current.scheduleDetailSheetsEventTitleCopied)
             },
             modifier = Modifier.fillMaxWidth(),
             tonal = true,

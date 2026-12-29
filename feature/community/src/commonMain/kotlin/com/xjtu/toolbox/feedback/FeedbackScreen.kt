@@ -590,7 +590,7 @@ private fun AskForm(
                 if (deviceDiagnostics == null || submission.attachDiagnostics) {
                     previewDiagnostics = (if (deviceDiagnostics != null) {
                         deviceDiagnostics.preview(submission.attachDiagnostics)
-                    } else submission.details(diagnostics)?.takeIf { it.isNotBlank() }) ?: "（这次没取到诊断信息）"
+                    } else submission.details(diagnostics)?.takeIf { it.isNotBlank() }) ?: CommunityStrings.current.feedbackDiagnosticsUnavailable
                 }
             },
             submitting = submitting,
@@ -642,10 +642,10 @@ private fun AskForm(
 @Composable
 internal fun DiagnosticsPreview(text: String, onDismiss: () -> Unit) {
     BackHandler { onDismiss() }
-    RoundSheet(show = true, title = "会附上的诊断信息", onDismissRequest = { onDismiss() }) {
+    RoundSheet(show = true, title = CommunityStrings.current.diagnosticsPreviewTitle, onDismissRequest = { onDismiss() }) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(text, style = DzhzTheme.type.note, fontFamily = FontFamily.Monospace, maxLines = 18, overflow = TextOverflow.Ellipsis)
-            PillButton(text = "知道了", onClick = onDismiss, primary = true, modifier = Modifier.fillMaxWidth())
+            PillButton(text = CommunityStrings.current.gotItAction, onClick = onDismiss, primary = true, modifier = Modifier.fillMaxWidth())
         }
     }
 }

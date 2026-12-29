@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.termreport
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.agent.AgentUsage
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.uniqueKey
@@ -57,7 +58,7 @@ object YearReportReminder {
     fun notificationIfDue(account: String?, today: LocalDate = todayOnCampus()): ReportReminder? {
         fun key(y: Int) = "notified:${account.orEmpty()}:$y"
         val year = dueYear(today) { store.getString(key(it)) != null } ?: return null
-        return ReportReminder("$year 年度手账写好了", "今年的早八、食堂和晚归的夜，都替你收进这几页了") {
+        return ReportReminder(DataStrings.current.yearReportYearReviewReady(year), DataStrings.current.yearReportLookBackEarlyClassesDining) {
             store.putString(key(year), today.toString())
         }
     }
@@ -107,23 +108,23 @@ data class YearReport(
     fun keyword(): String {
         val canteenVariety = card?.monthTop?.values?.map { it.first }?.distinct()?.size ?: 0
         val dims = listOfNotNull(
-            card?.meals?.let { "三餐" to it / 600.0 },
-            canteenVariety.takeIf { it >= 5 }?.let { "寻味" to it / 8.0 },
-            courses?.sections?.let { "满课" to it / 800.0 },
-            courses?.early?.let { "早起" to it / 45.0 },
-            grades?.takeIf { it.count >= 6 && it.failed == 0 && it.gpa >= 3.7 }?.let { "丰收" to (it.gpa - 3.2) / 1.1 },
-            library?.days?.let { "自习" to it / 60.0 },
-            usage?.lateLaunches?.let { "守夜" to it / 80.0 },
-            usage?.days?.let { "长伴" to it / 240.0 },
-            agent?.messages?.let { "好奇" to it / 500.0 },
-            todos?.created?.let { "计划" to it / 100.0 },
-            games?.minutes?.let { "手谈" to it / 360.0 },
+            card?.meals?.let { "三餐" to it / 600.0 }, // l10n-ignore — 手账正文和归档数据沿用中文
+            canteenVariety.takeIf { it >= 5 }?.let { "寻味" to it / 8.0 }, // l10n-ignore — 手账正文和归档数据沿用中文
+            courses?.sections?.let { "满课" to it / 800.0 }, // l10n-ignore — 手账正文和归档数据沿用中文
+            courses?.early?.let { "早起" to it / 45.0 }, // l10n-ignore — 手账正文和归档数据沿用中文
+            grades?.takeIf { it.count >= 6 && it.failed == 0 && it.gpa >= 3.7 }?.let { "丰收" to (it.gpa - 3.2) / 1.1 }, // l10n-ignore — 手账正文和归档数据沿用中文
+            library?.days?.let { "自习" to it / 60.0 }, // l10n-ignore — 手账正文和归档数据沿用中文
+            usage?.lateLaunches?.let { "守夜" to it / 80.0 }, // l10n-ignore — 手账正文和归档数据沿用中文
+            usage?.days?.let { "长伴" to it / 240.0 }, // l10n-ignore — 手账正文和归档数据沿用中文
+            agent?.messages?.let { "好奇" to it / 500.0 }, // l10n-ignore — 手账正文和归档数据沿用中文
+            todos?.created?.let { "计划" to it / 100.0 }, // l10n-ignore — 手账正文和归档数据沿用中文
+            games?.minutes?.let { "手谈" to it / 360.0 }, // l10n-ignore — 手账正文和归档数据沿用中文
         )
         // 最高那项要够分量（0.5）、也要领先第二项 0.1，才当这一年的关键词
         val ranked = dims.sortedByDescending { it.second }
-        val top = ranked.firstOrNull() ?: return "如常"
+        val top = ranked.firstOrNull() ?: return "如常" // l10n-ignore — 手账正文和归档数据沿用中文
         val lead = top.second - (ranked.getOrNull(1)?.second ?: 0.0)
-        return if (top.second >= 0.5 && lead >= 0.1) top.first else "如常"
+        return if (top.second >= 0.5 && lead >= 0.1) top.first else "如常" // l10n-ignore — 手账正文和归档数据沿用中文
     }
 }
 
@@ -233,7 +234,7 @@ data class Journey(
     val madeUp: Int,
 )
 
-private val TERM_GRADES = listOf("一", "二", "三", "四", "五", "六", "七", "八")
+private val TERM_GRADES = listOf("一", "二", "三", "四", "五", "六", "七", "八") // l10n-ignore — 手账正文和归档数据沿用中文
 
 /** 从全部学期的成绩算「这几年」；正常学期不到 3 个就不出这页。 */
 internal fun journeyOf(terms: List<com.xjtu.toolbox.jwapp.TermScore>, enrollYear: Int): Journey? {
@@ -246,7 +247,7 @@ internal fun journeyOf(terms: List<com.xjtu.toolbox.jwapp.TermScore>, enrollYear
         // 只有通过/不通过、缓考这类不计绩点的课的学期，算出来是 0.00：不画进曲线
         val info = ScoreCalculator.calculateGpaForCourses(t.scoreList)
         if (info.totalCredits <= 0.0) return@mapNotNull null
-        Triple(t.termCode, "大$grade${if (m.groupValues[2] == "1") "上" else "下"}", info.gpa)
+        Triple(t.termCode, "大$grade${if (m.groupValues[2] == "1") "上" else "下"}", info.gpa) // l10n-ignore — 手账正文和归档数据沿用中文
     }.sortedBy { it.first }
     if (regular.size < 3) return null
     val all = terms.flatMap { it.scoreList }
@@ -270,11 +271,11 @@ data class EventDay(val date: LocalDate, val title: String, val line: String, va
 
 /** 年度总结的五个季节：一年从冬天开始，也在冬天结束。 */
 enum class SeasonKey(val glyph: String, val toc: String, val months: IntRange) {
-    WINTER_START("冬", "冬 · 1—2 月", 1..2),
-    SPRING("春", "春 · 3—5 月", 3..5),
-    SUMMER("夏", "夏 · 6—8 月", 6..8),
-    AUTUMN("秋", "秋 · 9—11 月", 9..11),
-    WINTER_END("冬", "冬 · 12 月", 12..12),
+    WINTER_START("冬", "冬 · 1—2 月", 1..2), // l10n-ignore — 手账正文和归档数据沿用中文
+    SPRING("春", "春 · 3—5 月", 3..5), // l10n-ignore — 手账正文和归档数据沿用中文
+    SUMMER("夏", "夏 · 6—8 月", 6..8), // l10n-ignore — 手账正文和归档数据沿用中文
+    AUTUMN("秋", "秋 · 9—11 月", 9..11), // l10n-ignore — 手账正文和归档数据沿用中文
+    WINTER_END("冬", "冬 · 12 月", 12..12), // l10n-ignore — 手账正文和归档数据沿用中文
 }
 
 /** 这一季校园里的那件事（樱花节、梧桐节、第一场雪），[you] 是那几天你在做什么，接在 [span] 后面。 */
@@ -301,18 +302,18 @@ data class Season(
 /** 节日（含农历节日的公历日期，按年写死；没写到的年份只有公历节日）。不收情人节、七夕、清明。 */
 internal fun festivals(year: Int): List<Pair<String, LocalDate>> {
     val fixed = listOf(
-        "元旦" to LocalDate(year, 1, 1),
-        "劳动节" to LocalDate(year, 5, 1),
-        "国庆" to LocalDate(year, 10, 1),
-        "平安夜" to LocalDate(year, 12, 24),
+        "元旦" to LocalDate(year, 1, 1), // l10n-ignore — 手账正文和归档数据沿用中文
+        "劳动节" to LocalDate(year, 5, 1), // l10n-ignore — 手账正文和归档数据沿用中文
+        "国庆" to LocalDate(year, 10, 1), // l10n-ignore — 手账正文和归档数据沿用中文
+        "平安夜" to LocalDate(year, 12, 24), // l10n-ignore — 手账正文和归档数据沿用中文
     )
     val lunar = when (year) {
-        2026 -> listOf("春节" to LocalDate(2026, 2, 17), "元宵" to LocalDate(2026, 3, 3),
-            "端午" to LocalDate(2026, 6, 19), "中秋" to LocalDate(2026, 9, 25))
-        2027 -> listOf("春节" to LocalDate(2027, 2, 6), "元宵" to LocalDate(2027, 2, 20),
-            "端午" to LocalDate(2027, 6, 9), "中秋" to LocalDate(2027, 9, 15))
-        2028 -> listOf("春节" to LocalDate(2028, 1, 26), "元宵" to LocalDate(2028, 2, 9),
-            "端午" to LocalDate(2028, 5, 28), "中秋" to LocalDate(2028, 10, 3))
+        2026 -> listOf("春节" to LocalDate(2026, 2, 17), "元宵" to LocalDate(2026, 3, 3), // l10n-ignore — 手账正文和归档数据沿用中文
+            "端午" to LocalDate(2026, 6, 19), "中秋" to LocalDate(2026, 9, 25)) // l10n-ignore — 手账正文和归档数据沿用中文
+        2027 -> listOf("春节" to LocalDate(2027, 2, 6), "元宵" to LocalDate(2027, 2, 20), // l10n-ignore — 手账正文和归档数据沿用中文
+            "端午" to LocalDate(2027, 6, 9), "中秋" to LocalDate(2027, 9, 15)) // l10n-ignore — 手账正文和归档数据沿用中文
+        2028 -> listOf("春节" to LocalDate(2028, 1, 26), "元宵" to LocalDate(2028, 2, 9), // l10n-ignore — 手账正文和归档数据沿用中文
+            "端午" to LocalDate(2028, 5, 28), "中秋" to LocalDate(2028, 10, 3)) // l10n-ignore — 手账正文和归档数据沿用中文
         else -> emptyList()
     }
     return (fixed + lunar).sortedBy { it.second }
@@ -381,7 +382,7 @@ suspend fun loadYearReport(env: ReportAnalysisEnv, year: Int, refreshProjectStor
                 // 生成过总结的学期，称号挂在那学期结束的那天（秋季学期 1 月、春季学期 7 月），进对应季节的时间线
                 val titled = termTitles(env, account, year)
                 val termEnds = terms.mapNotNull { t ->
-                    titled[t.code]?.let { title -> Triple(t.endDate, if (t.code.endsWith("-1")) "秋季学期" else "春季学期", title) }
+                    titled[t.code]?.let { title -> Triple(t.endDate, if (t.code.endsWith("-1")) "秋季学期" else "春季学期", title) } // l10n-ignore — 手账正文和归档数据沿用中文
                 }.filter { it.first.year == year && it.first <= until }
                 val showKaoyan = cohort != null && cohort.fromProfile && !cohort.postgraduate && cohort.graduatesNextYear(year)
                 val showGaokao = cohort != null && cohort.fromProfile && !cohort.postgraduate && cohort.enrollYear == year
@@ -399,12 +400,12 @@ suspend fun loadYearReport(env: ReportAnalysisEnv, year: Int, refreshProjectStor
                 val showGaokao = cohort != null && cohort.fromProfile && !cohort.postgraduate && cohort.enrollYear == year
                 val isNewIntake = cohort != null && cohort.enrollYear == year
                 (YearEvents.events(year).filter {
-                    it.date <= until && (showKaoyan || it.title != "考研") && (showGaokao || it.title != "高考")
+                    it.date <= until && (showKaoyan || it.title != "考研") && (showGaokao || it.title != "高考") // l10n-ignore — 手账正文和归档数据沿用中文
                 }.mapNotNull { e ->
                     val line = when {
-                        e.title != "开学典礼" -> e.line
-                        showGaokao -> YearEvents.undergradIntake[year]?.people?.let { "这一天，你也是这 ${it.removeSuffix("名").trim()} 个人里的一个" } ?: "这一天，你也是今年新同学里的一个"
-                        isNewIntake -> YearEvents.undergradIntake[year]?.people?.let { "交大迎来了 $it 本科新同学" } ?: e.line
+                        e.title != "开学典礼" -> e.line // l10n-ignore — 手账正文和归档数据沿用中文
+                        showGaokao -> YearEvents.undergradIntake[year]?.people?.let { "这一天，你也是这 ${it.removeSuffix("名").trim()} 个人里的一个" } ?: "这一天，你也是今年新同学里的一个" // l10n-ignore — 手账正文和归档数据沿用中文
+                        isNewIntake -> YearEvents.undergradIntake[year]?.people?.let { "交大迎来了 $it 本科新同学" } ?: e.line // l10n-ignore — 手账正文和归档数据沿用中文
                         else -> e.line
                     }
                     traces.line(e.date, used)?.let { EventDay(e.date, e.title, line, it, e.kind == YearEvents.Kind.XJTU) }
@@ -427,7 +428,7 @@ private fun worldCupNight(year: Int, usageRows: List<Triple<LocalDate, String, L
     // 开球前后：凌晨 2:00—4:59
     val hour = usageRows.filter { it.first == day && it.second.startsWith("hour:") }
         .mapNotNull { it.second.removePrefix("hour:").toIntOrNull() }.filter { it in 2..4 }.minOrNull() ?: return null
-    return EventDay(day, "世界杯决赛", "那晚半个地球都在等凌晨 $kickoff 点开球", "凌晨 $hour 点，你也还没睡", false)
+    return EventDay(day, "世界杯决赛", "那晚半个地球都在等凌晨 $kickoff 点开球", "凌晨 $hour 点，你也还没睡", false) // l10n-ignore — 手账正文和归档数据沿用中文
 }
 
 /**
@@ -530,7 +531,7 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
     val byDay = spent.groupBy { dateOf(it.time)!! }
     val monthly = DoubleArray(12)
     spent.forEach { monthly[dateOf(it.time)!!.monthNumber - 1] += -it.amount }
-    val meals = spent.filter { categoryOf(it) == "餐饮" }
+    val meals = spent.filter { categoryOf(it) == "餐饮" } // l10n-ignore — 手账正文和归档数据沿用中文
     fun inTerm(d: LocalDate) = terms.any { d >= it.startDate && d <= it.endDate }
     // 学期 vs 假期：按日历天数平均（没刷卡的那天也算进去），某一边不到两周就不比
     val firstDay = byDay.keys.min()
@@ -559,7 +560,7 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
         perDay = byDay.mapValues { it.value.size },
         monthTop = byMonth.mapValues { (_, l) -> l.groupingBy { canteenOf(it.displayMerchant) }.eachCount().filterKeys { it.isNotBlank() }.top() }
             .filterValues { it != null }.mapValues { it.value!! },
-        monthMeals = byMonth.mapValues { (_, l) -> l.count { categoryOf(it) == "餐饮" } },
+        monthMeals = byMonth.mapValues { (_, l) -> l.count { categoryOf(it) == "餐饮" } }, // l10n-ignore — 手账正文和归档数据沿用中文
         topWindow = topWindow(meals),
     )
 }
@@ -567,7 +568,7 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
 /** 商户名到「去处」：「康桥苑一楼 03 窗口」→「康桥苑」；拆不出来原样用。 */
 internal fun canteenOf(merchant: String): String {
     val m = merchant.trim()
-    val cut = Regex("""^(.+?(?:苑|餐厅|食堂|超市|广场|中心|楼))""").find(m)?.groupValues?.get(1)
+    val cut = Regex("""^(.+?(?:苑|餐厅|食堂|超市|广场|中心|楼))""").find(m)?.groupValues?.get(1) // l10n-ignore — 手账正文和归档数据沿用中文
     return (cut ?: m).take(12)
 }
 
@@ -587,9 +588,9 @@ private fun specialDays(courses: YearCourses?, card: YearCard?, usageRows: List<
         val t = card?.perDay?.get(d) ?: 0
         val u = launches[d] ?: 0
         Triple(d, s * 2 + t * 3 + u, listOfNotNull(
-            s.takeIf { it > 0 }?.let { "上了 $it 节课" },
-            t.takeIf { it > 0 }?.let { "刷了 $it 次卡" },
-            u.takeIf { it > 0 }?.let { "打开盒子 $it 次" },
+            s.takeIf { it > 0 }?.let { "上了 $it 节课" }, // l10n-ignore — 手账正文和归档数据沿用中文
+            t.takeIf { it > 0 }?.let { "刷了 $it 次卡" }, // l10n-ignore — 手账正文和归档数据沿用中文
+            u.takeIf { it > 0 }?.let { "打开盒子 $it 次" }, // l10n-ignore — 手账正文和归档数据沿用中文
         ).joinToString("，"))
     }.sortedByDescending { it.second }.take(3).filter { it.second > 0 }.map { it.first to it.third }
 }
@@ -602,5 +603,5 @@ private fun yearBirthday(
     val birth = env.birthday(account) ?: return null
     val day = birthdayIn(birth, from, until) ?: return null
     val classes = terms.firstOrNull { day in it.startDate..it.endDate }?.let { classesOn(env, account, it, day) }.orEmpty()
-    return birthdayDay(day, classes, txs, libDays[day], age = day.year - birth.year)?.let { RareMoment(it.date, "生日", it.line) }
+    return birthdayDay(day, classes, txs, libDays[day], age = day.year - birth.year)?.let { RareMoment(it.date, "生日", it.line) } // l10n-ignore — 手账正文和归档数据沿用中文
 }

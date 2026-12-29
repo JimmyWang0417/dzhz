@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.SmartToy
@@ -121,19 +122,19 @@ fun SystemCalendarPreferencesContent(
         when (result) {
             CalendarReadPermission.GRANTED -> commit(true)
             CalendarReadPermission.OPEN_SETTINGS -> {
-                showBriefMessage("请在应用权限里允许读取日历")
+                showBriefMessage(SettingsStrings.current.settingsSyscalAllowRead)
                 openAppSettings()
             }
-            CalendarReadPermission.DENIED -> showBriefMessage("没有日历权限，读不到系统日程")
+            CalendarReadPermission.DENIED -> showBriefMessage(SettingsStrings.current.settingsSyscalNoPerm)
         }
     }
-    SmallTitle("系统日历")
+    SmallTitle(SettingsStrings.current.noticeSectionCalendar)
     SettingsCard {
         SwitchPreference(
-            title = "在日程里显示系统日历",
-            summary = if (enabled && !granted) "日历权限被收回了，打开开关重新授权"
-                else if (requestAdditionalCalendars != null) "默认读取本应用创建的日程，可另选其他系统日历"
-                else "把手机日历各账户里的日程合进今日、「接下来」、周视图和首页的下一项；只读取，不会改动系统日历",
+            title = SettingsStrings.current.noticeShowCalendarTitle,
+            summary = if (enabled && !granted) SettingsStrings.current.settingsSyscalRevoked
+                else if (requestAdditionalCalendars != null) SettingsStrings.current.systemCalendarPreferencesContentReadEventsCreatedAppDefault
+                else SettingsStrings.current.systemCalendarPreferencesContentShowDeviceCalendarEventsToday,
             checked = enabled && granted,
             startAction = { SettingsIcon(Icons.Default.Event, SettingsColors.Teal) },
             onCheckedChange = { on ->
@@ -142,8 +143,8 @@ fun SystemCalendarPreferencesContent(
         )
         if (enabled && granted && requestAdditionalCalendars != null && calendars.isEmpty()) {
             ArrowPreference(
-                title = "选择其他日历",
-                summary = "系统会请求读取所有日历。这里只读取你勾选的日历和课表范围",
+                title = SettingsStrings.current.systemCalendarPreferencesContentSelectOtherCalendars,
+                summary = SettingsStrings.current.systemCalendarPreferencesContentSystemRequestsAccessAllCalendars,
                 enabled = !requestingSources,
                 onClick = {
                     if (!requestingSources) {
@@ -151,10 +152,10 @@ fun SystemCalendarPreferencesContent(
                         scope.launch {
                             try {
                                 if (!requestAdditionalCalendars()) {
-                                    showBriefMessage("没有读取其他日历的权限")
+                                    showBriefMessage(SettingsStrings.current.systemCalendarPreferencesContentNoPermissionReadOtherCalendars)
                                 } else {
                                     calendars = calendarsForSelection()
-                                    if (calendars.isEmpty()) showBriefMessage("系统没有提供可选择的其他日历")
+                                    if (calendars.isEmpty()) showBriefMessage(SettingsStrings.current.systemCalendarPreferencesContentNoAdditionalCalendarsAvailable)
                                 }
                             } finally {
                                 requestingSources = false
@@ -166,8 +167,8 @@ fun SystemCalendarPreferencesContent(
         }
         if (enabled && granted && showWidgetPreference) {
             SwitchPreference(
-                title = "桌面课表小组件也显示",
-                summary = "在桌面小组件中显示系统日程",
+                title = SettingsStrings.current.settingsSyscalWidgetTitle,
+                summary = SettingsStrings.current.settingsSyscalWidgetDesc,
                 checked = widget,
                 startAction = { SettingsIcon(Icons.Default.Widgets, SettingsColors.Blue) },
                 onCheckedChange = {
@@ -178,10 +179,10 @@ fun SystemCalendarPreferencesContent(
         }
         if (enabled && granted && showAgentPreference) {
             SwitchPreference(
-                title = "让小岱读系统日历",
+                title = SettingsStrings.current.settingsSyscalAgentTitle,
                 summary = if (reviewAgentResults) {
-                    "按天或按周查课表时，附上所选日程的标题、时间和地点。每次确认后才发给你配置的模型。"
-                } else "问小岱课表时，当天或本周的系统日程会一起发给你配置的模型服务",
+                    SettingsStrings.current.systemCalendarPreferencesContentIncludeTitlesTimesLocationsSelected
+                } else SettingsStrings.current.settingsSyscalAgentDesc,
                 checked = agent,
                 startAction = { SettingsIcon(Icons.Default.SmartToy, SettingsColors.Blue) },
                 onCheckedChange = {
@@ -193,7 +194,7 @@ fun SystemCalendarPreferencesContent(
     }
     val selectExplicitly = requestAdditionalCalendars != null
     if (enabled && granted && calendars.size >= (if (selectExplicitly) 1 else 2)) {
-        SmallTitle("要显示的日历")
+        SmallTitle(SettingsStrings.current.settingsSyscalPickGroup)
         SettingsCard {
             calendars.forEach { calendar ->
                 SwitchPreference(

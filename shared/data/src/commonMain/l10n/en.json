@@ -200,5 +200,10 @@
   "lms.interaction_format_invalid": "Invalid interactive material submission format",
   "lms.interaction_record_mismatch": "Interactive material submission mismatch",
   "lms.interaction_status_unknown": "Unknown interactive material submission status",
-  "lms.question_number": "Question {index}"
+  "lms.question_number": "Question {index}",
+  "kq_portal_protocol_invalid_attendance_portal_sign_address": "Invalid attendance portal sign-in address",
+  "ktor_lms_identity_close_campus_web_page_first": "Close the campus web page first",
+  "ktor_lms_identity_campus_page_changed_try_again": "The campus page changed. Try again.",
+  "ktor_lms_source_location_selected_system_file_picker": "Location selected in the system file picker",
+  "ktor_lms_source_replays_stay_app_attachments_go": "Replays stay in the app. Attachments go to your chosen location."
 }

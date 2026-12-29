@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.layout.*
@@ -31,29 +32,29 @@ fun MobileCachePreference(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            "无法获取"
+            "无法获取" // l10n-ignore — 匹配原始数据
         }
     }
     LaunchedEffect(Unit) { measure() }
     ArrowPreference(
-        title = "清除缓存",
-        summary = if (clearing) "清除中…" else size ?: "计算中…",
+        title = SettingsStrings.current.settingsClearCache,
+        summary = if (clearing) SettingsStrings.current.mobileCachePreferenceClearing else size ?: SettingsStrings.current.settingsCacheCalculating,
         startAction = { SettingsIcon(Icons.Default.Refresh, SettingsColors.BlueGray) },
         onClick = { if (!clearing && size != null) confirming = true },
     )
     if (confirming) {
-        val amount = size?.takeUnless { it == "无法获取" }?.let { "约 $it 的" }.orEmpty()
+        val amount = size?.takeUnless { it == "无法获取" }?.let { SettingsStrings.current.mobileCachePreferenceAbout(it) }.orEmpty() // l10n-ignore — 匹配原始数据
         RoundDialog(
             show = true,
-            title = "清除缓存",
-            summary = "将清除${amount}课表、成绩等缓存，打开时重新加载；登录和下载文件不受影响。",
+            title = SettingsStrings.current.settingsClearCache,
+            summary = SettingsStrings.current.mobileCachePreferenceClearsCachedTimetablesGradesOther(amount),
             onDismissRequest = { confirming = false },
         ) {
             Row(Modifier.fillMaxWidth()) {
-                PillButton(text = "取消", onClick = { confirming = false }, modifier = Modifier.weight(1f))
+                PillButton(text = SettingsStrings.current.cancel, onClick = { confirming = false }, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(20.dp))
                 PillButton(
-                    text = "确认清除",
+                    text = SettingsStrings.current.settingsClearCacheBtn,
                     onClick = {
                         confirming = false
                         if (!clearing) {
@@ -70,7 +71,7 @@ fun MobileCachePreference(
                                     }
                                     notify?.invoke()
                                     measure()
-                                    showBriefMessage(if (cleared) "缓存已清除" else "清除失败")
+                                    showBriefMessage(if (cleared) SettingsStrings.current.settingsCacheCleared else SettingsStrings.current.settingsCacheClearFailed)
                                 } finally {
                                     clearing = false
                                 }

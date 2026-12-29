@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -24,7 +25,7 @@ class KeyValueArchiveImportLedger(
 ) : ArchiveImportLedger {
 
     init {
-        require(maxEntries > 0) { "maxEntries 必须大于 0" }
+        require(maxEntries > 0) { "maxEntries 必须大于 0" } // l10n-ignore — 内部诊断
     }
 
     override fun contains(identity: String): Boolean = store.withFreshSnapshot {
@@ -88,13 +89,13 @@ object SharedArchiveImport {
         for (name in zip.names) {
             val isDir = name.endsWith("/")
             val normalized = if (isDir) name.removeSuffix("/") else name
-            require(ArchivePaths.isSafeRelativePath(normalized)) { "压缩包包含非法路径" }
+            require(ArchivePaths.isSafeRelativePath(normalized)) { SettingsStrings.current.zipIllegalPath }
             val size = zip.size(name)
             totalBytes += size
-            require(totalBytes <= maxTotalBytes) { "压缩包解压总大小超过上限" }
+            require(totalBytes <= maxTotalBytes) { SettingsStrings.current.sharedArchiveImportExtractedArchiveExceedsSizeLimit }
             if (isDir || !isArchiveTextEntry(name)) continue
             textBytes += size
-            require(textBytes <= maxTextBytes) { "存档文本总大小超过上限" }
+            require(textBytes <= maxTextBytes) { SettingsStrings.current.sharedArchiveImportArchiveTextExceedsSizeLimit }
             selected += name
         }
         return selected.associateWith { name -> readUtf8Entry(zip, name) }
@@ -148,7 +149,7 @@ object SharedArchiveImport {
         planned: SharedArchivePlanOutcome.Planned,
         current: () -> Boolean = { true },
     ): SharedArchiveImportOutcome {
-        if (!current()) return SharedArchiveImportOutcome.Failed("账号或会话已切换，未改动本机数据")
+        if (!current()) return SharedArchiveImportOutcome.Failed(SettingsStrings.current.sharedArchiveImportAccountSessionChangedLocalData)
 
         val plan = planned.plan
         val target = planned.target
@@ -157,10 +158,10 @@ object SharedArchiveImport {
             val local = try {
                 target.readStore(additions.first().rawName)?.keys.orEmpty()
             } catch (_: Exception) {
-                return SharedArchiveImportOutcome.Failed("无法核对本机外观设置")
+                return SharedArchiveImportOutcome.Failed(SettingsStrings.current.sharedArchiveImportCannotVerifyLocalAppearanceSettings)
             }
             if (additions.any { AppearanceImport.conflicts(it.key, it.value, local) }) {
-                return SharedArchiveImportOutcome.Failed("本机外观设置已变更，请重新预览")
+                return SharedArchiveImportOutcome.Failed(SettingsStrings.current.sharedArchiveImportLocalAppearanceSettingsChangedPreview)
             }
         }
 
@@ -174,14 +175,14 @@ object SharedArchiveImport {
 
         for (step in plan.steps) {
             if (!current()) {
-                return failedWithRollback("账号或会话已切换", undo, target)
+                return failedWithRollback(SettingsStrings.current.sharedArchiveImportAccountSessionChanged, undo, target)
             }
             val failure = runCatching {
                 when (step) {
                     is ArchiveImportStep.PutKey -> {
                         val before = target.readStore(step.rawName)
                         val old = before?.keys?.get(step.key)
-                        check(!step.fillOnly || old == null) { "本机外观设置已变更" }
+                        check(!step.fillOnly || old == null) { SettingsStrings.current.sharedArchiveImportLocalAppearanceSettingsChanged }
                         undo += if (old == null) {
                             ArchiveUndo.RemoveKey(step.rawName, step.key)
                         } else {
@@ -256,7 +257,7 @@ object SharedArchiveImport {
                 return failedWithRollback(describe(step), undo, target)
             }
             if (!current()) {
-                return failedWithRollback("账号或会话已切换", undo, target)
+                return failedWithRollback(SettingsStrings.current.sharedArchiveImportAccountSessionChanged, undo, target)
             }
         }
 
@@ -380,7 +381,7 @@ object SharedArchiveImport {
             val (relPath, _) = ArchivePaths.parseFilePath(path) ?: return@forEach
             if (ArchiveRowFamilies.of(relPath) == null) return@forEach
             val parsed = runCatching { AppJson.parseToJsonElement(content) as? JsonArray }.getOrNull()
-            if (parsed == null) return "$path 解不开：不是 JSON 行数组"
+            if (parsed == null) return SettingsStrings.current.sharedArchiveImportCannotDecodeExpectedJsonArray(path)
         }
         return null
     }
@@ -392,9 +393,9 @@ object SharedArchiveImport {
     ): SharedArchiveImportOutcome.Failed {
         val unrestored = rollback(undo, target)
         val tail = if (unrestored == 0) {
-            "已撤回这次导入写下的所有内容"
+            SettingsStrings.current.archiveRollbackAll
         } else {
-            "有 $unrestored 处没能撤回，本机数据可能已部分改动"
+            SettingsStrings.current.sharedArchiveImportCouldNotRollBackChanges(unrestored)
         }
         return SharedArchiveImportOutcome.Failed("$reason；$tail")
     }
@@ -432,12 +433,12 @@ object SharedArchiveImport {
     }
 
     private fun describe(step: ArchiveImportStep): String = when (step) {
-        is ArchiveImportStep.PutKey -> "写 ${step.rawName} 的 ${step.key} 时不顺"
-        is ArchiveImportStep.RemoveKey -> "删 ${step.rawName} 的 ${step.key} 时不顺"
-        is ArchiveImportStep.PutFile -> "写 ${step.relPath} 时不顺"
-        is ArchiveImportStep.PutBinaryFile -> "写 ${step.relPath} 时不顺"
-        is ArchiveImportStep.RemoveFile -> "删 ${step.relPath} 时不顺"
-        is ArchiveImportStep.WriteRows -> "写 ${step.relPath} 的行时不顺"
+        is ArchiveImportStep.PutKey -> SettingsStrings.current.archiveStepPutKey(step.rawName, step.key)
+        is ArchiveImportStep.RemoveKey -> SettingsStrings.current.archiveStepRemoveKey(step.rawName, step.key)
+        is ArchiveImportStep.PutFile -> SettingsStrings.current.archiveStepPutFile(step.relPath)
+        is ArchiveImportStep.PutBinaryFile -> SettingsStrings.current.archiveStepPutFile(step.relPath)
+        is ArchiveImportStep.RemoveFile -> SettingsStrings.current.archiveStepRemoveFile(step.relPath)
+        is ArchiveImportStep.WriteRows -> SettingsStrings.current.archiveStepWriteRows(step.relPath)
     }
 
     private fun isArchiveTextEntry(name: String): Boolean =
@@ -456,7 +457,7 @@ object SharedArchiveImport {
         return try {
             content.decodeToString(throwOnInvalidSequence = true)
         } catch (error: CharacterCodingException) {
-            throw IllegalArgumentException("存档文件不是有效的 UTF-8 文本", error)
+            throw IllegalArgumentException(SettingsStrings.current.sharedArchiveImportArchiveContainsInvalidUtfText, error)
         }
     }
 }

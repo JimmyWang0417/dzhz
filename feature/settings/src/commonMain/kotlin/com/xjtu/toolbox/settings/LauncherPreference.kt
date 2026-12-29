@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.AppCheckbox
@@ -34,14 +35,14 @@ import io.github.dzhz.ui.lists.PreferenceItem
 /** The launcher advertises whether it can edit the order. A fixed menu has no editor. */
 @Composable
 fun LauncherPreference(edit: (() -> Unit)? = null) {
-    val title = "桌面快捷方式"
+    val title = SettingsStrings.current.shortcutsTitle
     val icon: @Composable () -> Unit = { SettingsIcon(Icons.Default.Apps, SettingsColors.Blue) }
     if (edit == null) {
         val names = AppServices.launcherDefaults.joinToString("、") { it.title }
         PreferenceItem(title = title, icon = icon,
-            summary = "长按桌面图标可打开$names。长按菜单不支持重新排序。")
+            summary = SettingsStrings.current.launcherPreferenceLongPressHomeScreenIcon(names))
     } else {
-        ArrowPreference(title = title, summary = "长按桌面图标展开快捷方式", startAction = icon, onClick = edit)
+        ArrowPreference(title = title, summary = SettingsStrings.current.shortcutsSummary, startAction = icon, onClick = edit)
     }
 }
 
@@ -69,8 +70,8 @@ fun LauncherShortcutEditor(
 
     RoundDialog(
         show = true,
-        title = "桌面快捷方式",
-        summary = "已选 ${chosen.size}/$maxCount 项（至少 1 项），长按桌面图标即可快捷打开",
+        title = SettingsStrings.current.shortcutsTitle,
+        summary = SettingsStrings.current.launcherPreferenceSelectedLeastOneLongPress(chosen.size, maxCount),
         onDismissRequest = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -128,9 +129,9 @@ fun LauncherShortcutEditor(
                 }
             }
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                PillButton(text = SettingsStrings.current.cancel, onClick = onDismiss, modifier = Modifier.weight(1f))
                 PillButton(
-                    text = "保存",
+                    text = SettingsStrings.current.dzpzSaveAction,
                     onClick = { onSave(chosen.toList()) },
                     enabled = chosen.size in 1..maxCount,
                     modifier = Modifier.weight(1f),

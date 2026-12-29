@@ -46,8 +46,8 @@ internal suspend fun shareScheduleIcs(
     val ics = withContext(host.io) { ScheduleExport.generateIcs(courses, start, term, holidays) }
     currentCoroutineContext().ensureActive()
     if (!current()) return
-    if (holidays.isEmpty()) warn("没有可用的节假日数据，按当前课表导出")
-    host.shareFile(ics, safeDocumentName("${term}_日程.ics"), "text/calendar", current)
+    if (holidays.isEmpty()) warn(ScheduleStrings.current.scheduleExportHolidayDataUnavailableExportingCurrent)
+    host.shareFile(ics, safeDocumentName(ScheduleStrings.current.icsExportFileName(term)), "text/calendar", current)
 }
 
 /** ICS 日历文件的文本生成（纯逻辑，不落盘、不分享）。 */
@@ -112,16 +112,16 @@ object ScheduleExport {
                 sb.appendLine("SUMMARY:${escapeIcs(course.courseName)}")
                 sb.appendLine("LOCATION:${escapeIcs(course.location)}")
                 val desc = listOfNotNull(
-                    course.teacher.takeIf { it.isNotBlank() }?.let { "教师: $it" },
-                    course.courseType.takeIf { it.isNotEmpty() }?.let { "类型: $it" },
-                    if (course.isAgenda) null else "节次: 第${course.startSection}-${course.endSection}节",
-                    "周次: 第${week}周",
+                    course.teacher.takeIf { it.isNotBlank() }?.let { ScheduleStrings.current.icsDescTeacher(it) },
+                    course.courseType.takeIf { it.isNotEmpty() }?.let { ScheduleStrings.current.icsDescType(it) },
+                    if (course.isAgenda) null else ScheduleStrings.current.icsDescSections(course.startSection, course.endSection),
+                    ScheduleStrings.current.icsDescWeek(week),
                 ).joinToString("\n")
                 sb.appendLine("DESCRIPTION:${escapeIcs(desc)}")
                 // 课程和自建日程都提前 15 分钟提醒
                 sb.appendLine("BEGIN:VALARM")
                 sb.appendLine("ACTION:DISPLAY")
-                val reminder = if (course.isAgenda) "即将开始" else "即将上课"
+                val reminder = if (course.isAgenda) ScheduleStrings.current.heroEtaSoon else ScheduleStrings.current.scheduleExportClassStartsSoon
                 sb.appendLine("DESCRIPTION:${escapeIcs(course.courseName)} $reminder")
                 sb.appendLine("TRIGGER:-PT15M")
                 sb.appendLine("END:VALARM")

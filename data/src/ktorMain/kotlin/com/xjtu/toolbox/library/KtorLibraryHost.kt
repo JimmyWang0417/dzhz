@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.agent.LibraryAgentQuery
@@ -127,7 +128,7 @@ internal class KtorLibraryHost(
             }
             val preferred = if (requested != null) null else preferredCampus?.trim()?.takeIf { it.isNotEmpty() }
                 ?.let(LibraryAgentQuery::matchCampus)
-            val original = current ?: return@withSessionGuard message(ToolReply.failed("get_library.campus", "未能确认当前校区"))
+            val original = current ?: return@withSessionGuard message(ToolReply.failed("get_library.campus", DataStrings.current.ktorLibraryHostCouldNotDetermineCurrentCampus))
             val target = requested ?: preferred ?: original
             val away = target != original
 
@@ -142,7 +143,7 @@ internal class KtorLibraryHost(
                 home?.remember(null)
             }
             if (away && !switched) {
-                return@withSessionGuard message(ToolReply.failed("get_library.campus", "切到${target.displayName}查询失败"))
+                return@withSessionGuard message(ToolReply.failed("get_library.campus", DataStrings.current.ktorLibraryHostCouldNotSwitchQuery(target.displayName)))
             }
 
             try {

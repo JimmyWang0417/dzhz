@@ -31,7 +31,7 @@ import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-const val ZYXF_TITLE = "仲英学辅资料站"
+val ZYXF_TITLE: String get() = CoreStrings.current.zyxfTitle
 
 /** 顶栏的「扫一扫」圆钮。[onScan] 收到这颗圆钮，覆盖层从它长出来。 */
 @Composable
@@ -42,7 +42,7 @@ private fun ScanAction(onScan: (ZoomOrigin) -> Unit) {
         // 图标与图书馆页顶栏那颗「扫座位码」是同一份矢量（`ScanIcon`）：同一件事不画两个样子
         Icon(
             io.github.dzhz.ui.controls.ScanIcon,
-            contentDescription = "扫一扫",
+            contentDescription = CoreStrings.current.actionScan,
             tint = tint,
             modifier = Modifier.size(24.dp),
         )

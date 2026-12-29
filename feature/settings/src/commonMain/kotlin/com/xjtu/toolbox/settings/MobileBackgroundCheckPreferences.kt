@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -27,18 +28,18 @@ internal class BackgroundCheckRow(
 ) {
     fun summaryFor(separateLmsChannels: Boolean): String =
         if (kind == ReminderKind.LMS_MESSAGE && separateLmsChannels)
-            summary + "；各类可在系统通知设置的「学堂消息」里单独关"
+            summary + SettingsStrings.current.mobileBackgroundCheckPreferencesDisableIndividualCategoriesUnderSiyuan
         else summary
 }
 
 internal val mobileBackgroundChecks = listOf(
-    BackgroundCheckRow(ReminderKind.LIBRARY, "签到快超时、暂离未返座", Icons.Default.EventSeat, SettingsColors.Teal),
-    BackgroundCheckRow(ReminderKind.SCHEDULE, "调课、停课、考前 3 天", Icons.Default.CalendarMonth, SettingsColors.Blue),
-    BackgroundCheckRow(ReminderKind.SWIPE, "快下课仍未检测到刷卡记录时提醒", Icons.Default.Notifications, SettingsColors.Green),
-    BackgroundCheckRow(ReminderKind.LMS, "作业截止前 48 小时未交", Icons.AutoMirrored.Filled.Assignment, SettingsColors.Indigo),
-    BackgroundCheckRow(ReminderKind.LMS_MESSAGE, "作业退回、成绩、讨论回复、公告等", Icons.Default.Notifications, SettingsColors.Indigo),
-    BackgroundCheckRow(ReminderKind.GRADE, "出分后推送课名，不显示分数", Icons.Default.Star, SettingsColors.Purple),
-    BackgroundCheckRow(ReminderKind.CAMPUS_CARD, "预计可用不足 3 天（或低于 30 元）时提醒充值", Icons.Default.CreditCard, SettingsColors.Orange),
+    BackgroundCheckRow(ReminderKind.LIBRARY, SettingsStrings.current.settingsRemindLibraryDesc, Icons.Default.EventSeat, SettingsColors.Teal),
+    BackgroundCheckRow(ReminderKind.SCHEDULE, SettingsStrings.current.settingsRemindScheduleDesc, Icons.Default.CalendarMonth, SettingsColors.Blue),
+    BackgroundCheckRow(ReminderKind.SWIPE, SettingsStrings.current.mobileBackgroundCheckPreferencesRemindMeNoCardSwipe, Icons.Default.Notifications, SettingsColors.Green),
+    BackgroundCheckRow(ReminderKind.LMS, SettingsStrings.current.settingsRemindLmsDueDesc, Icons.AutoMirrored.Filled.Assignment, SettingsColors.Indigo),
+    BackgroundCheckRow(ReminderKind.LMS_MESSAGE, SettingsStrings.current.noticeLmsMessageSummary, Icons.Default.Notifications, SettingsColors.Indigo),
+    BackgroundCheckRow(ReminderKind.GRADE, SettingsStrings.current.settingsRemindGradeDesc, Icons.Default.Star, SettingsColors.Purple),
+    BackgroundCheckRow(ReminderKind.CAMPUS_CARD, SettingsStrings.current.settingsRemindCardDesc, Icons.Default.CreditCard, SettingsColors.Orange),
 )
 
 val mobileBackgroundCheckKinds: List<ReminderKind> = mobileBackgroundChecks.map { it.kind }
@@ -62,10 +63,10 @@ fun MobileBackgroundCheckPreferences(
         pending = null
         if (kind != null) {
             onCheckedChange(kind, true)
-            if (!granted) com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，提醒发不出来")
+            if (!granted) com.xjtu.toolbox.platform.showBriefMessage(SettingsStrings.current.settingsNoNotifPermRemind)
         }
     }
-    SmallTitle("后台提醒")
+    SmallTitle(SettingsStrings.current.settingsGroupBgRemind)
     SettingsCard {
         mobileBackgroundChecks.forEach { row ->
             SwitchPreference(

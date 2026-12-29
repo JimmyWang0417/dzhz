@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -16,7 +17,7 @@ fun MobileCommunityScreen(client: GithubAuthClient, onBack: () -> Unit, discussi
     val session = remember { SecureGithubSession.available() }
     if (session == null) {
         LaunchedEffect(Unit) {
-            showBriefMessage("无法读取 GitHub 登录信息，请解锁设备后重试")
+            showBriefMessage(DataStrings.current.mobileCommunityScreenCannotReadGithubSignDetails)
             onBack()
         }
         return

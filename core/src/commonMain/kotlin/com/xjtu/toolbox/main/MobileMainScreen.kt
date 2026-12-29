@@ -345,7 +345,7 @@ fun MobileMainScreen(
                                     searchButton = {
                                         io.github.dzhz.ui.glass.live.TopAppBarSearchButton(
                                             state = search.state, style = search.style, onClick = search::open,
-                                            contentDescription = "搜索",
+                                            contentDescription = CoreStrings.current.search,
                                         )
                                     },
                                     searching = search.expanded,

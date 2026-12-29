@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import androidx.compose.runtime.*
 import com.xjtu.toolbox.bulletin.MobileUpdateStatus
 import com.xjtu.toolbox.bulletin.MobileUpdates
@@ -16,24 +17,24 @@ fun MobileUpdateSection(updates: MobileUpdates) {
     var busy by remember(updates) { mutableStateOf(false) }
     val release = status as? MobileUpdateStatus.Available
     val summary = when (status) {
-        MobileUpdateStatus.Unavailable -> "当前版本未配置更新渠道"
-        MobileUpdateStatus.Unchecked -> "当前版本 ${updates.version}"
-        MobileUpdateStatus.Current -> "已是最新版本 ${updates.version}"
-        MobileUpdateStatus.Failed -> "更新服务暂不可用，点击重试"
-        is MobileUpdateStatus.Available -> "新版本 ${release?.release?.version}"
+        MobileUpdateStatus.Unavailable -> SettingsStrings.current.mobileUpdateSectionNoUpdateChannelConfiguredBuild
+        MobileUpdateStatus.Unchecked -> SettingsStrings.current.mobileUpdateSectionCurrentVersion(updates.version)
+        MobileUpdateStatus.Current -> SettingsStrings.current.mobileUpdateSectionUpDate(updates.version)
+        MobileUpdateStatus.Failed -> SettingsStrings.current.mobileUpdateSectionUpdateServiceUnavailableTapRetry
+        is MobileUpdateStatus.Available -> SettingsStrings.current.mobileUpdateSectionNewVersion(status.release.version)
     }
-    SmallTitle("更新")
+    SmallTitle(SettingsStrings.current.pluginsActionUpdate)
     SettingsCard {
         ArrowPreference(
-            title = if (release != null) "前往更新" else "检查更新",
-            summary = if (busy) "正在处理…" else summary,
+            title = if (release != null) SettingsStrings.current.noticeDetailScreenGetUpdate else SettingsStrings.current.mainCheckUpdateAction,
+            summary = if (busy) SettingsStrings.current.webdavBusyDefault else summary,
             enabled = !busy && status != MobileUpdateStatus.Unavailable,
             onClick = {
                 if (!busy) scope.launch {
                     busy = true
                     try {
                         if (release == null) updates.check()
-                        else if (!updates.open() && updates.isCurrent()) showBriefMessage("未能打开更新渠道")
+                        else if (!updates.open() && updates.isCurrent()) showBriefMessage(SettingsStrings.current.mobileUpdateSectionCouldNotOpenUpdateChannel)
                     } finally {
                         busy = false
                     }

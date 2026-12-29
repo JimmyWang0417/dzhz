@@ -1,3 +1,4 @@
+// l10n-ignore-file — 生日手账的星座、交易分类和中文叙事模板。
 package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.Transaction

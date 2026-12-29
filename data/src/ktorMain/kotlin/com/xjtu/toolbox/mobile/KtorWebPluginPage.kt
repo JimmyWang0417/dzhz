@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,7 +51,7 @@ internal fun KtorWebPluginRoute(
         key(route, epoch, active?.accountId) {
             var page by remember { mutableStateOf<MobileEmbeddedBrowserPage?>(null) }
             var failure by remember { mutableStateOf<String?>(null) }
-            var pluginName by remember { mutableStateOf("插件") }
+            var pluginName by remember { mutableStateOf(DataStrings.current.pluginDefaultTitle) }
             LaunchedEffect(Unit) {
                 try {
                     val session = plugins.webRecord(route.pluginId)
@@ -60,7 +61,7 @@ internal fun KtorWebPluginRoute(
                     if (active == null && (session.record.manifest.webVpn == "required" ||
                             WebVpnUrl.isWebVpnUrl(session.record.manifest.webStartUrl))
                     ) {
-                        failure = "这个插件需要先登录校园账号才能使用 WebVPN。"
+                        failure = DataStrings.current.pluginWebNeedLogin
                         return@LaunchedEffect
                     }
                     val useVpn = active != null && session.record.webVpnEnabled()
@@ -81,7 +82,7 @@ internal fun KtorWebPluginRoute(
                             throw cancel
                         } catch (_: Exception) {
                             if (useVpn) {
-                                failure = "WebVPN 没登录上，校园账号可能过期了"
+                                failure = DataStrings.current.pluginWebVpnFailed
                                 return@LaunchedEffect
                             }
                         }
@@ -156,11 +157,11 @@ internal fun KtorWebPluginRoute(
                         }
                     }
                     page = null
-                    failure = "插件已变更，请重新打开"
+                    failure = DataStrings.current.ktorWebPluginPagePluginHasChangedOpenAgain
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (_: Exception) {
-                    failure = "请检查插件是否已安装、已启用且文件完整"
+                    failure = DataStrings.current.ktorWebPluginPageCheckThatPluginInstalledEnabled
                 }
             }
             val current = page

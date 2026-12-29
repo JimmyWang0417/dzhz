@@ -401,7 +401,7 @@ internal fun LmsForumTopicDetailPage(
 
                 // 附件列表（图片可弹窗放大预览，文件可下载）
                 if (topic.uploads.isNotEmpty()) {
-                    item(key = "uploads_header") { SectionHeader("附件 (${topic.uploads.size})") }
+                    item(key = "uploads_header") { SectionHeader(LmsStrings.current.attachmentsCount(topic.uploads.size)) }
                     item(key = "uploads") { UploadList(topic.uploads) { UploadRow(it, source, files = files) } }
                 }
 

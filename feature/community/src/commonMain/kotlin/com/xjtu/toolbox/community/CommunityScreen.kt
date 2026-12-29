@@ -202,7 +202,7 @@ private fun CommunityForum(
         state.created?.let { posts.select(it); vm.consumeCreated() }
     }
     LaunchedEffect(posts) {
-        if (posts.open == null) posts.restore(::fetch) { showBriefMessage("帖子加载失败，已打开社区列表") }
+        if (posts.open == null) posts.restore(::fetch) { showBriefMessage(CommunityStrings.current.postLoadFailedFallback) }
     }
 
     val page: ForumPage = when {
@@ -302,27 +302,27 @@ private fun CommunityForum(
         val common = CommonStrings.current
         RoundDialog(
             show = true,
-            title = "GitHub 账号",
+            title = CommunityStrings.current.githubAccountTitle,
             summary = "@$signedIn",
             onDismissRequest = { accountDialog = false },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton(
-                    text = "在浏览器打开讨论区",
+                    text = CommunityStrings.current.communityScreenOpenDiscussionsBrowser,
                     onClick = { accountDialog = false; uriHandler.openUri(CommunityRepo.WEB_URL) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(Modifier.fillMaxWidth()) {
-                    PillButton(text = "取消", onClick = { accountDialog = false }, modifier = Modifier.weight(1f))
+                    PillButton(text = CommunityStrings.current.cancel, onClick = { accountDialog = false }, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(20.dp))
                     PillButton(
-                        text = "退出登录",
+                        text = CommunityStrings.current.signOutGithubAction,
                         onClick = {
                             try {
                                 session.signOutIfCurrent(owner)
                                 accountDialog = false
                             } catch (_: IllegalStateException) {
-                                showBriefMessage("无法清除 GitHub 登录信息，请解锁设备后重试")
+                                showBriefMessage(CommunityStrings.current.communityScreenCannotClearGithubSignDetails)
                             }
                         },
                         modifier = Modifier.weight(1f),

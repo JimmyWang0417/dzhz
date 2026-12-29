@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
@@ -40,12 +41,12 @@ fun SystemCalendarPanelContent(
     }
     Column(Modifier.fillMaxWidth()) {
         preferences()
-        SmallTitle(if (onExport != null) "导入导出" else "导入")
+        SmallTitle(if (onExport != null) SettingsStrings.current.systemCalendarPanelImportExport else SettingsStrings.current.actionImport)
         SettingsCard {
             onExport?.let { export ->
                 ArrowPreference(
-                    title = "导出日历 (ICS)",
-                    summary = "生成本学期课表与日程文件，可导入系统日历",
+                    title = SettingsStrings.current.menuExportIcs,
+                    summary = SettingsStrings.current.systemCalendarPanelCreateCalendarFileSemesterClasses,
                     startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
                     enabled = !busy,
                     onClick = {
@@ -57,8 +58,8 @@ fun SystemCalendarPanelContent(
                 )
             }
             ArrowPreference(
-                title = "导入日历文件 (ICS)",
-                summary = "存成本学期可编辑的自建日程；全天和跨天的跳过",
+                title = SettingsStrings.current.settingsSyscalImportIcsTitle,
+                summary = SettingsStrings.current.settingsSyscalImportIcsDesc,
                 startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
                 enabled = !busy,
                 onClick = {
@@ -99,7 +100,7 @@ fun SystemCalendarPanel(
             if (pendingExport) onExport?.invoke()
         },
         anchor = null,
-        title = if (onExport != null) "系统日历与导入导出" else "系统日历与导入",
+        title = if (onExport != null) SettingsStrings.current.menuCalendarIo else SettingsStrings.current.systemCalendarPanelSystemCalendarImport,
     ) {
         SystemCalendarPanelContent(
             onIcs = { picked = it },

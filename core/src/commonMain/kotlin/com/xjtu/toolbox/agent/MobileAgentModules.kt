@@ -30,7 +30,7 @@ fun mobileAgentModules(
     current: () -> Boolean,
     locate: (suspend () -> Pair<Double, Double>?)? = null,
     venue: (suspend () -> VenueSource)? = null,
-    venueLoginFailure: (Exception) -> String = { ToolReply.loginFailed("场馆预订", "connection", it.message?.take(60)) },
+    venueLoginFailure: (Exception) -> String = { ToolReply.loginFailed("场馆预订", "connection", it.message?.take(60)) }, // l10n-ignore — 小岱工具和上下文协议
     isVenueLoginFailure: (Exception) -> Boolean = { false },
 ): List<AgentTools> = buildList {
     add(BusAgentTools(bus))
@@ -103,13 +103,13 @@ suspend fun mobileAddScheduleEvent(
         .filter { CustomCourseConflicts.conflicts(entity.toCourseItem(), it.toCourseItem(), sameTerm = entity.termCode == it.termCode) }
         .forEach { other ->
             val shared = CustomCourseConflicts.sharedWeeks(entity.weekBits, other.weekBits)
-            conflicts += "${other.courseName}（自建，${CustomCourseConflicts.describeWeeks(shared)}）"
+            conflicts += "${other.courseName}（自建，${CustomCourseConflicts.describeWeeks(shared)}）" // l10n-ignore — 小岱工具和上下文协议
         }
     val official = ScheduleCache.readCourses(cache, termCode, rememberCourseNames = false).orEmpty()
     official.filter(plan::overlapsOfficialTime).forEach { course ->
         val shared = CustomCourseConflicts.sharedWeeks(entity.weekBits, course.weekBits)
         if (shared.isNotEmpty()) {
-            conflicts += "${course.courseName}（课程，${CustomCourseConflicts.describeWeeks(shared)}）"
+            conflicts += "${course.courseName}（课程，${CustomCourseConflicts.describeWeeks(shared)}）" // l10n-ignore — 小岱工具和上下文协议
         }
     }
     if (conflicts.isNotEmpty() && !input.force) {

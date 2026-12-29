@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -43,7 +44,7 @@ fun NoticeWatchPreferenceContent(
         try {
             if (state.enabled != enabled) state.enabled = enabled
         } catch (_: Exception) {
-            showBriefMessage("通知设置保存失败，请重试")
+            showBriefMessage(SettingsStrings.current.noticeWatchPreferenceContentCouldNotSaveNotificationSettings)
             return
         }
         noticeWatchEnabled = enabled
@@ -52,12 +53,12 @@ fun NoticeWatchPreferenceContent(
 
     val requestPermission = permissionLauncher { granted ->
         applyNoticeWatch(true)
-        if (!granted) showBriefMessage("未授予通知权限，不会弹出系统通知")
+        if (!granted) showBriefMessage(SettingsStrings.current.settingsNoNotifPermSystem)
     }
-    SmallTitle("教务通知")
+    SmallTitle(SettingsStrings.current.settingsGroupNotice)
     SettingsCard {
         SwitchPreference(
-            title = "新通知提醒",
+            title = SettingsStrings.current.settingsNoticeEnabled,
             checked = noticeWatchEnabled,
             startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Orange) },
             onCheckedChange = { on ->
@@ -65,7 +66,7 @@ fun NoticeWatchPreferenceContent(
             }
         )
         ArrowPreference(
-            title = "推送来源",
+            title = SettingsStrings.current.settingsNoticeSources,
             summary = noticeWatchSummary,
             startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
             onClick = { showNoticeSources = true }
@@ -103,7 +104,7 @@ private fun NoticeSourceSheet(
         try {
             state.configure(selected, keywords, aiTags)
         } catch (_: Exception) {
-            showBriefMessage("通知设置保存失败，请重试")
+            showBriefMessage(SettingsStrings.current.noticeWatchPreferenceContentCouldNotSaveNotificationSettings)
             return
         }
         onDismiss()
@@ -111,7 +112,7 @@ private fun NoticeSourceSheet(
     BackHandler(enabled = show) { close() }
     RoundSheet(
         show = show,
-        title = "推送来源",
+        title = SettingsStrings.current.settingsNoticeSources,
         onDismissRequest = ::close,
     ) {
         Column(
@@ -121,7 +122,7 @@ private fun NoticeSourceSheet(
                 .navigationBarsPadding()
         ) {
             Text(
-                (if (selected.isEmpty()) "还没选来源" else "已选 ${selected.size} 个") + " · 选得越多越费电",
+                (if (selected.isEmpty()) SettingsStrings.current.settingsSourcesNone else SettingsStrings.current.settingsSourcesSelected(selected.size)) + SettingsStrings.current.settingsSourcesBatteryNote,
                 style = DzhzTheme.type.small,
                 color = DzhzTheme.colors.muted,
             )
@@ -139,7 +140,7 @@ private fun NoticeSourceSheet(
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        if (all) "清空" else "全选",
+                        if (all) SettingsStrings.current.settingsClearAll else SettingsStrings.current.settingsSelectAll,
                         style = DzhzTheme.type.small,
                         color = DzhzTheme.colors.accent,
                         modifier = Modifier.clickable { selected = if (all) selected - sources.toSet() else selected + sources },
@@ -161,13 +162,13 @@ private fun NoticeSourceSheet(
             }
 
             Text(
-                "只推含关键词的",
+                SettingsStrings.current.settingsKeywordOnly,
                 style = DzhzTheme.type.body,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 20.dp, bottom = 4.dp)
             )
             Text(
-                "逗号分隔，留空则全推。",
+                SettingsStrings.current.settingsKeywordHint,
                 style = DzhzTheme.type.small,
                 color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(bottom = 8.dp)
@@ -175,16 +176,16 @@ private fun NoticeSourceSheet(
             TextField(
                 value = keywords,
                 onValueChange = { keywords = it },
-                label = "如：保研, 奖学金, 补考, 停电",
+                label = SettingsStrings.current.settingsKeywordExample,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
             SwitchPreference(
-                title = "小岱给推送加标签",
+                title = SettingsStrings.current.settingsAiTagTitle,
                 summary = when {
-                    !agentConfigured -> "需先配置小岱模型"
-                    labelsUseIdentity -> "由 AI 标注通知重要性（会发送通知标题与身份信息给所选模型，消耗额度）"
-                    else -> "每次仅向所选模型发送最多 5 条通知的标题、来源和分类，消耗额度"
+                    !agentConfigured -> SettingsStrings.current.settingsAiTagOffDesc
+                    labelsUseIdentity -> SettingsStrings.current.noticeWatchPreferenceContentUseAiRateNoticeImportance
+                    else -> SettingsStrings.current.noticeWatchPreferenceContentSendOnlyTitlesSourcesCategories
                 },
                 checked = aiTags && agentConfigured,
                 onCheckedChange = { aiTags = it },

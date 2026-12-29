@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,7 +20,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-const val LOGIN_REQUIRED_MESSAGE = "请先在「我的」里登录校园账号"
+val LOGIN_REQUIRED_MESSAGE: String get() = CoreStrings.current.loginGateSignInFirst
 
 /** A service requests authentication inside its own route, without replacing account management. */
 @Composable
@@ -29,7 +30,7 @@ fun SiteLoginGate(
     failure: String?,
     onBack: (() -> Unit)?,
     onRetry: (() -> Unit)?,
-    buttonLabel: String = "重试",
+    buttonLabel: String = CoreStrings.current.retry,
     asCard: Boolean = false,
     waiting: Boolean = false,
     lockedFor: Long = 0,
@@ -50,7 +51,7 @@ fun SiteLoginGate(
             Text(title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
             val message = failure
             if (message == null) {
-                io.github.dzhz.ui.feedback.LoadingState(message = "正在连接${service}…", compact = true)
+                io.github.dzhz.ui.feedback.LoadingState(message = CoreStrings.current.loginGateConnecting(service), compact = true)
             } else {
                 Text(message, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, textAlign = TextAlign.Center)
                 if (onRetry != null) {
@@ -58,7 +59,7 @@ fun SiteLoginGate(
                     val enabled = !waiting && lockedFor == 0L
                     Button(onClick = onRetry, enabled = enabled, colors = ButtonDefaults.buttonColorsPrimary()) {
                         Text(
-                            if (lockedFor > 0L) "$lockedFor 秒后可重试" else buttonLabel,
+                            if (lockedFor > 0L) CoreStrings.current.loginGateRetryAfter(lockedFor) else buttonLabel,
                             color = if (enabled) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
                     }

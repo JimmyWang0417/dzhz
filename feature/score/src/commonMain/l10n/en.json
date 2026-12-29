@@ -256,5 +256,8 @@
   "score_report_hint_error": "Latest term has {count, plural, one {# hidden grade} other {# hidden grades}}. {error}",
   "score_report_hint_filled_partial": "Latest term has {count, plural, one {# hidden grade} other {# hidden grades}}, filled {filled} from Grade Report; tap \"Report\" on the right for the rest",
   "score_report_hint_filled_all": "Latest term has {count, plural, one {# hidden grade} other {# hidden grades}}, filled {filled} from Grade Report",
-  "score_report_hint_unfilled": "Latest term has {count, plural, one {# hidden grade} other {# hidden grades}}; tap \"Report\" on the right to view"
+  "score_report_hint_unfilled": "Latest term has {count, plural, one {# hidden grade} other {# hidden grades}}; tap \"Report\" on the right to view",
+  "degree_screen_total_credits_toward_plan_required": "Total credits toward plan {value1} / {value2} required",
+  "degree_screen_progress": ", {value} in progress",
+  "degree_screen_earned_group_credits_after_cap": "Earned in this group {value1} · {value2} credits after cap"
 }

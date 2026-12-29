@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.account.freshRsaPublicKey
 import kotlinx.coroutines.currentCoroutineContext
@@ -68,24 +69,24 @@ class AppLoginState internal constructor(
      * 拦住后续每一步，旧凭据不会落到新账号的后端上。重试与首次共用 [siteLogin] 的一个截止时间。
      */
     private suspend fun runSiteLogin(type: LoginType, account: String, epoch: Long): LoginOutcome {
-        val manager = sessionManager ?: return LoginOutcome("账号信息还没恢复，请稍后重试")
+        val manager = sessionManager ?: return LoginOutcome(AppStrings.current.authAccountNotRestored)
         var expiredRetried = false
         while (true) {
-            if (accountId != account) return LoginOutcome("账号已切换")
+            if (accountId != account) return LoginOutcome(AppStrings.current.authAccountSwitched)
             try {
                 // 用户点开了这一页，算前台等待：豁免站点失败冷却
                 val site = withSessionGuard({ com.xjtu.toolbox.account.AccountContext.switchEpoch == epoch && accountId == account }) {
                     manager.ensureSite(type, userInitiated = true)
                 }
-                if (accountId != account) return LoginOutcome("账号已切换")
+                if (accountId != account) return LoginOutcome(AppStrings.current.authAccountSwitched)
                 if (site.hasLogin) return LoginOutcome(null)
                 kotlinx.coroutines.delay(REBIND_RETRY_MS)
             } catch (e: StaleSessionOperation) {
-                return LoginOutcome("账号已切换")
+                return LoginOutcome(AppStrings.current.authAccountSwitched)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: AuthExpiredException) {
-                if (expiredRetried) return LoginOutcome("${type.label}暂未就绪")
+                if (expiredRetried) return LoginOutcome(AppStrings.current.authSiteNotReady(type.label))
                 expiredRetried = true
                 // 登录态失效：清站点会话再完整登一次
                 android.util.Log.w("AppLoginState", "AuthExpired for $type, retrying full SiteSession login")
@@ -93,7 +94,7 @@ class AppLoginState internal constructor(
             } catch (e: Exception) {
                 android.util.Log.e("AppLoginState", "ensureSite($type) failed", e)
                 return LoginOutcome(
-                    com.xjtu.toolbox.error.FriendlyError.of(e, "连接${type.label}"),
+                    com.xjtu.toolbox.error.FriendlyError.of(e, AppStrings.current.authConnectAction(type.label)),
                     (e as? LoginCooldownException)?.retryAfterSeconds ?: 0L,
                 )
             }
@@ -451,7 +452,7 @@ class AppLoginState internal constructor(
             kotlinx.coroutines.delay(1500L)
             val second = probe()
             if (!second.offline && second.onCampus == first.onCampus) second.onCampus
-            else cached.also { android.util.Log.d("Campus", "detectCampus: 复查不一致（$second），按波动处理，保留 $cached") }
+            else cached.also { android.util.Log.d("Campus", "detectCampus: 复查不一致（$second），按波动处理，保留 $cached") } // l10n-ignore — 内部诊断
         }
         android.util.Log.d("Campus", "detectCampus: final result=$result (${first.why})")
         return result

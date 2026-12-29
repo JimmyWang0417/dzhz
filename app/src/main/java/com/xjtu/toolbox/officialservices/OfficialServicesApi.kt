@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.officialservices
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.YwtbToken
 import kotlinx.coroutines.Dispatchers
@@ -62,7 +63,7 @@ class OfficialServicesApi(private val site: SiteSession) {
         return withContext(Dispatchers.IO) {
             response.use {
                 val body = it.body?.string().orEmpty()
-                if (!it.isSuccessful) throw IOException("服务列表加载失败（HTTP ${it.code}）")
+                if (!it.isSuccessful) throw IOException(AppStrings.current.officialLoadFailedHttp(it.code))
                 body
             }
         }

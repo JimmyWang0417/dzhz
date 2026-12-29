@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.coupon.CouponPageSummary
 import com.xjtu.toolbox.coupon.CouponSummary
 import com.xjtu.toolbox.game.GameStore
@@ -42,7 +43,7 @@ object MobileHomeSummaries {
             GameStore.titles[id]?.let { HomeLine(it, "app:$id", summary(id)) }
         }
         if (games.isEmpty()) return null
-        return HomeStat("继续玩 ${games.first().text}", "最近玩过", games)
+        return HomeStat(CoreStrings.current.homeGamesContinue(games.first().text), CoreStrings.current.homeGamesRecent, games)
     }
 
     /** 各功能页写入的摘要缓存前缀，后接 [AppRoute.id]，与首页取值一一对应。 */
@@ -251,9 +252,9 @@ object MobileHomeSummaries {
         runCatching {
             val books = shelf
                 .sortedByDescending { maxOf(it.lastReadAt, it.addedAt) }
-            out.lines(AppRoute.Jiaocai.id, "${books.size} 本", "书架",
+            out.lines(AppRoute.Jiaocai.id, CoreStrings.current.homeBookshelfCount(books.size), CoreStrings.current.homeBookshelfLabel,
                 books.take(4).map { b ->
-                    HomeLine(b.title + if (b.totalPages > 0 && b.lastReadIndex > 0) "  ${b.lastReadIndex + 1}/${b.totalPages} 页" else "")
+                    HomeLine(b.title + if (b.totalPages > 0 && b.lastReadIndex > 0) CoreStrings.current.homeBookshelfProgress(b.lastReadIndex + 1, b.totalPages) else "")
                 })
         }
     }
@@ -269,10 +270,10 @@ object MobileHomeSummaries {
         val calendarKey = AppRoute.SchoolCalendar.id
         val calendar = out[calendarKey]
         out[calendarKey] = calendar?.let {
-            if (week != null && week > 0) it.copy(value = "第 $week 周") else it
+            if (week != null && week > 0) it.copy(value = CoreStrings.current.demoWeekLabel(week)) else it
         } ?: HomeStat(
-            week?.takeIf { it > 0 }?.let { "第 $it 周" } ?: "${today.monthNumber}月${today.dayOfMonth}日",
-            "${today.monthNumber}月${today.dayOfMonth}日 · ${com.xjtu.toolbox.util.weekdayXingqiZh(today.dayOfWeek.isoDayNumber)}",
+            week?.takeIf { it > 0 }?.let { CoreStrings.current.demoWeekLabel(it) } ?: CoreStrings.current.homeMonthDay(today.monthNumber, today.dayOfMonth),
+            CoreStrings.current.mobileHomeSummariesDateLabel(today.monthNumber, today.dayOfMonth, com.xjtu.toolbox.util.weekdayXingqiZh(today.dayOfWeek.isoDayNumber)),
         )
         runCatching {
             // 假期表逐日展开，只取每段的第一天
@@ -281,9 +282,9 @@ object MobileHomeSummaries {
             }.take(3)
             val lines = starts.map { d ->
                 val days = (d.toEpochDays() - today.toEpochDays()).toInt()
-                "${holidays[d]}  ${d.monthNumber}-${d.dayOfMonth} · ${days} 天后"
+                CoreStrings.current.homeHolidayCountdown(holidays[d], d.monthNumber, d.dayOfMonth, days)
             }
-            if (calendar?.lines.isNullOrEmpty()) out.lines(calendarKey, "", "下一个假期", lines.map { HomeLine(it) })
+            if (calendar?.lines.isNullOrEmpty()) out.lines(calendarKey, "", CoreStrings.current.homeNextHoliday, lines.map { HomeLine(it) })
         }
         runCatching {
             val agenda = agenda ?: return@runCatching

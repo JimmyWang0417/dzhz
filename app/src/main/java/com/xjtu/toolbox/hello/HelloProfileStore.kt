@@ -238,7 +238,7 @@ object HelloProfileStore {
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "保存头像失败（${e.javaClass.simpleName}）")
+            Log.w(TAG, "保存头像失败（${e.javaClass.simpleName}）") // l10n-ignore — 内部诊断
             false
         } finally {
             stage?.delete()

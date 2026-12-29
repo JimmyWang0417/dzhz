@@ -518,5 +518,16 @@
   "weekday_char_6": "六",
   "weekday_char_7": "日",
   "weeks_list": "第 {ranges} 周",
-  "weeks_list_sep": "、"
+  "weeks_list_sep": "、",
+  "auth_account_switched": "账号已切换",
+  "schedule_calendar_sync_could_not_confirm_system_calendar": "未能确认系统日历已打开，请手动查找这条日程",
+  "schedule_detail_sheets_find_event_date_title_after": "打开后，请按日期和标题手动查找这条日程。",
+  "schedule_detail_sheets_open_system_calendar": "打开系统日历首页",
+  "schedule_detail_sheets_delete_event_its_details_page": "如需删除此系统日程，请在系统日历详情页点击删除；返回后课表会自动刷新",
+  "schedule_detail_sheets_copy_event_title": "复制日程标题",
+  "schedule_detail_sheets_event_title_copied": "已复制日程标题",
+  "schedule_export_holiday_data_unavailable_exporting_current": "没有可用的节假日数据，按当前课表导出",
+  "hero_eta_soon": "即将开始",
+  "schedule_export_class_starts_soon": "即将上课",
+  "schedule_screen_calendar_export_failed_try_again": "导出日历失败，请稍后再试"
 }

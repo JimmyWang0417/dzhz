@@ -58,7 +58,7 @@ internal object KqPortalProtocol {
     private suspend fun openSession(send: suspend (CasRequest) -> CasResponse) {
         val plain = send(CasRequest(AttendanceLogin.LOGIN_URL)).casUse { casPlainUrl(it.casUrl) }
         if (!plain.isHttps || plain.port != 443 || !plain.host.equals(AttendanceLogin.HOST, true))
-            throw IOException("考勤门户认证地址无效")
+            throw IOException(SharedDataStrings.current.kqPortalProtocolInvalidAttendancePortalSignAddress)
         val requestId = plain.casParameter("loginRequestId")
         val ticket = plain.casParameter("ticket")
         if (requestId.isNullOrBlank() || ticket.isNullOrBlank()) throw IOException(SharedDataStrings.current.attendancePortalSsoIncomplete)

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.runtime.Composable
@@ -30,7 +31,7 @@ internal fun rememberAgentDropTarget(): Modifier {
                 val owner = AndroidShareOwner()
                 scope.launch {
                     val material = owner.importMaterial(context, data.prompt.orEmpty(), data.imageUris, null)
-                    if (material?.unsupported == true) com.xjtu.toolbox.platform.showBriefMessage("部分内容暂不支持，请分享文字、链接或图片")
+                    if (material?.unsupported == true) com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.agentDropPartialUnsupported)
                 }.invokeOnCompletion { permission?.release() }
                 return true
             }

@@ -158,9 +158,9 @@ private fun DegreeContent(vm: DegreeViewModel, onBack: () -> Unit, onAskAgent: (
                 note(s.degreePidaiGradesMissing)
                 return@pidaiSnapshot
             }
-            if (vm.browsing) filter("模式", "自选培养方案，按个人成绩估算")
-            note("总学分：计入方案 ${credits(p.counted)} / 要求 ${credits(p.required)}" +
-                (if (p.inProgressCredits > 0) "，在修 ${credits(p.inProgressCredits)}" else ""))
+            if (vm.browsing) filter(ScoreStrings.current.degreePidaiFilterMode, ScoreStrings.current.degreePidaiModeCustom)
+            note(ScoreStrings.current.degreeScreenTotalCreditsTowardPlanRequired(credits(p.counted), credits(p.required)) +
+                (if (p.inProgressCredits > 0) ScoreStrings.current.degreeScreenProgress(credits(p.inProgressCredits)) else ""))
             val unmet = p.nodes.filter { !it.satisfied }
             if (unmet.isNotEmpty()) {
                 section(s.degreePidaiUnmetSection, unmet, max = 20) { s.degreePidaiUnmetLine(it.name, credits(it.counted), credits(it.required)) }
@@ -586,11 +586,11 @@ private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
                     Text(node.name, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold, color = cs.ink)
                     Text(
                         (when {
-                            node.earned > node.counted -> "本组已修 ${credits(node.earned)} · 封顶后 ${credits(node.counted)} 学分"
-                            node.required > 0 -> "已修 ${credits(node.counted)} / 要求 ${credits(node.required)} 学分"
-                            else -> "已修 ${credits(node.earned)} 学分"
+                            node.earned > node.counted -> ScoreStrings.current.degreeScreenEarnedGroupCreditsAfterCap(credits(node.earned), credits(node.counted))
+                            node.required > 0 -> ScoreStrings.current.degreeNodeEarnedRequired(credits(node.counted), credits(node.required))
+                            else -> ScoreStrings.current.degreeNodeEarnedOnly(credits(node.earned))
                         }) +
-                            node.pendingCredits.takeIf { it > 0 }?.let { " · 在修 ${credits(it)}" }.orEmpty(),
+                            node.pendingCredits.takeIf { it > 0 }?.let { ScoreStrings.current.degreeNodeInProgress(credits(it)) }.orEmpty(),
                         style = DzhzTheme.type.note,
                         color = cs.muted,
                     )

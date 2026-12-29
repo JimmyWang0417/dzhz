@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.card
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -27,7 +28,7 @@ suspend fun shareImage(context: Context, image: ImageBitmap, fileName: String, c
         }
     }.getOrNull()
     if (file == null) {
-        showFailure("图片没存下来，再试一次")
+        showFailure(AppStrings.current.cardSaveImageFailed)
         return
     }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

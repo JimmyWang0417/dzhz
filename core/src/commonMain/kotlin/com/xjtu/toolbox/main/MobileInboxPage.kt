@@ -66,8 +66,8 @@ fun MobileInboxPage(
         onAskPidai = { item ->
             if (isCurrent()) {
                 AgentPendingPrompt.offer(AgentPendingPrompt.Pending(
-                    "展开说说「${item.title}」",
-                    snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}",
+                    "展开说说「${item.title}」", // l10n-ignore — 小岱工具和上下文协议
+                    snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}", // l10n-ignore — 小岱工具和上下文协议
                     isCurrent = isCurrent,
                 ))
                 open(AppRoute.Agent)

@@ -447,5 +447,16 @@
   "match_legend_both_busy": "Both busy",
   "match_free_block_periods": "Periods {from}–{to} ({length} free in a row)",
   "date_month_day": "{month}/{day}",
-  "date_month_day_time": "{month}/{day} {time}"
+  "date_month_day_time": "{month}/{day} {time}",
+  "community_screen_open_discussions_browser": "Open discussions in browser",
+  "cancel": "Cancel",
+  "community_screen_cannot_clear_github_sign_details": "Cannot clear GitHub sign-in details. Unlock your device and try again.",
+  "discussions_screen_diagnostics_could_not_retrieved_omitted": "Diagnostics could not be retrieved and will be omitted from your post.",
+  "discussions_screen_selected_previewing_posting_reads_device": "When selected, previewing or posting reads your device model and OS version. These will be published publicly on GitHub with the app version.",
+  "github_login_screen_too_many_github_requests_try": "Too many GitHub requests. Try again later.",
+  "github_login_screen_invalid_expired_token_check_try": "Invalid or expired token. Check it and try again.",
+  "github_login_screen_github_rejected_sign_request_check": "GitHub rejected the sign-in request. Check your token permissions.",
+  "github_login_screen_github_sign_failed_try_again": "GitHub sign-in failed. Try again later.",
+  "github_login_screen_paste_github_token_write_access": "Paste a GitHub token with write access to discussions. It will be saved in this browser.",
+  "github_login_screen_paste_github_token_write_access_discussions_saved_secure": "Paste a GitHub token with write access to discussions. It will be saved in secure storage on this device."
 }

@@ -39,7 +39,7 @@ class AppRouter(
     fun open(id: String) {
         val route = appRouteOf(id)
         if (route == null) {
-            Log.w(TAG, "未知路由，忽略：$id")
+            Log.w(TAG, "未知路由，忽略：$id") // l10n-ignore — 内部诊断
             return
         }
         open(route)

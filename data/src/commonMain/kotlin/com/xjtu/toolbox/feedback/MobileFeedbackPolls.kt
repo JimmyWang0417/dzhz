@@ -28,7 +28,7 @@ open class MobileFeedbackPolls(
 
     private companion object {
         const val HISTORY = 10
-        const val OTHER_OPTION = "其他"
+        const val OTHER_OPTION = "其他" // l10n-ignore — 已发布内容中的固定标记
     }
 
     override fun cached(): List<Bulletin> = select(store.peekCached())

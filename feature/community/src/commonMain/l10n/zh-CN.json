@@ -447,5 +447,16 @@
   "match_legend_both_busy": "都有课",
   "match_free_block_periods": "{from}-{to} 节，连着 {length} 节都空",
   "date_month_day": "{month}月{day}日",
-  "date_month_day_time": "{month}月{day}日 {time}"
+  "date_month_day_time": "{month}月{day}日 {time}",
+  "community_screen_open_discussions_browser": "在浏览器打开讨论区",
+  "cancel": "取消",
+  "community_screen_cannot_clear_github_sign_details": "无法清除 GitHub 登录信息，请解锁设备后重试",
+  "discussions_screen_diagnostics_could_not_retrieved_omitted": "这次没取到诊断信息，发布时不会附加。",
+  "discussions_screen_selected_previewing_posting_reads_device": "勾选后，预览或发布时会读取机型和系统版本，并随应用版本一起公开发布在 GitHub 上。",
+  "github_login_screen_too_many_github_requests_try": "GitHub 请求太频繁，请稍后重试。",
+  "github_login_screen_invalid_expired_token_check_try": "token 无效或已过期，请检查后重试。",
+  "github_login_screen_github_rejected_sign_request_check": "GitHub 拒绝了登录请求，请检查 token 权限。",
+  "github_login_screen_github_sign_failed_try_again": "GitHub 登录失败，请稍后重试。",
+  "github_login_screen_paste_github_token_write_access": "粘贴有讨论区写权限的 GitHub token 登录。令牌会保存在当前浏览器中。",
+  "github_login_screen_paste_github_token_write_access_discussions_saved_secure": "粘贴有讨论区写权限的 GitHub token 登录。令牌会保存在本机的安全存储中。"
 }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import com.xjtu.toolbox.card.todayCardFloat
 import android.content.Context
 import android.util.Log
@@ -184,7 +185,7 @@ object HomeStatsRefresher {
                     cachedTerm = {
                         com.xjtu.toolbox.schedule.ScheduleCache.readCurrentTerm(com.xjtu.toolbox.data.DataCache(ctx, roundAccount))
                     },
-                    onGradeFailure = { Log.w(TAG, "score: getGrade 失败 ${it.message}") },
+                    onGradeFailure = { Log.w(TAG, "score: getGrade 失败 ${it.message}") }, // l10n-ignore — 内部诊断
                 )
                 com.xjtu.toolbox.auth.checkSessionGuard()
                 var summary: HomeStat? = null
@@ -211,7 +212,7 @@ object HomeStatsRefresher {
                 Log.d(TAG, "campus_card: balance=$balance todaySpend=$spend")
                 HomeStat(
                     "¥%.2f".format(balance),
-                    if (spend > 0f) "今日已花 ¥%.2f".format(spend) else "余额",
+                    if (spend > 0f) AppStrings.current.homeStatsRefresherSpentTodayF.format(spend) else AppStrings.current.homeCardBalanceShort,
                 )
             }
         },
@@ -320,7 +321,7 @@ object HomeStatsRefresher {
             firstRunInProcess = false
             // 失败占位卡不是缓存内容，冷启动仍要重试。
             val existing = HomeStats.collect(context, null, includeFailureNotices = false).keys
-            Log.d(TAG, "start; coldStart=$coldStart 已有内容=$existing stamps=${stamps.mapValues { (now - it.value) / 60000 }} (分钟前)")
+            Log.d(TAG, "start; coldStart=$coldStart 已有内容=$existing stamps=${stamps.mapValues { (now - it.value) / 60000 }} (分钟前)") // l10n-ignore — 内部诊断
             for (s in MobileHomeFeed.ordered(sources(manager))) {
                 if (s.loginType != null && !canLogin) continue
                 if (!s.appliesTo(accountType)) continue
@@ -333,11 +334,11 @@ object HomeStatsRefresher {
                     manager?.getSiteOrNull(type.siteKey())?.recentlyValidated == true
                 }
                 if (!HomeRefreshPolicy.due(now, last, ttl, coldStart && !hasContent)) {
-                    Log.d(TAG, "${s.route.id}: 未到期，跳过（距上次 ${(now - last) / 60000} 分钟，TTL ${ttl / 60000} 分钟）")
+                    Log.d(TAG, "${s.route.id}: 未到期，跳过（距上次 ${(now - last) / 60000} 分钟，TTL ${ttl / 60000} 分钟）") // l10n-ignore — 内部诊断
                     continue
                 }
                 if (coldStart && !hasContent && now - last < ttl) {
-                    Log.d(TAG, "${s.route.id}: 冷启动且暂无内容，忽略退避重试")
+                    Log.d(TAG, "${s.route.id}: 冷启动且暂无内容，忽略退避重试") // l10n-ignore — 内部诊断
                 }
                 if (justLoggedIn) delay(GAP_MS)
                 if (accountChanged()) {
@@ -359,14 +360,14 @@ object HomeStatsRefresher {
                         return
                     }
                     val saved = HomeStats.publish(context, s.route, stat, roundAccount)
-                    if (s.route.id == AppRoute.Lms().id) check(saved) { "思源首页摘要保存失败" }
+                    if (s.route.id == AppRoute.Lms().id) check(saved) { "思源首页摘要保存失败" } // l10n-ignore — 内部诊断
                     when {
                         stat == null -> HomeStats.markEmpty(context, s.route, s.ttlMs, roundAccount)
                         stat.needsRetry -> HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
                         else -> HomeStats.markFetched(context, s.route, roundAccount)
                     }
                     HomeSignals.bumpStatsVersion()
-                    Log.d(TAG, "${s.route.id} -> ${stat?.value ?: "无数据（1 小时后重试）"}")
+                    Log.d(TAG, "${s.route.id} -> ${stat?.value ?: "无数据（1 小时后重试）"}") // l10n-ignore — 内部诊断
                 } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
                     return
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -435,7 +436,7 @@ object HomeStatsRefresher {
      */
     private suspend fun attendanceWeeklyRate(site: SiteSession): HomeStat? {
         val stats = com.xjtu.toolbox.attendance.AttendanceApi(site).getKqtjCurrentWeek()
-        Log.d(TAG, "attendance: 本周统计 ${stats.size} 门课")
+        Log.d(TAG, "attendance: 本周统计 ${stats.size} 门课") // l10n-ignore — 内部诊断
         val summary = attendanceHomeStat(stats)
         com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
             if (!roundIsCurrent()) return@publishIfCurrent

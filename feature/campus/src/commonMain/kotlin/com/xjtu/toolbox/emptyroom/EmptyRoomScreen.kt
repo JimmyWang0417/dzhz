@@ -749,11 +749,11 @@ fun EmptyRoomScreen(
                     fullLineItem(key = "cdn_tip") {
                         NoticeBar(
                             visible = true,
-                            title = "Cloudflare CDN 查询说明",
-                            text = "无需登录，按课表生成，仅反映排课情况而非实时在座人数" +
+                            title = CampusStrings.current.emptyRoomCdnTipTitle,
+                            text = CampusStrings.current.emptyRoomScreenNoSignNeededBasedTimetable +
                                 when {
-                                    RoomSource.DIRECT in vm.availableSources -> "，查不到时可改用「直查教务」。"
-                                    onOpenSchoolQuery != null -> "，加载失败时可登录教务网站查询。"
+                                    RoomSource.DIRECT in vm.availableSources -> CampusStrings.current.emptyRoomScreenNoResultsAppearTryAcademic
+                                    onOpenSchoolQuery != null -> CampusStrings.current.emptyRoomScreenLoadingFailsSignAcademicPortal
                                     else -> "。"
                                 },
                             onClose = {
@@ -888,10 +888,10 @@ fun EmptyRoomScreen(
                             onRetry = { vm.refresh() },
                             secondaryAction = when {
                                 fallback != null -> {
-                                    { TextLink(if (fallback == RoomSource.DIRECT) "改用直查教务" else "改看实时状态", onClick = { vm.selectSource(fallback) }) }
+                                    { TextLink(if (fallback == RoomSource.DIRECT) CampusStrings.current.emptyRoomUseDirect else CampusStrings.current.emptyRoomUseLive, onClick = { vm.selectSource(fallback) }) }
                                 }
                                 sourceKind == RoomSource.CDN && onOpenSchoolQuery != null -> {
-                                    { TextLink("打开教务查询", onClick = onOpenSchoolQuery) }
+                                    { TextLink(CampusStrings.current.emptyRoomScreenOpenAcademicPortal, onClick = onOpenSchoolQuery) }
                                 }
                                 else -> null
                             },

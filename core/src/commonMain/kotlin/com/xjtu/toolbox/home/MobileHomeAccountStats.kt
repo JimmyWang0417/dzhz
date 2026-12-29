@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.attendance.CourseAttendanceStat
 import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.card.CampusCardSource
@@ -40,17 +41,17 @@ import kotlinx.datetime.minus
 
 /** 校方的本周统计已经确定教学周边界，直接使用返回的应到记录。 */
 fun attendanceHomeStat(stats: List<CourseAttendanceStat>): HomeStat {
-    if (stats.isEmpty()) return HomeStat("本周暂无", "暂无考勤统计")
+    if (stats.isEmpty()) return HomeStat(CoreStrings.current.homeAttNoneWeek, CoreStrings.current.homeAttNoStats)
     val total = stats.sumOf { it.total }
-    if (total == 0) return HomeStat("本周暂无", "本周尚无应到记录")
+    if (total == 0) return HomeStat(CoreStrings.current.homeAttNoneWeek, CoreStrings.current.homeAttNoRecords)
     val attended = stats.sumOf { it.actualCount }
     val abnormal = stats.sumOf { it.abnormalCount }
     return HomeStat(
         "${attended * 100 / total}%",
-        "本周 $attended/$total 次正常" + if (abnormal > 0) " · $abnormal 次异常" else "",
+        CoreStrings.current.homeAttWeekOk(attended, total) + if (abnormal > 0) CoreStrings.current.mobileHomeAccountStatsExceptions(abnormal) else "",
         stats.sortedByDescending { it.abnormalCount }.take(PublicHomeCards.TILE_LINES).map {
-            val detail = if (it.abnormalCount > 0) "迟到 ${it.lateCount} / 缺勤 ${it.absenceCount}"
-                else "${it.actualCount}/${it.total} 次正常"
+            val detail = if (it.abnormalCount > 0) CoreStrings.current.homeAttLateAbsent(it.lateCount, it.absenceCount)
+                else CoreStrings.current.homeAttActualNormal(it.actualCount, it.total)
             HomeLine("${it.subjectName} · $detail")
         },
     )
@@ -66,7 +67,7 @@ fun publishAttendanceChange(stats: List<CourseAttendanceStat>, account: String?)
     val previous = store.getInt("abnormal_seen", -1)
     val alert = if (previous >= 0 && abnormal > previous) {
         val worst = stats.filter { it.abnormalCount > 0 }.maxByOrNull { it.abnormalCount }
-        val text = worst?.let { "${it.subjectName}的考勤有异常了" } ?: "本周考勤多了 ${abnormal - previous} 次异常"
+        val text = worst?.let { CoreStrings.current.homeAttAbnormalSubject(it.subjectName) } ?: CoreStrings.current.homeAttAbnormalMore(abnormal - previous)
         InboxStore.post(OwnInbox.attendance(text), account)
         text
     } else null
@@ -111,10 +112,10 @@ fun scoreHomeStat(terms: List<TermScore>, currentTerm: String?, newCount: Int = 
     val recent = (shown ?: latest)?.scoreList.orEmpty().take(PublicHomeCards.TILE_LINES)
         .map { HomeLine("${it.courseName.take(10)}  ${it.score}") }
     return when {
-        newCount > 0 -> HomeStat("$newCount 门新成绩", "共 $total 门 · 有更新", recent)
-        shownCount > 0 -> HomeStat("$shownCount 门", "${shown?.termName.orEmpty()} 学期", recent)
-        currentTerm != null -> HomeStat("暂无", "本学期成绩未出", recent)
-        else -> HomeStat("$total 门", "共 $total 门", recent)
+        newCount > 0 -> HomeStat(CoreStrings.current.homeScoreNewCount(newCount), CoreStrings.current.homeScoreTotalUpdated(total), recent)
+        shownCount > 0 -> HomeStat(CoreStrings.current.homeScoreCount(shownCount), CoreStrings.current.demoTermLabel(shown?.termName.orEmpty()), recent)
+        currentTerm != null -> HomeStat(CoreStrings.current.homeNoneShort, CoreStrings.current.homeScoreNotOut, recent)
+        else -> HomeStat(CoreStrings.current.homeScoreCount(total), CoreStrings.current.judgeTotalCount(total), recent)
     }
 }
 
@@ -126,7 +127,7 @@ fun degreeHomeStat(data: DegreeHomeData): HomeStat {
         .sumOf { it.credit }
     fun credits(n: Double) = com.xjtu.toolbox.util.formatFixed(n, 1).removeSuffix(".0")
     val value = data.required?.let { "${credits(earned)}/${credits(it)}" } ?: credits(earned)
-    return HomeStat(value, "${data.planName} · 全部通过学分")
+    return HomeStat(value, CoreStrings.current.mobileHomeAccountStatsAllEarnedCredits(data.planName))
 }
 
 const val LIBRARY_REFRESH_MS = 10 * 60_000L
@@ -137,7 +138,7 @@ fun libraryRefreshInterval(account: String?): Long {
 }
 
 fun bookingHomeStat(booking: MyBookingInfo): HomeStat = HomeStat(
-    booking.seatId?.takeIf { it.isNotBlank() } ?: "已预约",
+    booking.seatId?.takeIf { it.isNotBlank() } ?: CoreStrings.current.demoBooked,
     listOfNotNull(booking.area, booking.statusText).filter { it.isNotBlank() }
         .joinToString(" · ").ifBlank { null },
 )
@@ -154,7 +155,7 @@ fun cachedLibraryHome(
     val nextDay = campusEpochMsOf(LocalDateTime(today.plus(1, DateTimeUnit.DAY), LocalTime(0, 0)))
     val summary = bookingHomeStat(MyBookingInfo(seat.seat, seat.area, seat.status, emptyMap()))
     return CachedHomeStat(
-        summary.copy(detail = "上次查到 ${campusClockText(seat.at)} · ${summary.detail}"),
+        summary.copy(detail = CoreStrings.current.mobileHomeAccountStatsLastChecked(campusClockText(seat.at), summary.detail)),
         minOf(seat.at + interval, nextDay - 1),
     )
 }
@@ -183,9 +184,9 @@ private suspend fun lastSeatHomeStat(
     } else null
     val text = suggestSeat(last, campus, seats).hintText()
     val lines = text.links.map { (label, id) ->
-        HomeLine(label, LibraryLastSeat.link(last, id), "相邻空座".takeIf { text.lead.isNotEmpty() })
+        HomeLine(label, LibraryLastSeat.link(last, id), CoreStrings.current.homeLibAdjacentEmpty.takeIf { text.lead.isNotEmpty() })
     }
-    return HomeStat("未预约", text.summary, lines + listOfNotNull(text.tail.takeIf { it.isNotEmpty() }?.let { HomeLine(it) }))
+    return HomeStat(CoreStrings.current.homeLibNotReserved, text.summary, lines + listOfNotNull(text.tail.takeIf { it.isNotEmpty() }?.let { HomeLine(it) }))
 }
 
 /** 可选读取允许回退，取消和切号始终结束当前刷新。 */

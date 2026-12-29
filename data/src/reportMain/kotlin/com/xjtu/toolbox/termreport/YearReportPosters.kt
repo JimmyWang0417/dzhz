@@ -1,3 +1,4 @@
+// l10n-ignore-file — 生成中文手账文档的 HTML 模板，正文与历史手账使用相同语言。
 package com.xjtu.toolbox.termreport
 
 /** SVG 坐标：一位小数、固定用「.」作小数点（跟系统语言区域走会变成「12,5」，整张图就坏了）。 */

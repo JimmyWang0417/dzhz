@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.termreport
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.schedule.courseNameKey
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.jwapp.TermScore
@@ -168,11 +169,11 @@ object TermReportGrades {
     internal fun decide(state: Notified, termName: String, complete: Boolean, expectedEmpty: Boolean, missing: Int): Triple<Notified, String, String>? =
         when (state) {
             Notified.NONE -> when {
-                complete -> Triple(Notified.COMPLETE, "学期手账写好了", "${termName}的成绩都出齐了，坐下来翻翻这学期吧")
-                expectedEmpty -> Triple(Notified.READY, "学期手账写好了", "${termName}告一段落，坐下来翻翻这学期吧")
-                else -> Triple(Notified.READY, "学期手账写好了", "${termName}结束了，还有 $missing 门成绩没出，出齐了再喊你")
+                complete -> Triple(Notified.COMPLETE, DataStrings.current.termReportGradesSemesterReviewReady, DataStrings.current.termReportGradesAllGradesTakeLookBack(termName))
+                expectedEmpty -> Triple(Notified.READY, DataStrings.current.termReportGradesSemesterReviewReady, DataStrings.current.termReportGradesHasEndedTakeLookBack(termName))
+                else -> Triple(Notified.READY, DataStrings.current.termReportGradesSemesterReviewReady, DataStrings.current.termReportGradesHasEndedWeLlLet(termName, missing))
             }
-            Notified.READY -> if (complete) Triple(Notified.COMPLETE, "成绩出齐了", "${termName}的成绩都到齐了，打开学期手账就是完整的一份") else null
+            Notified.READY -> if (complete) Triple(Notified.COMPLETE, DataStrings.current.termReportGradesAllGrades, DataStrings.current.termReportGradesAllGradesOpenCompleteSemester(termName)) else null
             Notified.COMPLETE -> null
         }
 

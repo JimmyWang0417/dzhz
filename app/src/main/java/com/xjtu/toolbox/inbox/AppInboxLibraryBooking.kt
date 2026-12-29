@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import android.content.Context
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.LoginType
@@ -19,7 +20,7 @@ fun appInboxLibraryBooking(context: Context, sessionManager: SessionManager?): s
         if (!current()) return@booking
         refreshInboxBooking(query = {
             val site = manager.ensureSite(LoginType.LIBRARY, userInitiated = true)
-            if (!current()) throw kotlinx.coroutines.CancellationException("账号已切换")
+            if (!current()) throw kotlinx.coroutines.CancellationException(AppStrings.current.authAccountSwitched)
             LibraryApi(AppLibrarySession(site)).fetchMyBooking()
         }) { if (current()) LibraryStatus.publish(context, it, account) }
     }

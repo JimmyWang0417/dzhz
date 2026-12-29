@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.feedback.DropRefresh
@@ -79,7 +80,7 @@ fun SportsDarkScreenCover(
         modifier
             .fillMaxSize()
             .background(Color.Black)
-            .semantics { contentDescription = "省电防误触暗屏已开启，长按或右滑解锁" }
+            .semantics { contentDescription = CoreStrings.current.mobileCampusSportsScreenPowerSavingTouchLockEnabled }
             .testTag("sports-dark-screen-cover")
             .pointerInput(Unit) {
                 val thresholdPx = 120.dp.toPx()
@@ -146,7 +147,7 @@ fun SportsDarkScreenCover(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            "省电防误触暗屏已开启 · 长按或右滑解锁",
+            CoreStrings.current.mobileCampusSportsScreenTouchLockLongPressSwipe,
             color = Color.White.copy(alpha = 0.28f),
             style = MiuixTheme.textStyles.footnote1,
             textAlign = TextAlign.Center,
@@ -162,18 +163,18 @@ fun SportsRunToolbarActions(
     onEnableDarkScreen: () -> Unit,
     onToggleBgLocation: () -> Unit,
 ) {
-    GlassToolbarTextButton(text = "暗屏", onClick = onEnableDarkScreen)
+    GlassToolbarTextButton(text = CoreStrings.current.mobileCampusSportsScreenDimLock, onClick = onEnableDarkScreen)
     GlassToolbarActionButton(onClick = onToggleBgLocation) {
         if (bgLocationEnabled) {
             Icon(
                 Icons.Outlined.LocationOn,
-                contentDescription = "关闭后台定位（实验）",
+                contentDescription = CoreStrings.current.mobileCampusSportsScreenTurnOffBackgroundLocationExperimental,
                 tint = MiuixTheme.colorScheme.primary,
             )
         } else {
             Icon(
                 Icons.Outlined.LocationOff,
-                contentDescription = "开启后台定位（实验）",
+                contentDescription = CoreStrings.current.mobileCampusSportsScreenTurnBackgroundLocationExperimental,
             )
         }
     }
@@ -188,14 +189,14 @@ fun SportsBgLocationConfirmDialog(
 ) {
     OverlayDialog(
         show = show,
-        title = "开启后台定位（实验）？",
-        summary = "开启后，仅在已确认开始跑步且应用处于后台或息屏期间，将系统真实 WGS-84 定位桥接给学校乐跑页面；不会伪造轨迹，也不会申请后台定位权限。\n\n此功能为实验性方案，是否有效需学校客户端实测核验。返回前台后自动交回网页定位，停止跑步或离开页面时立即解除。",
+        title = CoreStrings.current.mobileCampusSportsScreenTurnBackgroundLocationExperimentalDetail,
+        summary = CoreStrings.current.mobileCampusSportsScreenAfterConfirmRunHasStarted,
         onDismissRequest = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton("取消", onDismiss, modifier = Modifier.fillMaxWidth())
+            TextButton(CoreStrings.current.cancel, onDismiss, modifier = Modifier.fillMaxWidth())
             TextButton(
-                "确认开启",
+                CoreStrings.current.mobileCampusSportsScreenTurn,
                 onConfirm,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.textButtonColorsPrimary(),
@@ -224,7 +225,7 @@ fun MobileSportsRunWebScreen(
             }
         } else Column(Modifier.fillMaxSize().statusBarsPadding()) {
             IconButton(onClick = { onClose(false) }, modifier = Modifier.padding(8.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, CoreStrings.current.back)
             }
             ErrorState(launch.exceptionOrNull()?.message.orEmpty(), { onClose(false) })
         }
@@ -304,7 +305,7 @@ fun MobileCampusSportsScreen(
             } else {
                 SportsPageScaffold(vm, shown.destination, onBack, onOpenWeb, onStartRun = {
                     if (liveRunScreen != null) liveRun = true
-                    else com.xjtu.toolbox.platform.showBriefMessage("当前平台暂未接入实时乐跑")
+                    else com.xjtu.toolbox.platform.showBriefMessage(CoreStrings.current.mobileCampusSportsScreenLiveRunningUnavailablePlatform)
                 })
             }
         }
@@ -345,12 +346,12 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
         subtitle = com.xjtu.toolbox.cache.savedSubtitle(state.savedAt, updating = state.loading, normal = terms.firstOrNull { it.id == selectedTerm }?.name),
         actions = {
             if (target is SportsDestination.Run) GlassToolbarActionButton(onClick = { vm.open(SportsDestination.RunRules) }) {
-                Icon(Icons.Outlined.Info, contentDescription = "学校乐跑规则")
+                Icon(Icons.Outlined.Info, contentDescription = CoreStrings.current.sportsRunRulesDesc)
             }
             if (terms.size > 1) {
                 var termMenuOpen by remember { mutableStateOf(false) }
                 GlassIconMenu(expanded = termMenuOpen, onExpandedChange = { termMenuOpen = it },
-                    icon = { Icon(Icons.Outlined.DateRange, contentDescription = "切换学期") }) {
+                    icon = { Icon(Icons.Outlined.DateRange, contentDescription = CoreStrings.current.sportsSwitchTermDesc) }) {
                     terms.forEach { term ->
                         option(term.name, selected = term.id == selectedTerm, enabled = !vm.busy) {
                             if (term.id == selectedTerm) return@option
@@ -366,7 +367,7 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
         },
         bottomContent = if (target is SportsDestination.Run) {
             {
-                DockedPageTabs(listOf("乐跑成绩", "乐跑记录"), if (target.records) 1 else 0, {
+                DockedPageTabs(listOf(CoreStrings.current.sportsTabRunScore, CoreStrings.current.sportsTabRunRecords), if (target.records) 1 else 0, {
                     val records = it == 1
                     if (records != target.records) vm.open(target.copy(term = selectedTerm, records = records), replace = true)
                 })
@@ -388,14 +389,14 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
             ) {
                 if (vm.writeUncertain) item("pending-write") {
                     SportsCard {
-                        Text("上次操作结果尚未确认", fontWeight = FontWeight.SemiBold)
+                        Text(CoreStrings.current.sportsPendingWriteTitle, fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (vm.unknownWrite) "未能获取办理状态，学校可能仍在处理中，请以学校平台记录为准，勿重复提交。"
-                            else "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
+                            if (vm.unknownWrite) CoreStrings.current.sportsUnknownWriteBody
+                            else CoreStrings.current.sportsPendingWriteBody,
                             style = MiuixTheme.textStyles.body2,
                         )
                         if (vm.writeReleaseCandidate != null) TextButton(
-                            if (vm.unknownWrite) "恢复损坏日志" else "手动解除本地限制",
+                            if (vm.unknownWrite) CoreStrings.current.mobileCampusSportsScreenRecoverDamagedLog else CoreStrings.current.mobileCampusSportsScreenClearLocalRestrictionManually,
                             { releaseCandidate = vm.writeReleaseCandidate },
                             modifier = Modifier.morphSource(releaseAnchor, cornerRadius = ButtonDefaults.CornerRadius),
                         )
@@ -410,7 +411,7 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
                 }
                 if (target is SportsDestination.Courses) sportsCourseFilters(courseTerms?.termId.orEmpty(), target, vm)
                 if (state.loading && state.data == null) item("loading") {
-                    SkeletonList(Modifier.semantics { contentDescription = "正在加载体育栏目" }, rows = 4, rowHeight = 96.dp)
+                    SkeletonList(Modifier.semantics { contentDescription = CoreStrings.current.sportsLoadingSection }, rows = 4, rowHeight = 96.dp)
                 }
                 state.error?.let { message ->
                     item { ErrorState(message, { vm.load(refresh = true) }) }
@@ -433,28 +434,28 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
             }
         }
         SportsConfirmationDialog(vm)
-        RoundDialog(show = releaseCandidate != null, title = "解除本机办理限制？", anchor = releaseAnchor,
+        RoundDialog(show = releaseCandidate != null, title = CoreStrings.current.sportsReleaseDialogTitle, anchor = releaseAnchor,
             onDismissRequest = { releaseCandidate = null }) {
             Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (vm.unknownWrite) "原办理标识无法恢复，请在学校平台核对课程与收藏记录，必要时联系学校。"
-                    else "请先核对学校记录，必要时联系学校确认。")
-                Text("这只解除本机限制，不代表学校已确认结果或停止处理。再次办理可能重复提交；本次解除不会自动重试。")
+                Text(if (vm.unknownWrite) CoreStrings.current.sportsReleaseUnknownBody
+                    else CoreStrings.current.sportsReleaseKnownBody)
+                Text(CoreStrings.current.sportsReleaseRiskNote)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Checkbox(state = if (schoolRecordsChecked) ToggleableState.On else ToggleableState.Off,
                         onClick = { schoolRecordsChecked = !schoolRecordsChecked })
-                    Text("我已在学校平台核对相关记录，或联系学校核实",
+                    Text(CoreStrings.current.mobileCampusSportsScreenCheckedRecordsCampusPlatformConfirmed,
                         modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Checkbox(state = if (releaseRiskAccepted) ToggleableState.On else ToggleableState.Off,
                         onClick = { releaseRiskAccepted = !releaseRiskAccepted })
-                    Text("我理解学校仍可能处理中，再次办理可能重复",
+                    Text(CoreStrings.current.mobileCampusSportsScreenUnderstandUniversityMayStillProcessing,
                         modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton("继续核对", { releaseCandidate = null }, modifier = Modifier.weight(1f))
-                    TextButton("解除本机限制", {
+                    TextButton(CoreStrings.current.sportsReleaseCancel, { releaseCandidate = null }, modifier = Modifier.weight(1f))
+                    TextButton(CoreStrings.current.sportsReleaseAction, {
                         val candidate = releaseCandidate
                         releaseCandidate = null
                         vm.confirmReviewedWrite(candidate, recoverUnknown = candidate?.kind == "unknown")
@@ -506,7 +507,7 @@ internal fun SportsFields(fields: List<SportsField>, title: String = "") {
         Card(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), cornerRadius = 24.dp,
             colors = CardDefaults.defaultColors(color = AppCardColor)) {
             Column {
-                if (fields.isEmpty()) Text("学校暂未返回可展示的信息", Modifier.padding(16.dp), style = MiuixTheme.textStyles.body2)
+                if (fields.isEmpty()) Text(CoreStrings.current.sportsNoInfo, Modifier.padding(16.dp), style = MiuixTheme.textStyles.body2)
                 fields.forEachIndexed { index, field ->
                     if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -523,7 +524,7 @@ internal fun SportsFields(fields: List<SportsField>, title: String = "") {
 private fun SportsConfirmationDialog(vm: CampusSportsViewModel) {
     val selected = vm.confirmation ?: return
     val favorite = selected.action == SportsCourseAction.FAVORITE
-    val title = if (favorite) { if (selected.detail.favorite) "取消收藏" else "收藏课程" } else selected.detail.buttonName
+    val title = if (favorite) { if (selected.detail.favorite) CoreStrings.current.sportsUnfavorite else CoreStrings.current.sportsFavoriteCourse } else selected.detail.buttonName
     var passCode by remember(selected) { mutableStateOf("") }
     RoundDialog(show = true, title = title, onDismissRequest = vm::dismissConfirmation) {
         Column(Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -532,18 +533,18 @@ private fun SportsConfirmationDialog(vm: CampusSportsViewModel) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(selected.detail.course.name)
                 if (!favorite) {
-                    Text(selected.detail.buttonDescription.ifBlank { "确认办理该课程？" }, style = MiuixTheme.textStyles.body2)
+                    Text(selected.detail.buttonDescription.ifBlank { CoreStrings.current.sportsConfirmCourseFallback }, style = MiuixTheme.textStyles.body2)
                     if (selected.detail.requiresPassCode) io.github.dzhz.ui.fields.TextField(
-                        value = passCode, onValueChange = { passCode = it }, label = "课程口令",
+                        value = passCode, onValueChange = { passCode = it }, label = CoreStrings.current.sportsCoursePasscode,
                         singleLine = true, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 vm.confirmError?.let { Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton("取消", vm::dismissConfirmation, enabled = !vm.busy, modifier = Modifier.weight(1f))
+                TextButton(CoreStrings.current.cancel, vm::dismissConfirmation, enabled = !vm.busy, modifier = Modifier.weight(1f))
                 TextButton(
-                    if (vm.busy) "正在办理…" else "确认", { vm.submit(passCode) },
+                    if (vm.busy) CoreStrings.current.sportsSubmitting else CoreStrings.current.confirm, { vm.submit(passCode) },
                     enabled = !vm.busy && !vm.writeUncertain,
                     modifier = Modifier.weight(1f), colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
@@ -566,18 +567,18 @@ private fun SportsDestination.panelKey(): String = when (this) {
 }
 
 private fun SportsDestination.title(): String = when (this) {
-    SportsDestination.Home -> "校园体育"
-    SportsDestination.Fitness -> "体测成绩"
-    SportsDestination.Standards -> "体测评分标准"
-    is SportsDestination.Notices -> "体测公告"
-    is SportsDestination.Notice -> "公告详情"
-    SportsDestination.Graduation -> "毕业分数"
-    SportsDestination.QrCode -> "体测二维码"
-    is SportsDestination.FitnessItem -> "分项测试记录"
-    is SportsDestination.Courses -> "体育课程"
-    is SportsDestination.Course -> "课程详情"
-    is SportsDestination.CourseScore -> "课程成绩"
-    is SportsDestination.Run -> if (records) "乐跑记录" else "乐跑成绩"
-    is SportsDestination.RunRecord -> "乐跑记录"
-    SportsDestination.RunRules -> "乐跑规则与进度"
+    SportsDestination.Home -> CoreStrings.current.sportsTitleHome
+    SportsDestination.Fitness -> CoreStrings.current.sportsTitleFitness
+    SportsDestination.Standards -> CoreStrings.current.sportsTitleStandards
+    is SportsDestination.Notices -> CoreStrings.current.sportsTitleNotices
+    is SportsDestination.Notice -> CoreStrings.current.sportsTitleNoticeDetail
+    SportsDestination.Graduation -> CoreStrings.current.sportsTitleGraduation
+    SportsDestination.QrCode -> CoreStrings.current.sportsTitleQrcode
+    is SportsDestination.FitnessItem -> CoreStrings.current.sportsTitleFitnessItem
+    is SportsDestination.Courses -> CoreStrings.current.sportsTitleCourses
+    is SportsDestination.Course -> CoreStrings.current.sportsTitleCourseDetail
+    is SportsDestination.CourseScore -> CoreStrings.current.sportsTitleCourseScore
+    is SportsDestination.Run -> if (records) CoreStrings.current.sportsTabRunRecords else CoreStrings.current.sportsTabRunScore
+    is SportsDestination.RunRecord -> CoreStrings.current.sportsTabRunRecords
+    SportsDestination.RunRules -> CoreStrings.current.sportsTitleRunRules
 }

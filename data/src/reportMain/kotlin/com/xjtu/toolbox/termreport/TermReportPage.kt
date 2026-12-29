@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.termreport
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.util.todayOnCampus
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.foundation.background
@@ -94,7 +95,7 @@ data class TermReportViewing(
     val year: Int? = null,
 ) {
     /** 导出相册名、分享标题用。 */
-    val title: String get() = year?.let { "$it 年度手账" } ?: "学期手账 ${term?.name ?: termCode.orEmpty()}".trim()
+    val title: String get() = year?.let { DataStrings.current.homeAnnualReportYear(it) } ?: DataStrings.current.termReportScreenSemesterReview(term?.name ?: termCode.orEmpty()).trim()
 }
 
 /** WebView 的内容只留在导航条目的内存中。 */
@@ -207,9 +208,9 @@ fun TermReportPage(
             try {
                 val term = resolve() ?: run {
                     if (viewer.viewing == null) display(null)
-                    error = "没找到这个学期"
+                    error = DataStrings.current.termReportScreenSemesterNotFound
                     // 查看器（刷新路径）里没有错误位，单独提示失败原因。
-                    showBriefMessage("没找到这个学期，暂时无法刷新")
+                    showBriefMessage(DataStrings.current.termReportScreenCannotRefreshBecauseSemesterWas)
                     return@launch
                 }
                 var pendingFill: List<FillStep>? = null
@@ -223,7 +224,7 @@ fun TermReportPage(
                     if (ready != true) {
                         // 体测页只把最新那一条推到首页，往年学期等不到：按这学期去拉一次（刚在体测页登录过）
                         if (pendingSource != AppRoute.Fitness) return@launch
-                        pendingFill = listOf(FillStep(TermDataFill.FITNESS, "体测"))
+                        pendingFill = listOf(FillStep(TermDataFill.FITNESS, DataStrings.current.siteFitness))
                     }
                 }
                 val filler = if (fillMissing || pendingFill != null) TermDataFill(env, term) else null
@@ -247,7 +248,7 @@ fun TermReportPage(
                     fillSteps = null
                     // 回来补拉没成，下面会因为这块还缺着而静默返回：先说一声为什么
                     if (pendingFill != null) steps.firstOrNull()?.takeIf { it.state != FillState.DONE }
-                        ?.let { showBriefMessage("体测没补上：${it.note.ifBlank { "已跳过" }}") }
+                        ?.let { showBriefMessage(DataStrings.current.termReportScreenCouldNotLoadFitnessResults(it.note.ifBlank { DataStrings.current.termReportScreenSkipped })) }
                 }
                 runCatching {
                     val r = loadTermReport(
@@ -263,7 +264,7 @@ fun TermReportPage(
                             title = r.mainTitle().name,
                             summary = buildList {
                                 r.grades?.let { add("GPA %.2f".formatReportFields(it.gpa)) }
-                                r.courses?.let { add("${it.courses} 门课") }
+                                r.courses?.let { add(DataStrings.current.termReportScreenCourses(it.courses)) }
                                 r.card?.let { add("¥%.0f".formatReportFields(it.spend)) }
                             }.joinToString(" · "),
                             updatedAt = Clock.System.now().toEpochMilliseconds(),
@@ -285,11 +286,11 @@ fun TermReportPage(
                     reloadSaved()
                     // 自动补项只刷新当前手账，主动生成后再重算往期列表。
                     if (pendingSource == null) runCatching { status = env.calendar.status(com.xjtu.toolbox.util.todayOnCampus(), history = true) }
-                    if (archive && pendingSource != null) showBriefMessage("已补上这一块，原来那份总结也还在")
+                    if (archive && pendingSource != null) showBriefMessage(DataStrings.current.termReportScreenAddedMissingSectionKeptPrevious)
                 }.onFailure { e ->
                     if (e is CancellationException) throw e
                     if (archive && viewer.viewing == null) openArchived(term.code)
-                    val message = FriendlyError.of(e, "生成学期手账")
+                    val message = FriendlyError.of(e, DataStrings.current.termReportScreenCreateSemesterReview)
                     if (viewer.viewing != null) {
                         showBriefMessage(message)
                     } else {
@@ -366,7 +367,7 @@ fun TermReportPage(
                     runCatching { status = env.calendar.status(com.xjtu.toolbox.util.todayOnCampus(), history = true) }
                 }.onFailure { e ->
                     if (e is CancellationException) throw e
-                    val message = FriendlyError.of(e, "生成年度手账")
+                    val message = FriendlyError.of(e, DataStrings.current.termReportScreenCreateYearReview)
                     if (viewer.viewing != null) showBriefMessage(message) else error = message
                 }
             } finally {
@@ -431,7 +432,7 @@ fun TermReportPage(
             )
         } else if (viewedCode != null && busy) {
             Column(Modifier.align(Alignment.Center).padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Body("正在恢复报告…")
+                Body(DataStrings.current.termReportScreenRestoringReview)
                 ReportProgress()
             }
         } else {
@@ -455,8 +456,8 @@ fun TermReportPage(
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                     Column {
-                        Text("学期手账", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Small("只在你手机上算，不会上传")
+                        Text(DataStrings.current.tipTermReportTitle, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Small(DataStrings.current.termReportScreenProcessedPhoneNothingUploaded)
                     }
                 }
 
@@ -489,34 +490,34 @@ fun TermReportPage(
                 ) {
                     when {
                         s == null -> {
-                            Body("正在查校历…")
+                            Body(DataStrings.current.termReportScreenCheckingAcademicCalendar)
                             ReportProgress()
                         }
                         ended == null && current != null -> {
                             // 学期进行中：周柱只画进度（过了几周），高低留到揭晓那天
                             val (t, week) = current
-                            Big("第 $week / ${t.weeks} 周")
+                            Big(DataStrings.current.homeWeekProgress(week, t.weeks))
                             WeekProgress(week, t.weeks)
-                            Body("${t.name}进行中。${t.endDate.monthNumber} 月 ${t.endDate.dayOfMonth} 日学期结束后，这里会揭晓你的学期手账。")
+                            Body(DataStrings.current.termReportScreenProgressReviewAvailableAfterSemester(t.name, t.endDate.monthNumber, t.endDate.dayOfMonth))
                         }
                         ended == null -> {
-                            Big("还没到时候")
-                            Body("校历里还没有已经结束的学期。")
+                            Big(DataStrings.current.homeNotReadyYet)
+                            Body(DataStrings.current.termReportNoEndedTerm)
                         }
                         ended.code in saved -> {
                             val meta = metas[ended.code]
                             // 存档时成绩还没出齐、现在出齐了：打开就按最新成绩重算一份（提醒里说的「完整的一份」）
                             val stale = meta?.gradesComplete == false && progress?.takeIf { it.term.code == ended.code }?.complete == true
-                            Big("${ended.name}\n的总结")
+                            Big(DataStrings.current.termReportScreenReview(ended.name))
                             if (meta != null) {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Badge("「${meta.title}」", accent = true)
                                     if (meta.summary.isNotBlank()) Badge(meta.summary)
                                 }
                             }
-                            Body(if (stale) "成绩都出了，打开时会按最新成绩更新成完整的一份。" else "成绩出得晚也没关系，刷新一下就能补上。")
+                            Body(if (stale) DataStrings.current.termReportScreenAllGradesOpenReviewInclude else DataStrings.current.termReportScreenRefreshIncludeAnyGradesPosted)
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Pill("查看总结", enabled = !busy) {
+                                Pill(DataStrings.current.termReportScreenViewReview, enabled = !busy) {
                                     // 点的时候再查一次成绩进度：页面开着期间后台可能刚记下最后几门
                                     scope.launch {
                                         val p = runCatching { TermReportGrades.progress(env, account, ended) }.getOrNull()
@@ -524,26 +525,26 @@ fun TermReportPage(
                                         if (meta?.gradesComplete == false && p?.complete == true) show(ended) else openArchived(ended.code)
                                     }
                                 }
-                                Pill("重新计算", filled = false, enabled = !busy) { show(ended) }
+                                Pill(DataStrings.current.degreeRecalculate, filled = false, enabled = !busy) { show(ended) }
                             }
                         }
                         else -> {
-                            Big("${ended.name}\n结束了")
-                            Body("这学期的课表、考勤、成绩和食堂三餐，都整理进这几页手账里了。")
-                            Pill("打开手账", enabled = !busy) { show(ended) }
+                            Big(DataStrings.current.termReportScreenHasEnded(ended.name))
+                            Body(DataStrings.current.termReportScreenTimetableAttendanceGradesCampusMeals)
+                            Pill(DataStrings.current.termReportScreenOpenJournal, enabled = !busy) { show(ended) }
                             progress?.takeIf { it.term.code == ended.code && !it.complete && it.expected.isNotEmpty() }?.let {
-                                Small("还有 ${it.missing.size} 门成绩没出，出齐时会通知你，刷新一下就能补上")
+                                Small(DataStrings.current.termReportScreenWaitingGradesWeLlLet(it.missing.size))
                             }
                         }
                     }
                     // 不做期中「抢先预览」：学期结束时揭晓才有仪式感
                     if (current != null && ended != null) {
-                        Small("${current.first.name}还在进行中（第 ${current.second}/${current.first.weeks} 周），学期结束后再来揭晓")
+                        Small(DataStrings.current.termReportScreenProgressWeekComeBackAfter(current.first.name, current.second, current.first.weeks))
                     }
                 }
 
                 if (busy && fillSteps == null) {
-                    Body("正在整理这学期的记录…")
+                    Body(DataStrings.current.termReportScreenPreparingSemesterReview)
                     ReportProgress()
                 }
 
@@ -552,22 +553,22 @@ fun TermReportPage(
                 // 调试版专用：示例数据预览 + 指定学期真实数据
                 if (showDebugExamples) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("示例数据预览（调试）", filled = false, enabled = !busy) {
+                        Pill(DataStrings.current.termReportScreenSampleDataDebug, filled = false, enabled = !busy) {
                             val demo = demoTermReport()
                             scope.launch {
                                 display(TermReportViewing(demo.toHtml(htmlTopInset, htmlBottomInset, logoDataUri()), null, null, archive = false))
                             }
                         }
-                        Pill("$DEBUG_TERM 真实数据（调试）", filled = false, enabled = !busy) {
+                        Pill(DataStrings.current.termReportScreenActualDataDebug(DEBUG_TERM), filled = false, enabled = !busy) {
                             show(archive = false) { resolveTerm(env, DEBUG_TERM) }
                         }
-                        Pill("年度手账示例（调试）", filled = false, enabled = !busy) {
+                        Pill(DataStrings.current.termReportScreenSampleYearReviewDebug, filled = false, enabled = !busy) {
                             val demo = demoYearReport()
                             scope.launch {
                                 display(TermReportViewing(demo.toHtml(htmlTopInset, htmlBottomInset, logoDataUri()), null, null, emptyList(), archive = false, year = demo.year))
                             }
                         }
-                        Pill("${todayOnCampus().year} 年度真实数据（调试）", filled = false, enabled = !busy) {
+                        Pill(DataStrings.current.termReportScreenActualDataDebugDetail(todayOnCampus().year), filled = false, enabled = !busy) {
                             showYear(todayOnCampus().year, archive = false)
                         }
                     }
@@ -582,7 +583,7 @@ fun TermReportPage(
                 val pastYears = savedYears.filter { it != reportYear }
                 if (historyCodes.isNotEmpty() || pastYears.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
-                    Small("往期总结")
+                    Small(DataStrings.current.termReportScreenPastReviews)
                     pastYears.forEach { y ->
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
@@ -591,7 +592,7 @@ fun TermReportPage(
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("$y 年度手账", color = Color(0xFF2B2622), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text(DataStrings.current.homeAnnualReportYear(y), color = Color(0xFF2B2622), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF2B2622).copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
                         }
                     }
@@ -627,18 +628,18 @@ fun TermReportPage(
                                         Text("「${meta.title}」", color = Color(0xFFFDE68A), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                         if (meta.summary.isNotBlank()) Text(meta.summary, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
                                     }
-                                    isSaved -> Small("点开回看")
-                                    else -> Small("还没看过 · 点开整理这学期的记录")
+                                    isSaved -> Small(DataStrings.current.termReportScreenTapRevisit)
+                                    else -> Small(DataStrings.current.termReportScreenUnopenedTapPrepareSemesterReview)
                                 }
                             }
-                            if (!isSaved) Badge("生成")
+                            if (!isSaved) Badge(DataStrings.current.termReportScreenCreate)
                             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(20.dp))
                         }
                     }
                 }
             }
         }
-        RoundButton(Icons.Default.Close, "关闭", Modifier.statusBarsPadding().padding(12.dp)) {
+        RoundButton(Icons.Default.Close, DataStrings.current.close, Modifier.statusBarsPadding().padding(12.dp)) {
             when {
                 fillSteps != null -> cancelShow()
                 viewing != null || (viewedCode != null && busy) -> closeReport()
@@ -676,9 +677,9 @@ private fun YearCard(year: Int, saved: Boolean, enabled: Boolean, onOpen: () -> 
             MONTH_DOT_COLORS.forEach { c -> Box(Modifier.size(10.dp).clip(CircleShape).background(c)) }
         }
         Text("$year", color = ink, fontSize = 56.sp, fontWeight = FontWeight.Black, lineHeight = 58.sp)
-        Text(if (saved) "年度手账 · 点开回看" else "年度手账写好了，坐下来慢慢翻吧", color = ink.copy(alpha = 0.75f), fontSize = 14.sp)
+        Text(if (saved) DataStrings.current.termReportScreenYearReviewTapRevisit else DataStrings.current.termReportScreenYearReviewReadyRead, color = ink.copy(alpha = 0.75f), fontSize = 14.sp)
         if (saved) {
-            Text("重新计算", color = ink.copy(alpha = 0.55f), fontSize = 13.sp,
+            Text(DataStrings.current.degreeRecalculate, color = ink.copy(alpha = 0.55f), fontSize = 13.sp,
                 modifier = Modifier.clip(CircleShape).clickable(enabled = enabled, onClick = onRefresh).padding(vertical = 4.dp))
         }
     }
@@ -709,10 +710,10 @@ private fun YearTeaser(year: Int, month: Int, daysLeft: Int) {
         }
         Text("$year", color = ink, fontSize = 56.sp, fontWeight = FontWeight.Black, lineHeight = 58.sp)
         Text(
-            "年度手账 12 月 26 日揭晓 · " + if (daysLeft == 1) "明天就能看" else "还有 $daysLeft 天",
+            DataStrings.current.termReportScreenYearReviewOpensDecember + if (daysLeft == 1) DataStrings.current.termReportScreenAvailableTomorrow else DataStrings.current.termReportScreenDaysLeft(daysLeft),
             color = ink.copy(alpha = 0.75f), fontSize = 14.sp,
         )
-        Text("在交大走过的这一年，快要装订成册了", color = Color(0xFFD9534F), fontSize = 15.sp, fontFamily = FontFamily.Serif)
+        Text(DataStrings.current.termReportScreenYearXjtuAlmostReadyRead, color = Color(0xFFD9534F), fontSize = 15.sp, fontFamily = FontFamily.Serif)
     }
 }
 
@@ -744,13 +745,13 @@ fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, on
     val finished = steps.count { it.state != FillState.WAITING && it.state != FillState.RUNNING }
     val active = steps.firstOrNull { it.state == FillState.RUNNING }
     val status = when {
-        skipping || finished == steps.size -> "正在整理报告…"
-        active == null -> "正在准备…"
-        else -> "正在读取${active.label}…"
+        skipping || finished == steps.size -> DataStrings.current.termReportScreenPreparingReport
+        active == null -> DataStrings.current.judgePreparing
+        else -> DataStrings.current.termReportScreenLoading(active.label)
     }
     RoundDialog(
         show = true,
-        title = "正在整理这学期的记录",
+        title = DataStrings.current.termReportScreenPreparingSemesterReviewDetail,
         onDismissRequest = onCancel,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -769,11 +770,11 @@ fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, on
                             else -> Icons.Default.Remove
                         },
                         contentDescription = when (s.state) {
-                            FillState.DONE -> "已完成"
-                            FillState.FAILED -> "读取失败"
-                            FillState.RUNNING -> "正在读取"
-                            FillState.WAITING -> "等待"
-                            else -> "已跳过"
+                            FillState.DONE -> DataStrings.current.undoCompleted
+                            FillState.FAILED -> DataStrings.current.termReportScreenCouldNotLoad
+                            FillState.RUNNING -> DataStrings.current.termReportScreenLoadingDetail
+                            FillState.WAITING -> DataStrings.current.termReportStepWaiting
+                            else -> DataStrings.current.termReportScreenSkipped
                         },
                         tint = when (s.state) {
                             FillState.DONE, FillState.RUNNING -> colors.accent
@@ -790,8 +791,8 @@ fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, on
             }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton("取消", onCancel, modifier = Modifier.weight(1f))
-                PillButton("跳过补齐", onSkip, enabled = !skipping && finished < steps.size, modifier = Modifier.weight(1f),
+                PillButton(DataStrings.current.cancel, onCancel, modifier = Modifier.weight(1f))
+                PillButton(DataStrings.current.termReportScreenSkipMissingData, onSkip, enabled = !skipping && finished < steps.size, modifier = Modifier.weight(1f),
                     primary = true)
             }
         }

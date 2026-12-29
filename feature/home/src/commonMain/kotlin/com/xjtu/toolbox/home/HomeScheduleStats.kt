@@ -135,13 +135,13 @@ data class HomeExam(
 internal fun homeExam(next: ExamCountdown.Next, label: String): HomeExam {
     val clock = ExamCountdown.startTimeOf(next.exam)
     return HomeExam(
-        title = next.exam.courseName.ifBlank { "考试" },
+        title = next.exam.courseName.ifBlank { HomeStrings.current.headExamLabel },
         startAt = LocalDateTime(next.date, clock ?: LocalTime(0, 0)),
         hasClock = clock != null,
         label = label,
         place = listOfNotNull(
             next.exam.location.takeIf { it.isNotBlank() },
-            next.exam.seatNumber.takeIf { it.isNotBlank() }?.let { "座 $it" },
+            next.exam.seatNumber.takeIf { it.isNotBlank() }?.let { HomeStrings.current.examSeat(it) },
         ).joinToString(" · ").ifBlank { null },
     )
 }

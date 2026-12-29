@@ -125,24 +125,24 @@ fun NoticeDetailScreen(
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 if (current == null) {
                     when {
-                        loading -> LoadingState("正在加载公告…")
+                        loading -> LoadingState(HomeStrings.current.noticeDetailLoading)
                         failure == NoticeFailure.UPDATE -> ErrorState(
-                            title = "暂时无法确认更新",
-                            message = "请检查网络后重试",
+                            title = HomeStrings.current.noticeDetailScreenCannotCheckUpdatesRightNow,
+                            message = HomeStrings.current.noticeDetailScreenCheckConnectionTryAgain,
                             onRetry = {
                                 loading = true
                                 retry++
                             },
                         )
                         failure != null -> ErrorState(
-                            title = "公告加载失败",
-                            message = "请检查网络后重试",
+                            title = HomeStrings.current.noticeDetailScreenCouldNotLoadAnnouncement,
+                            message = HomeStrings.current.noticeDetailScreenCheckConnectionTryAgain,
                             onRetry = {
                                 loading = true
                                 retry++
                             },
                         )
-                        else -> EmptyState("未找到该公告", "可能已过期，或链接无效")
+                        else -> EmptyState(HomeStrings.current.noticeDetailNotFound, HomeStrings.current.noticeDetailNotFoundHint)
                     }
                     return@Column
                 }
@@ -174,7 +174,7 @@ fun NoticeDetailScreen(
                 if (update != null || current.url.isNotBlank()) {
                     Spacer(Modifier.height(16.dp))
                     PillButton(
-                        text = if (update == null) "在浏览器中打开" else "前往更新",
+                        text = if (update == null) HomeStrings.current.noticeDetailOpenInBrowser else HomeStrings.current.noticeDetailScreenGetUpdate,
                         onClick = update ?: { onOpenUrl(current.url) },
                         modifier = Modifier.fillMaxWidth(),
                         primary = true,

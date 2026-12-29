@@ -162,5 +162,13 @@
   "tips_show_on_home_summary": "One per day; yields to notices",
   "tips_restore_dismissed": "{count, plural, one {Restore # dismissed tip} other {Restore # dismissed tips}}",
   "tips_history_summary": "Review dismissed announcements",
-  "translation_banner_tbd_sample": "like this"
+  "translation_banner_tbd_sample": "like this",
+  "notice_detail_screen_cannot_check_updates_right_now": "Cannot check for updates right now",
+  "notice_detail_screen_check_connection_try_again": "Check your connection and try again",
+  "notice_detail_screen_could_not_load_announcement": "Could not load announcement",
+  "notice_detail_screen_get_update": "Get update",
+  "widget_date_title": "{month}/{day} {weekday}",
+  "home_login_for_schedule_balance": "Sign in to view your schedule and balance",
+  "home_loading_today": "Loading today's schedule…",
+  "home_hero_ask_pidai_help_plan": "Ask Pidai to help plan"
 }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -36,8 +37,8 @@ internal fun SportsRunWebScreen(site: SiteSession?, accountId: String, onClose: 
         (AccountContext.activeAccountId == null || AccountContext.activeAccountId == accountId)
     key(site, accountId, epoch) {
         MobileSportsRunWebScreen(entry = {
-            check(site != null) { "校园体育会话未就绪，请返回后重试。" }
-            check(matchingAccount()) { "账号已切换，请重新进入。" }
+            check(site != null) { AppStrings.current.sportsWebNotReady }
+            check(matchingAccount()) { AppStrings.current.sportsWebAccountSwitched }
             SportsRunWeb.entry(site.localToken.toMap())
         }, onClose = onClose) { entry ->
             SportsRunBrowser(site, entry, ::matchingAccount, onClose)
@@ -51,7 +52,7 @@ private fun SportsRunBrowser(site: SiteSession?, entry: String, matchingAccount:
     // 仅在真实会话已就绪时请求通知，不阻塞返回导航或让弹窗与网页定位请求重叠。
     var permissionChecked by remember { mutableStateOf(false) }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) showBriefMessage("未允许通知，锁屏或切换应用可能中断定位。请保持亮屏。")
+        if (!granted) showBriefMessage(AppStrings.current.sportsWebNoNotifWarn)
         permissionChecked = true
     }
     LaunchedEffect(Unit) {

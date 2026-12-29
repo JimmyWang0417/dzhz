@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.officialservices
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.account.AccountCleanup
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.BrowserLoginScope
@@ -288,13 +289,13 @@ internal class KtorDirectory(
 
     suspend fun offCampus(mode: String): Boolean? {
         fun checkOwner() {
-            if (!current(owner)) throw CancellationException("账号已切换")
+            if (!current(owner)) throw CancellationException(DataStrings.current.authAccountSwitched)
         }
         checkOwner()
         val verdict = try {
             accounts.withAccount(epoch) { it.directoryOffCampus(mode, isOnline) }
         } catch (_: AccountSwitchedException) {
-            throw CancellationException("账号已切换")
+            throw CancellationException(DataStrings.current.authAccountSwitched)
         }
         checkOwner()
         return verdict

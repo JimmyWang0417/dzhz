@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -155,8 +156,8 @@ fun StandaloneSchedule(
     MobileStandalonePage(
         topBar = { glass ->
             GlassPageTopAppBar(
-                title = "日程",
-                largeTitle = "日程",
+                title = CoreStrings.current.tabCourses,
+                largeTitle = CoreStrings.current.tabCourses,
                 color = glassBarColor(glass),
                 scrollBehavior = scrollBehavior,
                 pageBackdrop = glass?.source,

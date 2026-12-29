@@ -495,27 +495,27 @@ private fun BatchDownloadDialog(
     BackHandler(onBack = onDismiss)
     io.github.dzhz.ui.overlay.RoundDialog(
         show = true,
-        title = "批量下载 $count 个活动",
+        title = LmsStrings.current.lmsActivityListDownloadActivities(count),
         summary = source.batchDestination(),
         onDismissRequest = onDismiss,
     ) {
         Column {
             if (!source.chooseDownloadLocation) {
-                BatchOptionRow("按活动分文件夹", "关掉就全放在课程文件夹里", perActivity) { perActivity = it }
+                BatchOptionRow(LmsStrings.current.batchOptPerActivityTitle, LmsStrings.current.lmsActivityListTurnOffPlaceEverythingCourse, perActivity) { perActivity = it }
             }
-            BatchOptionRow("课件与作业附件", "老师上传的文件", uploads) { uploads = it }
+            BatchOptionRow(LmsStrings.current.batchOptUploadsTitle, LmsStrings.current.batchOptUploadsDesc, uploads) { uploads = it }
             if (hasHomework) {
                 BatchOptionRow(strings.batchOptSubmissionsTitle, strings.batchOptSubmissionsDesc, submissions) { submissions = it }
                 BatchOptionRow(strings.batchOptMarkedTitle, strings.batchOptMarkedDesc, marked) { marked = it }
             }
             if (hasLesson && source.supportsVideoQueue) {
-                BatchOptionRow("课堂回放", "视频较大，加入下载管理排队下载", replays) { replays = it }
+                BatchOptionRow(LmsStrings.current.classReplay, LmsStrings.current.batchOptReplaysDesc, replays) { replays = it }
             }
             Spacer(Modifier.height(4.dp))
             DialogButtons(
-                "开始下载",
+                LmsStrings.current.batchStart,
                 { onStart(LmsBatchDownload.Options(perActivity, uploads, submissions && hasHomework, marked && hasHomework, replays && hasLesson && source.supportsVideoQueue)) },
-                cancel = "取消", onCancel = onDismiss,
+                cancel = LmsStrings.current.cancel, onCancel = onDismiss,
                 enabled = uploads || (hasHomework && (submissions || marked)) || (hasLesson && replays),
             )
         }
@@ -526,9 +526,9 @@ private fun BatchOptionRow(title: String, summary: String, checked: Boolean, onC
     ChoiceTile(title, checked, multiple = true, { onChange(!checked) }, Modifier.fillMaxWidth(), note = summary)
 }
 internal fun LmsSource.batchDestination(course: String? = null): String = when {
-    chooseDownloadLocation -> if (course == null) "逐份选择附件保存位置" else "附件已保存到所选位置"
-    course == null -> "存到「${publicPathLabel()}课程名/」"
-    else -> "在「${publicPathLabel()}${LmsBatchDownload.sanitize(course)}」"
+    chooseDownloadLocation -> if (course == null) LmsStrings.current.batchDestPick else LmsStrings.current.batchDestPicked
+    course == null -> LmsStrings.current.batchDestPrefix(publicPathLabel())
+    else -> LmsStrings.current.batchDestCourse(publicPathLabel(), LmsBatchDownload.sanitize(course))
 }
 
 @Composable
@@ -539,9 +539,9 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, source: LmsSource) 
             when (state) {
                 is LmsBatchDownload.State.Collecting -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("正在整理 ${state.courseName}（${state.done + 1}/${state.total}）",
+                        Text(LmsStrings.current.batchCollecting(state.courseName, state.done + 1, state.total),
                             style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        io.github.dzhz.ui.controls.TextLink(text = "停止", onClick = { LmsBatchDownload.cancel() })
+                        io.github.dzhz.ui.controls.TextLink(text = LmsStrings.current.batchStop, onClick = { LmsBatchDownload.cancel() })
                     }
                     Text(state.current, style = DzhzTheme.type.note, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = DzhzTheme.colors.muted)
@@ -567,13 +567,13 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, source: LmsSource) 
                                 style = DzhzTheme.type.small, fontWeight = FontWeight.Medium,
                             )
                             val notes = buildList {
-                                if (state.unrecorded > 0) add("${state.unrecorded} 个文件已保存但未写入下载记录")
-                                if (state.forbidden > 0) add("${state.forbidden} 个活动已结束、学堂关闭了下载")
-                                if (state.failed - state.forbidden > 0) add("${state.failed - state.forbidden} 个失败")
-                                if (state.detailFailed > 0) add("${state.detailFailed} 个活动没加载出来，没能下载")
-                                if (state.videosQueued > 0) add("${state.videosQueued} 段回放已加入下载管理")
-                                if (state.videosFailed > 0) add("${state.videosFailed} 段回放未能加入下载管理")
-                                if (!state.cancelled && state.ok == 0 && state.failed == 0 && state.videosFailed == 0 && state.videosQueued == 0 && state.detailFailed == 0) add("选中的活动里没有可下载的文件")
+                                if (state.unrecorded > 0) add(LmsStrings.current.lmsActivityListFilesSavedWithoutDownloadHistory(state.unrecorded))
+                                if (state.forbidden > 0) add(LmsStrings.current.batchNoteForbidden(state.forbidden))
+                                if (state.failed - state.forbidden > 0) add(LmsStrings.current.batchNoteFailed(state.failed - state.forbidden))
+                                if (state.detailFailed > 0) add(LmsStrings.current.batchNoteDetailFailed(state.detailFailed))
+                                if (state.videosQueued > 0) add(LmsStrings.current.batchNoteVideosQueued(state.videosQueued))
+                                if (state.videosFailed > 0) add(LmsStrings.current.lmsActivityListReplaysCouldNotAddedDownloads(state.videosFailed))
+                                if (!state.cancelled && state.ok == 0 && state.failed == 0 && state.videosFailed == 0 && state.videosQueued == 0 && state.detailFailed == 0) add(LmsStrings.current.batchNoteNothing)
                             }
                             if (notes.isNotEmpty()) Text(notes.joinToString("；"), style = DzhzTheme.type.note,
                                 color = DzhzTheme.colors.muted)

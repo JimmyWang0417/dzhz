@@ -1,3 +1,4 @@
+// l10n-ignore-file — 匹配已归档手账中的中文 HTML 和专业名称。
 package com.xjtu.toolbox.termreport
 
 internal fun frac(f: Float, min: Float = 0.03f) = f.coerceIn(min, 1f).toString()

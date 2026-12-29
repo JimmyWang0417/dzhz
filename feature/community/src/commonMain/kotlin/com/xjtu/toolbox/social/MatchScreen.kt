@@ -344,7 +344,7 @@ fun MatchScreen(
                 }
                 theirTimetable?.takeIf { savingFriend }?.let { theirs ->
                     SaveFriendDialog(
-                        initialName = theirName.takeUnless { it == "对方" }.orEmpty(),
+                        initialName = theirName.takeUnless { it == "对方" }.orEmpty(), // l10n-ignore — 匹配原始数据
                         onSave = save@{ name ->
                             host.friendTimetables.save(name, theirs.timetableTerm, theirs.timetable) ?: return@save
                             savingFriend = false
@@ -889,8 +889,8 @@ private fun FriendListCard(store: FriendTimetables, termNames: Map<String, Strin
                 trailing = { AppIconButton({ deleting = f }, danger = true) { Icon(SoftIcons.Trash.outline, strings.matchDeleteFriendDesc(f.name), Modifier.size(20.dp)) } },
             )
         }
-        RoundDialog(deleting, { deleting = null }, title = { "删除 ${it.name} 的课表？" }, summary = { "删除后无法恢复。" }) { f ->
-            DialogButtons("删除", { store.delete(f.id); deleting = null }, cancel = "取消", onCancel = { deleting = null }, danger = true)
+        RoundDialog(deleting, { deleting = null }, title = { CommunityStrings.current.matchDeleteFriendTitle(it.name) }, summary = { CommunityStrings.current.matchDeleteIrreversible }) { f ->
+            DialogButtons(CommunityStrings.current.actionDelete, { store.delete(f.id); deleting = null }, cancel = CommunityStrings.current.cancel, onCancel = { deleting = null }, danger = true)
         }
     }
 }

@@ -52,14 +52,14 @@ fun ArchiveImportDialog(
         note != null -> note
         mirrorStep && rowReplacementSummary != null -> rowReplacementSummary
         mergeOnlySummary != null -> mergeOnlySummary
-        mirrorStep -> mirrorDiff?.let(ArchiveImportPrompt::mirrorSummary) ?: "正在比对…"
-        else -> mergeDiff?.let(ArchiveImportPrompt::mergeSummary) ?: "正在读这份备份…"
+        mirrorStep -> mirrorDiff?.let(ArchiveImportPrompt::mirrorSummary) ?: SettingsStrings.current.archiveComparing
+        else -> mergeDiff?.let(ArchiveImportPrompt::mergeSummary) ?: SettingsStrings.current.archiveReading
     }
     RoundDialog(
         show = true,
         title = when {
             !mirrorStep -> ArchiveImportPrompt.TITLE
-            rowReplacementSummary != null -> "替换匹配的日程"
+            rowReplacementSummary != null -> SettingsStrings.current.archiveImportDialogReplaceMatchingEvents
             else -> ArchiveImportPrompt.MIRROR_TITLE
         },
         summary = summary.takeIf { mergeOnlySummary == null },
@@ -78,7 +78,7 @@ fun ArchiveImportDialog(
             }
             if (mirrorStep && note == null) {
                 Text(
-                    if (rowReplacementSummary != null) "替换前不会自动备份，原内容将被覆盖。" else ArchiveImportPrompt.NO_BACKUP,
+                    if (rowReplacementSummary != null) SettingsStrings.current.archiveImportDialogExistingEntriesOverwrittenWithoutAutomatic else ArchiveImportPrompt.NO_BACKUP,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.danger,
                     modifier = Modifier.padding(bottom = 12.dp),
@@ -97,7 +97,7 @@ fun ArchiveImportDialog(
                     PillButton(
                         text = when {
                             !mirrorStep -> ArchiveImportPrompt.CONFIRM
-                            rowReplacementSummary != null -> "确认替换"
+                            rowReplacementSummary != null -> SettingsStrings.current.archiveImportDialogConfirmReplacement
                             else -> ArchiveImportPrompt.MIRROR_CONFIRM
                         },
                         onClick = { onImport(if (mirrorStep) ArchiveImportMode.MIRROR else ArchiveImportMode.MERGE) },
@@ -109,7 +109,7 @@ fun ArchiveImportDialog(
             }
             if ((mergeOnlySummary == null || rowReplacementSummary != null) && !mirrorStep && note == null && mergeDiff != null) {
                 PillButton(
-                    text = if (rowReplacementSummary != null) "用备份替换匹配日程…" else ArchiveImportPrompt.MIRROR_ENTRY,
+                    text = if (rowReplacementSummary != null) SettingsStrings.current.archiveImportDialogReplaceMatchingEventsBackup else ArchiveImportPrompt.MIRROR_ENTRY,
                     onClick = {
                         mirrorStep = true
                         onNeedMirror()

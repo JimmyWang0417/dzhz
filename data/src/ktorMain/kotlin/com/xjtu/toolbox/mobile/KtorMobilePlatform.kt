@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import com.xjtu.toolbox.account.BrowserSessionHandoff
@@ -430,7 +431,7 @@ internal interface KtorMobilePlatform {
 
     fun isOnline(): Boolean?
     fun notify(message: String)
-    fun errorMessage(error: Throwable, fallback: String = "操作失败"): String
+    fun errorMessage(error: Throwable, fallback: String = DataStrings.current.ktorMobilePlatformOperationFailed): String
     fun isExpiredError(error: Throwable): Boolean
     fun refreshWidgets(target: String = "")
     fun setNetworkChangeListener(listener: (() -> Unit)?): () -> Unit
@@ -468,7 +469,7 @@ internal fun CoroutineScope.platformAction(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
-        if (platform.isExpiredError(e)) platform.notify("学校登录尚未完成或已过期")
-        else platform.notify(platform.errorMessage(e, "操作失败，请稍后重试"))
+        if (platform.isExpiredError(e)) platform.notify(DataStrings.current.ktorMobilePlatformCampusSignIncompleteExpired)
+        else platform.notify(platform.errorMessage(e, DataStrings.current.ktorMobilePlatformOperationFailedTryAgainLater))
     }
 }

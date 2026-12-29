@@ -55,7 +55,7 @@ import io.github.dzhz.ui.background.pageMutedColor
 fun YellowPageScreen(
     api: YellowPageSource,
     onBack: () -> Unit,
-    errorText: (Throwable) -> String = { com.xjtu.toolbox.error.FriendlyError.of(it, "加载") },
+    errorText: (Throwable) -> String = { com.xjtu.toolbox.error.FriendlyError.of(it, CampusStrings.current.actionLoad) },
 ) {
     val dial = rememberPhoneDialer()
     val scope = rememberCoroutineScope()

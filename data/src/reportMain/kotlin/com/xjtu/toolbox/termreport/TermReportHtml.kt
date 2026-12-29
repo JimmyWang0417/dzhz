@@ -1,3 +1,4 @@
+// l10n-ignore-file — 生成中文手账文档的 HTML 模板，正文与历史手账使用相同语言。
 package com.xjtu.toolbox.termreport
 
 import kotlinx.datetime.LocalDate

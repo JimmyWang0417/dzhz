@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.game.net
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
@@ -130,7 +131,7 @@ internal class BleGattHostServer(private val context: Context, profile: BleProfi
 
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartFailure(errorCode: Int) {
-            readyDeferred.completeExceptionally(IllegalStateException("BLE 广播启动失败：$errorCode"))
+            readyDeferred.completeExceptionally(IllegalStateException(AppStrings.current.bleGattHostServerBleAdvertisingFailed(errorCode)))
         }
     }
 

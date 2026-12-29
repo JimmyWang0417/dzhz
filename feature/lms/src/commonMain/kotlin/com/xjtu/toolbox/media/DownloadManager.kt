@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
 private const val MAX_CONCURRENT_DOWNLOADS = 3
 
 /** 记录说下完了、本机却没有文件时写进失败原因的话。 */
-private const val DELETE_PENDING = "等待清理下载文件"
+private const val DELETE_PENDING = "等待清理下载文件" // l10n-ignore — 匹配原始数据
 internal val MISSING_FILE: String
     get() = LmsStrings.of(AppLocale.current).missingFile
 
@@ -147,7 +147,7 @@ class DownloadManager(
         val bytes = fileSystem.fileSize(task.filePath)
         return when {
             bytes <= 0L -> MISSING_FILE
-            task.fileSize > 0 && bytes != task.fileSize -> "文件大小与下载记录不符，可以重新下载"
+            task.fileSize > 0 && bytes != task.fileSize -> LmsStrings.current.downloadManagerFileSizeDiffersDownloadRecord
             else -> null
         }
     }
@@ -363,7 +363,7 @@ class DownloadManager(
             val progress = lock.withLock {
                 currentCoroutineContext().ensureActive()
                 val latest = live[taskId]
-                unsaved[taskId] = Finish(DownloadStatus.FAILED, FriendlyError.of(error, "下载"))
+                unsaved[taskId] = Finish(DownloadStatus.FAILED, FriendlyError.of(error, LmsStrings.current.downloadAction))
                 flush(taskId)
                 latest
             }
@@ -436,7 +436,7 @@ class DownloadManager(
         val path = task.filePath
         if (!store.hasOtherTaskAtPath(path, task.id)) {
             engine.discardPartial(path)
-            check(fileSystem.deleteFile(path)) { "无法清理下载文件" }
+            check(fileSystem.deleteFile(path)) { LmsStrings.current.downloadManagerCouldNotDeleteDownloadedFiles }
         }
         store.deleteById(task.id)
         verified.remove(task.id to path)

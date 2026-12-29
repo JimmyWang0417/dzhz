@@ -1,3 +1,4 @@
+// l10n-ignore-file — 解析教务学年和学期名称。
 package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.Transaction

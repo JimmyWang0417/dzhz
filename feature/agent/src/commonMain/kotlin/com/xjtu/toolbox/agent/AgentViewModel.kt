@@ -1006,7 +1006,11 @@ class AgentViewModel internal constructor(
             // 改标题工具（#484）：除推送会话外每轮都给，工具列表前后不变，不破坏前缀缓存；
             // 能不能改在执行时判（retitleSession）。当前标题跟着实时标签走，模型才知道话题跳没跳
             val retitleTitle = turnSid?.takeIf { it != AgentPushFocus.SESSION_ID }
-                ?.let { sid -> sessions.firstOrNull { it.id == sid }?.title }
+                ?.let { sid -> sessions.firstOrNull { it.id == sid } }
+                ?.let { session ->
+                    // 编辑首条提问时，磁盘队列可能还没更新标题，不能把撤回的原文拼入新请求。
+                    if (!session.locked && lastUserIndex() < 0) AGENT_SESSION_DEFAULT_TITLE else session.title
+                }
             val retitle: ((String, Boolean) -> String)? =
                 if (retitleTitle != null && turnSid != null) { raw, byUser -> retitleSession(turnSid, raw, byUser) } else null
             val tag = nowTag(config.effectiveModel)

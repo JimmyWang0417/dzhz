@@ -1,5 +1,6 @@
 package com.xjtu.toolbox
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -167,7 +168,7 @@ class MainActivity : AppWindowActivity() {
             try {
                 com.xjtu.toolbox.plugin.PluginManager.get(applicationContext).refreshTimers()
             } catch (e: IllegalStateException) {
-                android.util.Log.w("PluginTimer", "恢复插件排程失败", e)
+                android.util.Log.w("PluginTimer", "恢复插件排程失败", e) // l10n-ignore — 内部诊断
             }
         }
     }
@@ -356,8 +357,8 @@ class MainActivity : AppWindowActivity() {
                     val manager = com.xjtu.toolbox.plugin.PluginManager.get(applicationContext)
                     val pending = manager.inspect(Uri.fromFile(File(path)))
                     manager.commit(pending)
-                    Log.i("NekoPluginDebug", "已安装 ${pending.manifest.id} ${pending.manifest.version}")
-                }.onFailure { Log.e("NekoPluginDebug", "插件安装失败：$path", it) }
+                    Log.i("NekoPluginDebug", "已安装 ${pending.manifest.id} ${pending.manifest.version}") // l10n-ignore — 内部诊断
+                }.onFailure { Log.e("NekoPluginDebug", "插件安装失败：$path", it) } // l10n-ignore — 内部诊断
             }
         }
         intent?.getStringExtra(EXTRA_PLUGIN_LIST)?.let { mode ->
@@ -369,7 +370,7 @@ class MainActivity : AppWindowActivity() {
         if (!pluginId.isNullOrBlank()) {
             intent.removeExtra(EXTRA_PLUGIN)
             val page = intent.getStringExtra(EXTRA_PLUGIN_PAGE)?.takeIf { it.isNotBlank() } ?: "home"
-            Log.i("NekoPluginDebug", "打开插件页 $pluginId/$page")
+            Log.i("NekoPluginDebug", "打开插件页 $pluginId/$page") // l10n-ignore — 内部诊断
             com.xjtu.toolbox.plugin.PluginOverlay.open(pluginId, page, com.xjtu.toolbox.main.AppWindow.MAIN)
         }
     }
@@ -390,7 +391,7 @@ class MainActivity : AppWindowActivity() {
         androidx.core.app.NotificationManagerCompat.from(this).cancel(com.xjtu.toolbox.notification.NoticeNotifier.NOTIFICATION_ID)
         com.xjtu.toolbox.inbox.InboxStore.markRead(inboxIds)
         // 和页内「问小岱」一样：只填进输入框、通知内容挂成「附带」标签，由用户自己发
-        AgentPendingPrompt.set(text, snapshot = snapshot, draftOnly = true, label = "通知")
+        AgentPendingPrompt.set(text, snapshot = snapshot, draftOnly = true, label = AppStrings.current.mainShareLabelNotice)
         // 点通知里的「问小岱」是这次启动的一部分：同一条 Intent 可能已置过路由 / 抑制，换成同一条请求里的问小岱
         launchRequest.value?.hold?.let { com.xjtu.toolbox.browser.ClipboardSchoolLink.cancelSuppressedLaunch(it) }
         launchRequest.value = LaunchRequest(route = com.xjtu.toolbox.nav.AppRoute.Agent)
@@ -403,8 +404,8 @@ class MainActivity : AppWindowActivity() {
             val material = owner.importMaterial(this@MainActivity, target.prompt.orEmpty(), target.imageUris, target.mimeType)
                 ?: return@launch
             val notice = when {
-                material.unsupported -> if (material.hasContent) "已导入可读取内容，部分附件暂不支持" else "暂不支持此文件，请分享文字、链接或图片"
-                target.imageCount > target.imageUris.size -> "已接收前 ${target.imageUris.size} 张图片，每次最多 ${target.imageUris.size} 张"
+                material.unsupported -> if (material.hasContent) AppStrings.current.mainSharePartialUnsupported else AppStrings.current.mainShareUnsupported
+                target.imageCount > target.imageUris.size -> AppStrings.current.mainShareImageLimitDynamic(target.imageUris.size, target.imageUris.size)
                 else -> null
             }
             notice?.let { com.xjtu.toolbox.platform.showBriefMessage(it) }
@@ -429,13 +430,13 @@ class MainActivity : AppWindowActivity() {
                 if (account != AccountContext.activeAccountId || epoch != AccountContext.switchEpoch ||
                     generation != com.xjtu.toolbox.dev.DemoOptions.generation || com.xjtu.toolbox.dev.DemoOptions.isActive()) return@launch
                 if (paths.isEmpty()) {
-                    com.xjtu.toolbox.platform.showFailure("图片读取失败，请重新分享")
+                    com.xjtu.toolbox.platform.showFailure(AppStrings.current.mainShareImageReadFailed)
                 } else {
                     AgentPendingPrompt.set(target.prompt.orEmpty(), images = paths, draftOnly = !target.autoSend)
                     delivered = true
                 }
-                if (delivered && target.imageCount > paths.size) com.xjtu.toolbox.platform.showBriefMessage(if (target.imageCount > 4) "已接收前 ${paths.size} 张图片，每次最多 4 张"
-                    else "已接收 ${paths.size} 张图片，其余图片读取失败")
+                if (delivered && target.imageCount > paths.size) com.xjtu.toolbox.platform.showBriefMessage(if (target.imageCount > 4) AppStrings.current.mainShareImageLimit4(paths.size)
+                    else AppStrings.current.mainShareImagePartialFailed(paths.size))
             } finally {
                 if (!delivered) paths.forEach { File(it).delete() }
             }

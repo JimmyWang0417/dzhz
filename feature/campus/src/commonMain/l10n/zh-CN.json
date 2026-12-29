@@ -632,5 +632,15 @@
   "yellowpage_count": "{count, plural, one {# 个} other {# 个}}",
   "yellowpage_updated_at": " · 更新于 {time}",
   "yellowpage_empty_title": "没有找到相关机构",
-  "yellowpage_empty_subtitle": "可搜简称或电话"
+  "yellowpage_empty_subtitle": "可搜简称或电话",
+  "card_save_and_share": "存图分享",
+  "card_share_meal_report": "分享干饭人账单",
+  "empty_room_screen_no_sign_needed_based_timetable": "无需登录，按课表生成，仅反映排课情况而非实时在座人数",
+  "empty_room_screen_no_results_appear_try_academic": "，查不到时可改用「直查教务」。",
+  "empty_room_screen_loading_fails_sign_academic_portal": "，加载失败时可登录教务网站查询。",
+  "empty_room_screen_open_academic_portal": "打开教务查询",
+  "official_open_in_browser_desc": "在浏览器打开移动交大",
+  "venue_screen_booking_status_pending": "预订结果待确认",
+  "venue_screen_view_orders": "查看我的订单",
+  "ok": "确定"
 }

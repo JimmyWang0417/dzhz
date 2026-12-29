@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -131,7 +132,7 @@ class MobileExit(
             return false
         }
         lastPress = now
-        notify("再按一次返回退出")
+        notify(CoreStrings.current.exitPromptAgain)
         return true
     }
 }

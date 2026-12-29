@@ -1,3 +1,4 @@
+// l10n-ignore-file — 中文星签词库、标签及其组合规则。
 package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.TasteProfile

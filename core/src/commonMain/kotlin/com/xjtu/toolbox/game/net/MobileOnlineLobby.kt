@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.net
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.qrlogin.QrCamera
 import com.xjtu.toolbox.platform.BleGatt
 import com.xjtu.toolbox.platform.CodeMatrix
@@ -121,19 +122,19 @@ private fun OnlineLobbyContent(
     ) {
         when (stage) {
             LobbyStage.CHOOSE -> {
-                Text("联机对战", style = MiuixTheme.textStyles.title3)
+                Text(CoreStrings.current.gameOnlineTitle, style = MiuixTheme.textStyles.title3)
                 Spacer12()
                 Text(
-                    "跟朋友各拿一台手机，蓝牙直连对弈，不用联网，也不改你手机的网络设置。",
+                    CoreStrings.current.mobileOnlineLobbyPlayTogetherTwoPhonesUsing,
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     textAlign = TextAlign.Center,
                 )
                 Spacer12()
                 // 开房的人定规则：先后手、以及各棋自己的参数（围棋路数）
-                LobbyOptionRow("先后手") {
+                LobbyOptionRow(CoreStrings.current.gameOnlineTurnOrder) {
                     io.github.dzhz.ui.controls.AppSegmentedTabs(
-                        tabs = listOf("我先走", "对方先走"),
+                        tabs = listOf(CoreStrings.current.gameOnlineIGoFirst, CoreStrings.current.gameOnlineOpponentFirst),
                         selectedTabIndex = if (state.hostFirst) 0 else 1,
                         onTabSelected = { state.hostFirst = it == 0 },
                         compact = true,
@@ -145,15 +146,15 @@ private fun OnlineLobbyContent(
                 }
                 Spacer12()
                 Button(onClick = { withBlePermission(::startHost) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text("创建房间（我显示二维码）", color = MiuixTheme.colorScheme.onPrimary)
+                    Text(CoreStrings.current.mobileOnlineLobbyCreateRoomShowQrCode, color = MiuixTheme.colorScheme.onPrimary)
                 }
                 Spacer(8.dp)
                 Button(onClick = { withBlePermission { state.beginScanning() } }, modifier = Modifier.fillMaxWidth()) {
-                    Text("加入房间（我扫对方的码）")
+                    Text(CoreStrings.current.mobileOnlineLobbyJoinRoomScanTheirQr)
                 }
                 Spacer(8.dp)
                 Text(
-                    "规则由开房的一方决定，加入方自动跟随。",
+                    CoreStrings.current.gameOnlineRuleNote,
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     textAlign = TextAlign.Center,
@@ -167,27 +168,27 @@ private fun OnlineLobbyContent(
                 Spacer(8.dp)
                 Text(state.statusText, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
                 Spacer12()
-                io.github.dzhz.ui.controls.TextLink(text = "取消等待", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = CoreStrings.current.gameOnlineCancelWait, onClick = cancel)
             }
 
             LobbyStage.JOIN_SCANNING -> {
-                Text("扫房主的二维码", style = MiuixTheme.textStyles.title3)
+                Text(CoreStrings.current.gameOnlineScanHost, style = MiuixTheme.textStyles.title3)
                 Spacer12()
                 if (cameraGranted == true && state.stage == LobbyStage.JOIN_SCANNING) {
                     Box(
                         Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black),
                     ) {
-                        camera.Preview(Modifier.fillMaxSize(), ::startJoinWith) { state.fail("无法使用相机") }
+                        camera.Preview(Modifier.fillMaxSize(), ::startJoinWith) { state.fail(CoreStrings.current.cameraUnavailableTitle) }
                     }
                 } else {
                     Text(
-                        "需要相机权限才能扫码，请在弹出的授权里允许。",
+                        CoreStrings.current.gameOnlineNeedCamera,
                         style = MiuixTheme.textStyles.body2,
                         textAlign = TextAlign.Center,
                     )
                 }
                 Spacer12()
-                io.github.dzhz.ui.controls.TextLink(text = "取消", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = CoreStrings.current.cancel, onClick = cancel)
             }
 
             LobbyStage.JOIN_CONNECTING -> {
@@ -195,19 +196,19 @@ private fun OnlineLobbyContent(
                 Spacer(8.dp)
                 Text(state.statusText, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
                 Spacer12()
-                io.github.dzhz.ui.controls.TextLink(text = "取消", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = CoreStrings.current.cancel, onClick = cancel)
             }
 
             LobbyStage.FAILED -> {
-                Text("没能连上", style = MiuixTheme.textStyles.title3, color = MiuixTheme.colorScheme.error)
+                Text(CoreStrings.current.mobileOnlineLobbyConnectionFailed, style = MiuixTheme.textStyles.title3, color = MiuixTheme.colorScheme.error)
                 Spacer12()
                 Text(state.failReason, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
                 Spacer12()
                 Button(onClick = { state.reset() }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text("重试", color = MiuixTheme.colorScheme.onPrimary)
+                    Text(CoreStrings.current.retry, color = MiuixTheme.colorScheme.onPrimary)
                 }
                 Spacer(8.dp)
-                io.github.dzhz.ui.controls.TextLink(text = "返回", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = CoreStrings.current.back, onClick = cancel)
             }
         }
     }
@@ -226,14 +227,14 @@ private fun HostQrCard(qrText: String?) {
     }
     when {
         failed -> Text(
-            "二维码生成失败，稍后再试。",
+            CoreStrings.current.gameOnlineQrFailed,
             style = MiuixTheme.textStyles.body2,
             color = MiuixTheme.colorScheme.error,
             textAlign = TextAlign.Center,
         )
         bitmap != null -> CodeMatrixView(
             bitmap!!, quietZoneModules = 4,
-            modifier = Modifier.size(232.dp).semantics { contentDescription = "联机对局二维码" }.clip(RoundedCornerShape(12.dp)).background(Color.White).padding(10.dp),
+            modifier = Modifier.size(232.dp).semantics { contentDescription = CoreStrings.current.gameOnlineQrDesc }.clip(RoundedCornerShape(12.dp)).background(Color.White).padding(10.dp),
         )
         else -> Box(Modifier.size(232.dp), contentAlignment = Alignment.Center) {
             LinearProgressIndicator(Modifier.width(80.dp))

@@ -243,7 +243,7 @@ fun ZyxfBrowseScreen(
         // 等回执时列表可能刷新，重复点击仍应等这次打开结束。
         if (vm.isOpeningDownloaded(entry)) return
         when (vm.stateFor(entry)) {
-            DOWNLOADING -> showBriefMessage("正在下载，稍等一下")
+            DOWNLOADING -> showBriefMessage(DataStrings.current.zyxfMsgDownloading)
             ZYXF_DOWNLOADED -> openScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 when (vm.openDownloaded(entry)) {
                     ZyxfLocalOpenResult.OPENED, ZyxfLocalOpenResult.IGNORED -> Unit
@@ -251,7 +251,7 @@ fun ZyxfBrowseScreen(
                     ZyxfLocalOpenResult.NO_VERIFIED_COPY -> locateDownload(entry)?.invoke() ?: vm.download(entry)
                     // 记录还在、文件已经没了（被删、被挪走）：重新下一份
                     ZyxfLocalOpenResult.FAILED -> {
-                        showBriefMessage("本机那份打不开了，重新下载")
+                        showBriefMessage(DataStrings.current.zyxfMsgReopenFailed)
                         vm.download(entry)
                     }
                 }

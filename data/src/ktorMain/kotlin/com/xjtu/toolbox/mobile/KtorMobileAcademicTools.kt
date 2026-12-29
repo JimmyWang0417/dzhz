@@ -242,7 +242,7 @@ internal fun BindKtorAcademicQueries(
                             } else {
                                 try {
                                     val ref = studyHost.saveZyxfFile(id)
-                                    if (ref != null) "ok: saved; file_id: $id; where: 我的 → 下载管理"
+                                    if (ref != null) "ok: saved; file_id: $id; where: 我的 → 下载管理" // l10n-ignore — 小岱工具和上下文协议
                                     else ToolReply.failed("save_file", "download")
                                 } catch (e: Exception) {
                                     if (e is CancellationException || e is SessionExpiredFailure || e is AccountSwitchedFailure) throw e
@@ -272,10 +272,10 @@ internal fun BindKtorAcademicQueries(
                 rooms = { args ->
                     RoomAgentQueries.query(
                         schedule.roomTools, args,
-                        preferredCampus = agent.memory().all().firstOrNull { (k, _) -> "校区" in k }?.second?.takeIf { it.isNotBlank() },
+                        preferredCampus = agent.memory().all().firstOrNull { (k, _) -> "校区" in k }?.second?.takeIf { it.isNotBlank() }, // l10n-ignore — 小岱工具和上下文协议
                         profileCampus = profileData?.value?.campusName,
                         here = agentLocate,
-                        reasonOf = { FriendlyError.of(it, "查询") },
+                        reasonOf = { FriendlyError.of(it, "查询") }, // l10n-ignore — 小岱工具和上下文协议
                     )
                 },
                 yellowPage = { query, category, limit ->
@@ -289,7 +289,7 @@ internal fun BindKtorAcademicQueries(
                 library = { args ->
                     library.agentAvailabilityWithCampusSwitch(
                         args,
-                        preferredCampus = agent.memory().all().firstOrNull { (k, _) -> "校区" in k }?.second?.takeIf { it.isNotBlank() },
+                        preferredCampus = agent.memory().all().firstOrNull { (k, _) -> "校区" in k }?.second?.takeIf { it.isNotBlank() }, // l10n-ignore — 小岱工具和上下文协议
                     )
                 },
                 card = { days, detail ->

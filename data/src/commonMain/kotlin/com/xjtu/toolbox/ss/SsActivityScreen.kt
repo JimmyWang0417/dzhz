@@ -359,8 +359,8 @@ private fun signLocationBlocker(d: SsActivityDetail, here: Pair<Double, Double>?
     return strings.ssSignOutOfRange(SsActivityApi.signDistanceMeters(here, spot).toInt(), radius)
 }
 
-private const val GUESSED_GROUP = "疑似集体活动"
-private const val NO_APPLY = "无需报名"
+private val GUESSED_GROUP: String get() = DataStrings.current.ssGuessedGroup
+private val NO_APPLY: String get() = DataStrings.current.ssNoApply
 
 /** The attachment and group-registration forms use the current school session. */
 internal fun openActivityWeb(
@@ -396,7 +396,7 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend (maxErrorMet
         if (!available(detail) || !detail.canSignOnSite) return
         code = ""
         if (!detail.locationRequired) { signing = detail; return }
-        if (locate == null) { vm.toast = "这个活动要按定位确认在场，这里没有定位，请在手机上签到"; return }
+        if (locate == null) { vm.toast = DataStrings.current.ssSignNoLocationHost; return }
         val radius = detail.signRadiusMeters
         if (detail.signSpot == null || radius == null || radius <= 0) {
             vm.toast = signLocationBlocker(detail, null, strings)
@@ -406,7 +406,7 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend (maxErrorMet
         scope.launch {
             try {
                 if (!active(detail)) return@launch
-                vm.toast = "正在确认位置…"
+                vm.toast = DataStrings.current.ssLocating
                 val blocker = signLocationBlocker(detail, locate(radius), strings)
                 if (!active(detail)) return@launch
                 if (blocker == null) signing = detail else vm.toast = blocker
@@ -430,7 +430,7 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend (maxErrorMet
             }
         }
     }
-    RoundDialog(show = signing != null && signing === d, title = "现场签到 / 签退", summary = "输入现场给出的 6 位验证码", onDismissRequest = { dismissSign() }) {
+    RoundDialog(show = signing != null && signing === d, title = DataStrings.current.ssBtnSign, summary = DataStrings.current.ssDialogSignSummary, onDismissRequest = { dismissSign() }) {
         TextField(
             value = code,
             onValueChange = { code = it.filter(Char::isLetterOrDigit).take(6) },
@@ -441,13 +441,13 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend (maxErrorMet
         )
         Spacer(Modifier.height(16.dp))
         DialogButtons(
-            "提交", {
+            DataStrings.current.ssDialogSubmit, {
                 val confirmed = signing
                 val input = code
                 dismissSign()
                 if (confirmed != null && active(confirmed)) vm.signIn(confirmed, input)
             },
-            cancel = "取消", onCancel = { dismissSign() }, enabled = code.length == 6,
+            cancel = DataStrings.current.cancel, onCancel = { dismissSign() }, enabled = code.length == 6,
         )
     }
 }
@@ -507,16 +507,16 @@ private fun ColumnScope.DetailBody(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             d.canSignOnSite ->
-                PillButton(if (d.locationRequired) "现场签到 / 签退（需定位）" else "现场签到 / 签退", onClick = onSign, enabled = enabled, modifier = Modifier.fillMaxWidth(), primary = true)
+                PillButton(if (d.locationRequired) DataStrings.current.ssBtnSignWithLocation else DataStrings.current.ssBtnSign, onClick = onSign, enabled = enabled, modifier = Modifier.fillMaxWidth(), primary = true)
             d.needApply && !d.applied && d.applyMode != SsApplyMode.ONE_CLICK ->
-                PillButton(if (d.applyMode == SsApplyMode.GROUP) "去网页团体报名" else "去网页上传附件报名", onClick = { onOpenWeb(d.applyMode) }, enabled = enabled, modifier = Modifier.fillMaxWidth(), primary = true)
+                PillButton(if (d.applyMode == SsApplyMode.GROUP) DataStrings.current.ssBtnApplyGroupWeb else DataStrings.current.ssBtnApplyAttachmentWeb, onClick = { onOpenWeb(d.applyMode) }, enabled = enabled, modifier = Modifier.fillMaxWidth(), primary = true)
             d.needApply && !d.applied ->
-                PillButton(if (vm.busy) "提交中…" else blocker ?: "一键报名", onClick = onApply, enabled = blocker == null && enabled, modifier = Modifier.fillMaxWidth(), primary = true)
+                PillButton(if (vm.busy) DataStrings.current.ssBtnSubmitting else blocker ?: DataStrings.current.ssBtnOneClickApply, onClick = onApply, enabled = blocker == null && enabled, modifier = Modifier.fillMaxWidth(), primary = true)
         }
         if (d.canCancel) {
-            PillButton(text = "取消报名", onClick = onCancel, enabled = enabled, modifier = Modifier.fillMaxWidth())
+            PillButton(text = DataStrings.current.ssBtnCancelApply, onClick = onCancel, enabled = enabled, modifier = Modifier.fillMaxWidth())
         }
-        PillButton(text = "在网页中打开", onClick = { onOpenWeb(null) }, enabled = enabled, modifier = Modifier.fillMaxWidth())
+        PillButton(text = DataStrings.current.ssBtnOpenWeb, onClick = { onOpenWeb(null) }, enabled = enabled, modifier = Modifier.fillMaxWidth())
     }
 }
 

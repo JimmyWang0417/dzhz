@@ -1,3 +1,4 @@
+// l10n-ignore-file — 按季节生成的中文手账正文和交易分类。
 package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.Transaction

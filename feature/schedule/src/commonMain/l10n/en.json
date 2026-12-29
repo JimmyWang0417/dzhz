@@ -518,5 +518,16 @@
   "weekday_char_6": "Sat",
   "weekday_char_7": "Sun",
   "weeks_list": "Weeks {ranges}",
-  "weeks_list_sep": ", "
+  "weeks_list_sep": ", ",
+  "auth_account_switched": "Account switched",
+  "schedule_calendar_sync_could_not_confirm_system_calendar": "Could not confirm the system calendar opened. Look for the event manually.",
+  "schedule_detail_sheets_find_event_date_title_after": "Find the event by date and title after opening the calendar.",
+  "schedule_detail_sheets_open_system_calendar": "Open system calendar",
+  "schedule_detail_sheets_delete_event_its_details_page": "Delete this event on its details page in the system calendar. Your timetable will refresh when you return.",
+  "schedule_detail_sheets_copy_event_title": "Copy event title",
+  "schedule_detail_sheets_event_title_copied": "Event title copied",
+  "schedule_export_holiday_data_unavailable_exporting_current": "Holiday data unavailable. Exporting the current timetable.",
+  "hero_eta_soon": "Starting soon",
+  "schedule_export_class_starts_soon": "Class starts soon",
+  "schedule_screen_calendar_export_failed_try_again": "Calendar export failed. Try again later."
 }

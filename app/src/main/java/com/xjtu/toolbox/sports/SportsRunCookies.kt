@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import android.webkit.CookieManager
 import com.xjtu.toolbox.fitness.SportsRunWeb
 import com.xjtu.toolbox.auth.SiteSession
@@ -29,7 +30,7 @@ internal class SportsRunCookies {
         val jar = site?.client?.cookieJar as? PersistentCookieJar ?: return
         val manager = CookieManager.getInstance()
         for (cookie in sportsRunCookies(jar.loadAllForHost(SportsRunWeb.HOST))) {
-            check(currentAccount()) { "账号已切换，请重新进入。" }
+            check(currentAccount()) { AppStrings.current.sportsWebAccountSwitched }
             installed += cookie
             suspendCancellableCoroutine { continuation ->
                 manager.setCookie(SPORTS_RUN_WEB_ORIGIN + cookie.path, cookie.toString()) {
@@ -37,7 +38,7 @@ internal class SportsRunCookies {
                 }
             }
         }
-        check(currentAccount()) { "账号已切换，请重新进入。" }
+        check(currentAccount()) { AppStrings.current.sportsWebAccountSwitched }
         manager.flush()
     }
 

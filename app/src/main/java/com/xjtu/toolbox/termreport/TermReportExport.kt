@@ -128,7 +128,7 @@ internal object TermReportExport {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, "${album}_$name")
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/岱宗盒子/" + album)
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/岱宗盒子/" + album) // l10n-ignore — 固定导出路径
             }
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("insert failed")

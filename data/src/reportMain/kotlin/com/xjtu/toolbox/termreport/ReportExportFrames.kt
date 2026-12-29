@@ -16,7 +16,7 @@ interface ReportFrameSurface {
 
 object ReportExportFrames {
     const val BRAND_HEIGHT_DP = 64
-    const val BRAND_LABEL = "岱宗盒子 · dzhz.top"
+    const val BRAND_LABEL = "岱宗盒子 · dzhz.top" // l10n-ignore — 导出水印
 
     /** Renderers without a native bitmap canvas can put the same footer inside their local document. */
     fun brandedDocument(html: String): String = html.replaceFirst("</head>", """

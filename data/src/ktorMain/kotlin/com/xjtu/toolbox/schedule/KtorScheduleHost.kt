@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.account.KtorAccounts
@@ -127,7 +128,7 @@ internal class KtorScheduleHost(
     }
 
     internal suspend fun visitCache(clear: Boolean): Long {
-        if (!isCurrent()) throw CancellationException("账号已切换")
+        if (!isCurrent()) throw CancellationException(DataStrings.current.authAccountSwitched)
         val extra = visitExtraCaches(accountId, clear, ::isCurrent)
         return store.visitCache(clear) + extra
     }

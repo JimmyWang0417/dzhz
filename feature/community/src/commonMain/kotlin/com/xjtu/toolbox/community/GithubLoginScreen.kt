@@ -178,7 +178,7 @@ fun GithubLoginScreen(
             }
             message?.let { Text(it, color = colors.danger, style = DzhzTheme.type.small, textAlign = TextAlign.Center) }
             Text(
-                text = "没有 GitHub 账号？免费注册一个",
+                text = CommunityStrings.current.noGithubAccountSignUp,
                 style = DzhzTheme.type.small,
                 color = colors.accent,
                 textDecoration = TextDecoration.Underline,
@@ -188,7 +188,7 @@ fun GithubLoginScreen(
             // 仅手机端：设备码 / token 两种方式互切，Web 端或未配置设备码时不显示
             if (auth.isConfigured && !auth.supportsManualToken && pending == null) {
                 Text(
-                    text = if (showManualToken) "改用设备码登录" else "手动输入token登录",
+                    text = if (showManualToken) CommunityStrings.current.useDeviceCodeLogin else CommunityStrings.current.useManualTokenLogin,
                     style = DzhzTheme.type.note,
                     color = colors.muted,
                     modifier = Modifier.clickable(enabled = !busy) {
@@ -206,11 +206,11 @@ fun GithubLoginScreen(
 /** Never echo an exception message from a request containing a credential. */
 internal fun githubTokenFailure(error: Throwable): String = when {
     error is GithubApiException && (error.rateLimited || error.statusCode == 429) ->
-        "GitHub 请求太频繁，请稍后重试。"
-    error is GithubApiException && error.statusCode == 401 -> "token 无效或已过期，请检查后重试。"
-    error is GithubApiException && error.statusCode == 403 -> "GitHub 拒绝了登录请求，请检查 token 权限。"
-    classifyNetworkFailure(error) != null -> "连不上 GitHub，检查网络后重试。"
-    else -> "GitHub 登录失败，请稍后重试。"
+        CommunityStrings.current.githubLoginScreenTooManyGithubRequestsTry
+    error is GithubApiException && error.statusCode == 401 -> CommunityStrings.current.githubLoginScreenInvalidExpiredTokenCheckTry
+    error is GithubApiException && error.statusCode == 403 -> CommunityStrings.current.githubLoginScreenGithubRejectedSignRequestCheck
+    classifyNetworkFailure(error) != null -> CommunityStrings.current.githubNetworkError
+    else -> CommunityStrings.current.githubLoginScreenGithubSignFailedTryAgain
 }
 
 /** 「粘贴 token」登录——Web 端直接进入，手机端可通过底部切换入口进入。 */
@@ -231,8 +231,8 @@ private fun ManualTokenLogin(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             if (auth.supportsManualToken && !auth.isConfigured)
-                "粘贴有讨论区写权限的 GitHub token 登录。令牌会保存在当前浏览器中。"
-            else "粘贴有讨论区写权限的 GitHub token 登录。令牌会保存在本机的安全存储中。",
+                CommunityStrings.current.githubLoginScreenPasteGithubTokenWriteAccess
+            else CommunityStrings.current.githubLoginScreenPasteGithubTokenWriteAccessDiscussionsSavedSecure,
             style = DzhzTheme.type.small,
             color = colors.muted,
             textAlign = TextAlign.Center,
@@ -276,7 +276,7 @@ private fun ManualTokenLogin(
             busyText = strings.signingIn,
         )
         TextLink(
-            text = "去 GitHub 创建一个 token",
+            text = CommunityStrings.current.createGithubToken,
             onClick = { uriHandler.openUri(GITHUB_NEW_TOKEN_URL) },
             contentPadding = TextLinkDefaults.TouchPadding,
             modifier = Modifier.align(Alignment.CenterHorizontally),

@@ -132,12 +132,12 @@ fun DiscussionDetailScreen(
     val common = CommonStrings.current
     // 楼层和楼中楼共用的「…」菜单
     fun commentMenu(comment: GithubDiscussionComment) = buildList {
-        add(MenuAction("引用回复") { editor = EditorTarget.Quote(comment) })
-        if (comment.url.isNotEmpty()) add(MenuAction("分享") { if (current()) share(discussion.title, comment.url) })
-        if (comment.canEdit) add(MenuAction("编辑") { editor = EditorTarget.EditComment(comment) })
-        if (comment.canUnminimize && comment.minimized) add(MenuAction("取消折叠") { vm.unminimize(comment) })
-        else if (comment.canMinimize && !comment.minimized) add(MenuAction("折叠", options = MINIMIZE_REASONS, onPick = { vm.minimize(comment, it) }))
-        if (comment.canDelete) add(MenuAction("删除", danger = true) { deleting = comment })
+        add(MenuAction(CommunityStrings.current.quoteReply) { editor = EditorTarget.Quote(comment) })
+        if (comment.url.isNotEmpty()) add(MenuAction(CommunityStrings.current.shareAction) { if (current()) share(discussion.title, comment.url) })
+        if (comment.canEdit) add(MenuAction(CommunityStrings.current.editTab) { editor = EditorTarget.EditComment(comment) })
+        if (comment.canUnminimize && comment.minimized) add(MenuAction(CommunityStrings.current.unminimizeAction) { vm.unminimize(comment) })
+        else if (comment.canMinimize && !comment.minimized) add(MenuAction(CommunityStrings.current.minimizeAction, options = MINIMIZE_REASONS, onPick = { vm.minimize(comment, it) }))
+        if (comment.canDelete) add(MenuAction(CommunityStrings.current.actionDelete, danger = true) { deleting = comment })
     }
     // 锁帖后只有管理员还能回复
     val canReply = !discussion.locked || discussion.canModerate
@@ -244,8 +244,8 @@ fun DiscussionDetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CommunityBarAction(Icons.Outlined.Share, "分享") { if (current()) share(discussion.title, discussion.url) }
-                CommunityBarAction(Icons.Outlined.OpenInBrowser, "在浏览器打开") { onOpenInBrowser(discussion.url) }
+                CommunityBarAction(Icons.Outlined.Share, CommunityStrings.current.shareAction) { if (current()) share(discussion.title, discussion.url) }
+                CommunityBarAction(Icons.Outlined.OpenInBrowser, CommunityStrings.current.openInBrowser) { onOpenInBrowser(discussion.url) }
             }
         },
         bottomBar = {
@@ -328,8 +328,8 @@ fun DiscussionDetailScreen(
                     ) {
                         when {
                             comments.failed && comments.items.isEmpty() ->
-                                ErrorState("回复加载失败", onRetry = loader::retry, modifier = Modifier.fillMaxWidth())
-                            comments.failed -> io.github.dzhz.ui.controls.TextLink(text = "加载失败，点这里重试", onClick = loader::retry)
+                                ErrorState(CommunityStrings.current.commentsLoadFailed, onRetry = loader::retry, modifier = Modifier.fillMaxWidth())
+                            comments.failed -> io.github.dzhz.ui.controls.TextLink(text = CommunityStrings.current.loadFailedTapRetry, onClick = loader::retry)
                             comments.loading || !commentsReady -> LoadingArc(size = 22.dp)
                             comments.loaded && comments.items.isEmpty() -> Text(
                                 strings.noCommentsYet,

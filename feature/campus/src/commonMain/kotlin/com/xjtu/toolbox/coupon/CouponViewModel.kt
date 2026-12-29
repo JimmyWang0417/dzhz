@@ -155,7 +155,7 @@ internal class CouponViewModel(
                 coroutineContext.ensureActive()
                 source.activateCoupon(id)
                 coroutineContext.ensureActive()
-                statusMessage = detail?.title?.takeIf { it.isNotBlank() } ?: "已领取 ${coupon.voucherName}"
+                statusMessage = detail?.title?.takeIf { it.isNotBlank() } ?: CampusStrings.current.couponClaimedFallback(coupon.voucherName)
                 load(silent = true)
                 // Keep this card disabled until the refresh has replaced the pre-claim list.
                 job?.join()

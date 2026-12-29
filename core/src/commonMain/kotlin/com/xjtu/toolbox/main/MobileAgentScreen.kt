@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -33,16 +34,16 @@ fun MobilePidaiPushPreferences(
         ProactiveLevelPicker(
             summary = {
                 when (it) {
-                    ProactiveLevel.OFF -> "关闭点击回复、主动提醒、简报与定时任务"
-                    ProactiveLevel.LOW -> "只提醒考试、上课、余额这类正事，不闲聊；每天早上一份简报"
-                    ProactiveLevel.STANDARD -> "偶尔也会闲聊几句；早上简报、晚上明日预告"
+                    ProactiveLevel.OFF -> CoreStrings.current.agentProactiveOff
+                    ProactiveLevel.LOW -> CoreStrings.current.agentProactiveLow
+                    ProactiveLevel.STANDARD -> CoreStrings.current.agentProactiveStandard
                 }
             },
             onPicked = { onScheduleSync() },
         )
         extra?.invoke()
         top.yukonga.miuix.kmp.basic.Text(
-            "后台任务使用你的 API Key，每天最多 ${PidaiTaskBudget.DAILY_BUDGET} 次，仅使用已同步的数据。",
+            CoreStrings.current.mobileAgentScreenBackgroundTasksUseApiKey(PidaiTaskBudget.DAILY_BUDGET),
             style = top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles.footnote1,
             color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )

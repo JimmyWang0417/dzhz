@@ -910,7 +910,7 @@ internal class LibraryViewModel(
     ) {
         // 上一单还没回来就不收第二单：刷新期间连点会变成连环换座
         if (isBooking) return
-        val area = areaFor(seatId, areaOverride) ?: run { bookingResult = BookResult(false, "无法确定区域"); return }
+        val area = areaFor(seatId, areaOverride) ?: run { bookingResult = BookResult(false, LibraryStrings.current.cannotDetermineArea); return }
         val actionGeneration = ++bookingActionGeneration
         isBooking = true
         bookingResult = null
@@ -936,7 +936,7 @@ internal class LibraryViewModel(
                 refreshAfterSeatAction()
                 val booking = myBooking
                 if (confirmedAt != null && actionGeneration == bookingActionGeneration &&
-                    !myBookingFailed && booking != null && booking.seatId == seatId && booking.statusText == "已预约"
+                    !myBookingFailed && booking != null && booking.seatId == seatId && booking.statusText == "已预约" // l10n-ignore — 匹配原始数据
                 ) {
                     onDeskConfirmed?.invoke(booking, confirmedAt)
                 }

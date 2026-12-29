@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -108,7 +109,7 @@ internal fun KtorMobileProfileContent(
                                 } catch (cancel: CancellationException) {
                                     throw cancel
                                 } catch (_: Exception) {
-                                    showBriefMessage("这张图片读不出来，换一张试试")
+                                    showBriefMessage(DataStrings.current.avatarCropperLoadFailed)
                                 } finally {
                                     choosing = false
                                 }

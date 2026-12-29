@@ -1,3 +1,4 @@
+// l10n-ignore-file — 手账告别页的交易分类和叙事模板。
 package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.Transaction

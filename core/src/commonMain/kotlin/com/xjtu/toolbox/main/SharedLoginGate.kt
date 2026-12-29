@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,7 +78,7 @@ internal fun SharedLoginGate(
         val awaitResult = session.startLogin(type)
         val outcome = awaitSiteLoginGateResult(awaitingMfaInput, awaitResult) { timedOut ->
             waiting = false
-            if (timedOut) failure = "${type.label}连接超时"
+            if (timedOut) failure = CoreStrings.current.loginGateTimeout(type.label)
         }
         if (outcome.ok) {
             ready = true

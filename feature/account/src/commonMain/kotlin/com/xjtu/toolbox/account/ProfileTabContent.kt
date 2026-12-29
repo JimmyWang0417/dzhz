@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.account.l10n.AccountStrings
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import io.github.dzhz.ui.overlay.RoundDialog
@@ -80,7 +81,7 @@ fun mobileProfileAccount(
     accountCount = accountCount,
 )
 
-private const val PROFILE_LOGOUT_SUMMARY = "账号和缓存会保留，之后可在「账号管理」一键切回。"
+private val PROFILE_LOGOUT_SUMMARY: String get() = AccountStrings.current.profileLogoutConfirmBody
 
 /**
  * “我的”页的身份卡、登录表单、菜单与退出确认。
@@ -101,7 +102,7 @@ fun ProfileTabContent(
     onLoginErrorChange: (String?) -> Unit,
     onRetryStorage: (() -> Unit)? = null,
     canLogin: Boolean = true,
-    loginStage: String = "认证中…",
+    loginStage: String = AccountStrings.current.profileAuthInProgress,
     loginProgress: Float? = null,
     onAvatarClick: (() -> Unit)? = null,
 ) {
@@ -164,9 +165,9 @@ fun ProfileTabContent(
                 // #857：个人档案是独立功能页，这里只留入口
                 ProfileMenuGroup(Modifier.enterOnce()) {
                     ProfileMenuRow(
-                        Icons.Default.School, SettingsColors.Blue, "个人档案",
+                        Icons.Default.School, SettingsColors.Blue, AccountStrings.current.profileStudentInfoTitle,
                         onClick = { onNavigate(AppRoute.StudentInfo) },
-                        subtitle = "学籍、老师与联系方式",
+                        subtitle = AccountStrings.current.profileStudentInfoSubtitle,
                         route = AppRoute.StudentInfo,
                     )
                 }
@@ -180,9 +181,9 @@ fun ProfileTabContent(
                     ProfileDownloadsRow(SettingsColors.Orange, account.downloadSummary, onNavigate)
                     SectionDivider()
                     ProfileMenuRow(
-                        Icons.Default.Extension, SettingsColors.Teal, "插件",
+                        Icons.Default.Extension, SettingsColors.Teal, AccountStrings.current.profilePluginsTitle,
                         onClick = { onNavigate(AppRoute.Plugins) },
-                        subtitle = "安装与管理功能扩展",
+                        subtitle = AccountStrings.current.profilePluginsSubtitle,
                         route = AppRoute.Plugins,
                     )
                     SectionDivider()
@@ -213,7 +214,7 @@ fun ProfileTabContent(
                             )
                             Spacer(Modifier.width(PreferenceSpec.iconSpacing))
                             Text(
-                                "退出登录",
+                                AccountStrings.current.profileLogout,
                                 fontSize = PreferenceSpec.titleSize,
                                 fontWeight = FontWeight.Medium,
                                 color = DzhzTheme.colors.danger,
@@ -241,8 +242,8 @@ internal fun AccountLogoutDialog(
     summary: String,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
-    title: String = "确认退出",
-    confirmLabel: String = "退出登录",
+    title: String = AccountStrings.current.profileLogoutConfirmTitle,
+    confirmLabel: String = AccountStrings.current.profileLogout,
 ) {
     BackHandler(onBack = onDismiss)
     RoundDialog(
@@ -253,7 +254,7 @@ internal fun AccountLogoutDialog(
     ) {
         Row(Modifier.fillMaxWidth()) {
             PillButton(
-                text = "取消",
+                text = AccountStrings.current.cancel,
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f)
             )
@@ -278,7 +279,7 @@ private class ProfileLoginFields {
     var password by mutableStateOf("")
 }
 
-const val ACCOUNT_STORAGE_UNAVAILABLE = "安全存储暂时不可用，请解锁设备后重试"
+val ACCOUNT_STORAGE_UNAVAILABLE: String get() = AccountStrings.current.profileTabContentSecureStorageUnavailableUnlockDevice
 
 @Composable
 private fun ProfileLoginCard(
@@ -304,9 +305,9 @@ private fun ProfileLoginCard(
             .background(AppCardColor)
             .padding(20.dp)
     ) {
-        Text("统一身份认证", style = DzhzTheme.type.body, fontWeight = FontWeight.Bold)
+        Text(AccountStrings.current.profileLoginTitle, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold)
         Text(
-            "用学号（或手机号）和统一认证密码登录",
+            AccountStrings.current.profileLoginSubtitle,
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted
         )
@@ -315,7 +316,7 @@ private fun ProfileLoginCard(
         TextField(
             value = fields.username,
             onValueChange = { fields.username = it; onLoginErrorChange(null) },
-            label = "学号 / 手机号",
+            label = AccountStrings.current.fieldUsernameLabel,
             singleLine = true,
             enabled = canLogin && !isLoggingIn,
             modifier = Modifier.fillMaxWidth(),
@@ -326,7 +327,7 @@ private fun ProfileLoginCard(
         TextField(
             value = fields.password,
             onValueChange = { fields.password = it; onLoginErrorChange(null) },
-            label = "密码",
+            label = AccountStrings.current.fieldPasswordLabel,
             singleLine = true,
             enabled = canLogin && !isLoggingIn,
             modifier = Modifier.fillMaxWidth().sensitive(),
@@ -336,7 +337,7 @@ private fun ProfileLoginCard(
                 AppIconButton(onClick = { passwordVisible = !passwordVisible }, modifier = Modifier.padding(end = 8.dp)) {
                     Icon(
                         if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                        contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
+                        contentDescription = if (passwordVisible) AccountStrings.current.hidePassword else AccountStrings.current.showPassword
                     )
                 }
             }
@@ -349,7 +350,7 @@ private fun ProfileLoginCard(
         PillButton(
             onClick = {
                 if (fields.username.isBlank() || fields.password.isBlank()) {
-                    onLoginErrorChange("请输入学号和密码")
+                    onLoginErrorChange(AccountStrings.current.errorMissingCredentials)
                 } else {
                     onLogin(fields.username.trim(), fields.password)
                 }
@@ -367,7 +368,7 @@ private fun ProfileLoginCard(
                 Spacer(Modifier.width(12.dp))
                 Text(loginStage, color = DzhzTheme.colors.onAccent)
             } else {
-                Text("登录", style = DzhzTheme.type.body, color = DzhzTheme.colors.onAccent)
+                Text(AccountStrings.current.actionLogin, style = DzhzTheme.type.body, color = DzhzTheme.colors.onAccent)
             }
         }
         if (isLoggingIn && loginProgress != null) {
@@ -388,7 +389,7 @@ private fun ProfileLoginCard(
             Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = DzhzTheme.colors.muted.copy(alpha = 0.6f))
             Spacer(Modifier.width(4.dp))
             Text(
-                "密码加密保存在本机，只发往学校统一认证",
+                AccountStrings.current.profilePasswordLocalHint,
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted.copy(alpha = 0.6f),
                 textAlign = TextAlign.Center,

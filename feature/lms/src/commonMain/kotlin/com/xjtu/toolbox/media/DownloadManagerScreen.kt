@@ -188,7 +188,7 @@ fun DownloadManagerScreen(
             if (!visible.value || playRequest !== selected) return@LaunchedEffect
             if (verified != null) play?.invoke(verified)
             else {
-                notice = "回放文件不可用，请检查下载记录"
+                notice = LmsStrings.current.downloadManagerScreenReplayUnavailableCheckDownloadHistory
                 loadTasks()
             }
         } catch (cancelled: CancellationException) {
@@ -282,13 +282,13 @@ fun DownloadManagerScreen(
     var deleteFiles by remember { mutableStateOf(true) }
     val recordsOnly = removesRecordsOnly && selectedFileUris.isNotEmpty()
     val action = when {
-        !recordsOnly -> "删除"
-        selectedTaskIds.isEmpty() -> "移除记录"
-        else -> "清理"
+        !recordsOnly -> LmsStrings.current.downloadsDelete
+        selectedTaskIds.isEmpty() -> LmsStrings.current.downloadManagerScreenRemoveRecord
+        else -> LmsStrings.current.calStatRemove
     }
     RoundDialog(
-        show = confirmBatch, title = "确认$action（已选 ${selectedTaskIds.size + selectedFileUris.size} 项）？",
-        summary = if (recordsOnly) "另存的文件只移除记录，原文件会保留。" else "删除后无法恢复。",
+        show = confirmBatch, title = LmsStrings.current.downloadManagerScreenConfirmSelected(action, selectedTaskIds.size + selectedFileUris.size),
+        summary = if (recordsOnly) LmsStrings.current.downloadManagerScreenFilesSavedElsewhereKeptOnly else LmsStrings.current.batchDeleteSummary,
         onDismissRequest = { confirmBatch = false },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -360,7 +360,7 @@ fun DownloadManagerScreen(
         val total = selectedTaskIds.size + selectedFileUris.size
         // 选中之后底下出现动作条
         AppSelectionBarHost(
-            selecting = isCleanupMode && total > 0, status = "已选 $total 项",
+            selecting = isCleanupMode && total > 0, status = LmsStrings.current.selectedItemsCount(total),
             actions = listOf(SelectionAction(Unit, action, SoftIcons.Trash.outline, enabled = !isDeleting, danger = true)), onAction = { confirmBatch = true },
         ) {
         Box(Modifier.readableWidth().fillMaxSize()) {
@@ -488,9 +488,9 @@ fun DownloadManagerScreen(
                                 requestDeletion(
                                     if (removesRecordsOnly) {
                                         DownloadDeletion(
-                                            "移除记录",
-                                            "确定移除「${record.name}」的下载记录？原文件会保留。",
-                                            "移除记录",
+                                            LmsStrings.current.downloadManagerScreenRemoveRecord,
+                                            LmsStrings.current.downloadManagerScreenRemoveDownloadHistoryFileKept(record.name),
+                                            LmsStrings.current.downloadManagerScreenRemoveRecord,
                                             RECORD_REMOVAL_FAILED,
                                             delete,
                                         )
@@ -503,7 +503,7 @@ fun DownloadManagerScreen(
                                 enabled = !isCleanupMode && !isDeleting,
                                 onDelete = askDelete,
                                 modifier = Modifier.animateItem(),
-                                actionLabel = if (removesRecordsOnly) "移除记录" else "删除",
+                                actionLabel = if (removesRecordsOnly) LmsStrings.current.downloadManagerScreenRemoveRecord else LmsStrings.current.downloadsDelete,
                             ) {
                                 DownloadedFileCard(
                                     record = record,
@@ -541,7 +541,7 @@ fun DownloadManagerScreen(
                     Text(request.message, style = DzhzTheme.type.small)
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PillButton("取消", onClick = { pendingDelete = null }, modifier = Modifier.weight(1f))
+                        PillButton(LmsStrings.current.cancel, onClick = { pendingDelete = null }, modifier = Modifier.weight(1f))
                         PillButton(
                             request.confirmLabel,
                             onClick = {
@@ -561,8 +561,8 @@ fun DownloadManagerScreen(
 
 private const val REPLAY_GROUP = "replay"
 
-private const val DOWNLOAD_DELETION_FAILED = "有下载项目未能删除，请重试"
-private const val RECORD_REMOVAL_FAILED = "有下载记录未能移除，请重试"
+private val DOWNLOAD_DELETION_FAILED: String get() = LmsStrings.current.downloadDeletePartialFailed
+private val RECORD_REMOVAL_FAILED: String get() = LmsStrings.current.downloadManagerScreenSomeDownloadRecordsCouldNot
 
 private class DownloadDeletion(
     val title: String,
@@ -573,7 +573,7 @@ private class DownloadDeletion(
 )
 
 private fun deleteDownload(name: String, delete: suspend () -> Unit): DownloadDeletion =
-    DownloadDeletion("删除下载", "确定删除「$name」及其文件？", "删除", delete = delete)
+    DownloadDeletion(LmsStrings.current.deleteDownloadTitle, LmsStrings.current.deleteDownloadConfirm(name), LmsStrings.current.downloadsDelete, delete = delete)
 
 private fun <T> downloadSelectionState(items: Collection<T>, selected: Collection<T>): ToggleableState {
     val selectedCount = items.count { it in selected }
@@ -632,7 +632,7 @@ private fun DownloadSwipeRow(
     enabled: Boolean,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
-    actionLabel: String = "删除",
+    actionLabel: String = LmsStrings.current.downloadsDelete,
     hoverActions: Boolean = true,
     content: @Composable () -> Unit,
 ) {
@@ -751,7 +751,7 @@ private fun GlobalControls(
                     modifier = Modifier.weight(1f),
                     tonal = true,
                 ) {
-                    Text("全部暂停")
+                    Text(LmsStrings.current.pauseAll)
                 }
                 PillButton(
                     onClick = {
@@ -760,7 +760,7 @@ private fun GlobalControls(
                     modifier = Modifier.weight(1f),
                     primary = true,
                 ) {
-                    Text("全部继续", color = DzhzTheme.colors.onAccent)
+                    Text(LmsStrings.current.resumeAll, color = DzhzTheme.colors.onAccent)
                 }
             }
         }
@@ -933,8 +933,8 @@ private fun DownloadDirInfoDialog(show: MutableState<Boolean>, dirInfo: Download
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val copy = rememberCopyText()
-            FieldRow("文件", dirInfo.filesLocation, stacked = true, copy = { copy(it) })
-            if (videoDir != null) FieldRow("回放视频", videoDir, stacked = true, copy = { copy(it) })
+            FieldRow(LmsStrings.current.dirInfoFilesLabel, dirInfo.filesLocation, stacked = true, copy = { copy(it) })
+            if (videoDir != null) FieldRow(LmsStrings.current.dirInfoReplaysLabel, videoDir, stacked = true, copy = { copy(it) })
             dirInfo.notes.forEach { note ->
                 Text(
                     "• $note",
@@ -960,7 +960,7 @@ private fun DownloadNoticeDialog(message: String?, onDismiss: () -> Unit, onRetr
     if (message == null) return
     RoundDialog(
         show = show.value,
-        title = "没做成",
+        title = LmsStrings.current.downloadManagerScreenActionFailed,
         onDismissRequest = onDismiss,
     ) {
         Column(
@@ -977,7 +977,7 @@ private fun DownloadNoticeDialog(message: String?, onDismiss: () -> Unit, onRetr
             )
             Spacer(Modifier.height(4.dp))
             PillButton(
-                text = if (message == DOWNLOAD_STORAGE_ERROR) "重试读写" else "知道了",
+                text = if (message == DOWNLOAD_STORAGE_ERROR) LmsStrings.current.downloadManagerScreenRetryStorageAccess else LmsStrings.current.ackGotIt,
                 onClick = if (message == DOWNLOAD_STORAGE_ERROR) onRetry else onDismiss,
                 modifier = Modifier.fillMaxWidth(),
             )

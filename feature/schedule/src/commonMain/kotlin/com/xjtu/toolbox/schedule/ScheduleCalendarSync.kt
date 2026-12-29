@@ -1092,7 +1092,7 @@ internal suspend fun SystemCalendarOpener.openFromDetails(
     currentCoroutineContext().ensureActive()
     if (opened || !current()) return null
     return when (this) {
-        is SystemCalendarOpener.Exact -> "没有能打开这条日程的日历应用"
-        is SystemCalendarOpener.Home -> "未能确认系统日历已打开，请手动查找这条日程"
+        is SystemCalendarOpener.Exact -> ScheduleStrings.current.calendarOpenFailed
+        is SystemCalendarOpener.Home -> ScheduleStrings.current.scheduleCalendarSyncCouldNotConfirmSystemCalendar
     }
 }

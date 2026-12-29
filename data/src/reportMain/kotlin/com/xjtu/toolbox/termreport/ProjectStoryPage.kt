@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.termreport
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -46,93 +47,93 @@ fun ProjectStoryBody(
 ) {
     val story by produceState<ProjectStory?>(null) { value = load() }
     val p = story ?: run {
-        Note("正在读取…")
+        Note(DataStrings.current.commonLoadingReading)
         return
     }
     val born = p.bornDate
     val asOf = LocalDate.parse(p.date)
     val multi = p.multiNames
 
-    SmallTitle("缘起")
+    SmallTitle(DataStrings.current.projectStoryPageHowBegan)
     StoryCard {
         Text(
-            "${born.year} 年 ${born.md()}",
+            DataStrings.current.projectStoryPageDateLabel(born.year, born.md()),
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
             color = DzhzTheme.colors.accent,
         )
         Para(buildString {
             // 2026-02-18 是农历正月初二
-            if (born == LocalDate(2026, 2, 18)) append("大年初二，")
-            append("晚上 ${p.born.drop(11)}，第一次提交写着：「${p.firstCommit.substringAfter(": ")}」")
+            if (born == LocalDate(2026, 2, 18)) append(DataStrings.current.projectStoryPageSecondDayLunarNewYear)
+            append(DataStrings.current.projectStoryPageEveningFirstCommitRead(p.born.drop(11), p.firstCommit.substringAfter(": ")))
         })
         p.firstStarGap()?.let { gap ->
-            Para(when (gap) { 0L -> "当天"; 1L -> "第二天"; else -> "第 ${gap + 1} 天" } + "，仓库收到了第一颗星。")
+            Para(when (gap) { 0L -> DataStrings.current.projectStoryPageThatDay; 1L -> DataStrings.current.projectStoryPageNextDay; else -> DataStrings.current.projectStoryPageDay(gap + 1) } + DataStrings.current.projectStoryPageRepositoryReceivedItsFirstStar)
         }
-        if (p.releases.isNotEmpty()) Para("到 ${asOf.year} 年 ${asOf.md()}，一共发了 ${p.releases.size} 个版本。")
+        if (p.releases.isNotEmpty()) Para(DataStrings.current.projectStoryPageThereHadBeenReleases(asOf.year, asOf.md(), p.releases.size))
     }
 
     installed?.takeIf { it >= born }?.let { d ->
         val then = p.releases.lastOrNull { LocalDate.parse(it.d) <= d }
         val after = p.releases.count { LocalDate.parse(it.d) > d }
-        SmallTitle("你与岱宗盒子")
+        SmallTitle(DataStrings.current.projectStoryPageDzhz)
         StoryCard {
             // 安装日期按系统的首次安装时间，卸载重装会往后推，所以说「这一段」
-            Para("${d.year} 年 ${d.md()}，你装上了岱宗盒子——项目起步的第 ${d.toEpochDays() - born.toEpochDays() + 1} 天" +
-                (then?.let { "，那时的版本还是 v${it.v}" } ?: "") + "。")
-            if (after > 0) Para("从那天起，又陪你走过了 $after 次更新。")
+            Para(DataStrings.current.projectStoryPageInstalledDzhzDayProject(d.year, d.md(), d.toEpochDays() - born.toEpochDays() + 1) +
+                (then?.let { DataStrings.current.projectStoryPageBackVersionWasV(it.v) } ?: "") + "。")
+            if (after > 0) Para(DataStrings.current.projectStoryPageVeSeenMoreUpdatesSince(after))
         }
     }
 
     if (p.stars.isNotEmpty()) {
-        SmallTitle("星星 · ${p.stars.size} 颗")
+        SmallTitle(DataStrings.current.projectStoryPageStars(p.stars.size))
         StoryCard {
             StarCurve(p.stars.map(LocalDate::parse), born, maxOf(asOf, LocalDate.parse(p.stars.last())))
-            Para(p.starMilestones().joinToString("　") { (n, d) -> "第 $n 颗 · ${d.md()}" })
+            Para(p.starMilestones().joinToString("　") { (n, d) -> DataStrings.current.projectStoryPageStar(n, d.md()) })
         }
     }
 
     if (p.coders.isNotEmpty()) {
-        SmallTitle("写过代码的同学 · ${p.coders.size} 位")
+        SmallTitle(DataStrings.current.projectStoryPageCodeContributors(p.coders.size))
         StoryCard {
-            Para("${p.commits} 次提交，分布在 ${p.commitDays} 天里，其中 ${p.lateCommits} 次在凌晨 0 点到 5 点。")
+            Para(DataStrings.current.projectStoryPageCommitsAcrossDaysIncludingBetween(p.commits, p.commitDays, p.lateCommits))
             NameWall(p.coders, multi)
         }
     }
     if (p.askers.isNotEmpty()) {
-        SmallTitle("提过反馈的同学 · ${p.askers.size} 位")
+        SmallTitle(DataStrings.current.projectStoryContributorsFeedback(p.askers.size))
         StoryCard {
             Para(buildString {
-                append("${p.issues} 个 issue，${p.issuesClosed} 个已经关闭。")
+                append(DataStrings.current.projectStoryIssues(p.issues, p.issuesClosed))
                 p.firstIssue?.let { f ->
-                    append("第 ${f.n} 个是 ${LocalDate.parse(f.date).md()}提的：「${f.title}」")
-                    f.closeMinutes?.let { append("，$it 分钟后被关闭") }
+                    append(DataStrings.current.projectStoryFirstIssue(f.n, LocalDate.parse(f.date).md(), f.title))
+                    f.closeMinutes?.let { append(DataStrings.current.projectStoryClosedMinutes(it)) }
                     append("。")
                 }
-                p.hottestIssue?.takeIf { it.comments >= 5 }?.let { append("讨论最热的一个有 ${it.comments} 条回复。") }
+                p.hottestIssue?.takeIf { it.comments >= 5 }?.let { append(DataStrings.current.projectStoryMostReplies(it.comments)) }
             })
             NameWall(p.askers, multi)
         }
     }
     if (p.talkers.isNotEmpty()) {
-        SmallTitle("在讨论区聊过天的同学 · ${p.talkers.size} 位")
+        SmallTitle(DataStrings.current.projectStoryDiscussionMembers(p.talkers.size))
         StoryCard {
-            Para("${p.discussions} 个帖子。")
+            Para(DataStrings.current.projectStoryPosts(p.discussions))
             NameWall(p.talkers, multi)
         }
     }
-    Note("带圆点的名字在多处都有参与。这面墙只记下了 GitHub 上的 ID，QQ 群、集市和反馈表单里出过主意的同学，同样是这份作品的一部分。")
+    Note(DataStrings.current.projectStoryCredits)
 
-    SmallTitle("写在最后")
+    SmallTitle(DataStrings.current.projectStoryClosing)
     StoryCard {
-        Text("泰山不让土壤，故能成其大", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.ink)
-        Text("—— 李斯《谏逐客书》", fontSize = 13.sp, color = DzhzTheme.colors.muted)
-        Para("岱宗，就是泰山。一行代码、一个 issue、群里的一句「又崩了」，都是这座山上的一捧土。")
-        Para("岱宗盒子以 GPL-3.0 开源，免费，由同学做给同学。会写代码的来提 PR，不会写的说一句话也算。")
+        Text(DataStrings.current.projectStoryQuote, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.ink)
+        Text(DataStrings.current.projectStoryAttribution, fontSize = 13.sp, color = DzhzTheme.colors.muted)
+        Para(DataStrings.current.projectStoryMeaning)
+        Para(DataStrings.current.projectStoryLicense)
     }
     SettingsCard {
         ArrowPreference(
-            title = "去 GitHub 点亮一颗星",
+            title = DataStrings.current.projectStoryStar,
             summary = "xjtu-dzhz/dzhz",
             onClick = { openUrl(REPO_URL) },
         )

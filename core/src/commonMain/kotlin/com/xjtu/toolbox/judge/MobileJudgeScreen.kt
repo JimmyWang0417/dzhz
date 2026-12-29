@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.judge
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
@@ -23,5 +24,5 @@ fun <Q> MobileJudgeScreen(
             }
         }
     }
-    JudgeListScreen("学生评教", vm, onBack)
+    JudgeListScreen(CoreStrings.current.judgeTitle, vm, onBack)
 }

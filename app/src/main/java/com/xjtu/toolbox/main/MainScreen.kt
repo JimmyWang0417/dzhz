@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -420,7 +421,7 @@ internal fun MainScreen(
                                     state = searchState,
                                     style = searchStyle,
                                     onClick = openSearch,
-                                    contentDescription = "搜索",
+                                    contentDescription = AppStrings.current.search,
                                 )
                             },
                         )
@@ -670,12 +671,12 @@ private fun MainHomeSearchBar(
         query = query,
         onQueryChange = setQuery,
         onSearch = onSearch,
-        placeholder = "搜索功能",
+        placeholder = AppStrings.current.searchFeaturesPlaceholder,
         focusPending = expanded,
         onFocused = {},
         action = {
             Text(
-                "取消",
+                AppStrings.current.cancel,
                 color = LocalGlassContentColor.current,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
@@ -787,7 +788,7 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                android.util.Log.w("MainScreen", "补课表缓存失败", e)
+                android.util.Log.w("MainScreen", "补课表缓存失败", e) // l10n-ignore — 内部诊断
             }
         }
     }
@@ -806,7 +807,7 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
     // 首页下拉（#950）、从某页回到首页（#951）：一条一条按顺序处理
     com.xjtu.toolbox.home.ConsumeHomeRefresh(
         requests = HomeSignals.refresh,
-        onError = { android.util.Log.w("MainScreen", "首页刷新失败", it) },
+        onError = { android.util.Log.w("MainScreen", "首页刷新失败", it) }, // l10n-ignore — 内部诊断
     ) { req ->
         refreshHomeStats(context, loginState, force = req.force, focus = req.from)
     }
@@ -894,15 +895,15 @@ internal fun PasswordInvalidatedDialog(
     BackHandler(onBack = dismiss)
     OverlayDialog(
         show = true,
-        title = "登录密码可能已变更",
-        summary = "「${loginState.passwordInvalidatedSiteName}」登录失败，已暂停自动登录以免账号被锁，请更新密码。",
+        title = AppStrings.current.passwordInvalidatedTitle,
+        summary = AppStrings.current.passwordInvalidatedSummary(loginState.passwordInvalidatedSiteName),
         onDismissRequest = dismiss,
     ) {
         Row(Modifier.fillMaxWidth()) {
-            TextButton(text = "稍后", onClick = dismiss, modifier = Modifier.weight(1f))
+            TextButton(text = AppStrings.current.updateWaitLater, onClick = dismiss, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(20.dp))
             TextButton(
-                text = "去更新密码",
+                text = AppStrings.current.passwordInvalidatedUpdate,
                 onClick = {
                     dismiss()
                     onUpdatePassword()

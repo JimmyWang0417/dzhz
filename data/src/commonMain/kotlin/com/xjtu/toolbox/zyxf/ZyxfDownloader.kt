@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.zyxf
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.browser.browserDownloadFileName
 import com.xjtu.toolbox.browser.isBrowserOneShotDownload
 import com.xjtu.toolbox.util.safeDocumentName
@@ -152,7 +153,7 @@ object ZyxfDownloader {
             response.close()
             target = next
         }
-        throw IOException("跳转次数太多")
+        throw IOException(DataStrings.current.zyxfDownloaderTooManyRedirects)
     }
 }
 

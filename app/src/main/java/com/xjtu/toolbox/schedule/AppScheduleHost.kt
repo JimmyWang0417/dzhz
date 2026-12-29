@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
@@ -103,11 +104,11 @@ internal class AppScheduleHost(
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 // 从 Application 启动：NEW_TASK 要加在真正启动的选择器上，加在里层 intent 上不算
-                app.startActivity(Intent.createChooser(intent, "导出 $fileName").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                app.startActivity(Intent.createChooser(intent, AppStrings.current.scheduleExportTitle(fileName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             true
         } catch (e: Exception) {
-            com.xjtu.toolbox.platform.showFailure(FriendlyError.of(e, "导出日历"))
+            com.xjtu.toolbox.platform.showFailure(FriendlyError.of(e, AppStrings.current.scheduleExportCalendar))
             false
         }
     }

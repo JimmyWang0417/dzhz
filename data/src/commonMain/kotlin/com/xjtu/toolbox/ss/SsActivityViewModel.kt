@@ -71,7 +71,7 @@ internal class SsActivityViewModel(site: SsActivitySite, private val pages: Save
 
 
     private fun ensureCurrentAccount() {
-        if (!webReturn.isCurrent()) throw CancellationException("活动页账号已切换")
+        if (!webReturn.isCurrent()) throw CancellationException(DataStrings.current.ssActivityViewModelAccountActivityPageHasChanged)
     }
 
     private suspend fun <T> io(block: suspend () -> T): T = try {
@@ -223,16 +223,16 @@ internal class SsActivityViewModel(site: SsActivitySite, private val pages: Save
     fun apply(d: SsActivityDetail) {
         if (!canAct(d)) return
         d.applyBlocker(nowOnCampus())?.let { toast = it; return }
-        act(d, "报名成功${if (d.needReview) "，等待审核" else ""}") { api.apply(it, ::ensureCurrentAccount) }
+        act(d, DataStrings.current.ssActivityViewModelRegisteredSuccessfully(if (d.needReview) DataStrings.current.ssActivityViewModelPendingReview else "")) { api.apply(it, ::ensureCurrentAccount) }
     }
 
     fun cancel(d: SsActivityDetail) {
-        if (d.applied && d.canCancel) act(d, "已取消报名") { api.cancel(it) }
+        if (d.applied && d.canCancel) act(d, DataStrings.current.ssCancelSuccess) { api.cancel(it) }
     }
 
     fun signIn(d: SsActivityDetail, code: String) {
         if (!d.canSignOnSite || code.length != 6 || !code.all(Char::isLetterOrDigit)) return
-        act(d, "签到 / 签退成功") { api.signIn(it, code) }
+        act(d, DataStrings.current.ssSignSuccess) { api.signIn(it, code) }
     }
 
     /** 封面缩略图：按地址缓存解码结果（含取不到的 null），最多留 120 张。 */

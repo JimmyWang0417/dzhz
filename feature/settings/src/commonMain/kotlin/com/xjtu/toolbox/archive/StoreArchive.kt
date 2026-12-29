@@ -181,12 +181,12 @@ object StoreArchive {
         source.readOptional(AppearanceImport.optionalPath)?.let { raw ->
             val base = com.xjtu.toolbox.settings.SettingsStore.APP_SETTINGS_FILE
             if (validated.records.any { it.base == base || it.snapshot.rawName == base } || base in validated.manifest.stores) {
-                return ArchivePlanOutcome.Failed("存档包含重复的外观设置")
+                return ArchivePlanOutcome.Failed(SettingsStrings.current.storeArchiveArchiveContainsDuplicateAppearanceSettings)
             }
             val extra = try {
                 AppearanceImport.optionalAdditions(raw, target.readStore(base)?.keys.orEmpty())
             } catch (_: Exception) {
-                return ArchivePlanOutcome.Failed("无法读取可选外观设置")
+                return ArchivePlanOutcome.Failed(SettingsStrings.current.storeArchiveCannotReadOptionalAppearanceSettings)
             }
             extra.keys.forEach { (key, value) ->
                 steps += ArchiveImportStep.PutKey(base, key, value, null, fillOnly = true)
@@ -340,10 +340,10 @@ object StoreArchive {
             val local = try {
                 target.readStore(additions.first().rawName)?.keys.orEmpty()
             } catch (_: Exception) {
-                return ImportResult.Failed("无法核对本机外观设置")
+                return ImportResult.Failed(SettingsStrings.current.sharedArchiveImportCannotVerifyLocalAppearanceSettings)
             }
             if (additions.any { AppearanceImport.conflicts(it.key, it.value, local) }) {
-                return ImportResult.Failed("本机外观设置已变更，请重新预览")
+                return ImportResult.Failed(SettingsStrings.current.sharedArchiveImportLocalAppearanceSettingsChangedPreview)
             }
         }
         val tolerant = plan.mode == ArchiveImportMode.MERGE

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
@@ -73,20 +74,20 @@ fun mobileHomeStatus(
 ): HomeStatusLine? {
     if (!loggedIn || demo) return null
     val (label, tone) = when {
-        hasNetwork == false -> "无网络连接" to HomeTone.ALERT
-        networkMode == SettingsStore.NETWORK_VPN -> "强制 WebVPN" to HomeTone.ACCENT
-        networkMode == SettingsStore.NETWORK_DIRECT -> "强制直连" to HomeTone.NORMAL
-        onCampus == true -> "校园网" to HomeTone.NORMAL
-        onCampus == false && allSitesViaWebVpn -> "全经 WebVPN" to HomeTone.ACCENT
-        onCampus == false -> "非校园网" to HomeTone.ACCENT
-        else -> "检测中" to HomeTone.MUTED
+        hasNetwork == false -> CoreStrings.current.homeNetOffline to HomeTone.ALERT
+        networkMode == SettingsStore.NETWORK_VPN -> CoreStrings.current.homeNetForceVpn to HomeTone.ACCENT
+        networkMode == SettingsStore.NETWORK_DIRECT -> CoreStrings.current.homeNetForceDirect to HomeTone.NORMAL
+        onCampus == true -> CoreStrings.current.homeNetCampus to HomeTone.NORMAL
+        onCampus == false && allSitesViaWebVpn -> CoreStrings.current.homeNetAllVpn to HomeTone.ACCENT
+        onCampus == false -> CoreStrings.current.homeNetOffCampus to HomeTone.ACCENT
+        else -> CoreStrings.current.homeNetDetecting to HomeTone.MUTED
     }
     val subsystems = LoginType.entries.map { HomeSubsystem(it.label, isReady(it)) }
     val ready = subsystems.count { it.ready }
     val detail = when {
-        isRestoring -> "连接中…"
-        ready > 0 -> "$ready/${subsystems.size} 就绪"
-        else -> "未连接"
+        isRestoring -> CoreStrings.current.homeStatusConnecting
+        ready > 0 -> CoreStrings.current.homeStatusReady(ready, subsystems.size)
+        else -> CoreStrings.current.homeStatusDisconnected
     }
     return HomeStatusLine(label, detail, tone, subsystems)
 }
@@ -207,7 +208,7 @@ fun rememberMobileHome(
             override val appVersion get() = versionNow.value
             override val translationSources get() = translationsNow.value
             override val channelBadge get() = badgeNow.value
-            override val onChannelBadgeTap: () -> Unit = { showBriefMessage("可在「设置 › 外观」中关闭版本角标") }
+            override val onChannelBadgeTap: () -> Unit = { showBriefMessage(CoreStrings.current.homeBadgeSettingsTip) }
             override val bulletins get() = bulletinsNow.value
             override val quickEditable get() = quickActionsNow.value
             override val suggestedQuickRoutes get() = quickSuggestionsNow.value
@@ -228,7 +229,7 @@ fun rememberMobileHome(
  */
 internal fun withHomeHints(up: HomeNextUp?, meal: String?, gap: String?, dnd: Boolean): HomeNextUp? {
     if (up?.route == null || (meal == null && gap == null && !dnd)) return up
-    val detail = listOfNotNull(meal ?: gap ?: up.detail, "上课勿扰已开".takeIf { dnd }).joinToString(" · ")
+    val detail = listOfNotNull(meal ?: gap ?: up.detail, CoreStrings.current.headDndEnabled.takeIf { dnd }).joinToString(" · ")
     return up.copy(detail = detail)
 }
 

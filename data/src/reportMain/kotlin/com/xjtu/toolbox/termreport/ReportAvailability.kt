@@ -1,3 +1,4 @@
+// l10n-ignore-file — 现有报告里的缺失项名称与补齐键的对应表。
 package com.xjtu.toolbox.termreport
 
 internal object ReportFillKey {

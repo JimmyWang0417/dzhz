@@ -783,7 +783,7 @@ fun LmsScreen(
                                 if (detail != null) openBulletin(detail, course, LmsPage.Messages)
                                 else {
                                     cache.messages.tab = MessagesTab.Bulletins
-                                    com.xjtu.toolbox.platform.showBriefMessage("未能打开这条公告，请在公告列表中查找")
+                                    com.xjtu.toolbox.platform.showBriefMessage(LmsStrings.current.openBulletinFailed)
                                 }
                             }
                         }
@@ -878,13 +878,13 @@ internal fun activityTypeVisual(type: LmsActivityType): Pair<ImageVector, Color>
 }
 internal fun LmsSource.downloadToast(result: LmsDownloadResult, marked: Boolean = false): String = when (result) {
     LmsDownloadResult.Ok -> when {
-        chooseDownloadLocation -> if (marked) "批改版已保存到所选位置" else "已保存到所选位置"
-        marked -> "批改版已保存到下载管理"
-        else -> "已保存到下载"
+        chooseDownloadLocation -> if (marked) LmsStrings.current.downloadMarkedSavedChosen else LmsStrings.current.downloadSavedChosen
+        marked -> LmsStrings.current.downloadMarkedSaved
+        else -> LmsStrings.current.downloadSaved
     }
-    LmsDownloadResult.SavedWithoutRecord -> "文件已保存，但未能写入下载记录"
-    LmsDownloadResult.Forbidden -> "活动已结束，学堂已关闭下载"
-    LmsDownloadResult.Failed -> if (marked) "批改版下载失败" else "下载失败"
+    LmsDownloadResult.SavedWithoutRecord -> LmsStrings.current.downloadSavedWithoutRecord
+    LmsDownloadResult.Forbidden -> LmsStrings.current.downloadForbidden
+    LmsDownloadResult.Failed -> if (marked) LmsStrings.current.downloadMarkedFailed else LmsStrings.current.downloadFailed
 }
 
 /** 没有播放器槽位时的说明页（桌面端）。 */

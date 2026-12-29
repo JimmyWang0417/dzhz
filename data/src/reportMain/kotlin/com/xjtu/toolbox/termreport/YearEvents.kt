@@ -1,3 +1,4 @@
+// l10n-ignore-file — 中文校园年鉴原文和统计数据。
 package com.xjtu.toolbox.termreport
 
 import kotlinx.datetime.LocalDate

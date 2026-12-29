@@ -162,5 +162,13 @@
   "tips_show_on_home_summary": "每天一条，有公告时让位",
   "tips_restore_dismissed": "{count, plural, other {恢复已关掉的 # 条}}",
   "tips_history_summary": "回看已关闭的站内公告",
-  "translation_banner_tbd_sample": "待定术语"
+  "translation_banner_tbd_sample": "待定术语",
+  "notice_detail_screen_cannot_check_updates_right_now": "暂时无法确认更新",
+  "notice_detail_screen_check_connection_try_again": "请检查网络后重试",
+  "notice_detail_screen_could_not_load_announcement": "公告加载失败",
+  "notice_detail_screen_get_update": "前往更新",
+  "widget_date_title": "{month}月{day}日 {weekday}",
+  "home_login_for_schedule_balance": "登录后查看课表和余额",
+  "home_loading_today": "正在读取今日安排…",
+  "home_hero_ask_pidai_help_plan": "问问小岱怎么安排"
 }

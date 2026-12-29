@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.termreport
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import androidx.compose.ui.input.pointer.pointerInput
 import com.xjtu.toolbox.platform.keyValueStore
 import androidx.compose.material.icons.filled.Info
@@ -105,7 +106,7 @@ fun SharedReportViewer(
             musicOn,
             { musicState = it },
             {
-                if (musicOn && musicManual) showBriefMessage("背景音乐加载失败，请稍后重试")
+                if (musicOn && musicManual) showBriefMessage(DataStrings.current.termReportScreenCouldNotLoadBackgroundMusic)
                 musicOn = false
                 musicState = MusicState.OFF
             },
@@ -128,9 +129,9 @@ fun SharedReportViewer(
     var exportProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val loadingMusic = musicOn && musicState == MusicState.LOADING
     val toolbarStatus = listOfNotNull(
-        "正在刷新报告".takeIf { busy },
-        "正在加载音乐".takeIf { loadingMusic },
-        exportProgress?.let { (done, total) -> "正在导出 $done/$total" } ?: "正在准备分享".takeIf { sharing },
+        DataStrings.current.termReportScreenRefreshingReport.takeIf { busy },
+        DataStrings.current.termReportScreenLoadingMusic.takeIf { loadingMusic },
+        exportProgress?.let { (done, total) -> DataStrings.current.termReportScreenExporting(done, total) } ?: DataStrings.current.termReportScreenPreparingShare.takeIf { sharing },
     ).joinToString(" · ")
     val missing = v.missing.orEmpty()
     Column(Modifier.fillMaxSize().background(Color(0xFF101426))) {
@@ -165,20 +166,20 @@ fun SharedReportViewer(
                 ) {
                     if (missing.isNotEmpty()) Box {
                         var open by remember { mutableStateOf(false) }
-                        ToolbarIconButton(Icons.Default.Info, "还没读到${missing.joinToString("、") { it.first }}", tint = Color(0xFFFDE68A)) { open = true }
+                        ToolbarIconButton(Icons.Default.Info, DataStrings.current.termReportScreenMissing(missing.joinToString("、") { it.first }), tint = Color(0xFFFDE68A)) { open = true }
                         MissingMenu(open, missing, busy, onDismiss = { open = false }) { route -> open = false; onLoad(route) }
                     }
                     if (v.year != null) {
-                        ToolbarIconButton(Icons.Default.Refresh, "按最新的记录重新整理这一年", enabled = !busy && !sharing, onClick = onRefresh)
+                        ToolbarIconButton(Icons.Default.Refresh, DataStrings.current.termReportScreenUpdateYearReviewLatestRecords, enabled = !busy && !sharing, onClick = onRefresh)
                     } else if (v.term != null || v.termCode != null) {
-                        ToolbarIconButton(Icons.Default.Refresh, "刷新一下，补上新出的成绩", enabled = !busy && !sharing, onClick = onRefresh)
+                        ToolbarIconButton(Icons.Default.Refresh, DataStrings.current.termReportScreenRefreshIncludeRecentGrades, enabled = !busy && !sharing, onClick = onRefresh)
                     }
                     ToolbarIconButton(
                         icon = if (musicOn) Icons.Default.MusicNote else Icons.Default.MusicOff,
                         label = when {
-                            music == null -> "本机查看模式不播放背景音乐"
-                            musicOn -> "关闭背景音乐"
-                            else -> "打开背景音乐"
+                            music == null -> DataStrings.current.sharedReportViewerBackgroundMusicOffLocalViewing
+                            musicOn -> DataStrings.current.termReportScreenTurnBackgroundMusicOff
+                            else -> DataStrings.current.termReportScreenTurnBackgroundMusic
                         },
                         enabled = music != null,
                         tint = if (musicState == MusicState.PLAYING) Color(0xFFFDE68A) else Color.White,
@@ -187,14 +188,14 @@ fun SharedReportViewer(
                         musicOn = !musicOn
                     }
                     // 章节目录（页面上不再常驻页码胶囊）
-                    ToolbarIconButton(Icons.AutoMirrored.Filled.List, "章节目录", enabled = surface.isAttached && !sharing) {
+                    ToolbarIconButton(Icons.AutoMirrored.Filled.List, DataStrings.current.termReportScreenChapters, enabled = surface.isAttached && !sharing) {
                         surface.openContents()
                     }
                     Box {
                         var shareMenu by remember { mutableStateOf(false) }
                         ToolbarIconButton(
                             if (surface.supportsExport) Icons.Default.Share else Icons.Default.Lock,
-                            if (surface.supportsExport) "分享" else "报告隐私设置",
+                            if (surface.supportsExport) DataStrings.current.zyxfActionShare else DataStrings.current.sharedReportViewerReportPrivacy,
                             enabled = surface.isAttached && !busy && !sharing,
                         ) { shareMenu = true }
                         ShareMenu(
@@ -210,24 +211,24 @@ fun SharedReportViewer(
                                 // 先让网页真的打上（或取消）码，确认成功了才改开关
                                 surface.setPrivate(want) { ok ->
                                     changingPrivacy = false
-                                    if (ok) hideNumbers = want else showBriefMessage("这份是旧版总结，不支持打码，刷新一下就能用")
+                                    if (ok) hideNumbers = want else showBriefMessage(DataStrings.current.termReportScreenRefreshOlderReviewEnableMasking)
                                 }
                             },
                             onShareCurrent = {
                                 shareMenu = false
                                 if (!surface.isAttached || sharing || changingPrivacy) return@ShareMenu
                                 if (hideNumbers && pageModern != true) {
-                                    showBriefMessage("这份是旧版总结，打不了码，刷新一下再分享")
+                                    showBriefMessage(DataStrings.current.termReportScreenRefreshOlderReviewMaskDetails)
                                     return@ShareMenu
                                 }
                                 sharing = true
                                 scope.launch {
                                     try {
-                                        surface.shareCurrent("分享${if (v.year != null) "年度总结" else "学期总结"}")
+                                        surface.shareCurrent(DataStrings.current.termReportScreenShare(if (v.year != null) DataStrings.current.termReportScreenYearReview else DataStrings.current.routeTermReport))
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (_: Exception) {
-                                        showBriefMessage("图片分享失败，请重试")
+                                        showBriefMessage(DataStrings.current.sharedReportViewerCouldNotShareImageTry)
                                     } finally {
                                         sharing = false
                                     }
@@ -237,7 +238,7 @@ fun SharedReportViewer(
                                 shareMenu = false
                                 if (!surface.isAttached || sharing || changingPrivacy) return@ShareMenu
                                 if (pageModern != true) {
-                                    showBriefMessage("这份是旧版总结，不支持一键导出，刷新一下就能用")
+                                    showBriefMessage(DataStrings.current.termReportScreenRefreshOlderReviewEnableBulk)
                                     return@ShareMenu
                                 }
                                 sharing = true
@@ -246,18 +247,18 @@ fun SharedReportViewer(
                                         val album = v.title
                                         val r = surface.exportAll(album) { done, total -> exportProgress = done to total }
                                         when {
-                                            r.savedCount == 0 -> showBriefMessage("图片没存下来，再试一次")
+                                            r.savedCount == 0 -> showBriefMessage(DataStrings.current.mealReportSaveFailed)
                                             r.failedPages.isNotEmpty() -> showBriefMessage(
-                                                "已保存 ${r.savedCount} 张，第 ${r.failedPages.joinToString("、")} 页没存下来，可以再导出一次",
+                                                DataStrings.current.termReportScreenSavedImagesPageFailedTry(r.savedCount, r.failedPages.joinToString("、")),
                                             )
-                                            !r.namedAlbum -> showBriefMessage("已保存 ${r.savedCount} 张到相册")
-                                            else -> showBriefMessage("已保存 ${r.savedCount} 张到相册「岱宗盒子 / $album」")
+                                            !r.namedAlbum -> showBriefMessage(DataStrings.current.sharedReportViewerSavedImagesGallery(r.savedCount))
+                                            else -> showBriefMessage(DataStrings.current.termReportScreenSavedImagesAlbum(r.savedCount, album))
                                         }
-                                        if (r.savedCount > 0) r.share("分享${if (v.year != null) "年度总结" else "学期总结"}")
+                                        if (r.savedCount > 0) r.share(DataStrings.current.termReportScreenShare(if (v.year != null) DataStrings.current.termReportScreenYearReview else DataStrings.current.routeTermReport))
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (_: Exception) {
-                                        showBriefMessage("图片导出或分享失败，请重试")
+                                        showBriefMessage(DataStrings.current.sharedReportViewerCouldNotExportShareImages)
                                     } finally {
                                         exportProgress = null
                                         sharing = false
@@ -328,16 +329,16 @@ private fun ShareMenu(
     onExportAll: () -> Unit,
 ) = ToolbarPopup(expanded, onDismiss) {
     if (supportsExport) {
-        PopupRow("分享这一页", onClick = onShareCurrent)
-        PopupRow("导出全部图片", sub = if (modern) "每页一张，存进相册再一起分享" else "旧版总结不支持，刷新一下就能用", onClick = onExportAll)
+        PopupRow(DataStrings.current.termReportScreenSharePage, onClick = onShareCurrent)
+        PopupRow(DataStrings.current.termReportScreenExportAllImages, sub = if (modern) DataStrings.current.termReportScreenSaveOneImagePerPage else DataStrings.current.termReportScreenRefreshOlderReviewUseFeature, onClick = onExportAll)
     }
     val privacySummary = when {
-        !modern -> "旧版总结不支持，刷新一下就能用"
-        supportsExport -> "分享、导出的图里打码"
-        else -> "在本机浏览报告时打码"
+        !modern -> DataStrings.current.termReportScreenRefreshOlderReviewUseFeature
+        supportsExport -> DataStrings.current.termReportScreenMaskDetailsSharedExportedImages
+        else -> DataStrings.current.sharedReportViewerMaskDetailsViewingReportsDevice
     }
-    PopupRow("隐藏 GPA 和消费额", sub = privacySummary, trailing = {
-        Text(if (hideNumbers) "开" else "关", color = if (hideNumbers) Color(0xFFFDE68A) else Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+    PopupRow(DataStrings.current.termReportScreenHideGpaSpending, sub = privacySummary, trailing = {
+        Text(if (hideNumbers) DataStrings.current.termReportScreenDateLabel else DataStrings.current.termReportScreenOff, color = if (hideNumbers) Color(0xFFFDE68A) else Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
     }, onClick = onToggleHide)
 }
 
@@ -351,11 +352,11 @@ private fun MissingMenu(
     onLoad: (AppRoute) -> Unit,
 ) = ToolbarPopup(expanded, onDismiss) {
     Text(
-        "还没读到${missing.joinToString("、") { it.first }}。可能没登录，或学校系统暂时连不上。打开对应页面加载一次，回来会自动补上。",
+        DataStrings.current.termReportScreenCouldNotLoadMaySigned(missing.joinToString("、") { it.first }),
         color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
     )
-    missing.forEach { (name, route) -> PopupRow("去加载$name", onClick = { if (!busy) onLoad(route) }) }
+    missing.forEach { (name, route) -> PopupRow(DataStrings.current.termReportScreenLoad(name), onClick = { if (!busy) onLoad(route) }) }
 }
 
 @Composable

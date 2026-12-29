@@ -354,7 +354,7 @@ internal class CampusCardViewModel(
                 if (e is SessionExpiredFailure) {
                     eventChannel.send(session to CampusCardEvent.AuthExpired)
                 } else {
-                    eventChannel.send(session to CampusCardEvent.Message("加载更多失败，请重试"))
+                    eventChannel.send(session to CampusCardEvent.Message(CampusStrings.current.cardLoadMoreFailed))
                 }
             } finally {
                 if (isCurrent) isLoadingMore = false

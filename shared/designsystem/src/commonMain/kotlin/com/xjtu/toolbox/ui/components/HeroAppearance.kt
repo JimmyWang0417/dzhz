@@ -145,11 +145,11 @@ data class HeroAppearance(
     }
 
     companion object {
-        val styles = listOf("liquid" to "液体", "pixel" to "像素", "forest" to "森林", "solid" to "纯色", "custom" to "自定义", "none" to "无")
-        val motions = listOf("auto" to "自动", "gentle" to "轻柔", "flowing" to "舒缓", "lively" to "活跃", "still" to "静止")
+        val styles = listOf("liquid" to CommonStrings.current.heroStyleLiquid, "pixel" to CommonStrings.current.heroStylePixel, "forest" to CommonStrings.current.heroStyleForest, "solid" to CommonStrings.current.heroStyleSolid, "custom" to CommonStrings.current.heroStyleCustom, "none" to CommonStrings.current.heroStyleNone)
+        val motions = listOf("auto" to CommonStrings.current.heroPaletteAuto, "gentle" to CommonStrings.current.heroMotionGentle, "flowing" to CommonStrings.current.heroMotionFlowing, "lively" to CommonStrings.current.heroMotionLively, "still" to CommonStrings.current.heroMotionStill)
         val palettes = listOf(
-            "auto" to "自动", "midnight" to "午夜蓝", "orchid" to "兰紫",
-            "blossom" to "樱粉", "lagoon" to "湖绿", "honey" to "蜜橙", "custom" to "自选色",
+            "auto" to CommonStrings.current.heroPaletteAuto, "midnight" to CommonStrings.current.heroPaletteMidnight, "orchid" to CommonStrings.current.heroPaletteOrchid,
+            "blossom" to CommonStrings.current.heroPaletteBlossom, "lagoon" to CommonStrings.current.heroPaletteLagoon, "honey" to CommonStrings.current.heroPaletteHoney, "custom" to CommonStrings.current.heroPaletteCustom,
         )
 
         fun read(store: SettingsStore, dark: Boolean) = HeroAppearance(

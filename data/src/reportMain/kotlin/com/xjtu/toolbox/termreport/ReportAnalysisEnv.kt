@@ -1,3 +1,4 @@
+// l10n-ignore-file — 教务档案中的字段名。
 package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.auth.AccountType

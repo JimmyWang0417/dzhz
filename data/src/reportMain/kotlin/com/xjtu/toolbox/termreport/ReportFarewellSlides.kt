@@ -1,3 +1,4 @@
+// l10n-ignore-file — 手账正文中的诗词引文及毕业寄语。
 package com.xjtu.toolbox.termreport
 
 import kotlinx.datetime.LocalDate

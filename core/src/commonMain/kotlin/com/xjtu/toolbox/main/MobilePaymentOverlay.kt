@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.window.Dialog
@@ -17,7 +18,7 @@ fun MobilePaymentOverlay(
         Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             SharedLoginGate(
                 type = requireNotNull(AppRoute.PaymentCode.loginType),
-                title = "付款码",
+                title = CoreStrings.current.mainPaymentCodeTitle,
                 cached = false,
                 session = session,
                 onBack = onDismiss,

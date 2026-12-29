@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import android.app.Activity
 import com.xjtu.toolbox.notification.AutoDndScheduler
 import com.xjtu.toolbox.plugin.rememberPluginServices
@@ -196,7 +197,7 @@ internal fun rememberAppHome(
         override val onChannelBadgeTap: () -> Unit
             get() = {
                 when (val pr = com.xjtu.toolbox.update.PrBuild.current) {
-                    null -> com.xjtu.toolbox.platform.showBriefMessage("可在「设置 › 外观」中关闭版本角标")
+                    null -> com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.homeBadgeSettingsTip)
                     else -> com.xjtu.toolbox.update.PrBuild.open(context, com.xjtu.toolbox.prwatch.PullRequest.pageUrl(pr.number))
                 }
             }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
@@ -27,12 +28,12 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 enum class MobileGame(val route: AppRoute, val counter: String?, val disableSwipe: Boolean = true) {
     Hub(AppRoute.Games, null, false),
     Gpa(AppRoute.Game2048, "2048", false),
-    Merge(AppRoute.GameMerge, "合成"),
-    Blocks(AppRoute.GameBlocks, "方块"),
-    Hop(AppRoute.GameHop, "跳一跳"),
-    Gomoku(AppRoute.GameGomoku, "五子棋"),
-    Go(AppRoute.GameGo, "围棋"),
-    Xiangqi(AppRoute.GameXiangqi, "象棋");
+    Merge(AppRoute.GameMerge, "合成"), // l10n-ignore — 手账游戏时长统计使用的固定键
+    Blocks(AppRoute.GameBlocks, "方块"), // l10n-ignore — 手账游戏时长统计使用的固定键
+    Hop(AppRoute.GameHop, "跳一跳"), // l10n-ignore — 手账游戏时长统计使用的固定键
+    Gomoku(AppRoute.GameGomoku, "五子棋"), // l10n-ignore — 手账游戏时长统计使用的固定键
+    Go(AppRoute.GameGo, "围棋"), // l10n-ignore — 手账游戏时长统计使用的固定键
+    Xiangqi(AppRoute.GameXiangqi, "象棋"); // l10n-ignore — 手账游戏时长统计使用的固定键
 
     companion object {
         val pages = entries.associateBy { it.route }
@@ -61,7 +62,7 @@ enum class MobileGame(val route: AppRoute, val counter: String?, val disableSwip
 }
 
 fun onMergeRendererLost(back: () -> Unit) {
-    com.xjtu.toolbox.platform.showBriefMessage("游戏页面崩溃了，再进一次试试")
+    com.xjtu.toolbox.platform.showBriefMessage(CoreStrings.current.gameMergeCrashed)
     back()
 }
 

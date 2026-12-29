@@ -24,4 +24,4 @@ internal fun decodeAvatarForCrop(context: Context, uri: Uri): Bitmap? = runCatch
             )
         }
     }
-}.onFailure { Log.w("AvatarCropper", "头像解码失败（${it.javaClass.simpleName}）") }.getOrNull()
+}.onFailure { Log.w("AvatarCropper", "头像解码失败（${it.javaClass.simpleName}）") }.getOrNull() // l10n-ignore — 内部诊断

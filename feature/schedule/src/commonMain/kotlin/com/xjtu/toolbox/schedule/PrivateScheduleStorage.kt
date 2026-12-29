@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.platform.CollectionRows
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -24,9 +25,9 @@ class PrivateScheduleStorage(
 
         override fun <T> editRows(key: String, block: CollectionRows.Editor.() -> T): T =
             synchronizedBlock(lock) {
-                if (!isCurrent()) throw CancellationException("账号已切换")
+                if (!isCurrent()) throw CancellationException(ScheduleStrings.current.authAccountSwitched)
                 (file as CollectionRows.Store).editRows(key) {
-                    block().also { if (!isCurrent()) throw CancellationException("账号已切换") }
+                    block().also { if (!isCurrent()) throw CancellationException(ScheduleStrings.current.authAccountSwitched) }
                 }
             }
 
@@ -51,14 +52,14 @@ class PrivateScheduleStorage(
 
     /** Only server snapshots, never the custom courses in this same partition. */
     internal fun visitCachedEntries(clear: Boolean): Long = synchronizedBlock(lock) {
-        if (!isCurrent()) throw CancellationException("账号已切换")
+        if (!isCurrent()) throw CancellationException(ScheduleStrings.current.authAccountSwitched)
         file.withFreshSnapshot {
             val bytes = file.keysForEviction().filter { storesCacheKey(it) && !it.startsWith("dismissed_") }.sumOf { key ->
                 val size = file.getString(key)?.encodeToByteArray()?.size?.toLong() ?: 0L
                 if (clear) file.evictCachedValue(key)
                 size
             }
-            if (!isCurrent()) throw CancellationException("账号已切换")
+            if (!isCurrent()) throw CancellationException(ScheduleStrings.current.authAccountSwitched)
             bytes
         }
     }
@@ -93,7 +94,7 @@ class PrivateScheduleStorage(
     // Use the same lock for deletion. A stale screen can neither repopulate a
     // removed account nor operate on the next account's file.
     private fun mutateFile(action: KeyValueStore.() -> Unit) = synchronizedBlock(lock) {
-        if (!isCurrent()) throw CancellationException("账号已切换")
+        if (!isCurrent()) throw CancellationException(ScheduleStrings.current.authAccountSwitched)
         file.action()
     }
 

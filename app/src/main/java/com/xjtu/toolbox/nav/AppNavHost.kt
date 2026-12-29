@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.nav
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import com.xjtu.toolbox.main.MobileRouteContent
 import com.xjtu.toolbox.main.mobileLoginSession
 import com.xjtu.toolbox.main.sendToPidai
@@ -149,7 +150,7 @@ class AppPageDeps(
  * 页面注册处的返回拦截和登录门禁的返回键都读它。
  */
 internal val LocalAppNavBack = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> {
-    error("LocalAppNavBack 未提供")
+    error("LocalAppNavBack 未提供") // l10n-ignore — 内部诊断
 }
 
 /**
@@ -399,7 +400,7 @@ private class PageEnv(
                                 com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
                             },
                             reAuthenticate = {
-                                val creds = loginState.sessionManager?.credentials ?: error("未配置凭据")
+                                val creds = loginState.sessionManager?.credentials ?: error(AppStrings.current.navCredentialsNotConfigured)
                                 withContext(Dispatchers.IO) {
                                     site.ensureLogin(creds.first, creds.second, force = true, userInitiated = true)
                                 }
@@ -952,13 +953,13 @@ internal fun feedbackDiagnostics(context: android.content.Context): String = dia
 )
 
 private fun diagnosticsText(context: android.content.Context, startup: String?): String = listOfNotNull(
-    "app版本：${com.xjtu.toolbox.BuildConfig.VERSION_NAME} (${com.xjtu.toolbox.BuildConfig.VERSION_CODE})",
-    "预览版：${if (com.xjtu.toolbox.BuildConfig.IS_PREVIEW) "是" else "否"}",
-    "设备型号：${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
-    "系统版本：${android.os.Build.DISPLAY}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+    "app版本：${com.xjtu.toolbox.BuildConfig.VERSION_NAME} (${com.xjtu.toolbox.BuildConfig.VERSION_CODE})", // l10n-ignore — GitHub 反馈中的诊断字段
+    "预览版：${if (com.xjtu.toolbox.BuildConfig.IS_PREVIEW) "是" else "否"}", // l10n-ignore — GitHub 反馈中的诊断字段
+    "设备型号：${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}", // l10n-ignore — GitHub 反馈中的诊断字段
+    "系统版本：${android.os.Build.DISPLAY}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})", // l10n-ignore — GitHub 反馈中的诊断字段
     startup,
     com.xjtu.toolbox.error.CrashReporter.latestCrash(context)?.let {
-        "<details><summary>最近一次崩溃日志</summary>\n\n```\n${it.trim()}\n```\n</details>"
+        "<details><summary>最近一次崩溃日志</summary>\n\n```\n${it.trim()}\n```\n</details>" // l10n-ignore — GitHub 反馈中的诊断字段
     },
 ).joinToString("\n")
 

@@ -1,3 +1,4 @@
+// l10n-ignore-file — 写入手账的中文评语、标签和建议词库。
 package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.Transaction

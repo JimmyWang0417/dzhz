@@ -1,3 +1,4 @@
+// l10n-ignore-file — 手账演示数据，复现真实中文课程、地名和故事。
 package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.MealReport

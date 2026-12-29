@@ -383,13 +383,13 @@ fun InboxScreen(
                                                 val canColor = selfId != null && it.course == null
                                                 add(RowAction(if (canColor) strings.menuColorAndImportance else strings.menuImportance, Icons.Outlined.Flag) { showMarks(RowMarks(it, selfId.takeIf { canColor })) })
                                                 if (selfId != null) {
-                                                    add(RowAction("改截止", Icons.Default.EditCalendar) { editingDue = selfId })
-                                                    add(RowAction("标为完成", Icons.Outlined.TaskAlt) {
+                                                    add(RowAction(NoticeStrings.current.menuEditDue, Icons.Default.EditCalendar) { editingDue = selfId })
+                                                    add(RowAction(NoticeStrings.current.menuMarkComplete, Icons.Outlined.TaskAlt) {
                                                         val snapshot = SelfTodoStore.find(selfId)
                                                         SelfTodoStore.complete(selfId)
                                                         if (snapshot != null) showUndo(strings.undoCompleted) { SelfTodoStore.restore(snapshot) }
                                                     })
-                                                    add(RowAction("删除", Icons.Outlined.Delete, danger = true) {
+                                                    add(RowAction(NoticeStrings.current.agentScreenMemoryDelete, Icons.Outlined.Delete, danger = true) {
                                                         val snapshot = SelfTodoStore.find(selfId)
                                                         val importance = SelfTodoStore.delete(selfId)
                                                         if (snapshot != null) showUndo(strings.undoDeleted) { SelfTodoStore.restore(snapshot, importance) }

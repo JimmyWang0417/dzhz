@@ -1,8 +1,9 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.error.SessionExpiredFailure
 
-class KtorLmsExpired : Exception("登录态已失效"), SessionExpiredFailure
+class KtorLmsExpired : Exception(SharedDataStrings.current.authSessionExpired), SessionExpiredFailure
 class KtorLmsBusyException(message: String) : Exception(message)
 
 /** A web login or logout can change the embedded WebView even when the user cancels the page.
@@ -27,7 +28,7 @@ open class KtorLmsIdentity(
     }
 
     suspend fun verify(profile: suspend () -> Int?): Long {
-        if (browsing != 0) onBusy("请先关闭校园网页")
+        if (browsing != 0) onBusy(SharedDataStrings.current.ktorLmsIdentityCloseCampusWebPageFirst)
         val version = generation
         if (validated != version) {
             val user = profile()?.takeIf { it > 0 } ?: onExpired()
@@ -45,6 +46,6 @@ open class KtorLmsIdentity(
     }
 
     fun checkVersion(version: Long) {
-        if (version != generation || browsing != 0) onBusy("校园网页已切换，请重试")
+        if (version != generation || browsing != 0) onBusy(SharedDataStrings.current.ktorLmsIdentityCampusPageChangedTryAgain)
     }
 }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -105,8 +106,8 @@ internal class KtorMobileSettingsHost(
                     selectedIds = saved
                     scope.launch {
                         val result = platform.shortcuts.sync(platform.shortcuts.toCsv(saved))
-                        if (result == "ok") showBriefMessage("已更新桌面快捷方式")
-                        else if (result != "unsupported") showBriefMessage("桌面快捷方式同步失败，下次打开时重试")
+                        if (result == "ok") showBriefMessage(DataStrings.current.ktorMobileSettingsHomeScreenShortcutsUpdated)
+                        else if (result != "unsupported") showBriefMessage(DataStrings.current.ktorMobileSettingsShortcutSyncFailedRetryNext)
                     }
                 },
                 onDismiss = { editing = false },

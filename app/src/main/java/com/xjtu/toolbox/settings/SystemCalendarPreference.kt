@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -85,24 +86,24 @@ internal fun SystemCalendarAndroidExtras(onIcs: (String) -> Unit, onExport: (() 
                         // readNBytes 仅 API 33 可用；API 31–32 用循环读取，避免 NoSuchMethodError（#750）。
                         val bytes = readLimitedBytes(input, MAX_ICS_BYTES)
                         bytes.toString(Charsets.UTF_8)
-                    } ?: error("无法读取所选文件")
+                    } ?: error(AppStrings.current.jiaocaiCannotReadFile)
                 }
                 onDismiss()
                 onIcs(text)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                com.xjtu.toolbox.platform.showBriefMessage(FriendlyError.of(e, "读取日历文件"))
+                com.xjtu.toolbox.platform.showBriefMessage(FriendlyError.of(e, AppStrings.current.settingsSyscalReadIcsAction))
             }
         }
     }
     Column(Modifier.fillMaxWidth()) {
         SystemCalendarPreference()
-        SmallTitle("导入和导出")
+        SmallTitle(AppStrings.current.settingsSyscalIoGroup)
         SettingsCard {
             ArrowPreference(
-                title = "导入日历文件 (ICS)",
-                summary = "存成本学期可编辑的自建日程；全天和跨天的跳过",
+                title = AppStrings.current.settingsSyscalImportIcsTitle,
+                summary = AppStrings.current.settingsSyscalImportIcsDesc,
                 startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
                 onClick = { picker.launch(arrayOf("text/calendar", "application/ics", "application/octet-stream", "text/plain")) },
             )
@@ -122,7 +123,7 @@ internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit)
         onDismissRequest = { visible = false },
         onDismissed = onDismiss,
         anchor = null,
-        title = "系统日历",
+        title = AppStrings.current.settingsSyscalTitle,
     ) {
         SystemCalendarAndroidExtras(onIcs = onIcs, onExport = null, onDismiss = { visible = false })
     }

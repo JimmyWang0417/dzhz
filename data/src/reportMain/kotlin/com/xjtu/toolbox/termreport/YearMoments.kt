@@ -1,3 +1,4 @@
+// l10n-ignore-file — 年鉴的节日名称和中文事件文案。
 package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.Transaction

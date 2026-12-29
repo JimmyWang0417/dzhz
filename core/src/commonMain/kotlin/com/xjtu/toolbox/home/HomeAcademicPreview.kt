@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.attendance.AttendanceWaterRecord
 import com.xjtu.toolbox.attendance.CourseAttendanceStat
 import com.xjtu.toolbox.attendance.WaterType
@@ -61,8 +62,8 @@ internal suspend fun cachedScoreHome(cache: ScheduleCacheStore, clock: () -> Lon
 /** 没有完整统计时只提示查看收纳，不从消息中推算门数、分数或出勤率。 */
 internal fun cachedAcademicNotice(id: String, inbox: InboxData, now: Long): CachedHomeStat? {
     val (category, label) = when (id) {
-        AppRoute.JwappScore.id -> InboxCategories.GRADE to "有新成绩提醒"
-        AppRoute.Attendance.id -> InboxCategories.ATTENDANCE to "有考勤提醒"
+        AppRoute.JwappScore.id -> InboxCategories.GRADE to CoreStrings.current.homeAcademicPreviewNewGradeAlert
+        AppRoute.Attendance.id -> InboxCategories.ATTENDANCE to CoreStrings.current.homeAcademicPreviewAttendanceAlert
         else -> return null
     }
     // 收纳按到达顺序追加，同一毫秒的同标题提醒由后到的那条代表这一组。
@@ -84,7 +85,7 @@ internal fun cachedAcademicNotice(id: String, inbox: InboxData, now: Long): Cach
         if (item.expiresAt > 0) item.expiresAt - 1 else Long.MAX_VALUE,
     )
     if (now > expiry) return null
-    return CachedHomeStat(HomeStat(label, "收纳未读 · ${date.monthNumber}月${date.dayOfMonth}日"), expiry)
+    return CachedHomeStat(HomeStat(label, CoreStrings.current.homeAcademicPreviewUnreadInbox(date.monthNumber, date.dayOfMonth)), expiry)
 }
 
 private fun attendanceWeekEnd(date: LocalDate): Long {
@@ -131,7 +132,7 @@ internal fun cachedJudgeHome(inbox: InboxData, now: Long): CachedHomeStat? {
     val date = campusDateTimeOf(todo.time).date
     val until = todo.time + JudgeStatus.TTL_MS - 1
     return CachedHomeStat(
-        HomeStat("有课程待评", "上次查询 · ${date.monthNumber}月${date.dayOfMonth}日"),
+        HomeStat(CoreStrings.current.homeAcademicPreviewCourseEvaluationsPending, CoreStrings.current.homeAcademicPreviewLastChecked(date.monthNumber, date.dayOfMonth)),
         if (todo.expiresAt > 0L) minOf(until, todo.expiresAt - 1) else until,
     )
 }

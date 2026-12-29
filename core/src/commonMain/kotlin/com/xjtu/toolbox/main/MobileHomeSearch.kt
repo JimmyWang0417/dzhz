@@ -215,11 +215,11 @@ fun MobileSearchField(search: MobileHomeSearch) {
         ) {
             MobileSearchInput(
                 query = search.query, onQueryChange = { search.query = it }, onSearch = { search.keyboard?.hide() },
-                placeholder = "搜索功能", fullWidth = constraints.maxWidth.toFloat(),
+                placeholder = CoreStrings.current.searchFeaturesPlaceholder, fullWidth = constraints.maxWidth.toFloat(),
             )
         }
         TextLink(
-            text = "取消",
+            text = CoreStrings.current.cancel,
             onClick = {
                 search.query = ""
                 search.expanded = false
@@ -233,6 +233,6 @@ fun MobileSearchField(search: MobileHomeSearch) {
 @Composable
 fun MobileSearchButton(search: MobileHomeSearch) {
     GlassToolbarActionButton({ search.expanded = true }) {
-        Icon(Icons.Default.Search, "搜索", modifier = Modifier.size(24.dp))
+        Icon(Icons.Default.Search, CoreStrings.current.search, modifier = Modifier.size(24.dp))
     }
 }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.media
 
+import com.xjtu.toolbox.lms.l10n.LmsStrings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -78,4 +79,4 @@ data class DownloadsSnapshot(
     val isFresh: Boolean = true,
 )
 
-internal const val DOWNLOAD_STORAGE_ERROR = "下载记录读写失败，请检查可用空间后重试。"
+internal val DOWNLOAD_STORAGE_ERROR: String get() = LmsStrings.current.downloadsHostCouldNotAccessDownloadHistory

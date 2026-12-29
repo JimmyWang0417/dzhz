@@ -148,8 +148,8 @@ class Jiaocai1ReaderViewModel(
         hasShelfRow = saved || existing != null
         progressWarning = when {
             saved -> null
-            hasShelfRow -> "书架更新失败，翻页时将重试保存进度"
-            else -> "未能加入书架，本次阅读不记录进度"
+            hasShelfRow -> JiaocaiStrings.current.jiaocai1ReaderViewModelBookshelfUpdateFailedProgressSaved
+            else -> JiaocaiStrings.current.jiaocai1ReaderViewModelCouldNotAddBookshelfProgress
         }
     }
 
@@ -177,7 +177,7 @@ class Jiaocai1ReaderViewModel(
         } catch (failure: Exception) {
             currentCoroutineContext().ensureActive()
             if (failure is SessionExpiredFailure) authExpired = true
-            else progressWarning = "阅读进度未保存，翻页时将重试"
+            else progressWarning = JiaocaiStrings.current.jiaocai1ReaderViewModelProgressWasNotSavedRetry
         }
     }
 

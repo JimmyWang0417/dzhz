@@ -1,3 +1,4 @@
+// l10n-ignore-file — 与小岱后台任务共用的中文提示词和 JSON 输出协议。
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.inbox.InboxRules

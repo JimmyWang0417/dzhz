@@ -478,7 +478,7 @@ val COMMUNITY_GREEN = Color(0xFF2DA44E)
 val COMMUNITY_PURPLE = Color(0xFF8250DF)
 val COMMUNITY_ORANGE = Color(0xFFBC4C00)
 
-private const val DIAGNOSTICS_HEADER = "> ### 诊断信息"
+private const val DIAGNOSTICS_HEADER = "> ### 诊断信息" // l10n-ignore — 已发布内容中的固定标记
 
 internal fun hasDiagnostics(body: String): Boolean = body.lines().any { it.trim() == DIAGNOSTICS_HEADER }
 
@@ -565,7 +565,7 @@ fun DiscussionComposer(
         actions = {
             // 顶栏文字动作：与右侧圆钮同一套 COUI 玻璃材质（原版 text 分支，40dp 高胶囊）
             GlassToolbarTextButton(
-                text = if (state.submitting) "发布中…" else "发布",
+                text = if (state.submitting) CommunityStrings.current.publishing else CommunityStrings.current.publishAction,
                 onClick = { if (diagnostics != null && !hasDiagnostics(state.body)) askDiagnostics = true else onSubmit(attachment) },
                 enabled = canSubmit,
             )
@@ -586,7 +586,7 @@ fun DiscussionComposer(
                         onEdit(state.title, withDiagnostics(state.body, diagnostics()), state.categoryId)
                         pendingSubmit = true
                     },
-                    cancel = "不附带", onCancel = { askDiagnostics = false; onSubmit(null) },
+                    cancel = CommunityStrings.current.publishWithoutDiagnostics, onCancel = { askDiagnostics = false; onSubmit(null) },
                 )
             }
         }
@@ -637,11 +637,11 @@ fun DiscussionComposer(
                             attachment = if (checked) CommunityDeviceAttachment(feedbackCategory, deviceSource) else null
                         },
                         onPreview = {
-                            attachment?.let { details = it.preview ?: "这次没取到诊断信息，发布时不会附加。" }
+                            attachment?.let { details = it.preview ?: CommunityStrings.current.discussionsScreenDiagnosticsCouldNotRetrievedOmitted }
                         },
                     )
                     Text(
-                        "勾选后，预览或发布时会读取机型和系统版本，并随应用版本一起公开发布在 GitHub 上。",
+                        CommunityStrings.current.discussionsScreenSelectedPreviewingPostingReadsDevice,
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted,
                     )

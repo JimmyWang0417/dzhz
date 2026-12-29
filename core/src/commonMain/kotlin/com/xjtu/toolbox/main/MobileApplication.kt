@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -286,16 +287,16 @@ fun MobileApplication(
 }
 
 private fun mobileFallbackRouteTitle(route: AppRoute): String? = when (route) {
-    AppRoute.Inbox -> "消息"
-    AppRoute.Plugins -> "插件"
-    is AppRoute.PluginDetail -> "插件详情"
-    is AppRoute.PluginWeb -> "插件网页"
-    is AppRoute.PluginTools -> "插件工具"
-    is AppRoute.Plugin -> "插件"
-    is AppRoute.NoticeDetail -> "通知详情"
-    is AppRoute.CommunityPost -> "社区帖子"
-    AppRoute.Jiaocai1 -> "教材全文"
-    is AppRoute.Jiaocai1Reader -> route.title.ifBlank { "教材阅读" }
+    AppRoute.Inbox -> CoreStrings.current.routeTitleInbox
+    AppRoute.Plugins -> CoreStrings.current.routeTitlePlugin
+    is AppRoute.PluginDetail -> CoreStrings.current.routeTitlePluginDetail
+    is AppRoute.PluginWeb -> CoreStrings.current.routeTitlePluginWeb
+    is AppRoute.PluginTools -> CoreStrings.current.routeTitlePluginTools
+    is AppRoute.Plugin -> CoreStrings.current.routeTitlePlugin
+    is AppRoute.NoticeDetail -> CoreStrings.current.routeTitleNoticeDetail
+    is AppRoute.CommunityPost -> CoreStrings.current.routeTitleCommunityPost
+    AppRoute.Jiaocai1 -> CoreStrings.current.routeTitleJiaocai1
+    is AppRoute.Jiaocai1Reader -> route.title.ifBlank { CoreStrings.current.routeTitleJiaocai1Reader }
     else -> null
 }
 
@@ -314,15 +315,15 @@ private fun MobilePasswordInvalidatedDialog(
     io.github.dzhz.ui.platform.BackHandler(onBack = dismiss)
     top.yukonga.miuix.kmp.overlay.OverlayDialog(
         show = true,
-        title = "登录密码可能已变更",
-        summary = "统一认证已拒绝当前密码，已暂停自动登录以免账号被锁，请更新密码。",
+        title = CoreStrings.current.passwordInvalidatedTitle,
+        summary = CoreStrings.current.mobileApplicationSingleSignRejectedPasswordAutomatic,
         onDismissRequest = dismiss,
     ) {
         Row(Modifier.fillMaxWidth()) {
-            top.yukonga.miuix.kmp.basic.TextButton(text = "稍后", onClick = dismiss, modifier = Modifier.weight(1f))
+            top.yukonga.miuix.kmp.basic.TextButton(text = CoreStrings.current.passwordInvalidatedLater, onClick = dismiss, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(20.dp))
             top.yukonga.miuix.kmp.basic.TextButton(
-                text = "去更新密码",
+                text = CoreStrings.current.passwordInvalidatedUpdate,
                 onClick = {
                     dismiss()
                     onUpdatePassword()

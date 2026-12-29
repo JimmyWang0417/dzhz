@@ -299,7 +299,7 @@ fun OfficialServicesDirectoryScreen(
                         io.github.dzhz.ui.glass.GlassToolbarActionButton(onClick = openSuperApp) {
                             Icon(
                                 imageVector = superAppGearIcon,
-                                contentDescription = "在浏览器打开移动交大",
+                                contentDescription = CampusStrings.current.officialOpenInBrowserDesc,
                                 modifier = Modifier.size(22.dp),
                             )
                         }

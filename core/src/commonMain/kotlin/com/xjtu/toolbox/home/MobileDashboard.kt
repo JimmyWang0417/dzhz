@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import androidx.compose.runtime.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -100,7 +101,7 @@ internal class HomePreview private constructor(
         val card = amount?.let { MobileHomeCardCache(it, -1f, hasBalance = true) }
             ?: MobileHomeCardCache.fromSnapshot(snapshot, today)
         val visible = if (amount == null) public else public +
-            (AppRoute.CampusCard.id to HomeStat("¥" + formatFixed(amount, 2), "上次余额"))
+            (AppRoute.CampusCard.id to HomeStat("¥" + formatFixed(amount, 2), CoreStrings.current.mobileDashboardLastKnownBalance))
         return Display({
             val session = pushed?.takeIf { it.revision == revision }?.summaries.orEmpty()
                 .filterValues { now <= it.validThrough }.mapValues { it.value.stat }

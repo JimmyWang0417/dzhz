@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import android.content.Intent
@@ -45,7 +46,7 @@ class LaunchNotices(
         synthetic = {
             pendingUpdate?.let { info ->
                 BulletinRules.syntheticUpdate(info.version, info.channel)
-                    .let { if (info.prNumber > 0) it.copy(title = "发现新构建 ${info.version}") else it }
+                    .let { if (info.prNumber > 0) it.copy(title = AppStrings.current.mainPrNewBuild(info.version)) else it }
                     .takeUnless { credentialStore.isUpdateNoticeSeen(it.id) }
             }
         },
@@ -95,7 +96,7 @@ class LaunchNotices(
         }
         // #926：开发版搬去独立应用后，同包名的旧开发版收到过渡版，在这里切回测试版并提示一次
         if (credentialStore.migrateLegacyDevTrack()) {
-            com.xjtu.toolbox.platform.showBriefMessage("开发版已改为独立应用「岱宗盒子 Dev」，本应用已切回测试版；可在 设置 → 更新 里安装开发版")
+            com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.mainDevSplitNotice)
         }
         bulletins.refresh()
 
@@ -137,8 +138,8 @@ class LaunchNotices(
             if (store.tracked != number) return null
             if (found.state != PrState.OPEN) {
                 store.tracked = 0
-                val outcome = if (found.state == PrState.MERGED) "已合并，更新开发版就能用到" else "已关闭"
-                com.xjtu.toolbox.platform.showBriefMessage("PR #$number $outcome，不再追踪")
+                val outcome = if (found.state == PrState.MERGED) AppStrings.current.mainPrMerged else AppStrings.current.mainPrClosed
+                com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.mainPrTrackingEnded(number, outcome))
                 null
             } else {
                 found.update?.takeUnless { credentialStore.isUpdateNoticeSeen(autoSeenKey(it)) }
@@ -177,7 +178,7 @@ class LaunchNotices(
             runCatching {
                 when (val pr = PrBuild.current) {
                     null -> AppUpdater.fetchLatest(credentialStore.updateChannel, track)
-                    else -> PrBuild.lookup(pr.number, pr).update ?: error("还没有比这个更新的包")
+                    else -> PrBuild.lookup(pr.number, pr).update ?: error(AppStrings.current.mainPrNoNewerBuild)
                 }
             }
                 .onSuccess { update ->
@@ -187,7 +188,7 @@ class LaunchNotices(
                 .onFailure {
                     val page = fallbackUrl ?: AppUpdater.releasesPageUrl()
                     if (!openUrl(page)) {
-                        com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"))
+                        com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, AppStrings.current.mainCheckUpdateAction))
                     }
                 }
         }

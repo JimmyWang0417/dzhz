@@ -632,5 +632,15 @@
   "yellowpage_count": "{count, plural, one {# item} other {# items}}",
   "yellowpage_updated_at": " · Updated {time}",
   "yellowpage_empty_title": "No matching departments",
-  "yellowpage_empty_subtitle": "Try an abbreviation or phone number"
+  "yellowpage_empty_subtitle": "Try an abbreviation or phone number",
+  "card_save_and_share": "Save & share",
+  "card_share_meal_report": "Share meal report",
+  "empty_room_screen_no_sign_needed_based_timetable": "No sign-in needed. Based on the timetable, without live occupancy data",
+  "empty_room_screen_no_results_appear_try_academic": ". If no results appear, try the academic portal directly.",
+  "empty_room_screen_loading_fails_sign_academic_portal": ". If loading fails, sign in to the academic portal.",
+  "empty_room_screen_open_academic_portal": "Open academic portal",
+  "official_open_in_browser_desc": "Open Mobile XJTU in browser",
+  "venue_screen_booking_status_pending": "Booking status pending",
+  "venue_screen_view_orders": "View my orders",
+  "ok": "OK"
 }

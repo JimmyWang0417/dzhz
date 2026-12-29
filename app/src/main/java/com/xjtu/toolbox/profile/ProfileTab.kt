@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.profile
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import com.xjtu.toolbox.demo.DemoStudent
 import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.dev.DemoOptions
@@ -192,16 +193,16 @@ internal fun ProfileTab(
                 val stats = com.xjtu.toolbox.media.AppDownloadManager.getInstance(ctx).getDownloadStats()
                 val lms = com.xjtu.toolbox.lms.LmsDownloadStore.getAll(ctx).size
                 buildString {
-                    if (stats.downloadingCount > 0) append("${stats.downloadingCount} 个下载中")
+                    if (stats.downloadingCount > 0) append(AppStrings.current.profileDownloadsRunning(stats.downloadingCount))
                     if (stats.completedCount > 0) {
                         if (isNotEmpty()) append(" · ")
-                        append("${stats.completedCount} 个已完成")
+                        append(AppStrings.current.profileDownloadsDone(stats.completedCount))
                     }
                     if (lms > 0) {
                         if (isNotEmpty()) append(" · ")
-                        append("$lms 个课件")
+                        append(AppStrings.current.profileDownloadsLms(lms))
                     }
-                    if (isEmpty()) append("暂无下载")
+                    if (isEmpty()) append(AppStrings.current.profileDownloadsNone)
                 }
             }.getOrNull()
         }
@@ -210,12 +211,12 @@ internal fun ProfileTab(
     val displayName = helloProfile?.name?.takeIf { it.isNotBlank() }
         ?: loginState.ywtbUserInfo?.userName ?: loginState.cachedNickname ?: loginState.activeUsername
     com.xjtu.toolbox.ui.components.ReportToPidai(
-        title = "我的",
+        title = AppStrings.current.profileTabTitle,
         screenshotAllowed = { loginState.isLoggedIn },
     ) {
-        if (!loginState.isLoggedIn) return@ReportToPidai "未登录统一身份认证，页面上有账号密码输入框。"
+        if (!loginState.isLoggedIn) return@ReportToPidai "未登录统一身份认证，页面上有账号密码输入框。" // l10n-ignore — 小岱工具和上下文协议
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            note("已登录：$displayName（${loginState.activeUsername}，${loginState.accountType.displayName}）")
+            note("已登录：$displayName（${loginState.activeUsername}，${loginState.accountType.displayName}）") // l10n-ignore — 小岱工具和上下文协议
             helloProfile?.let { p ->
                 val parts = listOfNotNull(
                     p.departmentName.takeIf { it.isNotBlank() },
@@ -224,10 +225,10 @@ internal fun ProfileTab(
                     p.className.takeIf { it.isNotBlank() },
                     p.campusName.takeIf { it.isNotBlank() },
                 )
-                if (parts.isNotEmpty()) note("学籍：" + parts.joinToString("｜"))
+                if (parts.isNotEmpty()) note("学籍：" + parts.joinToString("｜")) // l10n-ignore — 小岱工具和上下文协议
             }
-            downloadSummary?.let { note("下载：$it") }
-            if (accountCount > 0) note("已保存账号：$accountCount 个")
+            downloadSummary?.let { note("下载：$it") } // l10n-ignore — 小岱工具和上下文协议
+            if (accountCount > 0) note("已保存账号：$accountCount 个") // l10n-ignore — 小岱工具和上下文协议
         }
     }
 
@@ -243,7 +244,7 @@ internal fun ProfileTab(
         onAvatarClick = avatar.edit,
         onLogout = {
             if (demo == null) scope.launch { accountManager.logoutCurrent() }
-            else if (!DemoOptions.exit(ctx)) showBriefMessage("保存失败，请重试")
+            else if (!DemoOptions.exit(ctx)) showBriefMessage(AppStrings.current.profileSaveFailedRetry)
         },
         scrollBehavior = scrollBehavior,
         contentTopPadding = contentTopPadding,

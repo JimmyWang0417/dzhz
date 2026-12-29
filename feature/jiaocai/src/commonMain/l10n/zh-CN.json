@@ -120,5 +120,8 @@
   "action_write_shelf": "写书架",
   "action_write_progress": "写阅读进度",
   "action_remove_from_shelf": "移出书架",
-  "serve_error_with_reason": "{action}：{reason}"
+  "serve_error_with_reason": "{action}：{reason}",
+  "jiaocai1_reader_view_model_bookshelf_update_failed_progress_saved": "书架更新失败，翻页时将重试保存进度",
+  "jiaocai1_reader_view_model_could_not_add_bookshelf_progress": "未能加入书架，本次阅读不记录进度",
+  "jiaocai1_reader_view_model_progress_was_not_saved_retry": "阅读进度未保存，翻页时将重试"
 }

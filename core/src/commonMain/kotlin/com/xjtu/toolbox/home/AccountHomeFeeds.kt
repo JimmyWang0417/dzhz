@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.coupon.CouponSource
 import com.xjtu.toolbox.inbox.InboxCategories
@@ -21,7 +22,7 @@ object CheckinHome {
 
     suspend fun load(source: IclassfaceSource, day: LocalDate = todayOnCampus()): HomeStat {
         val latest = source.fetchRecords(day).firstOrNull()
-        return if (latest == null) HomeStat("今日未刷卡", "还没有签到记录")
+        return if (latest == null) HomeStat(CoreStrings.current.homeIclassNoneToday, CoreStrings.current.homeIclassNoRecord)
         else HomeStat(latest.time, latest.location)
     }
 }
@@ -124,7 +125,7 @@ class AccountHomeFeeds(
                 if (before == MobileHomeSummaries.readStored(cache, route.id)) {
                     val stat = result.publish()
                     if (spec == HomeFeedSpec.LMS) {
-                        check(MobileHomeSummaries.publishChecked(cache, route, stat)) { "思源首页摘要保存失败" }
+                        check(MobileHomeSummaries.publishChecked(cache, route, stat)) { CoreStrings.current.accountHomeFeedsCouldNotSaveSiyuanSummary }
                     } else MobileHomeSummaries.publish(cache, route, stat)
                     summary = stat
                 }

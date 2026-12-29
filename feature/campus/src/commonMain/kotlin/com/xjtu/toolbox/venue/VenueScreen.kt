@@ -386,9 +386,9 @@ fun VenueScreen(
             BackHandler { vm.dismissResult() }
             RoundDialog(
                 title = when {
-                    result.success -> "预订成功"
-                    result.outcomeUnknown -> "预订结果待确认"
-                    else -> "预订失败"
+                    result.success -> CampusStrings.current.venueResultSuccess
+                    result.outcomeUnknown -> CampusStrings.current.venueScreenBookingStatusPending
+                    else -> CampusStrings.current.venueResultFailed
                 },
                 show = true,
                 onDismissRequest = { vm.dismissResult() },
@@ -428,14 +428,14 @@ fun VenueScreen(
                     Spacer(Modifier.height(8.dp))
                     if (canBook && result.success && result.orderId != null && result.price > 0) {
                         PillButton(
-                            text = "去支付",
+                            text = CampusStrings.current.venueGoPay,
                             onClick = { pay(result.orderId!!) },
                             modifier = Modifier.fillMaxWidth(),
                             primary = true
                         )
                     }
                     PillButton(
-                        text = if (result.outcomeUnknown) "查看我的订单" else "确定",
+                        text = if (result.outcomeUnknown) CampusStrings.current.venueScreenViewOrders else CampusStrings.current.ok,
                         onClick = {
                             vm.dismissResult()
                             if (result.outcomeUnknown) onSelectTab(1)
@@ -510,8 +510,8 @@ fun VenueScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (canCancel) PillButton("取消订单", { orderDetail = null; cancelTarget = order }, Modifier.weight(1f), danger = true, tonal = true)
-                        if (canPay) PillButton("去支付", { orderDetail = null; pay(order.orderId) }, Modifier.weight(1f), primary = true)
+                        if (canCancel) PillButton(CampusStrings.current.venueCancelOrder, { orderDetail = null; cancelTarget = order }, Modifier.weight(1f), danger = true, tonal = true)
+                        if (canPay) PillButton(CampusStrings.current.venueGoPay, { orderDetail = null; pay(order.orderId) }, Modifier.weight(1f), primary = true)
                     }
                 }
             }

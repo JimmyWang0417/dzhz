@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.util.safeIntOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonElement
@@ -81,7 +82,7 @@ internal class KtorLmsSource(
     }
 
     override suspend fun courseActivities(courseId: Int): List<LmsActivity> = courseCatalog {
-        it.activities(courseId) ?: error("课程活动响应不对")
+        it.activities(courseId) ?: error(SharedDataStrings.current.commonCourseActivityBadResponse)
     }
 
     override suspend fun courseOutline(courseId: Int): LmsCourseOutline = courseCatalog { it.outline(courseId) }
@@ -212,6 +213,6 @@ internal class KtorLmsSource(
     override suspend fun replayDownloadStates(activityId: Int): Map<String, String> =
         replayDownloads?.states(activityId).orEmpty()
 
-    override fun publicPathLabel() = if (replayDownloads == null) "系统文件选择器中指定的位置"
-    else "回放保存在应用内，附件另存到所选位置"
+    override fun publicPathLabel() = if (replayDownloads == null) SharedDataStrings.current.ktorLmsSourceLocationSelectedSystemFilePicker
+    else SharedDataStrings.current.ktorLmsSourceReplaysStayAppAttachmentsGo
 }

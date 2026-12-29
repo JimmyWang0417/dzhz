@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.community.*
 import com.xjtu.toolbox.nav.AppRoute
 
@@ -25,10 +26,10 @@ object CommunityHome {
     internal fun summary(items: List<GithubDiscussion>): HomeStat? {
         val posts = items.sortedByDescending { it.createdAt }.take(PublicHomeCards.TILE_LINES)
         val first = posts.firstOrNull() ?: return null
-        return HomeStat(first.title, "社区最新发布", posts.map {
+        return HomeStat(first.title, CoreStrings.current.homeCommunityLatest, posts.map {
             HomeLine(
                 it.title, "app:${AppRoute.CommunityPost(it.number).id}",
-                listOfNotNull(it.author, "${it.comments} 回复").joinToString(" · "), badge = "${it.comments}",
+                listOfNotNull(it.author, CoreStrings.current.homeCommunityReplies(it.comments)).joinToString(" · "), badge = "${it.comments}",
             )
         })
     }

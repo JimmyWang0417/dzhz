@@ -252,5 +252,8 @@
   "score_report_hint_error": "最新学期有 {count, plural, other {# 门}}看不到成绩。{error}",
   "score_report_hint_filled_partial": "最新学期有 {count, plural, other {# 门}}看不到成绩，已从成绩报表补上 {filled} 门；其余可点学期右侧「报表」查看",
   "score_report_hint_filled_all": "最新学期有 {count, plural, other {# 门}}看不到成绩，已从成绩报表补上 {filled} 门",
-  "score_report_hint_unfilled": "最新学期有 {count, plural, other {# 门}}看不到成绩；其余可点学期右侧「报表」查看"
+  "score_report_hint_unfilled": "最新学期有 {count, plural, other {# 门}}看不到成绩；其余可点学期右侧「报表」查看",
+  "degree_screen_total_credits_toward_plan_required": "总学分：计入方案 {value1} / 要求 {value2}",
+  "degree_screen_progress": "，在修 {value}",
+  "degree_screen_earned_group_credits_after_cap": "本组已修 {value1} · 封顶后 {value2} 学分"
 }

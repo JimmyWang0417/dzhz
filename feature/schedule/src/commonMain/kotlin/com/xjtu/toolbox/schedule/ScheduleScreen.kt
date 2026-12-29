@@ -825,7 +825,7 @@ private fun exportIcs(
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            if (current()) showBriefMessage("导出日历失败，请稍后再试")
+            if (current()) showBriefMessage(ScheduleStrings.current.scheduleScreenCalendarExportFailedTryAgain)
         }
     }
 }

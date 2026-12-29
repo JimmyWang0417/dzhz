@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -102,7 +103,7 @@ fun MobileEmbeddedBrowser(
         if (!ownsPage() || displayedUrl != page.actionLocation) return
         val link = page.actionUrl(vpn)
         if (link != null) action(link)
-        else showBriefMessage("当前网页地址无法转发")
+        else showBriefMessage(CoreStrings.current.browserLinkNotForwardable)
     }
     Column(Modifier.fillMaxSize()) {
         val inVpn = vpn.fromVpnUrl(page.url) != null

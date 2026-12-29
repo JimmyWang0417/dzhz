@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.platform.base64UrlEncode
@@ -41,7 +42,7 @@ class SportsWriteStore(
 
     /** Atomically install this attempt only when no other page has an unresolved write. */
     fun begin(value: PendingSportsWrite): PendingSportsWrite? = synchronizedBlock(lock) {
-        require(value.attempt.isNotBlank()) { "办理记录缺少唯一尝试标识" }
+        require(value.attempt.isNotBlank()) { CoreStrings.current.sportsWriteStoreRequestRecordLacksUniqueAttempt }
         val current = readUnlocked()
         if (current != null) return@synchronizedBlock current
         journal.write(Json.encodeToString(value))

@@ -82,16 +82,16 @@ object HomeHero {
 
     /** 手机端刊头使用完整星期名，和课表一样按校园日期计算。 */
     fun mobileDateLabel(today: LocalDate): String =
-        "${today.month.ordinal + 1}月${today.day}日 ${WEEKDAY_NAMES_XINGQI_ZH[today.dayOfWeek.ordinal]}"
+        HomeStrings.current.widgetDateTitle(today.month.ordinal + 1, today.day, WEEKDAY_NAMES_XINGQI_ZH[today.dayOfWeek.ordinal])
 
     /** 未登录的提示不带日程路由，点击由首页引导到「我的」。 */
     fun mobilePlaceholder(loggedIn: Boolean, loaded: Boolean, scheduleMissing: Boolean): HomeNextUp =
-        if (!loggedIn) HomeNextUp(icon = LOGIN_ICON, title = "登录后查看课表和余额")
+        if (!loggedIn) HomeNextUp(icon = LOGIN_ICON, title = HomeStrings.current.homeLoginForScheduleBalance)
         else placeholder(
             loaded = loaded,
             scheduleMissing = scheduleMissing,
-            loadingTitle = "正在读取今日安排…",
-            emptyDetail = "问问小岱怎么安排",
+            loadingTitle = HomeStrings.current.homeLoadingToday,
+            emptyDetail = HomeStrings.current.homeHeroAskPidaiHelpPlan,
         )
 
     /**
