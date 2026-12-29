@@ -6,10 +6,10 @@ import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.CampusZoneId
-import com.xjtu.toolbox.util.toJavaTime
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 import java.time.ZonedDateTime
+import kotlin.time.Instant
 
 /**
  * 换包会清空课表缓存（[DataCache.clearIfPackageChanged]），到下次打开应用、拿到新课表之前，
@@ -35,9 +35,10 @@ internal data class DndUpgradeSchedule(
             val start = ScheduleCache.readStartDate(cache, term) ?: return null
             val courses = ScheduleCache.readOptimizedCourses(cache, term, Long.MAX_VALUE)
                 ?: ScheduleCache.readRawCourses(cache, term, Long.MAX_VALUE).orEmpty()
-            val holidays = HolidayApi.peekCached(cache).keys.map { it.toJavaTime() }.toSet()
+            val holidays = HolidayApi.peekCached(cache).keys
             val times = listOf(now, now.plusDays(1)).flatMap { day ->
-                todayScheduleItems(courses, start.toJavaTime(), day, holidays).map { it.startAt to it.endAt }
+                val instant = Instant.fromEpochMilliseconds(day.toInstant().toEpochMilli())
+                todayScheduleItems(courses, start, instant, holidays).map { it.startAt to it.endAt }
             }
             val expires = now.toLocalDate().plusDays(2).atStartOfDay(CampusZoneId).toInstant().toEpochMilli()
             return KEY to AppJson.encodeToString(DndUpgradeSchedule(term, start, times, expires))

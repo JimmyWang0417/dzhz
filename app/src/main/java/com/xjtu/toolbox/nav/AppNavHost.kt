@@ -348,7 +348,7 @@ fun NavEntryBuilder.appPageEntries(
 
 /** 平台会话和系统能力的绑定。路由与手势统一在 MobilePageCatalog 登记。 */
 private class PageEnv(
-    deps: AppPageDeps,
+    private val deps: AppPageDeps,
     val back: () -> Unit,
 ) {
     val demo = deps.demo
