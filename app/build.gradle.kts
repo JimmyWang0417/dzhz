@@ -428,7 +428,25 @@ val syncRobolectricJars by tasks.registering(Sync::class) {
     from(robolectricAndroidAll)
     into(robolectricJars)
 }
+// 手动全量验证也渲染学校链接页面和手账预览。常规构建仍按本机的导出目录开关运行。
+val renderTestPreviews = providers.environmentVariable("GITHUB_WORKFLOW").orNull == "PR Gate" &&
+    providers.environmentVariable("GITHUB_EVENT_NAME").orNull == "workflow_dispatch"
 tasks.withType<Test>().configureEach {
+    if (renderTestPreviews) {
+        val previewRoot = layout.buildDirectory.dir("test-previews/$name").get().asFile
+        environment("SCHOOL_LINKS_SHOT_DIR", previewRoot.resolve("school-links"))
+        environment("REPORT_PREVIEW_DIR", previewRoot.resolve("reports"))
+        outputs.dir(previewRoot)
+        inputs.property("renderTestPreviews", true)
+        doLast {
+            val shots = previewRoot.resolve("school-links").listFiles().orEmpty()
+            check(shots.count { it.extension == "png" && it.length() > 0 } >= 6)
+            for (report in listOf("term", "term-graduate", "year")) {
+                check(previewRoot.resolve("reports/$report.html").length() > 0)
+            }
+            logger.lifecycle("Verified six school link screenshots and three report previews")
+        }
+    }
     dependsOn(syncRobolectricJars)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricJars.get().asFile.absolutePath)

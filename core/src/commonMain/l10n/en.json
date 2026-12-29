@@ -558,7 +558,7 @@
   "sports_pending_write_title": "Previous action unconfirmed",
   "sports_unknown_write_body": "Couldn't confirm submission status. It may still be processing; check the school portal and don't resubmit.",
   "sports_pending_write_body": "Refresh school records and verify the result first. Unchanged records don't guarantee it stopped.",
-  "mobile_campus_sports_screen_recover_damaged_log": "Recover damaged log",
+  "sports_recover_log": "Recover log",
   "mobile_campus_sports_screen_clear_local_restriction_manually": "Clear the local restriction manually",
   "sports_loading_section": "Loading sports section",
   "sports_release_dialog_title": "Lift local submission block?",

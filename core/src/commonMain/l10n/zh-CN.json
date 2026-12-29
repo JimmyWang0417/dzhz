@@ -558,7 +558,7 @@
   "sports_pending_write_title": "上次操作结果尚未确认",
   "sports_unknown_write_body": "未能获取办理状态，学校可能仍在处理中，请以学校平台记录为准，勿重复提交。",
   "sports_pending_write_body": "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
-  "mobile_campus_sports_screen_recover_damaged_log": "恢复损坏日志",
+  "sports_recover_log": "恢复日志",
   "mobile_campus_sports_screen_clear_local_restriction_manually": "手动解除本地限制",
   "sports_loading_section": "正在加载体育栏目",
   "sports_release_dialog_title": "解除本机办理限制？",

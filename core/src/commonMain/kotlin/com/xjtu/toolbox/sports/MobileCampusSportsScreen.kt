@@ -396,7 +396,7 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
                             style = MiuixTheme.textStyles.body2,
                         )
                         if (vm.writeReleaseCandidate != null) TextButton(
-                            if (vm.unknownWrite) CoreStrings.current.mobileCampusSportsScreenRecoverDamagedLog else CoreStrings.current.mobileCampusSportsScreenClearLocalRestrictionManually,
+                            if (vm.unknownWrite) CoreStrings.current.sportsRecoverLog else CoreStrings.current.mobileCampusSportsScreenClearLocalRestrictionManually,
                             { releaseCandidate = vm.writeReleaseCandidate },
                             modifier = Modifier.morphSource(releaseAnchor, cornerRadius = ButtonDefaults.CornerRadius),
                         )
