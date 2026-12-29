@@ -29,6 +29,7 @@ internal fun LmsRecentCourses(source: LmsSource, onOpenCourse: (LmsCourseSummary
                     ListRow(
                         course.name,
                         Modifier.clip(ContinuousRoundedShape(Corners.Block)),
+                        note = course.courseCode,
                         titleLines = Int.MAX_VALUE,
                         chevron = true,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
@@ -40,33 +41,66 @@ internal fun LmsRecentCourses(source: LmsSource, onOpenCourse: (LmsCourseSummary
     }
 }
 
-/** 录播、在线视频的课件小测。每道题的提交记录点开才取。 */
+/** 课件、录播、在线视频的小测。每个小测的提交记录点开才取。 */
 @Composable
 internal fun LmsCoursewareQuizzes(source: LmsSource, activity: LmsActivity) {
-    val online = activity.type == LmsActivityType.ONLINE_VIDEO
-    key(source, activity.id, online) {
+    // 官方 H5 的课件和在线视频共用 activity/{id}/quizzes 和 quiz/{id}/my-submission。
+    key(source, activity.id) {
         LearningRecordCard {
-            RecordResult({ source.coursewareQuizzes(activity.id, online) }) { quizzes ->
+            RecordResult({ source.coursewareQuizzes(activity.id) }) { quizzes ->
                 if (quizzes.isEmpty()) RecordLine("暂无课件小测")
                 quizzes.forEachIndexed { index, quiz ->
                     key(quiz.id) {
-                        val title = quiz.title.ifBlank { "小测 ${index + 1}" }
-                        val time = quiz.timeSeconds?.let { "${videoTime(it)} · " }.orEmpty()
-                        Text(time + title, Modifier.padding(top = 8.dp))
-                        RecordSection("我的提交", { source.quizSubmission(quiz.id, online) }) { submission ->
-                            if (submission == null) {
-                                Text("暂无提交记录")
-                            } else {
-                                Text(submission.submittedAt?.let { "提交于 ${formatLmsTime(it)}" } ?: "已提交")
-                                submission.score?.let { Text("得分 $it") }
-                                submission.answer?.let { Text("我的回答 · $it") }
-                            }
-                        }
+                        QuizRecord(quiz, index, activity) { source.quizSubmission(quiz.id) }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun QuizRecord(quiz: LmsCoursewareQuiz, index: Int, activity: LmsActivity, load: suspend () -> LmsQuizSubmission?) {
+    val file = activity.uploads.firstOrNull { it.referenceId == quiz.uploadReferenceId }
+    val title = quiz.title.ifBlank { file?.name.orEmpty() }.ifBlank { "小测 ${index + 1}" }
+    val time = quiz.timeSeconds?.let { "${videoTime(it)} · " }.orEmpty()
+    Text(time + title, Modifier.padding(top = 8.dp))
+    val times = quiz.submittedTimes ?: 0
+    val status = when {
+        times > 0 -> "已提交 $times 次"
+        quiz.hasSubmission == true -> "已提交"
+        quiz.hasSubmission == false -> "未提交"
+        else -> null
+    }
+    val summary = listOfNotNull(quiz.subjectCount?.let { "$it 题" }, status)
+    if (summary.isNotEmpty()) RecordLine(summary.joinToString(" · "), DzhzTheme.colors.muted)
+    if (quiz.hasSubmission == false && times == 0) return
+    RecordSection("我的提交", load) { submission ->
+        if (submission == null) {
+            Text("暂无提交记录")
+        } else {
+            val count = submission.submittedTimes?.let { times ->
+                submission.submitLimit?.let { "已提交 $times / $it 次" } ?: "已提交 $times 次"
+            }
+            Text(count ?: "已提交")
+            submission.submittedAt?.let { Text("提交于 ${formatLmsTime(it)}") }
+            submission.score?.let { Text("得分 $it") }
+            submission.answer?.let { Text("我的回答 · $it") }
+            submission.subjectAnswers.forEach { RecordLine(it) }
+        }
+    }
+}
+
+/** 学堂 H5 的活动入口。由用户在官方页播放、作答。 */
+internal fun learningActivityUrl(activity: LmsActivity): String? {
+    if (activity.courseId <= 0 || activity.id <= 0) return null
+    val path = when (activity.type) {
+        LmsActivityType.MATERIAL -> "material"
+        LmsActivityType.LESSON -> "lesson"
+        LmsActivityType.ONLINE_VIDEO -> "online-video"
+        else -> return null
+    }
+    return "$LMS_H5_BASE_URL/course/${activity.courseId}/$path/${activity.id}/info"
 }
 
 /** 在线视频还没看的片段。 */

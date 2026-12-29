@@ -192,11 +192,18 @@ private class IosLmsSource(
     override suspend fun activityDetail(activityId: Int, brief: LmsActivity?) = io { activities.detail(activityId, brief) }
     override suspend fun userSubmitCount(activityId: Int) = io { activities.submitCount(activityId) }
 
-    private val classroomApi = LmsClassroomApi({ value(it) }, { profileId() })
+    // Darwin 可在丢失响应后自动重发 PUT。保留只读查询，数字签到由学堂页面确认。
+    private val classroomApi = LmsClassroomApi(::value, ::profileId)
     override val classroom: LmsClassroomSource = object : LmsClassroomSource {
-        override suspend fun rollcallOngoing(courseId: Int) = io { classroomApi.rollcallOngoing(courseId) }
+        override suspend fun currentRollcalls(courseId: Int) = io { classroomApi.currentRollcalls(courseId) }
         override suspend fun rollcalls(courseId: Int) = io { classroomApi.rollcalls(courseId) }
         override suspend fun ongoingInteractions(courseId: Int) = io { classroomApi.ongoingInteractions(courseId) }
+        override suspend fun classroomQuizzes(courseId: Int) = io { classroomApi.classroomQuizzes(courseId) }
+        override suspend fun classroomQuizDetail(courseId: Int, activityId: Int) =
+            io { classroomApi.classroomQuizDetail(courseId, activityId) }
+        override suspend fun classroomQuizResult(courseId: Int, activityId: Int) =
+            io { classroomApi.classroomQuizResult(courseId, activityId) }
+        override suspend fun interactionSubmission(activityId: Int) = io { classroomApi.interactionSubmission(activityId) }
         override suspend fun interactions(courseId: Int) = io { classroomApi.interactions(courseId) }
     }
 

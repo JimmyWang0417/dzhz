@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.SiteSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,22 +26,34 @@ class AppLmsSource private constructor(
 
     /** 活动和公告并行取，这里可能同时进来：多建一个 [LmsApi] 无妨，它只是几张本地缓存表。 */
     private suspend fun api(): LmsApi {
+        // 切号时同一个 SiteSession 可能被重新绑定，不能沿用上个账号缓存的学堂编号。
+        val epoch = AccountContext.switchEpoch
         val site = siteProvider()
-        current?.takeIf { it.first === site }?.let { return it.second }
-        return LmsApi(site).also { current = site to it }
+        val api = current?.takeIf { it.first === site && it.second.accountEpoch == epoch }?.second
+            ?: LmsApi(site).also { current = site to it }
+        if (AccountContext.switchEpoch != epoch) throw AccountSwitchedException("思源学堂")
+        return api
     }
 
-    private suspend fun <T> readClassroom(block: suspend (LmsClassroomSource) -> T): T =
+    private suspend fun <T> withClassroom(block: suspend (LmsClassroomApi) -> T): T =
         withContext(Dispatchers.IO) {
             val current = api()
-            block(LmsClassroomApi(current::readJsonValue) { current.getUserInfo().id })
+            block(LmsClassroomApi(current::readJsonValue, { current.getUserInfo().id }, current::putRollcallAnswer))
         }
 
     override val classroom: LmsClassroomSource = object : LmsClassroomSource {
-        override suspend fun rollcallOngoing(courseId: Int) = readClassroom { it.rollcallOngoing(courseId) }
-        override suspend fun rollcalls(courseId: Int) = readClassroom { it.rollcalls(courseId) }
-        override suspend fun ongoingInteractions(courseId: Int) = readClassroom { it.ongoingInteractions(courseId) }
-        override suspend fun interactions(courseId: Int) = readClassroom { it.interactions(courseId) }
+        override suspend fun currentRollcalls(courseId: Int) = withClassroom { it.currentRollcalls(courseId) }
+        override suspend fun rollcalls(courseId: Int) = withClassroom { it.rollcalls(courseId) }
+        override suspend fun ongoingInteractions(courseId: Int) = withClassroom { it.ongoingInteractions(courseId) }
+        override suspend fun classroomQuizzes(courseId: Int) = withClassroom { it.classroomQuizzes(courseId) }
+        override suspend fun classroomQuizDetail(courseId: Int, activityId: Int) =
+            withClassroom { it.classroomQuizDetail(courseId, activityId) }
+        override suspend fun classroomQuizResult(courseId: Int, activityId: Int) =
+            withClassroom { it.classroomQuizResult(courseId, activityId) }
+        override suspend fun interactionSubmission(activityId: Int) = withClassroom { it.interactionSubmission(activityId) }
+        override val submitNumberRollcall: suspend (LmsNumberRollcall, String) -> LmsRollcallResult =
+            { target, code -> withClassroom { it.answerNumberRollcall(target, code) } }
+        override suspend fun interactions(courseId: Int) = withClassroom { it.interactions(courseId) }
     }
 
     private suspend fun <T> readStudyStats(block: suspend (LmsStudyStatsSource) -> T): T =

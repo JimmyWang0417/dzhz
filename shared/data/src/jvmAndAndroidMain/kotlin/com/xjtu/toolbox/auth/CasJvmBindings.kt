@@ -103,7 +103,7 @@ internal fun CasRequest.toOkHttpRequest(oneShot: Boolean = false): Request {
     return builder.build()
 }
 
-private class OneShotBody(private val body: RequestBody) : RequestBody() {
+internal class OneShotBody(private val body: RequestBody) : RequestBody() {
     override fun contentType() = body.contentType()
     override fun contentLength() = body.contentLength()
     override fun writeTo(sink: BufferedSink) = body.writeTo(sink)

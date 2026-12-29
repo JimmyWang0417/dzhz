@@ -63,11 +63,12 @@ internal fun courseExtras(source: LmsSource, courseId: Int): List<LmsExtra> = if
     }
 }
 
-/** 活动详情页能用的附加功能：只有录播和在线视频有。 */
+/** 课件小测可关联到具体附件。没有可引用附件的资料页不显示菜单。 */
 internal fun activityExtras(source: LmsSource, activity: LmsActivity): List<LmsExtra> = when {
     !source.supportsLearningRecords || activity.id <= 0 -> emptyList()
     activity.type == LmsActivityType.ONLINE_VIDEO -> listOf(LmsExtra.QUIZZES, LmsExtra.UNPLAYED)
     activity.type == LmsActivityType.LESSON -> listOf(LmsExtra.QUIZZES)
+    activity.type == LmsActivityType.MATERIAL && activity.uploads.any { it.referenceId > 0 } -> listOf(LmsExtra.QUIZZES)
     else -> emptyList()
 }
 

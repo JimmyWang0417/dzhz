@@ -77,6 +77,8 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
     /** 「课程 id/栏目」→ 栏内选中的类型；放这里而不是页内 remember，看完详情返回还在原来的筛选上。 */
     val selectedTypes = mutableStateMapOf<String, String?>()
     val details = mutableStateMapOf<Int, LmsActivity>()
+    /** 只在本次学堂会话内保留结果。收起面板后仍需手动刷新才能解除不确定状态，不存签到码。 */
+    val rollcallOutcomes = mutableStateMapOf<LmsNumberRollcall, LmsRollcallResult>()
     /** 学校公告与学堂消息。 */
     val messages = LmsMessagesState { LmsReminderPreferences().filterCompletedLms }
     val forumTopics = mutableStateMapOf<Int, List<LmsForumTopic>>()
@@ -403,6 +405,8 @@ fun LmsScreen(
     videoPlayer: VideoPlayerHost? = null,
     initialBulletinId: Int? = null,
     initialMessages: Boolean = false,
+    /** 课程内的校方教学组件。只接收课堂模块构造的任务，不能用通用链接代替。 */
+    classroomPlayer: (@Composable (LmsClassroomTask, () -> Unit) -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
 
@@ -533,7 +537,23 @@ fun LmsScreen(
     }
     BackHandler(enabled = currentPage is LmsPage.VideoPlayer) { goBack() }
 
-    // 视频播放器独立渲染（全屏，不参与 AnimatedContent）
+    // 教学组件与视频播放器一样占用当前课程这一屏。返回时恢复原面板并重新读取个人进度。
+    var task by remember(source) { mutableStateOf<LmsClassroomTask?>(null) }
+    val onOpenTask: ((LmsClassroomTask) -> Unit)? = if (classroomPlayer == null) null else { next ->
+        if (task == null) task = next
+    }
+    val opened = task
+    if (opened != null && classroomPlayer != null) {
+        val close: () -> Unit = { task = null }
+        BackHandler(enabled = true) { close() }
+        io.github.dzhz.ui.glass.PageScaffold(title = opened.title, onBack = close) { frame ->
+            Box(Modifier.fillMaxSize().padding(top = frame.top).imePadding()) {
+                classroomPlayer(opened, close)
+            }
+        }
+        return
+    }
+
     // 视频播放器独立渲染（全屏，不参与 AnimatedContent）；没有播放器槽位时给一句如实说明
     val videoPage = currentPage as? LmsPage.VideoPlayer
     if (videoPage != null) {
@@ -614,6 +634,7 @@ fun LmsScreen(
                 onBack = { goBack() },
                 onActivitySelected = { currentPage = LmsPage.ActivityDetail(page.course, it) },
                 onOpenUrl = onOpenUrl,
+                onOpenTask = onOpenTask,
                 onBulletinSelected = { openBulletin(it, page.course) },
                 onAskAgent = onAskAgent,
             )
@@ -631,6 +652,7 @@ fun LmsScreen(
                 onOpenActivity = { currentPage = LmsPage.ActivityDetail(page.course, it) },
                 onAskAgent = onAskAgent,
                 onOpenUrl = onOpenUrl,
+                onOpenTask = onOpenTask,
                 files = files,
                 onPlayVideo = { request ->
                     currentPage = LmsPage.VideoPlayer(
@@ -727,6 +749,8 @@ internal fun LmsActivityType.displayName(): String = when (this) {
     LmsActivityType.QUESTIONNAIRE -> "问卷"
     LmsActivityType.ONLINE_VIDEO -> "在线视频"
     LmsActivityType.EXAM -> "测试"
+    LmsActivityType.INTERACTION -> "互动教材"
+    LmsActivityType.CLASSROOM -> "随堂测试"
     LmsActivityType.UNKNOWN -> "其他"
 }
 internal fun activityTypeVisual(type: LmsActivityType): Pair<ImageVector, Color> = when (type) {
@@ -739,6 +763,8 @@ internal fun activityTypeVisual(type: LmsActivityType): Pair<ImageVector, Color>
     LmsActivityType.QUESTIONNAIRE -> Icons.Default.Quiz to Brights.Rose
     LmsActivityType.ONLINE_VIDEO -> Icons.Default.PlayCircle to Brights.Teal
     LmsActivityType.EXAM -> Icons.Default.FactCheck to Brights.Amber
+    LmsActivityType.INTERACTION -> Icons.Default.QuestionAnswer to Brights.Teal
+    LmsActivityType.CLASSROOM -> Icons.Default.Quiz to Brights.Violet
     LmsActivityType.UNKNOWN -> Icons.AutoMirrored.Filled.HelpOutline to Brights.Slate
 }
 internal fun downloadToast(result: LmsDownloadResult): String = when (result) {

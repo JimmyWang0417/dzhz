@@ -90,6 +90,9 @@ internal class IosBrowserModel(
     val url: String get() = document.actionLocation
     val title: String get() = document.title
 
+    /** 教学组件使用宿主给出的导航范围，未指定时保留通用网页行为。 */
+    var pageFilter: ((String) -> Boolean)? = null
+
     /** 加载完是 null。 */
     var progress by mutableStateOf<Float?>(0f)
         private set
@@ -245,7 +248,7 @@ internal class IosBrowserModel(
         if (faceCheckIn) return
         val target = request.URL?.absoluteString.orEmpty()
         when {
-            closed || browserHost(target).isEmpty() -> Unit
+            closed || browserHost(target).isEmpty() || pageFilter?.invoke(target) == false -> Unit
             directoryCampusLink(url, target) != null -> enter(target, then = "", explicit = false)
             else -> webView.loadRequest(request)
         }
@@ -273,6 +276,16 @@ internal class IosBrowserModel(
             return WKNavigationActionPolicy.WKNavigationActionPolicyDownload
         }
         val scheme = target.substringBefore(':').lowercase()
+        if (pageFilter != null && (action.targetFrame?.mainFrame != false || scheme !in setOf("about", "data", "blob", "https")) &&
+            pageFilter?.invoke(target) == false) {
+            if (action.targetFrame?.mainFrame == true && !shown) {
+                progress = null
+                failure = IosBrowserFailure("课堂仅支持校内教学页面，请重试")
+            } else if (tapped) {
+                showBriefMessage(BLOCKED_LINK)
+            }
+            return cancel
+        }
         if (scheme != "http" && scheme != "https") {
             if (scheme == "about" || scheme == "blob" || scheme == "data") return allow
             openApp(scheme, target, tapped, action.sourceFrame.mainFrame)
