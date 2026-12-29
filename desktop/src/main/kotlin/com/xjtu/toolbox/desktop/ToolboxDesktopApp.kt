@@ -1057,6 +1057,11 @@ private fun DesktopMiscPage(
         )
         // 扫一扫是 Android 顶栏的相机入口，桌面端没有这一屏。
         AppRoute.QrScan -> NotPortedScreen(onNavigate)
+        AppRoute.FaceCheckIn -> HostUnavailableScreen(
+            "请使用手机进行人脸签到",
+            listOf("在教室连接校园 Wi-Fi，打开手机版的「考勤」→「人脸签到」。签到后可在桌面版查看流水。"),
+            onNavigate,
+        )
         AppRoute.SsActivity -> DesktopSiteGate(auth, DesktopAuth.SS_SITE_KEY, "智慧社区") { site ->
             SsActivityScreen(
                 site = site,
