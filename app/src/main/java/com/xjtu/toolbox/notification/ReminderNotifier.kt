@@ -203,7 +203,22 @@ internal object ReminderNotifier {
         return NotificationCompat.Action.Builder(0, label, pending).build()
     }
 
-    fun notifyScheduleChange(context: Context, summary: String, demoScript: Boolean = false): Boolean = post(
+    private val scheduleLock = Any()
+
+    /** 与切号撤回共用锁，先核对发起本轮检查的账号，再投递课程明细。 */
+    fun postScheduleChange(context: Context, message: ReminderMessage, active: () -> String?): Boolean =
+        synchronized(scheduleLock) {
+            if (message.recipient.isNullOrBlank() || message.recipient != active()) return@synchronized false
+            notifyScheduleChange(context, message.text, lines = message.lines)
+        }
+
+    fun cancelScheduleChange(context: Context) = synchronized(scheduleLock) {
+        NotificationManagerCompat.from(context).cancel(TAG_PERSONAL, ID_SCHEDULE)
+    }
+
+    fun notifyScheduleChange(
+        context: Context, summary: String, demoScript: Boolean = false, lines: List<String> = emptyList(),
+    ): Boolean = post(
         context = context,
         id = ID_SCHEDULE,
         requestCode = RequestCodes.REMINDER_SCHEDULE,
@@ -211,6 +226,7 @@ internal object ReminderNotifier {
         icon = R.drawable.ic_notification_app,
         title = AppStrings.current.notifScheduleChanged,
         text = summary,
+        style = if (lines.isEmpty()) null else NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")),
         route = AppRoute.Schedule,
         demoScript = demoScript,
     )

@@ -88,11 +88,15 @@ class AccountManager(
         block: suspend () -> T,
     ): T = transactionScope.async {
         switchLock.withLock {
+            val previousOwner = AccountContext.activeAccountId
             val changing = changesActiveIdentity()
             identityChanging = changing
             try {
                 block()
             } finally {
+                if (previousOwner != AccountContext.activeAccountId) {
+                    runCatching { com.xjtu.toolbox.notification.ReminderNotifier.cancelScheduleChange(context) }
+                }
                 identityChanging = false
                 // 切号、登出、删号后桌面小组件立刻换成新账号的（或清空），不等下一次定时刷新
                 // 待办、校园卡按当前账号后缀读缓存，同样要重画；各自 runCatching，一个失败不拦其他

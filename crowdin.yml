@@ -10,7 +10,6 @@ files:
     ignore:
       - /thirdparty/**
       - /build-logic/**
-
   - source: /**/src/main/l10n/zh-CN.json
     translation: /%original_path%/%locale%.json
     languages_mapping:
@@ -19,13 +18,11 @@ files:
     ignore:
       - /thirdparty/**
       - /build-logic/**
-
   - source: /**/src/wasmJsMain/l10n/zh-CN.json
     translation: /%original_path%/%locale%.json
     languages_mapping:
       locale:
         en: en
-
   - source: /app/src/*/res/values/strings.xml
     translation: /%original_path%/../values-%android_code%/%original_file_name%
     languages_mapping:

@@ -93,9 +93,11 @@ internal class KtorScheduleHost(
         if (isCurrent()) onScheduleChanged()
     }
 
-    override fun postScheduleChange(message: String) {
+    override fun postScheduleChange(message: String, owner: String?) {
         accounts.withIdentityLock {
-            if (isLoggedIn) InboxStore.post(OwnInbox.scheduleChange(message), accountId)
+            if (isLoggedIn && !owner.isNullOrBlank() && owner == accountId) {
+                InboxStore.post(OwnInbox.scheduleChange(message), owner)
+            }
         }
     }
 

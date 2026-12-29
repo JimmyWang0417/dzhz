@@ -8,6 +8,12 @@ import kotlin.test.assertTrue
 
 /** 分类表的验收。 */
 class ArchiveRegistryTest {
+    @Test fun scheduleLogKeepsJsonAndLegacySnapshotsKeepTheirSetType() {
+        val json = StoreValue.S("""{"records":[],"snapshots":{}}""")
+        assertEquals(json, StoreArchive.declaredValue("schedule_diff", "change_log_v1", json))
+        assertTrue(ArchiveRegistry.isStringSet("schedule_diff", "snap3_2026-2027-1_jwxt"))
+    }
+
 
     @Test
     fun `A8 凭据族六类标为 credential，非凭据不误标`() {

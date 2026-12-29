@@ -119,8 +119,9 @@ internal class DesktopScheduleHost(private val auth: DesktopAuth) : ScheduleHost
      * 通知弹出失败不影响收纳那条 —— 这一端没有托盘（无桌面环境 / 没装托盘宿主）时
      * `notify` 直接返回 false，不抛。
      */
-    override fun postScheduleChange(message: String) {
-        InboxStore.post(OwnInbox.scheduleChange(message))
+    override fun postScheduleChange(message: String, owner: String?) {
+        if (owner.isNullOrBlank() || owner != login.accountId) return
+        InboxStore.post(OwnInbox.scheduleChange(message), owner)
         DesktopReminders.scheduleChanged(message)
     }
 

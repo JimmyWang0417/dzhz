@@ -6,8 +6,12 @@ import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
+import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
 import com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlin.time.Clock
 
 private const val TAG = "ScheduleDiff"
 
@@ -31,10 +35,19 @@ fun scheduleDiffStore(accountId: String?): KeyValueStore =
  */
 object ScheduleDiff {
     /** Publish the summary together with its source snapshot before waking desktop widgets. */
-    fun record(accountId: String?, termCode: String, courses: List<CourseItem>, source: String): String? {
+    fun record(accountId: String?, termCode: String, courses: List<CourseItem>, source: String): String? =
+        recordChanges(accountId, termCode, courses, source)?.summary
+
+    internal data class RecordedChanges(val summary: String, val changes: List<Change>)
+
+    internal fun recordChanges(accountId: String?, termCode: String, courses: List<CourseItem>, source: String): RecordedChanges? {
         val prefs = scheduleDiffStore(accountId)
         return prefs.withFreshSnapshot {
-            summarize(diffAndStore(prefs, termCode, courses, source))?.also { setPending(prefs, it) }
+            val changes = diffAndStore(prefs, termCode, courses, source)
+            summarize(changes)?.let {
+                setPending(prefs, it)
+                RecordedChanges(it, changes)
+            }
         }
     }
 
@@ -74,68 +87,168 @@ object ScheduleDiff {
         return "$location|${bits.concatToString()}|$ends|$teachers"
     }
 
-    data class Change(val kind: Kind, val courseName: String, val detail: String) {
+    @Serializable
+    private data class Slot(val name: String, val fingerprint: String, val arrangement: String)
+
+    @Serializable
+    data class Change(
+        val kind: Kind,
+        val courseName: String,
+        val detail: String,
+        val before: String? = null,
+        val after: String? = null,
+    ) {
         enum class Kind { ADDED, REMOVED, MOVED }
+
+        fun line(strings: ScheduleStringsTable = ScheduleStrings.current): String = when (kind) {
+            Kind.ADDED -> strings.diffLineAdded(courseName, after ?: detail)
+            Kind.REMOVED -> strings.diffLineRemoved(courseName, before ?: detail)
+            Kind.MOVED -> strings.diffLineMoved(courseName, before ?: detail, after ?: detail)
+        }
     }
 
-    /**
-     * 比一遍并落新快照。第一次跑（没有旧快照）只落快照、不报变更——
-     * 否则新装 App 的人一进来就会被告知"新增了 40 节课"。
-     */
+    @Serializable
+    data class Record(val time: Long, val term: String, val source: String, val changes: List<Change>)
+
+    private val lock = Any()
+    // 放在 snap* 集合键之外，备份时按完整 JSON 字符串处理。
+    // 一次写入同时推进比对基线和历史，写入失败后重试不会重复追加。
+    private const val STATE = "change_log_v1"
+    private const val KEEP_MS = 30L * 24 * 60 * 60 * 1000
+
+    @Serializable
+    private data class State(
+        val snapshots: Map<String, Map<String, Slot>> = emptyMap(),
+        val records: List<Record> = emptyList(),
+    )
+
+    private fun read(prefs: KeyValueStore): State {
+        val raw = prefs.getString(STATE) ?: return State()
+        return runCatching { Json.decodeFromString<State>(raw) }.getOrNull() ?: State()
+    }
+
+    fun history(prefs: KeyValueStore, now: Long = Clock.System.now().toEpochMilliseconds()): List<Record> =
+        synchronizedBlock(lock) {
+            prefs.withFreshSnapshot {
+                val state = read(prefs)
+                val kept = state.records.filter { it.time >= now - KEEP_MS }
+                if (kept.size != state.records.size) prefs.putString(STATE, Json.encodeToString(state.copy(records = kept)))
+                kept
+            }
+        }
+
+    private fun describe(course: CourseItem, strings: ScheduleStringsTable, language: ResolvedLanguage): String = with(course) {
+        val weeks = TermWeeks.formatRanges(getWeeks())
+        val day = localizedWeekdayShort(dayOfWeek, language)
+        val time = if (endSection > startSection) strings.diffDaySectionRange(day, startSection, endSection)
+        else strings.diffDaySection(day, startSection)
+        listOfNotNull(
+            weeks.takeIf { it.isNotBlank() }?.let { strings.diffWeekRange(it) },
+            time,
+            location.takeIf { it.isNotBlank() },
+            teacher.takeIf { it.isNotBlank() },
+        ).joinToString(" ")
+    }
+
+    /** 旧指纹没有课名。升级后首次比较沿用原来的指纹，停课只能回退到课号。 */
+    private fun legacy(
+        prefs: KeyValueStore, suffix: String, strings: ScheduleStringsTable, language: ResolvedLanguage,
+    ): Map<String, Slot>? =
+        prefs.getStringSet("$SNAPSHOT_PREFIX$suffix")?.mapNotNull { entry ->
+            val key = entry.substringBefore("=>")
+            if (key.isBlank() || key == entry) return@mapNotNull null
+            val fp = entry.substringAfter("=>")
+            val parts = fp.split('|', limit = 4)
+            val time = key.split('|')
+            val code = time.first().ifBlank { strings.diffUnnamedCourse }
+            val day = time.getOrNull(1)?.toIntOrNull()
+            val start = time.getOrNull(2)?.toIntOrNull()
+            val end = parts.getOrNull(2).orEmpty()
+            val arrangement = if (day == null || start == null) describeKey(key, strings, language) else {
+                val course = CourseItem(
+                    dayOfWeek = day, startSection = start, endSection = end.toIntOrNull() ?: start,
+                    location = parts.first(), weekBits = parts.getOrNull(1).orEmpty(), teacher = parts.getOrNull(3).orEmpty(),
+                )
+                describe(course, strings, language) + if (',' in end) strings.diffLegacyEndSections(end) else ""
+            }
+            key to Slot(code, fp, arrangement)
+        }?.toMap()
+
+    /** 首次只建基线。前台刷新和后台检查共用同一次快照比较，避免重复记录。 */
     fun diffAndStore(
         prefs: KeyValueStore,
         termCode: String,
         courses: List<CourseItem>,
-        /** 最近一次课表**实际**来自哪个系统（`ScheduleSourceRouter.servedSource().key`）。 */
         servedSourceKey: String,
+        now: Long = Clock.System.now().toEpochMilliseconds(),
     ): List<Change> {
         if (termCode.isBlank() || courses.isEmpty()) return emptyList()
-        // 快照按来源分开存。教务和考勤给的周次位串长度、教室写法都不完全一样，
-        // 用同一份快照去比会在换来源（设置里改、或非教务源失败退回教务）的那一次
-        // 把每一门课都报成"变了"。分开存的代价只是换来源后重建一次基线。
-        //
-        // 键名带格式版本：教务课表合进调停课后数据形状变了，拿老快照来比会把没变的课报成"变了"。
-        // 键名带格式版本：教务课表合进调停课后数据形状变了，拿老快照来比会把没变的课报成"变了"。
-        // 换版本等于重建一次基线。
-        //
-        // 旧格式（`snap_*`）的键会留在存储里但永远不被读到（`KeyValueStore` 无法枚举删除）。
-        val storeKey = "${SNAPSHOT_PREFIX}${termCode}_$servedSourceKey"
-        val old = prefs.getStringSet(storeKey)
-
-        val groups = courses.groupBy(::keyOf)
-        val now = groups.mapValues { (_, group) -> groupFingerprint(group) }
-        val nowFlat = now.map { "${it.key}=>${it.value}" }.toSet()
-        val nameOf = groups.mapValues { (_, group) -> group.first().courseName }
-
-        prefs.putStringSet(storeKey, nowFlat)
         val language = AppLocale.current
         val strings = ScheduleStrings.of(language)
-        if (old == null) {
-            Log.d(TAG, "$termCode first snapshot, ${courses.size} courses")
-            return emptyList()
+        val slots = courses.groupBy(::keyOf).mapValues { (_, group) ->
+            val c = group.first()
+            Slot(
+                c.courseName.ifBlank { c.courseCode.ifBlank { strings.diffUnnamedCourse } },
+                groupFingerprint(group),
+                group.sortedBy { it.getWeeks().firstOrNull() ?: Int.MAX_VALUE }
+                    .joinToString(strings.diffCommaSep) { describe(it, strings, language) },
+            )
         }
-
-        val oldMap = old.mapNotNull { entry ->
-            val i = entry.indexOf("=>")
-            if (i <= 0) null else entry.substring(0, i) to entry.substring(i + 2)
-        }.toMap()
-
-        val changes = buildList {
-            for ((k, fp) in now) {
-                val prev = oldMap[k]
-                val name = nameOf[k] ?: continue
-                when {
-                    prev == null -> add(Change(Change.Kind.ADDED, name, describeKey(k, strings, language)))
-                    prev != fp -> add(Change(Change.Kind.MOVED, name, describeDelta(prev, fp, strings)))
+        // 教务和考勤返回的教室、周次格式不同，切换来源时不能互相比对。
+        val suffix = "${termCode}_$servedSourceKey"
+        return synchronizedBlock(lock) {
+            prefs.withFreshSnapshot {
+                val state = read(prefs)
+                // 旧版写过的快照只迁移一次。若用户退回旧版又更新，以旧版最近一次比对为准。
+                val legacy = legacy(prefs, suffix, strings, language)
+                val old = legacy ?: state.snapshots[suffix]
+                val changes = if (old == null) emptyList() else compare(old, slots, strings, language)
+                val recent = state.records.filter { it.time >= now - KEEP_MS }
+                val records = if (changes.isEmpty()) recent else
+                    listOf(Record(now, termCode, servedSourceKey, changes)) + recent
+                if (legacy != null || old != slots || records.size != state.records.size) {
+                    val next = State(state.snapshots + (suffix to slots), records)
+                    prefs.putString(STATE, Json.encodeToString(next))
+                    if (legacy != null) prefs.remove("$SNAPSHOT_PREFIX$suffix")
                 }
-            }
-            for (k in oldMap.keys - now.keys) {
-                // 停掉的课在新表里已经没有名字了，只能报位置。
-                add(Change(Change.Kind.REMOVED, strings.diffCourseRemovedFallback, describeKey(k, strings, language)))
+                if (changes.isNotEmpty()) Log.d(TAG, "$termCode detected ${changes.size} schedule changes")
+                changes
             }
         }
-        if (changes.isNotEmpty()) Log.d(TAG, "$termCode detected ${changes.size} schedule changes")
-        return changes
+    }
+
+    private fun compare(
+        old: Map<String, Slot>, slots: Map<String, Slot>, strings: ScheduleStringsTable, language: ResolvedLanguage,
+    ): List<Change> = buildList {
+        val removed = (old.keys - slots.keys).toMutableSet()
+        val added = slots.keys - old.keys
+        // 同一门课仅有一进一出才合并为调课，多组同时变动不猜配对。
+        val lost = removed.groupBy { it.substringBefore('|') }
+        val gained = added.groupBy { it.substringBefore('|') }
+        for ((key, slot) in slots) {
+            val code = key.substringBefore('|')
+            val prev = old[key]
+            val movedFrom = lost[code]?.singleOrNull()?.takeIf {
+                code.isNotBlank() && gained[code]?.singleOrNull() == key && old.getValue(it).name == slot.name
+            }
+            when {
+                prev != null -> if (prev.fingerprint != slot.fingerprint) {
+                    add(Change(Change.Kind.MOVED, slot.name, describeDelta(prev.fingerprint, slot.fingerprint, strings),
+                        prev.arrangement, slot.arrangement))
+                }
+                movedFrom != null -> {
+                    removed.remove(movedFrom)
+                    add(Change(Change.Kind.MOVED, slot.name,
+                        "${describeKey(movedFrom, strings, language)} → ${describeKey(key, strings, language)}",
+                        old.getValue(movedFrom).arrangement, slot.arrangement))
+                }
+                else -> add(Change(Change.Kind.ADDED, slot.name, describeKey(key, strings, language), after = slot.arrangement))
+            }
+        }
+        for (key in removed) {
+            val slot = old.getValue(key)
+            add(Change(Change.Kind.REMOVED, slot.name, describeKey(key, strings, language), before = slot.arrangement))
+        }
     }
 
     /** 检出的变更暂存一条给屁岱气泡用；冒过就清掉，不重复念。 */
@@ -158,7 +271,7 @@ object ScheduleDiff {
             }
         }!!
         val head = when (first.kind) {
-            Change.Kind.REMOVED -> strings.diffSummaryRemoved(first.detail)
+            Change.Kind.REMOVED -> strings.diffSummaryNamedRemoved(first.courseName, first.detail)
             Change.Kind.MOVED -> strings.diffSummaryMoved(first.courseName, first.detail)
             Change.Kind.ADDED -> strings.diffSummaryAdded(first.courseName, first.detail)
         }

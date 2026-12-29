@@ -21,6 +21,7 @@ import io.github.dzhz.ui.lists.ExpandBody
 import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.controls.ChoiceTile
 import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.AppInsetColor
 import io.github.dzhz.ui.surface.SolidCard
@@ -145,6 +146,7 @@ private fun DegreeContent(vm: DegreeViewModel, onBack: () -> Unit, onAskAgent: (
     var choosingPlan by remember { mutableStateOf(false) }
     var showUnplaced by remember { mutableStateOf(false) }
     var reconciling by remember { mutableStateOf(false) }
+    var byTerm by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val strings = ScoreStrings.current
     val commonStrings = CommonStrings.current
     val lang = AppLocale.current
@@ -220,11 +222,14 @@ private fun DegreeContent(vm: DegreeViewModel, onBack: () -> Unit, onAskAgent: (
                 ) {
                     // 没达标的模块排前面，达标的默认收成一行头部
                     val roots = progress.nodes.sortedBy { it.satisfied }
+                    val terms = remember(progress) { progress.plannedTerms() }
+                    val showTerms = byTerm && terms.isNotEmpty()
                     val manual = progress.nodes.flatMap { it.flattened }
                         .flatMap { n -> n.courses.filter { it.userConfirmed }.map { n to it } }
                         .takeIf { !vm.browsing }.orEmpty()
                     // 环形概览点一组：展开它，再滚过去（前面是首屏卡和可能有的手动抵扣卡）
                     fun jumpTo(node: DegreeNode) {
+                        byTerm = false
                         fold.set(node.id, true)
                         scope.launch {
                             delay(16)
@@ -238,9 +243,18 @@ private fun DegreeContent(vm: DegreeViewModel, onBack: () -> Unit, onAskAgent: (
                         spacing = 12.dp,
                     ) {
                         fullLineItem(key = "hero_${progress.planCode}") {
-                            Box(Modifier.enterOnce()) {
+                            Column(Modifier.enterOnce(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 if (vm.browsing) BrowseHero(progress, vm, onChoose = { choosingPlan = true }, onJump = ::jumpTo)
                                 else ProgressHero(progress, vm, onChoose = { choosingPlan = true }, onReconcile = { reconciling = true }, onJump = ::jumpTo)
+                                if (terms.isNotEmpty()) {
+                                    AppSegmentedTabs(
+                                        tabs = listOf(strings.degreeByModule, strings.degreeByTerm),
+                                        selectedTabIndex = if (showTerms) 1 else 0,
+                                        onTabSelected = { byTerm = it == 1 },
+                                        compact = true,
+                                    )
+                                    if (showTerms) Text(strings.degreeTermHint, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+                                }
                             }
                         }
                         if (manual.isNotEmpty()) {
@@ -248,8 +262,17 @@ private fun DegreeContent(vm: DegreeViewModel, onBack: () -> Unit, onAskAgent: (
                                 Box(Modifier.enterOnce()) { ManualCard(manual, confirmedActions) }
                             }
                         }
-                        items(roots.size, key = { "${progress.planCode}_${roots[it].id}" }) { i ->
-                            Box(Modifier.enterOnce()) { RootCard(roots[i], fold, confirmedActions) }
+                        if (showTerms) {
+                            val firstOpen = terms.indexOfFirst { it.passed < it.rows.size }.coerceAtLeast(0)
+                            items(terms.size, key = { "term_${progress.planCode}_${terms[it].plannedTerm}" }) { i ->
+                                Box(Modifier.enterOnce()) {
+                                    TermCard(terms[i], i == firstOpen, vm.gradesMissing, confirmedActions)
+                                }
+                            }
+                        } else {
+                            items(roots.size, key = { "${progress.planCode}_${roots[it].id}" }) { i ->
+                                Box(Modifier.enterOnce()) { RootCard(roots[i], fold, confirmedActions) }
+                            }
                         }
                         if (progress.unplaced.isNotEmpty()) {
                             fullLineItem(key = "unplaced_${progress.planCode}") {
@@ -571,6 +594,44 @@ private class Fold(private val chosen: Map<String, Boolean>, val set: (String, B
 
 private val DegreeNode.hasBody: Boolean get() = children.isNotEmpty() || courses.isNotEmpty() || requirementText != null
 
+@Composable
+private fun TermCard(term: DegreeTerm, initiallyOpen: Boolean, gradesMissing: Boolean, actions: ConfirmedActions) {
+    val cs = DzhzTheme.colors
+    val strings = ScoreStrings.current
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initiallyOpen) }
+    SolidCard(Modifier.fillMaxWidth()) {
+        ExpandRow(
+            open, { open = !open }, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            header = {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        term.plannedTerm?.let { strings.degreePlannedTerm(it) } ?: strings.degreeUnscheduled,
+                        style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold, color = cs.ink,
+                    )
+                    Text(strings.scoreTermSummary(term.rows.size, credits(term.credits)), style = DzhzTheme.type.note, color = cs.muted)
+                }
+                if (!gradesMissing) {
+                    Text(strings.degreePassedCount(term.passed), style = DzhzTheme.type.note, color = cs.accent)
+                }
+            },
+        ) {
+            Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                term.rows.forEach { row ->
+                    val course = row.course
+                    val status = when (course.status) {
+                        DegreeCourseStatus.PASSED -> strings.degreePassed
+                        DegreeCourseStatus.FAILED -> strings.degreeNotPassed
+                        DegreeCourseStatus.NOT_TAKEN -> if (gradesMissing) strings.degreeUnknownStatus else strings.degreeNotTaken
+                        DegreeCourseStatus.IN_PROGRESS -> null // 在修标签和说明由 CourseRowContent 统一处理
+                        DegreeCourseStatus.OTHER -> course.statusText.ifBlank { strings.degreeUnknownStatus }
+                    }
+                    CourseRow(course, row.nodeId, actions, status)
+                }
+            }
+        }
+    }
+}
+
 /** 模块一张卡：头部环形进度 + 已修/要求，点头部整张折叠；课程组是卡里一块块底色。 */
 @Composable
 private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
@@ -808,20 +869,22 @@ private fun Amount(node: DegreeNode) {
 }
 
 @Composable
-private fun CourseRow(c: DegreeCourse, nodeId: String, actions: ConfirmedActions) {
+private fun CourseRow(c: DegreeCourse, nodeId: String, actions: ConfirmedActions, status: String? = null) {
     if (c.userConfirmed) {
-        ConfirmedMenuHost(c, nodeId, actions) { open -> CourseRowContent(c, Modifier.clickable(onClick = open)) }
+        ConfirmedMenuHost(c, nodeId, actions) { open -> CourseRowContent(c, Modifier.clickable(onClick = open), status) }
     } else {
-        CourseRowContent(c, Modifier)
+        CourseRowContent(c, Modifier, status)
     }
 }
 
 @Composable
-private fun CourseRowContent(c: DegreeCourse, modifier: Modifier) {
+private fun CourseRowContent(c: DegreeCourse, modifier: Modifier, status: String?) {
     val cs = DzhzTheme.colors
     val strings = ScoreStrings.current
     val passed = c.status == DegreeCourseStatus.PASSED
-    val note = when {
+    val note = status ?: when {
+        // 手动确认或按名称匹配会占用课程名旁的标签位，改在下一行显示在修状态。
+        c.status == DegreeCourseStatus.IN_PROGRESS && (c.userConfirmed || c.matchedByName) -> strings.degreeInProgressTag
         passed || c.userConfirmed || c.matchedByName -> null
         c.status == DegreeCourseStatus.NOT_TAKEN -> c.plannedTerm?.let { strings.degreePlannedTerm(it) }
         c.status == DegreeCourseStatus.IN_PROGRESS -> null

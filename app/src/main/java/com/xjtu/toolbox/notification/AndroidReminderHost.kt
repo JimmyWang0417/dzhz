@@ -35,7 +35,7 @@ internal class AndroidReminderHost(private val context: Context) : ReminderHost 
     override val cache: ScheduleCacheStore by lazy { DataCache(context) }
 
     override fun deliver(message: ReminderMessage): Boolean = when (message.tag) {
-        ReminderMessage.SCHEDULE -> ReminderNotifier.notifyScheduleChange(context, message.text)
+        ReminderMessage.SCHEDULE -> ReminderNotifier.postScheduleChange(context, message) { account }
         // 这几天的考试每场一行：都会记成已提醒，正文得全写出来
         ReminderMessage.EXAM -> ReminderNotifier.notifyExam(
             context, message.title, message.lines.ifEmpty { listOf(message.text) }.joinToString("\n"),

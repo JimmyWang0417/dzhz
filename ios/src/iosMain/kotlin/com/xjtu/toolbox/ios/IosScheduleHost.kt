@@ -168,7 +168,8 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
         return true
     }
 
-    override fun postScheduleChange(message: String) {
+    override fun postScheduleChange(message: String, owner: String?) {
+        if (owner.isNullOrBlank() || owner != login.accountId) return
         campus.publishIfCurrent {
             InboxStore.post(OwnInbox.scheduleChange(message), campus.accountId)
             IosSystem.notifyScheduleChange(message)

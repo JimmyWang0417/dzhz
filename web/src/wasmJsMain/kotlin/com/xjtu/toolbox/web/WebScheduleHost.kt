@@ -80,8 +80,9 @@ internal class WebScheduleHost(
         )
 
     /** 课表变更（调课/停课/换教室）冒一条气泡。 */
-    override fun postScheduleChange(message: String) {
-        InboxStore.post(OwnInbox.scheduleChange(message))
+    override fun postScheduleChange(message: String, owner: String?) {
+        if (owner.isNullOrBlank() || owner != login.accountId) return
+        if (access.current()) InboxStore.post(OwnInbox.scheduleChange(message))
     }
 
     override fun cache(accountId: String?): ScheduleCacheStore =

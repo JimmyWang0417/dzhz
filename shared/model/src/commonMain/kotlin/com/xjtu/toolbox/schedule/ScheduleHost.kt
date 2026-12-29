@@ -171,7 +171,7 @@ interface ScheduleHost {
     suspend fun shareFile(content: String, fileName: String, mimeType: String, current: () -> Boolean): Boolean = false
 
     /** 课表变更（调课/停课/换教室）冒一条气泡给用户。 */
-    fun postScheduleChange(message: String) {}
+    fun postScheduleChange(message: String, owner: String?) {}
 }
 
 /** 登录态那一格。 */

@@ -88,6 +88,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.plus
 import com.xjtu.toolbox.nav.AppRoute
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -305,6 +306,7 @@ private class ScheduleScreenState(
     val morphTracker = MorphSourceTracker()
     var showWeekPicker by mutableStateOf(false)
     var showExportMenu by mutableStateOf(false)
+    var showChangeHistory by mutableStateOf(false)
     var showCalendarPanel by mutableStateOf(false)
     val calendarSync = ScheduleCalendarSync(host, vm, scope)
     var calendarWatch by mutableIntStateOf(0)
@@ -453,6 +455,56 @@ private fun ScheduleDialogs(
     val vm = s.vm
     val host = s.host
     ConflictDialog(vm) { s.showAddCourseDialog = true }
+    if (s.showChangeHistory && host.trackScheduleSource) {
+        key(vm.accountId) {
+            val strings = ScheduleStrings.current
+            val account = vm.accountId
+            val records by produceState<List<ScheduleDiff.Record>?>(null, vm.teachingSyncRevision) {
+                value = kotlinx.coroutines.withContext(host.io) {
+                    ScheduleDiff.history(scheduleDiffStore(account.ifEmpty { null }))
+                }
+            }
+            BackHandler(enabled = true) { s.showChangeHistory = false }
+            RoundSheet(
+                show = true,
+                title = strings.diffHistoryTitle,
+                onDismissRequest = { s.showChangeHistory = false },
+            ) {
+                val entries = records
+                if (entries.isNullOrEmpty()) {
+                    Text(
+                        if (entries == null) strings.diffHistoryLoading else strings.diffHistoryEmpty,
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        style = DzhzTheme.type.body,
+                        color = DzhzTheme.colors.muted,
+                    )
+                } else {
+                    PageList(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        entries.forEach { record ->
+                            item {
+                                val time = kotlin.time.Instant.fromEpochMilliseconds(record.time)
+                                    .toLocalDateTime(com.xjtu.toolbox.util.CampusTimeZone)
+                                val minute = time.minute.toString().padStart(2, '0')
+                                Text(
+                                    strings.diffHistoryRecord(time.date.toString(), "${time.hour}:$minute", record.term, record.changes.size),
+                                    style = DzhzTheme.type.note,
+                                    color = DzhzTheme.colors.muted,
+                                )
+                            }
+                            items(record.changes.size) { index ->
+                                Text(record.changes[index].line(strings), style = DzhzTheme.type.body)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
 
     // 系统日历的日程：从日历格 / 时间轴卡片长出来（见 DetailSheets）
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -720,6 +772,9 @@ private fun ScheduleHeaderActions(
             ) {
                 // 视图切换已经提到工具栏上了，这里不再重复一份——
                 // 同一个开关两个入口，用户按了哪个都得再确认一次状态。
+                if (host.trackScheduleSource) {
+                    option(strings.diffHistoryMenu, icon = Icons.Default.Event) { s.showChangeHistory = true }
+                }
                 // 课表壁纸：先进取景页预览，再设锁屏 / 桌面或存相册
                 if (hasWallpaper) {
                     option(strings.wallpaperEditorTitle, icon = Icons.Default.Schedule) { s.showWallpaper = true }

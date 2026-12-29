@@ -905,7 +905,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             // Compare the unfiltered schedule so a holiday does not look like a cancellation.
             val change = if (host.trackScheduleSource && !lastServedWithoutChanges) {
                 try {
-                    ScheduleDiff.record(owner, termCode, freshCourses, lastServedSourceKey)
+                    ScheduleDiff.recordChanges(owner, termCode, freshCourses, lastServedSourceKey)
                 } catch (cancel: kotlin.coroutines.cancellation.CancellationException) {
                     throw cancel
                 } catch (failure: Exception) {
@@ -918,8 +918,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             host.onScheduleSynced()
             if (contentChanged && cachedOptimized != null) send(ScheduleEvent.Message(ScheduleStrings.current.msgScheduleUpdated))
             if (change != null) {
-                if (ScheduleCapability.SCHEDULE_CHANGE_BUBBLE in host.honored) host.postScheduleChange(change)
-                send(ScheduleEvent.Message(change, long = true))
+                if (ScheduleCapability.SCHEDULE_CHANGE_BUBBLE in host.honored) {
+                    host.postScheduleChange(change.changes.joinToString("\n") { it.line() }, owner)
+                }
+                send(ScheduleEvent.Message(change.summary, long = true))
             }
         }
 
