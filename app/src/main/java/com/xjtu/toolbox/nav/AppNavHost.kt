@@ -37,6 +37,7 @@ import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.AppAccountPhotoSource
 import com.xjtu.toolbox.attendance.AttendanceScreen
 import com.xjtu.toolbox.attendance.AppAttendanceSource
+import com.xjtu.toolbox.attendance.faceCheckInLauncher
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureLmsWebSso
@@ -381,6 +382,7 @@ private class PageEnv(
                     },
                     onBack = back,
                     onOpenIclassface = { router.open(AppRoute.Iclassface) },
+                    onOpenFaceCheckIn = faceCheckInLauncher(loginState.accountType) { openPublicUrl(attendanceContext, it) },
                     savedState = { createSavedStateHandle() },
                 )
             }

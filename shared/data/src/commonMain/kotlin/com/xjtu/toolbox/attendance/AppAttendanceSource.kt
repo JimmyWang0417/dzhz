@@ -32,6 +32,10 @@ class AppAttendanceSource(private val site: AttendanceSite) : AttendanceSource {
     override suspend fun getStreams(startDate: String, endDate: String): List<AttendanceStream> =
         withContext(Dispatchers.IO) { api.getStreams(startDate, endDate) }
 
+    override suspend fun getFaceCheckIn(): FaceCheckInInfo = withContext(Dispatchers.IO) {
+        readFaceCheckIn { endpoint -> KqHttp.execute(site, endpoint) }
+    }
+
     /** 端口改 suspend 只是为了让 serve 那一份能打端点；本机这一份仍是同一个纯函数（语义一字未改）。 */
     override suspend fun computeCourseStatsFromRecords(records: List<AttendanceWaterRecord>): List<CourseAttendanceStat> =
         api.computeCourseStatsFromRecords(records)

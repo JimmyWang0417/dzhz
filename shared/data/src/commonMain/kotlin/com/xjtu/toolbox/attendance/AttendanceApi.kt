@@ -14,6 +14,8 @@ import kotlinx.coroutines.CancellationException
 
 internal enum class AttendanceRead(val path: String, val paged: Boolean) {
     PROFILE("/student/profile", false),
+    HOME("/student/home", false),
+    FACE_CAPABILITY("/student/face-check-in/capability", false),
     TERMS("/student/service/timetable/semesters", false),
     CURRENT_WEEK("/student/pc/home/attendance-statistics", false),
     RECORDS("/student/pc/attendance-records/page", true),

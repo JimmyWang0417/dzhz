@@ -5,10 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.cache.SavedPages
+import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.l10n.UiText
 import com.xjtu.toolbox.util.LatestRequest
+import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,6 +79,7 @@ class AttendanceViewModel(
 
     /** 学校当前的学期；只存它的，翻去看的旧学期不存。 */
     private var currentTerm: String? = null
+    private var returningFromCheckIn = false
 
     init { load() }
 
@@ -95,6 +98,8 @@ class AttendanceViewModel(
                 loading = !it.loaded || it.savedAt != null,
                 refreshing = it.loaded && (fromPull || switching),
                 switchingTo = term.takeIf { switching },
+                // restart 会取消上一轮单独拉取的打卡流水，它的 finally 不再写状态。
+                streamsLoading = false,
                 errorText = null,
             )
         }
@@ -163,6 +168,45 @@ class AttendanceViewModel(
                 if (e is SessionExpiredFailure) eventChannel.send(AttendanceEvent.AuthExpired)
                 else mutable.update {
                     it.copy(streamsErrorText = FriendlyError.uiText(e) { lang -> AttendanceStrings.of(lang).actionLoadStreams })
+                }
+            } finally {
+                if (isCurrent) mutable.update { it.copy(streamsLoading = false) }
+            }
+        }
+    }
+
+    internal fun leavingForCheckIn() {
+        returningFromCheckIn = true
+    }
+
+    /** 学校受理后可能还没有结算。只替换今天的打卡流水，不推断出勤结果。 */
+    internal fun onCheckInResume(day: String = todayOnCampus().toString()) {
+        if (!returningFromCheckIn) return
+        returningFromCheckIn = false
+        val now = mutable.value
+        if (!now.loaded || now.loading || now.refreshing || now.streamsLoading || !source.capabilities.streams) return
+        val term = now.terms.firstOrNull { it.bh == now.termBh } ?: return
+        if ((term.startDate.isBlank() || term.endDate.isBlank()) && term.bh != currentTerm) return
+        if (term.startDate > day || term.endDate.isNotBlank() && term.endDate < day) return
+        if (now.streamsErrorText != null) return retryStreams()
+        mutable.update { it.copy(streamsLoading = true) }
+        requests.current.launch {
+            try {
+                val today = source.getStreams(day, day)
+                if (!isCurrent) return@launch
+                val ids = today.mapNotNull { it.id.takeIf(String::isNotBlank) }.toSet()
+                val history = now.streams.filterNot {
+                    it.collectTime.trim().replace('/', '-').startsWith(day) || it.id in ids
+                }
+                mutable.update { it.copy(streams = today + history) }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (e: Exception) {
+                if (!isCurrent || e is AccountSwitchedFailure) return@launch
+                if (e is SessionExpiredFailure) eventChannel.send(AttendanceEvent.AuthExpired)
+                else {
+                    val error = FriendlyError.uiText(e) { AttendanceStrings.of(it).actionLoadStreams }
+                    eventChannel.send(AttendanceEvent.Message(AttendanceStrings.current.refreshFailed(error.resolve())))
                 }
             } finally {
                 if (isCurrent) mutable.update { it.copy(streamsLoading = false) }

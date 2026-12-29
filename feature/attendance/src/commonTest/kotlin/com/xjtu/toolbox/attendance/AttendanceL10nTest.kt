@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.attendance
 
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
+import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.l10n.ResolvedLanguage
@@ -28,6 +29,28 @@ class AttendanceL10nTest {
         assertEquals("Attendance", en.title)
         assertEquals("2026-03-05 · Period 1-2 · Normal", en.recordDetail("2026-03-05", 1, 2, WaterType.NORMAL.localizedName(en)))
         assertEquals("Unknown", WaterType.UNKNOWN.localizedName(en))
+    }
+
+    @Test
+    fun faceCheckInShowsOnlyReportedWindows() {
+        val course = FaceCheckInCourse("A", "", "", "07:45–08:00", "08:01–08:15", FaceCheckInStatus.ENABLED)
+        val zh = AttendanceStrings.of(ResolvedLanguage.ZH_CN)
+        val en = AttendanceStrings.of(ResolvedLanguage.EN)
+        assertEquals("本节课支持人脸签到\n正常签到 07:45–08:00\n迟到签到 08:01–08:15", course.note(zh))
+        assertEquals("This class supports face check-in\nOn time 07:45–08:00", course.copy(lateWindow = "").note(en))
+        assertEquals(
+            "本节课未开放人脸签到\n正常签到 07:45–08:00\n迟到签到 08:01–08:15",
+            course.copy(status = FaceCheckInStatus.DISABLED).note(zh),
+        )
+    }
+
+    @Test
+    fun faceCheckInOpensOnlyTheOfficialUndergraduatePage() {
+        val urls = mutableListOf<String>()
+        for (type in listOf(null, AccountType.POSTGRADUATE, AccountType.UNDERGRADUATE)) {
+            faceCheckInLauncher(type) { urls += it }?.invoke()
+        }
+        assertEquals(listOf("https://bk-kq.xjtu.edu.cn/studenth5/student/home"), urls)
     }
 
     @Test
