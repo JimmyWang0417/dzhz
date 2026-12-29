@@ -10,6 +10,12 @@ class FaceCheckInOriginsTest {
         val home = "https://bk-kq.xjtu.edu.cn/studenth5/student/home"
         assertTrue(faceNavigationAllowed(home))
         assertTrue(faceStudentPage(home))
+        val explicit = home.replace(".cn/", ".cn:443/")
+        assertTrue(faceStudentPage(explicit))
+        assertTrue(faceNavigationAllowed(explicit))
+        assertFalse(faceStudentPage("https://user@bk-kq.xjtu.edu.cn:443/studenth5/student/home"))
+        assertFalse(faceStudentPage("https://bk-kq.xjtu.edu.cn:443/student-h5"))
+        assertTrue(faceNavigationAllowed("https://login.xjtu.edu.cn:443/cas/login"))
         for (url in listOf("https://bk-kq.xjtu.edu.cn/student-h5?ticket=test", "https://login.xjtu.edu.cn/cas/login?service=abc", "https://bk-kq.xjtu.edu.cn/sa/auth/cas/login")) {
             assertTrue(faceNavigationAllowed(url))
             assertFalse(faceStudentPage(url))

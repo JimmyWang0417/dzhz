@@ -261,6 +261,7 @@ internal class IosBrowserModel(
         if (faceCheckIn && (!faceNavigationAllowed(target) || action.targetFrame == null ||
                 action.shouldPerformDownload || isBrowserOneShotDownload(target))) {
             if (action.targetFrame?.mainFrame != false) {
+                stopFaceCamera()
                 progress = null
                 failure = IosBrowserFailure("仅支持学校考勤与统一认证页面")
             }
@@ -303,18 +304,35 @@ internal class IosBrowserModel(
     }
 
     private var faceVisible = false
+    private var faceCameraRequested = false
+
+    fun faceResponseBlocked() {
+        if (closed || !faceCheckIn) return
+        stopFaceCamera()
+        progress = null
+        failure = IosBrowserFailure("无法显示学校考勤内容，请重试")
+    }
+
+    fun markFaceCameraRequest() {
+        faceCameraRequested = true
+    }
+
+    private fun stopFaceCamera() {
+        if (!faceCameraRequested) return
+        faceCameraRequested = false
+        webView.setCameraCaptureState(platform.WebKit.WKMediaCaptureState.WKMediaCaptureStateNone, null)
+    }
 
     fun faceVisibility(visible: Boolean) {
         faceVisible = visible
-        if (faceCheckIn && !visible && !closed) {
-            webView.setCameraCaptureState(platform.WebKit.WKMediaCaptureState.WKMediaCaptureStateNone, null)
-        }
+        if (faceCheckIn && !visible && !closed) stopFaceCamera()
     }
 
     fun canRequestFaceCamera(): Boolean = faceCheckIn && faceVisible && !closed && workspace.isCurrent() &&
         !provisional && shown && failure == null && faceStudentPage(webView.URL?.absoluteString)
 
     fun started() {
+        stopFaceCamera()
         provisional = true
         failure = null
         if (progress == null) progress = 0f
@@ -401,6 +419,8 @@ internal class IosBrowserModel(
     /** 只允许已提交的文档更新站内历史，仍由 BrowserDocument 校验来源。 */
     private fun sync() {
         if (closed || preparing) return
+        // pushState / replaceState 不触发新文档回调，地址离开学生页时也必须停止已有视频轨道。
+        if (faceCameraRequested && !faceStudentPage(webView.URL?.absoluteString)) stopFaceCamera()
         if (webView.loading) {
             progress = webView.estimatedProgress.toFloat()
         } else {
@@ -505,6 +525,7 @@ internal class IosBrowserModel(
 
     fun refresh() {
         if (closed || preparing) return
+        if (faceCheckIn && failure != null) return enter(startUrl, "", explicit = true)
         val failed = failure != null
         failure = null
         when {

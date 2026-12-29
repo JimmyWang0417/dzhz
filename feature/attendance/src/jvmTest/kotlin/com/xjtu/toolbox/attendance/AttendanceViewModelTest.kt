@@ -173,7 +173,7 @@ class AttendanceViewModelTest {
     }
 
     @Test
-    fun `签到返回时刷新中途切换学期失败，仍可刷新打卡流水`() {
+    fun `签到返回时刷新中途切换学期失败，自动补拉打卡流水`() {
         val source = FakeAttendanceSource()
         val vm = AttendanceViewModel(source, SavedStateHandle())
         val gate = CompletableDeferred<Unit>()
@@ -183,10 +183,14 @@ class AttendanceViewModelTest {
         assertTrue(vm.state.value.streamsLoading)
         source.failRecordsFor += "999"
         vm.selectTerm("999")
+        assertEquals(3, source.streamQueries.size)
+        assertEquals("2026-09-16" to "2026-09-16", source.streamQueries.last())
+        val fresh = AttendanceStream("new", "A", "2026-09-16 10:00:00", true)
+        source.streams = listOf(fresh)
         gate.complete(Unit)
         assertTrue(!vm.state.value.streamsLoading)
         assertEquals("646", vm.state.value.termBh)
-        vm.leavingForCheckIn()
+        assertEquals(listOf(fresh), vm.state.value.streams)
         vm.onCheckInResume("2026-09-16")
         assertEquals(3, source.streamQueries.size)
     }

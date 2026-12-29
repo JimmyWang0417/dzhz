@@ -81,6 +81,7 @@ class AttendanceViewModel(
     private var currentTerm: String? = null
     private var returningFromCheckIn = false
     private var pendingCheckInDay: String? = null
+    private var refreshingCheckInDay: String? = null
     private var loadingTerm = false
 
     init { load() }
@@ -92,6 +93,9 @@ class AttendanceViewModel(
     }
 
     fun load(fromPull: Boolean = false, term: String = mutable.value.menuTermBh.ifBlank { savedTerm }) {
+        // restart 会取消流水查询。若切换失败仍留在原学期，结束后自动补回被打断的查询。
+        if (pendingCheckInDay == null) pendingCheckInDay = refreshingCheckInDay
+        refreshingCheckInDay = null
         loadingTerm = true
         val switching = mutable.value.loaded && term != mutable.value.termBh
         // 正显示着上次那份、没有另选学期：还按打开时那样查，不然学校换了新学期会一直停在旧的
@@ -181,6 +185,7 @@ class AttendanceViewModel(
                 }
             } finally {
                 if (isCurrent) {
+                    refreshingCheckInDay = null
                     mutable.update { it.copy(streamsLoading = false) }
                     refreshCheckInIfReady()
                 }
@@ -210,6 +215,7 @@ class AttendanceViewModel(
         val term = now.terms.firstOrNull { it.bh == now.termBh } ?: return
         if ((term.startDate.isBlank() || term.endDate.isBlank()) && term.bh != currentTerm) return
         if (term.startDate > day || term.endDate.isNotBlank() && term.endDate < day) return
+        refreshingCheckInDay = day
         if (now.streamsErrorText != null) return retryStreams()
         mutable.update { it.copy(streamsLoading = true) }
         requests.current.launch {
@@ -234,6 +240,7 @@ class AttendanceViewModel(
                 }
             } finally {
                 if (isCurrent) {
+                    refreshingCheckInDay = null
                     mutable.update { it.copy(streamsLoading = false) }
                     refreshCheckInIfReady()
                 }

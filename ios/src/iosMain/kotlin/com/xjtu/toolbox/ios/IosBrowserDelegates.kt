@@ -51,6 +51,7 @@ internal class IosBrowserNavigation(private val page: IosBrowserModel) : NSObjec
             ?.trimStart()?.startsWith("attachment", ignoreCase = true) == true
         if (page.faceCheckIn && (attachment || !decidePolicyForNavigationResponse.canShowMIMEType ||
                 !faceNavigationAllowed(response.URL?.absoluteString))) {
+            if (decidePolicyForNavigationResponse.forMainFrame) page.faceResponseBlocked()
             decisionHandler(WKNavigationResponsePolicy.WKNavigationResponsePolicyCancel)
             return
         }
@@ -106,6 +107,7 @@ internal class IosBrowserPanels(private val page: IosBrowserModel) : NSObject(),
                 type == platform.WebKit.WKMediaCaptureType.WKMediaCaptureTypeCamera &&
                 origin.protocol == "https" && origin.host == "bk-kq.xjtu.edu.cn" && (origin.port == 0L || origin.port == 443L)
             )
+        if (page.faceCheckIn && allowed) page.markFaceCameraRequest()
         decisionHandler(
             if (allowed) platform.WebKit.WKPermissionDecision.WKPermissionDecisionPrompt
             else platform.WebKit.WKPermissionDecision.WKPermissionDecisionDeny,
