@@ -118,14 +118,16 @@ internal object DynamicScheduleScheduler {
             val courses = term?.let {
                 ScheduleCache.readOptimizedCourses(cache, it, Long.MAX_VALUE)
                     ?: ScheduleCache.readRawCourses(cache, it, Long.MAX_VALUE)
-            }.orEmpty()
-            val custom = term?.let {
+            }
+            val start = term?.let { ScheduleCache.readStartDate(cache, it) }
+            val bridge = DndUpgradeSchedule.read(cache, term, start, courses != null, dndOn)
+            val custom = (term ?: bridge?.term)?.let {
                 AppDatabase.getInstance(context).customCourseDao().getByTerm(account, it).map { row -> row.toCourseItem() }
             }.orEmpty()
             val now = ZonedDateTime.now(CampusZoneId)
             val nowMs = now.toInstant().toEpochMilli()
-            val allCourses = courses + custom
-            val termStart = term?.let { ScheduleCache.readStartDate(cache, it) }?.toJavaTime()
+            val allCourses = courses.orEmpty() + if (term != null) custom else emptyList()
+            val termStart = start?.toJavaTime()
             val holidays = HolidayApi.peekCached(cache).keys.map { it.toJavaTime() }.toSet()
             val plan = planDynamicSchedule(allCourses, termStart, now, holidays)
             val instant = Instant.fromEpochMilliseconds(nowMs)
@@ -152,6 +154,11 @@ internal object DynamicScheduleScheduler {
                 return@withLock
             }
             val todayItems = todayScheduleItems(allCourses, termStart, now, holidays)
+            // 换包后课表还没重新取到：学校的课用过渡时段，自建日程在 Room 里，照常现算
+            val dndItems = if (bridge == null) todayItems else todayScheduleItems(
+                courses.orEmpty() + custom, bridge.start.toJavaTime(), now, holidays,
+            )
+            val bridged = if (courses == null) bridge?.windows.orEmpty() else emptyList()
             // 跨楼「该出发」：只在显示的是下一节（未开始）时生效，出发时刻本身也是一次唤醒
             val walk = if (isWalkHintOn(context) && !plan.ongoing) {
                 plan.current?.let { walkPlanFor(todayItems, it) }
@@ -164,14 +171,17 @@ internal object DynamicScheduleScheduler {
                 }
                 else DynamicScheduleNotifier.cancel(context)
                 val dndNext = if (dndOn) {
-                    AutoDndScheduler.apply(context, todayItems, nowMs)
+                    AutoDndScheduler.apply(context, dndItems, nowMs, account, bridged)
                 } else {
                     AutoDndScheduler.restore(context)
                     null
                 }
                 val walkWake = walk?.leaveAt?.takeIf { it > nowMs }
+                val libraryNext = runCatching { LibraryArrivalWatch.ensure(context, account, nowMs) }
+                    .onFailure { Log.w("DynamicSchedule", "图书馆复查排程失败", it) } // l10n-ignore
+                    .getOrNull()
                 // 几件事共用一个闹钟：取最早的边界；午夜那一刻也要醒来重排第二天的课。
-                schedule(context, listOfNotNull(nextRefreshAt, dndNext, walkWake).min())
+                schedule(context, listOfNotNull(nextRefreshAt, dndNext, walkWake, libraryNext).min())
             }
         } catch (e: CancellationException) {
             throw e
@@ -246,9 +256,8 @@ class DynamicScheduleWatchdogWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        // 记着在馆时顺带现查一次预约：入座后直接离馆、不再开 App 的人，勿扰靠这一下还原
-        val refresh = LibraryPresenceCheck.run(applicationContext)
-        if (refresh != null) refresh.join() else DynamicScheduleScheduler.refresh(applicationContext)
+        // 记着在馆时重排会顺带安排一次预约复查：入座后直接离馆、不再开 App 的人，勿扰靠它还原
+        DynamicScheduleScheduler.refresh(applicationContext)
         return Result.success()
     }
 }

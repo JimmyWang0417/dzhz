@@ -16,10 +16,22 @@ object AutoQuietPolicy {
 
     fun libraryUntil(nowMs: Long, confirmedAt: Long): Long? {
         if (confirmedAt > nowMs) return null
-        val closeAt = campusDateTimeOf(confirmedAt).date.atStartOfDayIn(CampusTimeZone)
-            .toEpochMilliseconds() + LIBRARY_CLOSE_MS
-        return minOf(confirmedAt + LIBRARY_STALE_MS, closeAt).takeIf { it > nowMs }
+        return minOf(confirmedAt + LIBRARY_STALE_MS, libraryCloseAt(confirmedAt)).takeIf { it > nowMs }
     }
+
+    private fun libraryCloseAt(confirmedAt: Long): Long = campusDateTimeOf(confirmedAt).date
+        .atStartOfDayIn(CampusTimeZone).toEpochMilliseconds() + LIBRARY_CLOSE_MS
+
+    /** 这条确认是不是今天这一趟的：过了 [LIBRARY_STALE_MS] 只是不再算在馆，当天闭馆前仍值得去问。 */
+    fun libraryVisitOpen(nowMs: Long, confirmedAt: Long): Boolean =
+        confirmedAt <= nowMs && nowMs < libraryCloseAt(confirmedAt)
+
+    /** 该不该现在去问人还在不在馆。确认过期后也继续问：手机久放时后台任务会被推迟，过期不等于人走了。 */
+    fun libraryRefreshDue(nowMs: Long, confirmedAt: Long, attemptedAt: Long?): Boolean =
+        libraryVisitOpen(nowMs, confirmedAt) && nowMs >= nextRefresh(nowMs, confirmedAt, attemptedAt)
+
+    private fun nextRefresh(nowMs: Long, confirmedAt: Long, attemptedAt: Long?): Long =
+        maxOf(confirmedAt, attemptedAt?.takeIf { it <= nowMs } ?: confirmedAt) + LIBRARY_REFRESH_MS
 
     fun libraryUntil(nowMs: Long, booking: LibrarySeatFact?, seatedAtDesk: Boolean): Long? {
         if (booking == null || !booking.active || !isSeatedInside(booking.status, seatedAtDesk)) return null
@@ -45,9 +57,9 @@ object AutoQuietPolicy {
         }
 
     fun libraryRefreshAt(nowMs: Long, confirmedAt: Long, attemptedAt: Long?): Long? {
-        val until = libraryUntil(nowMs, confirmedAt) ?: return null
-        val lastAttempt = attemptedAt?.takeIf { it <= nowMs } ?: confirmedAt
-        return (maxOf(confirmedAt, lastAttempt) + LIBRARY_REFRESH_MS).takeIf { it < until }
+        // 已过 90 分钟就停止按在馆处理，但到闭馆前仍可重新确认，不能漏排下一次复查。
+        if (!libraryVisitOpen(nowMs, confirmedAt)) return null
+        return nextRefresh(nowMs, confirmedAt, attemptedAt).takeIf { it < libraryCloseAt(confirmedAt) }
     }
 
     fun combineBulletinDeadlines(

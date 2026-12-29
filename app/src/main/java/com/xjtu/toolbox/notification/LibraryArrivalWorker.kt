@@ -8,6 +8,7 @@ import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.xjtu.toolbox.account.AccountContext
@@ -19,6 +20,8 @@ import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.library.AppLibrarySession
 import com.xjtu.toolbox.library.INACTIVE_BOOKING_STATUSES
 import com.xjtu.toolbox.library.LibraryApi
+import com.xjtu.toolbox.library.LibrarySeatFact
+import com.xjtu.toolbox.library.LibrarySeatStore
 import com.xjtu.toolbox.library.LibraryStatus
 import com.xjtu.toolbox.library.MyBookingInfo
 import kotlinx.coroutines.CancellationException
@@ -30,12 +33,11 @@ import java.util.concurrent.TimeUnit
 private const val TAG = "LibraryArrival"
 
 /**
- * 到馆即勿扰：约好座、人还没进馆（或暂离还没回来）时，后台每隔几分钟现查一次预约，
- * 状态变成「使用中」后，在本轮任务内刷新勿扰。
+ * 自动勿扰在后台现查一次预约，状态变了就在本轮任务内刷新勿扰。两种情形共用：
+ * - 等人进馆：约好座还没签到，或暂离还没回来，每隔几分钟查一次，签到、取消或过期后停止；
+ * - 确认还在馆（[KEY_CONFIRM]）：入座后每半小时问一次。查到暂离就接着等人回来，查不到不连着重试。
  *
- * 以前只有 App 在前台刷新、或签到提醒到点（约后 15 分钟）才会查，进馆后要过好一阵才静音，
- * 关了签到提醒的人更是要等回到 App 才开。这条只看自动勿扰开没开、有没有授权，和提醒开关无关。
- * 签到完成、取消或过期后停止复查。
+ * 只看自动勿扰开没开、有没有授权，和签到提醒的开关无关。
  */
 class LibraryArrivalWorker(
     context: Context,
@@ -65,7 +67,7 @@ class LibraryArrivalWorker(
                 booking.dndRefresh?.join()
                 LibraryArrivalWatch.waiting(booking.booking)
             }
-            LibraryProbeResult.Failed -> true
+            LibraryProbeResult.Failed -> !inputData.getBoolean(KEY_CONFIRM, false)
             LibraryProbeResult.Skipped -> false
         }
         if (waiting && attempt < LibraryArrivalWatch.MAX_CHECKS) LibraryArrivalWatch.next(app, owner, attempt + 1)
@@ -75,10 +77,14 @@ class LibraryArrivalWorker(
     companion object {
         const val KEY_ACCOUNT = "account"
         const val KEY_ATTEMPT = "attempt"
+        const val KEY_CONFIRM = "confirm"
     }
 }
 
-/** 预约页 / 首页每拿到一份新预约就由 [LibraryStatus.publish] 调 [sync]：要等人进馆就排上，不用等了就撤。 */
+/**
+ * 预约页 / 首页每拿到一份新预约就由 [LibraryStatus.publish] 调 [sync]：要等人进馆就排上，不用等了就撤。
+ * 不在前台时由 [DynamicScheduleScheduler] 每次重排调 [ensure]，补上漏掉的那一类。
+ */
 object LibraryArrivalWatch {
     private const val UNIQUE = "library_arrival"
 
@@ -92,12 +98,36 @@ object LibraryArrivalWatch {
     /** 还在等人进馆：签到按钮缺失时，用预约状态继续复查。 */
     internal fun waiting(booking: MyBookingInfo?): Boolean {
         if (booking == null) return false
-        return when (booking.statusText) {
-            "已预约", "暂离" -> true // l10n-ignore
-            "使用中", in INACTIVE_BOOKING_STATUSES -> false // l10n-ignore
-            else -> LibraryReminderWorker.ACTION_CHECK_IN in booking.actionUrls ||
-                LibraryReminderWorker.ACTION_RETURN in booking.actionUrls
+        return waiting(booking.statusText, booking.actionUrls.keys)
+    }
+
+    private fun waiting(status: String?, actions: Collection<String>): Boolean = when (status) {
+        "已预约", "暂离" -> true // l10n-ignore
+        "使用中", in INACTIVE_BOOKING_STATUSES -> false // l10n-ignore
+        else -> LibraryReminderWorker.ACTION_CHECK_IN in actions || LibraryReminderWorker.ACTION_RETURN in actions
+    }
+
+    /** 先约座后授权时，从当前账号最近的预约接上复查。不能把过期预约重新计满一小时。 */
+    internal fun resumeAttempt(fact: LibrarySeatFact?, now: Long): Int? {
+        if (fact == null || fact.at <= 0 || now < fact.at || !waiting(fact.status, fact.actions)) return null
+        val elapsed = (now - fact.at) / TimeUnit.MINUTES.toMillis(INTERVAL_MINUTES)
+        return if (elapsed < MAX_CHECKS) elapsed.toInt() + 1 else null
+    }
+
+    /** 记着在馆就到点确认，否则接上还没等到的那次入馆；返回下次要醒来确认的时刻。 */
+    internal fun ensure(context: Context, owner: String, now: Long): Long? {
+        if (!wanted(context)) return null
+        val request = if (AutoDndScheduler.isLibraryVisitOpen(context, now, owner)) {
+            if (AutoDndScheduler.takeLibraryRefresh(context, now, owner)) confirmRequest(owner) else null
+        } else {
+            resumeAttempt(LibrarySeatStore.pendingArrival(context, AccountContext.suffixFor(owner)), now)
+                ?.let { arrivalRequest(owner, it) }
         }
+        if (request != null) {
+            WorkManager.getInstance(context.applicationContext)
+                .enqueueUniqueWork("$UNIQUE:$owner", ExistingWorkPolicy.KEEP, request)
+        }
+        return AutoDndScheduler.nextLibraryRefresh(context, now, owner)
     }
 
     fun sync(context: Context, booking: MyBookingInfo?, owner: String?) {
@@ -110,26 +140,32 @@ object LibraryArrivalWatch {
             return
         }
         // KEEP：页面每刷新一次都会走到这里，不能把正在跑的这一轮重新计数
-        wm.enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, request(owner, 1))
+        wm.enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, arrivalRequest(owner, 1))
     }
 
     /** 接着排下一轮：当前这一轮跑完才接上（APPEND），不打断自己。 */
     internal fun next(context: Context, owner: String, attempt: Int) {
         WorkManager.getInstance(context.applicationContext)
-            .enqueueUniqueWork("$UNIQUE:$owner", ExistingWorkPolicy.APPEND_OR_REPLACE, request(owner, attempt))
+            .enqueueUniqueWork("$UNIQUE:$owner", ExistingWorkPolicy.APPEND_OR_REPLACE, arrivalRequest(owner, attempt))
     }
 
-    private fun request(owner: String, attempt: Int) =
+    private fun arrivalRequest(owner: String, attempt: Int) = request(owner, attempt, confirm = false)
+        .setInitialDelay(INTERVAL_MINUTES, TimeUnit.MINUTES).build()
+
+    /** 由闹钟叫醒后立刻跑，按普通任务排会被省电推迟到确认过期之后。加急的不能带延迟。 */
+    private fun confirmRequest(owner: String) = request(owner, 1, confirm = true)
+        .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build()
+
+    private fun request(owner: String, attempt: Int, confirm: Boolean) =
         OneTimeWorkRequestBuilder<LibraryArrivalWorker>()
-            .setInitialDelay(INTERVAL_MINUTES, TimeUnit.MINUTES)
             .setInputData(
                 Data.Builder()
                     .putString(LibraryArrivalWorker.KEY_ACCOUNT, owner)
                     .putInt(LibraryArrivalWorker.KEY_ATTEMPT, attempt)
+                    .putBoolean(LibraryArrivalWorker.KEY_CONFIRM, confirm)
                     .build()
             )
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .build()
 }
 
 internal sealed interface LibraryProbeResult {
@@ -156,9 +192,13 @@ internal object LibraryBookingProbe {
                 result = LibraryProbeResult.Failed
                 return@withSessionGuard
             }
+            val startedAt = System.currentTimeMillis()
             val booking = LibraryApi(AppLibrarySession(site)).fetchMyBooking().getOrThrow()
             DemoOptions.publishIfCurrent(generation) {
                 if (owns()) {
+                    if (!LibraryArrivalWatch.waiting(booking)) {
+                        LibrarySeatStore.markArrivalChecked(context, AccountContext.suffixFor(owner), startedAt)
+                    }
                     val refresh = LibraryStatus.publishPresence(context, booking, owner)
                     result = LibraryProbeResult.Got(booking, refresh)
                 }
