@@ -38,6 +38,36 @@ class Iso(private val ox: Float, private val oy: Float, val scale: Float) {
     fun p(x: Float, z: Float, y: Float) = Offset(ox + (x - z) * COS30 * scale, oy - (x + z) * SIN30 * scale - y * scale)
 }
 
+/** 竖屏默认视野宽度（世界单位）。 */
+private const val VIEW_UNITS = 5f
+
+// 给移动台预留完整摆幅，避免来回摆动时反复缩放。落稳后按实际停住的位置取景。
+private val Pad.centerX get() = (if (moving) baseX - baseZ else x - z) * COS30
+private val Pad.halfWidth get() =
+    half * (if (round) ELLIPSE_X else 2f * COS30) + (if (moving) MOVE_AMPLITUDE * COS30 else 0f)
+
+/** 保留镜头跟随和横屏的高度限制，同时保证脚下及所有可选台面都在画面内（#1441）。 */
+internal fun HopGame.projection(size: Size, camX: Float, camZ: Float): Iso {
+    var left = current.centerX - current.halfWidth
+    var right = current.centerX + current.halfWidth
+    for (pad in targets) {
+        left = minOf(left, pad.centerX - pad.halfWidth)
+        right = maxOf(right, pad.centerX + pad.halfWidth)
+    }
+    // 分叉时两端的台面可能比默认视野还宽。两侧各留 4%，只在必要时拉远镜头。
+    val span = right - left
+    val usable = size.width * 0.92f
+    val scale = minOf(minOf(size.width, size.height * 0.6f) / VIEW_UNITS, usable / span)
+    val centered = size.width / 2 - (left + right) * 0.5f * scale
+    val pan = ((usable - span * scale) * 0.5f).coerceAtLeast(0f)
+    val requested = size.width / 2 - (camX - camZ) * COS30 * scale
+    return Iso(
+        requested.coerceIn(centered - pan, centered + pan),
+        size.height * 0.62f + (camX + camZ) * SIN30 * scale,
+        scale,
+    )
+}
+
 private fun Color.shade(f: Float) = Color((red * f).coerceIn(0f, 1f), (green * f).coerceIn(0f, 1f), (blue * f).coerceIn(0f, 1f), alpha)
 
 // ── 背景：昼夜 ──

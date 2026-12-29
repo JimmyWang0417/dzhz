@@ -83,8 +83,6 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** 画面宽度对应多少个世界单位。 */
-private const val VIEW_UNITS = 5.0f
 /** 蓄满时台面最多被压下去多深。 */
 private const val MAX_PRESS = 0.12f
 
@@ -311,17 +309,10 @@ fun HopScreen(
         ) {
             if (frame < 0) return@Canvas // 游戏状态不是 Compose state，读一下帧号让画布每帧重画
             drawSky(game.score, fx.time)
-            // 按竖屏手机的视野取景：横屏平板只按宽度算会把台子放得过大
-            val scale = minOf(size.width, size.height * 0.6f) / VIEW_UNITS
+            val iso = game.projection(size, camX, camZ)
             if (landmarkIndex >= 0) {
-                drawLandmark(landmarkImages[landmarkIndex], (fx.time - landmarkShownAt) / 1.2f, night, -(camX - camZ) * scale * 0.05f)
+                drawLandmark(landmarkImages[landmarkIndex], (fx.time - landmarkShownAt) / 1.2f, night, -(camX - camZ) * iso.scale * 0.05f)
             }
-            // 镜头对准的点落在屏幕中下部
-            val iso = Iso(
-                size.width / 2 - (camX - camZ) * COS30 * scale,
-                size.height * 0.62f + (camX + camZ) * SIN30 * scale,
-                scale,
-            )
             val charging = game.phase == HopPhase.CHARGING
             val squash = if (charging) game.charge / MAX_CHARGE else 0f
             fun pressOf(pad: Pad): Float = when {
