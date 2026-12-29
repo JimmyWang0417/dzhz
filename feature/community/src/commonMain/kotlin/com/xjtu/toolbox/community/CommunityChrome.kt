@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.shape.CircleShape
+import io.github.dzhz.ui.motion.sharedContainer
+import io.github.dzhz.ui.motion.sharedReveal
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -150,12 +153,19 @@ internal object PostShared {
     fun tag(id: String) = "community-post-tag-$id"
     /** 列表里的缩略图 ↔ 详情正文里同一张图（按图片地址配对）。 */
     fun image(id: String, url: String) = "community-post-image-$id-$url"
-    /** 列表卡片的摘要 ↔ 详情页的整篇正文（展开 / 收起，见 sharedReveal）。 */
-    fun body(id: String) = "community-post-body-$id"
-    /** 赞的胶囊：列表卡片底部 ↔ 详情主帖的互动栏。 */
-    fun like(id: String) = "community-post-like-$id"
-    /** 某个表情回应的胶囊（「🎉 2」）：列表卡片底部 ↔ 详情主帖的互动栏。 */
-    fun reaction(id: String, content: String) = "community-post-reaction-$id-$content"
+    // 图片加载后正文会重新排版。让正文、互动栏和评论跟随同一次测量结果，避免共享
+    // 转场先用新高度放置按钮、却仍按旧高度绘制行内图和文字（#1397）。整卡和缩略图照常过渡。
+    class Body(private val id: String, private val hasImages: Boolean) {
+        @Composable
+        fun reveal() = if (hasImages) Modifier else Modifier.sharedReveal("community-post-body-$id")
+
+        @Composable
+        fun like() = if (hasImages) Modifier else Modifier.sharedContainer("community-post-like-$id", CircleShape)
+
+        @Composable
+        fun reaction(content: String) =
+            if (hasImages) Modifier else Modifier.sharedContainer("community-post-reaction-$id-$content", CircleShape)
+    }
 }
 
 /**

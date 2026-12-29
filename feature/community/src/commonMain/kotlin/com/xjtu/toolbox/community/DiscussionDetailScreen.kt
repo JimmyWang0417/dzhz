@@ -66,7 +66,6 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.motion.sharedContainer
 import io.github.dzhz.ui.motion.sharedText
-import io.github.dzhz.ui.motion.sharedReveal
 import io.github.dzhz.ui.motion.sharedBottomBar
 import androidx.compose.ui.graphics.RectangleShape
 import io.github.dzhz.ui.feedback.ErrorState
@@ -368,6 +367,7 @@ private fun OriginalPost(
     val tagColor = remember(discussion.category.id) { categoryAccentColor(discussion.category.id) } ?: colors.accent
     // 列表卡片上露出的那几张缩略图（最多 3 张）和正文里同一张图一一配对；在屏幕外的那段飞行按可见范围裁掉
     val stripImages = remember(discussion.body) { extractDiscussionImages(discussion.body).take(3).toSet() }
+    val bodyMotion = PostShared.Body(discussion.id, stripImages.isNotEmpty())
     val imageModifier: (@Composable (String) -> Modifier)? = remember(discussion.id, stripImages) {
         if (stripImages.isEmpty()) null else { url: String ->
             if (url in stripImages) Modifier.sharedContainer(PostShared.image(discussion.id, url), RoundedCornerShape(12.dp)) else Modifier
@@ -406,8 +406,8 @@ private fun OriginalPost(
             DiscussionStateTags(discussion, Modifier.padding(top = 10.dp))
         }
         Spacer(Modifier.height(12.dp))
-        // 正文和列表卡片的两行摘要接成一镜到底：点开时展开、返回时收回
-        Box(Modifier.fillMaxWidth().sharedReveal(PostShared.body(discussion.id))) {
+        // 图片帖的正文和互动栏跟随整卡布局，纯文字帖保留摘要展开效果
+        Box(Modifier.fillMaxWidth().then(bodyMotion.reveal())) {
             androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.ui.markdown.LocalMarkdownImageModifier provides imageModifier) {
                 GithubMarkdown(discussion.body.ifBlank { strings.emptyBody })
             }
@@ -422,7 +422,7 @@ private fun OriginalPost(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Box(Modifier.sharedContainer(PostShared.like(discussion.id), CircleShape)) {
+                    Box(bodyMotion.like()) {
                         LikePill(discussion.reactions, discussion.canReact, onToggle = { onReact(LIKE) }, onLongPress = { panelUsed = true; panel = true })
                     }
                     discussion.reactions.filter { it.content != LIKE && it.count > 0 && it.content in REACTION_EMOJI }.forEach { r ->
@@ -430,7 +430,7 @@ private fun OriginalPost(
                             r,
                             enabled = discussion.canReact,
                             onToggle = { onReact(r.content) },
-                            modifier = Modifier.sharedContainer(PostShared.reaction(discussion.id, r.content), CircleShape),
+                            modifier = bodyMotion.reaction(r.content),
                         )
                     }
                     AddReactionPill(discussion.canReact) { panelUsed = true; panel = true }

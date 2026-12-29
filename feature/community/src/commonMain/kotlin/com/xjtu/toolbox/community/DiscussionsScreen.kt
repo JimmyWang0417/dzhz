@@ -74,7 +74,6 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.motion.sharedContainer
 import io.github.dzhz.ui.motion.sharedText
-import io.github.dzhz.ui.motion.sharedReveal
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.CircleShape
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
@@ -348,6 +347,7 @@ private fun DiscussionCard(
     val strings = CommunityStrings.current
     val summary = remember(discussion.body) { markdownSummary(discussion.body, imageAlt = false) }
     val images = remember(discussion.body) { extractDiscussionImages(discussion.body) }
+    val bodyMotion = PostShared.Body(discussion.id, images.isNotEmpty())
     val timeLabel = communityTime(discussion.updatedAt.ifEmpty { discussion.createdAt })
     val metaText = if (timeLabel.isNotEmpty()) "$timeLabel · #${discussion.number}" else "#${discussion.number}"
     val topReactions = remember(discussion.reactions) {
@@ -396,8 +396,8 @@ private fun DiscussionCard(
                 color = colors.muted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                // 点开时这两行展开成整篇正文，返回时收回来
-                modifier = Modifier.fillMaxWidth().sharedReveal(PostShared.body(discussion.id)),
+                // 纯文字帖的摘要展开成整篇正文，图片帖跟随整卡转场
+                modifier = Modifier.fillMaxWidth().then(bodyMotion.reveal()),
             )
         }
         if (images.isNotEmpty()) {
@@ -412,17 +412,15 @@ private fun DiscussionCard(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val liked = discussion.reactions.mine(LIKE)
             val likes = discussion.reactions.count(LIKE)
-            // 赞的胶囊和详情主帖互动栏里的那个是同一个东西，点开时飞过去
-            Box(Modifier.sharedContainer(PostShared.like(discussion.id), CircleShape)) {
+            Box(bodyMotion.like()) {
                 LikeButton(liked, likes, onToggleLike, enabled = discussion.canReact)
             }
-            // 已有的表情和详情主帖互动栏里那几个是同一组胶囊，点开时各自飞过去
             topReactions.forEach { reaction ->
                 ReactionPill(
                     reaction,
                     enabled = false,
                     onToggle = null,
-                    modifier = Modifier.sharedContainer(PostShared.reaction(discussion.id, reaction.content), CircleShape),
+                    modifier = bodyMotion.reaction(reaction.content),
                 )
             }
             Spacer(Modifier.weight(1f))
