@@ -124,7 +124,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         // 共用的模块）⇒ 宿主在这里注入一次。必须在下面那发 CrashReporter 上传之前。
         com.xjtu.toolbox.feedback.AppFeedback.install(this)
         CrashReporter.install(this)
-        // 自动勿扰在亮屏时会推迟（免得把眼前的通知藏掉）：进程活着时一熄屏就补切，不用等复查闹钟
+        // 自动勿扰会因为亮屏或别的勿扰开着而等待：进程活着时，熄屏或系统勿扰一变就接着判断，不用等复查闹钟
         androidx.core.content.ContextCompat.registerReceiver(
             this,
             object : android.content.BroadcastReceiver() {

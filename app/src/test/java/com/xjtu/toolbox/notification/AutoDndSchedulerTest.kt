@@ -253,7 +253,7 @@ class AutoDndSchedulerTest {
             val items = if (library) emptyList() else listOf(lesson())
             AutoDndScheduler.recordLibraryPresence(context, library, 0L)
             nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
-            assertEquals(120_000L, AutoDndScheduler.apply(context, items, 0L))
+            assertEquals(DndSession.OTHER_DND_RETRY_MS, AutoDndScheduler.apply(context, items, 0L))
             assertEquals(NotificationManager.INTERRUPTION_FILTER_NONE, nm.currentInterruptionFilter)
             assertFalse(prefs.getBoolean("applied", false))
             nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
@@ -273,6 +273,61 @@ class AutoDndSchedulerTest {
         nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
         val tomorrow = 86_400_000L
         AutoDndScheduler.apply(context, listOf(lesson(tomorrow)), tomorrow)
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
+    }
+
+    @Test
+    fun otherDndEndingWakesTheWaitingSessionUnlessTheUserTurnedItOffOnScreen() {
+        for (byUser in listOf(false, true)) {
+            enable()
+            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+            AutoDndScheduler.apply(context, listOf(lesson()), 0L)
+            enable(interactive = byUser)
+            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+            var refreshed = false
+            AutoDndScheduler.onFilterChanged(context) { refreshed = true }
+            assertEquals(!byUser, refreshed)
+            enable()
+            AutoDndScheduler.apply(context, listOf(lesson()), 60_000L)
+            assertEquals(
+                if (byUser) NotificationManager.INTERRUPTION_FILTER_ALL else NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+                nm.currentInterruptionFilter,
+            )
+            AutoDndScheduler.restore(context)
+        }
+    }
+
+    @Test
+    fun libraryDndComesBackWhenPresenceIsConfirmedAfterExpiring() {
+        enable()
+        AutoDndScheduler.recordLibraryPresence(context, true, 0L, "one")
+        AutoDndScheduler.apply(context, emptyList(), 0L, "one")
+        val expired = AutoDndScheduler.LIBRARY_STALE_MS
+        AutoDndScheduler.apply(context, emptyList(), expired, "one")
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_ALL, nm.currentInterruptionFilter)
+
+        // 过期后仍要去问一次，问过就不重复；别的账号不问
+        assertFalse(AutoDndScheduler.takeLibraryRefresh(context, expired, "two"))
+        assertTrue(AutoDndScheduler.takeLibraryRefresh(context, expired, "one"))
+        assertFalse(AutoDndScheduler.takeLibraryRefresh(context, expired + 1, "one"))
+
+        AutoDndScheduler.recordLibraryPresence(context, true, expired + 60_000L, "one")
+        AutoDndScheduler.apply(context, emptyList(), expired + 60_000L, "one")
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
+    }
+
+    @Test
+    fun stateWrittenByOlderVersionsIsTakenOver() {
+        enable()
+        // 旧版把勿扰切上去了：升级后仍由本应用还原
+        prefs.edit().putBoolean("applied", true).putInt("saved_filter", NotificationManager.INTERRUPTION_FILTER_ALL).commit()
+        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        AutoDndScheduler.apply(context, emptyList(), 0L)
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_ALL, nm.currentInterruptionFilter)
+
+        // 旧版只登记、没切：升级后不能继续当作已处理
+        prefs.edit().putStringSet("owners", setOf("schedule")).commit()
+        AutoDndScheduler.apply(context, listOf(lesson()), 0L)
         assertEquals(NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
     }
 

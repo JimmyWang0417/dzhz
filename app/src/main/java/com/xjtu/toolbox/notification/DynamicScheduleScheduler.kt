@@ -18,8 +18,6 @@ import com.xjtu.toolbox.data.AppDatabase
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCache
-import com.xjtu.toolbox.schedule.ScheduleCacheStore
-import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.RequestCodes
 import com.xjtu.toolbox.util.toJavaTime
@@ -33,7 +31,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.Serializable
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 import kotlin.time.Instant
@@ -123,8 +120,8 @@ internal object DynamicScheduleScheduler {
                     ?: ScheduleCache.readRawCourses(cache, it, Long.MAX_VALUE)
             }
             val start = term?.let { ScheduleCache.readStartDate(cache, it) }
-            val previous = DndUpgradeSchedule.read(cache, term, start, courses != null, dndOn)
-            val custom = (term ?: previous?.term)?.let {
+            val bridge = DndUpgradeSchedule.read(cache, term, start, courses != null, dndOn)
+            val custom = (term ?: bridge?.term)?.let {
                 AppDatabase.getInstance(context).customCourseDao().getByTerm(account, it).map { row -> row.toCourseItem() }
             }.orEmpty()
             val now = ZonedDateTime.now(CampusZoneId)
@@ -157,6 +154,11 @@ internal object DynamicScheduleScheduler {
                 return@withLock
             }
             val todayItems = todayScheduleItems(allCourses, termStart, now, holidays)
+            // 换包后课表还没重新取到：学校的课用过渡时段，自建日程在 Room 里，照常现算
+            val dndItems = if (bridge == null) todayItems else todayScheduleItems(
+                courses.orEmpty() + custom, bridge.start.toJavaTime(), now, holidays,
+            )
+            val bridged = if (courses == null) bridge?.windows.orEmpty() else emptyList()
             // 跨楼「该出发」：只在显示的是下一节（未开始）时生效，出发时刻本身也是一次唤醒
             val walk = if (isWalkHintOn(context) && !plan.ongoing) {
                 plan.current?.let { walkPlanFor(todayItems, it) }
@@ -169,26 +171,17 @@ internal object DynamicScheduleScheduler {
                 }
                 else DynamicScheduleNotifier.cancel(context)
                 val dndNext = if (dndOn) {
-                    AutoDndScheduler.migrateLibraryOwner(context, account, nowMs)
-                    if (previous == null) {
-                        AutoDndScheduler.apply(context, todayItems, nowMs, account)
-                    } else {
-                        // 过渡数据只用于勿扰。自建日程始终重新查 Room，不能从已清理的缓存恢复。
-                        val fresh = todayScheduleItems(
-                            courses.orEmpty() + custom, previous.start.toJavaTime(), now, holidays,
-                        ).map { it.startAt to it.endAt }
-                        val times = if (courses == null) fresh + previous.times else fresh
-                        AutoDndScheduler.applyWindows(context, times, nowMs, account)
-                    }
+                    AutoDndScheduler.apply(context, dndItems, nowMs, account, bridged)
                 } else {
                     AutoDndScheduler.restore(context)
                     null
                 }
                 val walkWake = walk?.leaveAt?.takeIf { it > nowMs }
+                val libraryNext = runCatching { LibraryArrivalWatch.ensure(context, account, nowMs) }
+                    .onFailure { Log.w("DynamicSchedule", "图书馆复查排程失败", it) } // l10n-ignore
+                    .getOrNull()
                 // 几件事共用一个闹钟：取最早的边界；午夜那一刻也要醒来重排第二天的课。
-                schedule(context, listOfNotNull(nextRefreshAt, dndNext, walkWake).min())
-                if (dndOn) runCatching { LibraryArrivalWatch.resume(context, account, nowMs) }
-                    .onFailure { Log.w("DynamicSchedule", "Unable to resume library arrival watch", it) }
+                schedule(context, listOfNotNull(nextRefreshAt, dndNext, walkWake, libraryNext).min())
             }
         } catch (e: CancellationException) {
             throw e
@@ -263,9 +256,8 @@ class DynamicScheduleWatchdogWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        // 记着在馆时顺带现查一次预约：入座后直接离馆、不再开 App 的人，勿扰靠这一下还原
-        val refresh = LibraryPresenceCheck.run(applicationContext)
-        if (refresh != null) refresh.join() else DynamicScheduleScheduler.refresh(applicationContext)
+        // 记着在馆时重排会顺带安排一次预约复查：入座后直接离馆、不再开 App 的人，勿扰靠它还原
+        DynamicScheduleScheduler.refresh(applicationContext)
         return Result.success()
     }
 }
@@ -286,48 +278,6 @@ class DynamicScheduleReceiver : BroadcastReceiver() {
             } finally {
                 pending.finish()
             }
-        }
-    }
-}
-
-/** 换包到第一次同步之间，仅保留当日和次日的时间窗。没有课名、地点和教师，不能作为首页或通知的数据源。 */
-@Serializable
-internal data class DndUpgradeSchedule(
-    val term: String,
-    val start: kotlinx.datetime.LocalDate,
-    val times: List<Pair<Long, Long>>,
-    val expires: Long,
-) {
-    companion object {
-        internal const val KEY = "dnd_upgrade_v1"
-
-        fun capture(
-            cache: ScheduleCacheStore,
-            now: ZonedDateTime = ZonedDateTime.now(CampusZoneId),
-        ): Pair<String, String>? {
-            val term = ScheduleCache.readCurrentTerm(cache) ?: return null
-            val start = ScheduleCache.readStartDate(cache, term) ?: return null
-            val courses = ScheduleCache.readOptimizedCourses(cache, term, Long.MAX_VALUE)
-                ?: ScheduleCache.readRawCourses(cache, term, Long.MAX_VALUE).orEmpty()
-            val holidays = HolidayApi.peekCached(cache).keys.map { it.toJavaTime() }.toSet()
-            val times = listOf(now, now.plusDays(1)).flatMap { day ->
-                todayScheduleItems(courses, start.toJavaTime(), day, holidays).map { it.startAt to it.endAt }
-            }
-            val expires = now.toLocalDate().plusDays(2).atStartOfDay(CampusZoneId).toInstant().toEpochMilli()
-            return KEY to AppJson.encodeToString(DndUpgradeSchedule(term, start, times, expires))
-        }
-
-        fun read(
-            cache: DataCache, term: String?, start: kotlinx.datetime.LocalDate?, loaded: Boolean, enabled: Boolean,
-            nowMs: Long = System.currentTimeMillis(),
-        ): DndUpgradeSchedule? {
-            val saved = cache.read<DndUpgradeSchedule>(KEY) ?: return null
-            if (!enabled || nowMs >= saved.expires || (term != null && saved.term != term) ||
-                (start != null && (loaded || start != saved.start))) {
-                cache.invalidate(KEY)
-                return null
-            }
-            return saved
         }
     }
 }

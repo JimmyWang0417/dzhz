@@ -23,7 +23,6 @@ import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
@@ -132,27 +131,6 @@ class LibraryReminderWorker(
 
         /** 查预约出错时最多重试几次（退避 10 秒起线性增长，几分钟内放弃）。 */
         const val MAX_ERROR_RETRIES = 5
-    }
-}
-
-/**
- * 「人还在不在馆」的后台确认：自动勿扰记着在馆时，30 分钟一轮的兜底任务（[DynamicScheduleWatchdogWorker]）
- * 顺带现查一次预约。离馆了就把勿扰还原；查到还是「使用中」就给在馆状态续期。
- * 查不到（断网、掉登录）什么也不做，等在馆状态过期自己还原（见 [AutoDndScheduler.LIBRARY_STALE_MS]）。
- */
-internal object LibraryPresenceCheck {
-    suspend fun run(context: Context): Job? {
-        if (DemoOptions.isActive() || !LibraryArrivalWatch.wanted(context)) return null
-        val owner = AccountStore().activeAccountId() ?: return null
-        if (AutoDndScheduler.libraryInsideUntil(context, System.currentTimeMillis(), owner) == null) return null
-        return try {
-            (LibraryBookingProbe.fetch(context, owner) as? LibraryProbeResult.Got)?.dndRefresh
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "在馆确认没查到预约，等它自己过期：${e.message}") // l10n-ignore
-            null
-        }
     }
 }
 

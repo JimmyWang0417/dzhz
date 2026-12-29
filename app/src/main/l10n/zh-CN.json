@@ -704,7 +704,7 @@
   "settings_dyn_sys_off": "系统通知还没允许，现在没法展示",
   "settings_dnd_group": "自动勿扰",
   "settings_dnd_title": "上课、在馆时自动开启勿扰",
-  "settings_dnd_on": "上课及图书馆入座期间自动勿扰（亮屏时延后 2 分钟，熄屏提前开启）",
+  "settings_dnd_on": "上课及图书馆入座期间自动勿扰（亮屏时最多延后 2 分钟）",
   "settings_dnd_off": "需在系统设置中授予勿扰权限（不读取通知内容）",
   "settings_dnd_exact_title": "准时切换勿扰",
   "settings_dnd_exact_off": "还没允许精确闹钟，不打开应用时可能要晚很久才切换，建议允许",

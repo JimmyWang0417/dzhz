@@ -704,7 +704,7 @@
   "settings_dyn_sys_off": "Notifications are blocked by the system",
   "settings_dnd_group": "Auto Do Not Disturb",
   "settings_dnd_title": "Auto DND in class & library",
-  "settings_dnd_on": "Enables DND during class and library sessions (waits 2 minutes or until the screen turns off)",
+  "settings_dnd_on": "Enables DND during class and library sessions (delayed up to 2 minutes while the screen is on)",
   "settings_dnd_off": "Grant DND access in system settings (doesn't read notifications)",
   "settings_dnd_exact_title": "Exact DND timing",
   "settings_dnd_exact_off": "Exact alarm not granted; DND switching may be delayed",
