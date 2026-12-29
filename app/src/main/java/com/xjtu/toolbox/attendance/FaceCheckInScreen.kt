@@ -1,0 +1,269 @@
+package com.xjtu.toolbox.attendance
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.browser.serializeCookieForWebView
+import com.xjtu.toolbox.network.PersistentCookieJar
+import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.util.WebViewAccountStorage
+import com.xjtu.toolbox.util.releaseSafely
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.platform.BackHandler
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import okhttp3.Cookie
+
+/** 学校移动端自己走 student-h5 统一认证。只给认证站同步它自己的 TGC，不复制 PC 业务令牌。 */
+internal fun faceLoginCookies(cookies: List<Cookie>): List<Cookie> = cookies.filter {
+    it.domain in faceLoginHosts && it.name == "TGC" && it.expiresAt > System.currentTimeMillis()
+}
+
+private suspend fun prepareFaceLogin(site: SiteSession, active: () -> Boolean) {
+    val jar = site.client.cookieJar as? PersistentCookieJar ?: return
+    val manager = CookieManager.getInstance()
+    for (cookie in faceLoginCookies(faceLoginHosts.flatMap { jar.loadAllForHost(it) })) {
+        if (!active()) return
+        suspendCancellableCoroutine { continuation ->
+            manager.setCookie("https://${cookie.domain}${cookie.path}", serializeCookieForWebView(cookie)) {
+                if (continuation.isActive) continuation.resume(Unit)
+            }
+        }
+    }
+}
+
+/** 专用路由不接受网址参数。拍摄、活体检测、Wi-Fi 校验和提交均由学校移动端完成。 */
+@Composable
+internal fun FaceCheckInScreen(site: SiteSession, accountId: String, onBack: () -> Unit) {
+    com.xjtu.toolbox.agent.PidaiHideOrb()
+    val owner = remember { accountId }
+    val epoch = remember { AccountContext.switchEpoch }
+    fun active() = !WebViewAccountStorage.isClearing && AccountContext.switchEpoch == epoch &&
+        AccountContext.activeAccountId == owner && AccountContext.activeAccountType == AccountType.UNDERGRADUATE
+
+    var attempt by remember { mutableIntStateOf(0) }
+    var closing by remember { mutableStateOf(false) }
+    fun close() {
+        if (closing) return
+        closing = true
+        onBack()
+    }
+    LaunchedEffect(accountId) { if (accountId != owner) close() }
+    BackHandler { close() }
+    PageScaffold(
+        title = "人脸签到",
+        subtitle = FACE_HOST,
+        onBack = ::close,
+        actions = {
+            GlassToolbarActionButton(onClick = { attempt++ }) {
+                Icon(Icons.Default.Refresh, contentDescription = "重新进入签到页")
+            }
+        },
+    ) { page ->
+        if (!closing) key(attempt) {
+            Box(Modifier.fillMaxSize().padding(top = page.top).imePadding()) {
+                FaceCheckInPage(site, ::active, onRetry = { attempt++ })
+            }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: () -> Unit) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var ready by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    var webProgress by remember { mutableIntStateOf(0) }
+    var currentWebView by remember { mutableStateOf<WebView?>(null) }
+    var loaded by remember { mutableStateOf<String?>(null) }
+    val camera = remember {
+        FaceCameraRequests {
+            loaded?.takeIf {
+                active() && failure == null && lifecycle.currentState == Lifecycle.State.RESUMED &&
+                    currentWebView?.isAttachedToWindow == true && currentWebView?.url == it
+            }
+        }
+    }
+    fun release(web: WebView) {
+        if (currentWebView !== web) return
+        camera.cancel()
+        currentWebView = null
+        web.releaseSafely()
+    }
+    var systemResult by remember { mutableStateOf<Boolean?>(null) }
+    fun permissionGranted() = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    fun finishPermission() {
+        val granted = systemResult ?: return
+        if (lifecycle.currentState != Lifecycle.State.RESUMED) return
+        systemResult = null
+        camera.permissionResult(granted && permissionGranted())
+        if (!granted) showBriefMessage("未允许相机，无法完成人脸签到。可在应用设置中开启。")
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        systemResult = it
+        finishPermission()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (ready && !active()) failure = "账号已切换，请重新进入签到页"
+        finishPermission()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        camera.cancel()
+        // 切到后台时组合可能暂停，不能等下一帧的 onRelease 才关相机。
+        if (camera.used) {
+            failure = "已停止使用相机，请重新进入签到页"
+            currentWebView?.let(::release)
+        }
+    }
+    LaunchedEffect(Unit) {
+        try {
+            if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = true)) {
+                failure = "无法确认网页账号，请更新系统 WebView 后重试"
+                return@LaunchedEffect
+            }
+            if (active()) prepareFaceLogin(site, active)
+            if (active()) ready = true else failure = "账号已切换，请重新进入签到页"
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            failure = "无法准备学校签到页，请重试"
+        }
+    }
+    val error = failure
+    if (error != null) {
+        ErrorState(error, onRetry, Modifier.fillMaxSize())
+        return
+    }
+    if (ready) AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { ctx ->
+            WebView(ctx).apply {
+                currentWebView = this
+                // 统一认证会话与登录时的移动 UA 绑定。
+                settings.userAgentString = com.xjtu.toolbox.network.APP_UA
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.mediaPlaybackRequiresUserGesture = false
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                settings.setGeolocationEnabled(false)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+                webChromeClient = object : WebChromeClient() {
+                    override fun onProgressChanged(web: WebView, newProgress: Int) { webProgress = newProgress }
+                    override fun onPermissionRequest(request: PermissionRequest) = camera.request(request)
+                    override fun onPermissionRequestCanceled(request: PermissionRequest) = camera.withdrawn(request)
+                }
+                webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(web: WebView, request: WebResourceRequest): WebResourceResponse? {
+                        if (active() && (!request.isForMainFrame || faceNavigationAllowed(request.url.toString()))) return null
+                        return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), null)
+                    }
+
+                    override fun shouldOverrideUrlLoading(web: WebView, request: WebResourceRequest): Boolean {
+                        if (!active()) return true
+                        if (!request.isForMainFrame) return false
+                        if (faceNavigationAllowed(request.url.toString())) {
+                            camera.cancel()
+                            return false
+                        }
+                        showBriefMessage("签到页仅支持学校考勤和统一认证")
+                        return true
+                    }
+
+                    override fun onPageStarted(web: WebView, url: String?, favicon: Bitmap?) {
+                        camera.cancel()
+                        loaded = null
+                        if (!active() || !faceNavigationAllowed(url)) {
+                            web.stopLoading()
+                            failure = "无法继续打开签到页，请重新进入"
+                        }
+                    }
+
+                    override fun doUpdateVisitedHistory(web: WebView, url: String?, isReload: Boolean) {
+                        if (loaded != null && loaded != url) {
+                            camera.cancel()
+                            loaded = url
+                            if (camera.used || !faceNavigationAllowed(url)) failure = "页面已切换，请重新进入签到页"
+                        }
+                    }
+
+                    override fun onPageFinished(web: WebView, url: String?) {
+                        if (url == web.url && faceNavigationAllowed(url)) loaded = url
+                    }
+
+                    override fun onReceivedError(web: WebView, request: WebResourceRequest, error: WebResourceError) {
+                        if (request.isForMainFrame) failure = "无法加载学校签到页，请检查校园 Wi-Fi 后重试"
+                    }
+
+                    override fun onRenderProcessGone(web: WebView, detail: RenderProcessGoneDetail): Boolean {
+                        failure = "学校签到页已关闭，请重新进入"
+                        release(web)
+                        return true
+                    }
+                }
+                if (active()) loadUrl(FACE_CHECK_IN_URL) else failure = "账号已切换，请重新进入签到页"
+            }
+        },
+        onRelease = ::release,
+    )
+    if (webProgress < 100) ProgressLine(webProgress.takeIf { it > 0 }?.div(100f), Modifier.fillMaxWidth())
+    RoundDialog(
+        show = camera.confirming,
+        title = "允许学校考勤使用相机？",
+        summary = "仅本次允许 $FACE_HOST 使用相机。学校将进行活体检测和身份验证，请先核对账号。",
+        onDismissRequest = camera::cancel,
+    ) {
+        DialogButtons(
+            "允许本次",
+            onConfirm = {
+                camera.confirm {
+                    if (permissionGranted()) camera.permissionResult(true)
+                    else runCatching { permission.launch(Manifest.permission.CAMERA) }
+                        .onFailure { camera.permissionResult(false) }
+                }
+            },
+            cancel = "取消",
+            onCancel = camera::cancel,
+        )
+    }
+}

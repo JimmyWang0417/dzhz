@@ -136,23 +136,6 @@ class ExternalBrowserTest {
         assertEquals(ExternalBrowserPlan.Launch(chrome), planExternalBrowser(chrome, context.packageName, candidates))
     }
 
-    @Test fun attendanceOpensOutsideThisAppAndReportsLaunchOnce() {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        val ownMain = ComponentName(activity.packageName, "${activity.packageName}.MainActivity")
-        registerBrowser(ownMain, listOf("https"))
-        registerBrowser(chrome)
-        val launcher = ExternalBrowserLauncher(activity)
-        val url = "https://bk-kq.xjtu.edu.cn/studenth5/student/home"
-        var launched = 0
-        launcher.open(url) { launched++ }
-        val started = shadowOf(activity).nextStartedActivity
-        assertEquals(chrome, started.component)
-        assertEquals(url, started.dataString)
-        assertEquals(1, launched)
-        assertNull(launcher.picker)
-        assertNull(shadowOf(activity).peekNextStartedActivity())
-    }
-
     @Test fun launchExplicitlyTargetsChosenExternalBrowser() {
         // 真机上调用方是 Activity（Compose 的 LocalContext）；非 Activity 上下文直接 startActivity 会被系统要求带 NEW_TASK
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()

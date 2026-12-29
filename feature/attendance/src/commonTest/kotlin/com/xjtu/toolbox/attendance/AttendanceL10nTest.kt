@@ -52,7 +52,7 @@ class AttendanceL10nTest {
     fun faceCheckInOpensOnlyTheOfficialUndergraduatePage() {
         val urls = mutableListOf<String>()
         for (type in listOf(null, AccountType.POSTGRADUATE, AccountType.UNDERGRADUATE)) {
-            faceCheckInLauncher(type) { url, _ -> urls += url }?.open { error("取消选择不应标记已打开") }
+            faceCheckInLauncher(type) { urls += it }?.invoke()
         }
         assertEquals(listOf("https://bk-kq.xjtu.edu.cn/studenth5/student/home"), urls)
     }

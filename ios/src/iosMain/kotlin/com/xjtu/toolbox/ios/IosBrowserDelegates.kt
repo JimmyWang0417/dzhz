@@ -49,6 +49,11 @@ internal class IosBrowserNavigation(private val page: IosBrowserModel) : NSObjec
         val response = decidePolicyForNavigationResponse.response
         val attachment = (response as? NSHTTPURLResponse)?.valueForHTTPHeaderField("Content-Disposition")
             ?.trimStart()?.startsWith("attachment", ignoreCase = true) == true
+        if (page.faceCheckIn && (attachment || !decidePolicyForNavigationResponse.canShowMIMEType ||
+                !faceNavigationAllowed(response.URL?.absoluteString))) {
+            decisionHandler(WKNavigationResponsePolicy.WKNavigationResponsePolicyCancel)
+            return
+        }
         decisionHandler(
             if (attachment || !decidePolicyForNavigationResponse.canShowMIMEType) {
                 WKNavigationResponsePolicy.WKNavigationResponsePolicyDownload
@@ -87,6 +92,26 @@ internal class IosBrowserNavigation(private val page: IosBrowserModel) : NSObjec
 }
 
 internal class IosBrowserPanels(private val page: IosBrowserModel) : NSObject(), WKUIDelegateProtocol {
+    // 系统负责弹出相机授权。考勤只允许本科生页面自己的主框架请求视频。
+    override fun webView(
+        webView: WKWebView,
+        requestMediaCapturePermissionForOrigin: platform.WebKit.WKSecurityOrigin,
+        initiatedByFrame: WKFrameInfo,
+        type: platform.WebKit.WKMediaCaptureType,
+        decisionHandler: (platform.WebKit.WKPermissionDecision) -> Unit,
+    ) {
+        val origin = requestMediaCapturePermissionForOrigin
+        val allowed = !page.faceCheckIn || (
+            page.canRequestFaceCamera() && webView === page.webView && initiatedByFrame.mainFrame &&
+                type == platform.WebKit.WKMediaCaptureType.WKMediaCaptureTypeCamera &&
+                origin.protocol == "https" && origin.host == "bk-kq.xjtu.edu.cn" && (origin.port == 0L || origin.port == 443L)
+            )
+        decisionHandler(
+            if (allowed) platform.WebKit.WKPermissionDecision.WKPermissionDecisionPrompt
+            else platform.WebKit.WKPermissionDecision.WKPermissionDecisionDeny,
+        )
+    }
+
     /** 要开新窗口的一律在本页打开，返回 null 就是不建新窗口。 */
     override fun webView(
         webView: WKWebView,

@@ -5,9 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
@@ -114,45 +111,7 @@ internal fun externalBrowserLabel(context: Context, component: ComponentName): S
 internal data class ExternalBrowserOption(val component: ComponentName, val label: String, val icon: ImageBitmap?)
 
 /** 选择单的内容：要打开的地址 + 可挑的外部浏览器（图标与名称在这里一次性取好，组合期不再读包管理器）。 */
-internal data class ExternalBrowserPicker(
-    val url: String,
-    val options: List<ExternalBrowserOption>,
-    val onLaunched: () -> Unit,
-)
-
-/** 网页和考勤共用同一套外部浏览器选择逻辑。用户取消选择或启动失败不算离开应用。 */
-internal class ExternalBrowserLauncher(private val context: Context) {
-    var picker by mutableStateOf<ExternalBrowserPicker?>(null)
-        private set
-
-    fun open(url: String, onLaunched: () -> Unit = {}) {
-        when (val plan = runCatching { planExternalBrowser(context, url) }.getOrDefault(ExternalBrowserPlan.Unavailable)) {
-            is ExternalBrowserPlan.Launch -> launch(url, plan.component, onLaunched)
-            is ExternalBrowserPlan.Pick -> picker = ExternalBrowserPicker(
-                url, plan.browsers.map { externalBrowserOption(context, it) }, onLaunched,
-            )
-            ExternalBrowserPlan.Unavailable -> unavailable()
-        }
-    }
-
-    fun dismiss() {
-        picker = null
-    }
-
-    fun choose(option: ExternalBrowserOption) {
-        val choice = picker ?: return
-        if (option !in choice.options) return
-        dismiss()
-        launch(choice.url, option.component, choice.onLaunched)
-    }
-
-    private fun launch(url: String, component: ComponentName, onLaunched: () -> Unit) {
-        if (runCatching { launchExternalBrowser(context, url, component) }.getOrDefault(false)) onLaunched()
-        else unavailable()
-    }
-
-    private fun unavailable() = com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
-}
+internal data class ExternalBrowserPicker(val url: String, val options: List<ExternalBrowserOption>)
 
 /** 取外部浏览器在选择单里显示的名称与图标；取不到时退回包名、不显示图标。 */
 internal fun externalBrowserOption(context: Context, component: ComponentName): ExternalBrowserOption {

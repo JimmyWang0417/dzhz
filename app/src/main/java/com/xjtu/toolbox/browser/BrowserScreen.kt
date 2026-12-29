@@ -296,6 +296,8 @@ fun BrowserScreen(
         (webViewRef as? GestureLockedWebView)?.checkBinding()
     }
     var menuOpen by remember { mutableStateOf(false) }
+    // 「在外部浏览器打开」遇到多个外部浏览器时弹出的应用内选择单（#1123：系统的选择器在域名被本应用接管后查不到浏览器）
+    var externalBrowserPicker by remember { mutableStateOf<ExternalBrowserPicker?>(null) }
     // 主框架加载失败的提示（#1056）：null = 正常。只对通用浏览器生效，受控站点有自己的一套。
     var loadError by remember { mutableStateOf<String?>(null) }
     // 失败的那次请求的地址：重试时优先回到它（首次导航失败后 WebView.url 可能仍是空的，reload() 不一定有东西可重载）
@@ -358,7 +360,19 @@ fun BrowserScreen(
     val isDark = LocalIsDarkTheme.current
     val darkState = rememberUpdatedState(isDark)
     val context = LocalContext.current
-    val externalBrowser = remember(context) { ExternalBrowserLauncher(context) }
+    fun openInSystemBrowser(url: String) {
+        val plan = runCatching { planExternalBrowser(context, url) }.getOrDefault(ExternalBrowserPlan.Unavailable)
+        when (plan) {
+            is ExternalBrowserPlan.Launch -> if (!runCatching { launchExternalBrowser(context, url, plan.component) }.getOrDefault(false)) {
+                com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
+            }
+            is ExternalBrowserPlan.Pick -> externalBrowserPicker = ExternalBrowserPicker(
+                url = url,
+                options = plan.browsers.map { externalBrowserOption(context, it) },
+            )
+            ExternalBrowserPlan.Unavailable -> com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
+        }
+    }
 
     val requireConfirmedStorage = policy != null || browserRequiresConfirmedStorage(
         initialUrl, thenUrl, hasAccountSession = site != null || allCookieClients.isNotEmpty(),
@@ -816,7 +830,7 @@ fun BrowserScreen(
                                     // 裸 ACTION_VIEW 会被系统解析回自己；而系统选择器在域名被接管后又查不到浏览器（#1123）。
                                     // 这里显式拉起外部浏览器，有多个时弹应用内选择单，见 ExternalBrowser.kt。
                                     option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
-                                        externalBrowser.open(browserActionUrl(currentUrl))
+                                        openInSystemBrowser(browserActionUrl(currentUrl))
                                     }
                                 }
                             }
@@ -842,7 +856,7 @@ fun BrowserScreen(
                     onRetry = { storageAttempt++ },
                     modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
                     secondaryAction = if (externalUrl != null) {
-                        { TextLink("用系统浏览器打开", onClick = { externalBrowser.open(externalUrl) }) }
+                        { TextLink("用系统浏览器打开", onClick = { openInSystemBrowser(externalUrl) }) }
                     } else null,
                 )
             }
@@ -1274,35 +1288,38 @@ fun BrowserScreen(
             onDismissRequest = { confirmLeave = null }) {
             DialogButtons("离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, cancel = "留在页面", onCancel = { confirmLeave = null }, danger = true)
         }
-        ExternalBrowserPickerSheet(externalBrowser)
-    }
-}
-
-@Composable
-internal fun ExternalBrowserPickerSheet(launcher: ExternalBrowserLauncher) {
-    val picker = launcher.picker ?: return
-    RoundSheet(
-        show = true,
-        title = "选择浏览器",
-        onDismissRequest = launcher::dismiss,
-    ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
-            picker.options.forEach { option ->
-                ListRow(
-                    option.label,
-                    leading = {
-                        val icon = option.icon
-                        if (icon != null) Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(32.dp))
-                        else Icon(
-                            Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = null,
-                            tint = DzhzTheme.colors.muted,
-                            modifier = Modifier.size(32.dp),
+        // 有多个外部浏览器可选时由应用内挑（#1123）：系统选择器在域名被本应用接管后查不到浏览器，见 ExternalBrowser.kt。
+        val picker = externalBrowserPicker
+        if (picker != null) {
+            RoundSheet(
+                show = true,
+                title = "选择浏览器",
+                onDismissRequest = { externalBrowserPicker = null },
+            ) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+                    picker.options.forEach { option ->
+                        ListRow(
+                            option.label,
+                            leading = {
+                                val icon = option.icon
+                                if (icon != null) Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(32.dp))
+                                else Icon(
+                                    Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = null,
+                                    tint = DzhzTheme.colors.muted,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                            },
+                            titleLines = 1,
+                            onClick = {
+                                externalBrowserPicker = null
+                                if (!runCatching { launchExternalBrowser(context, picker.url, option.component) }.getOrDefault(false)) {
+                                    com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
+                                }
+                            },
                         )
-                    },
-                    titleLines = 1,
-                    onClick = { launcher.choose(option) },
-                )
+                    }
+                }
             }
         }
     }

@@ -37,6 +37,7 @@ import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.AppAccountPhotoSource
 import com.xjtu.toolbox.attendance.AttendanceScreen
 import com.xjtu.toolbox.attendance.AppAttendanceSource
+import com.xjtu.toolbox.attendance.FaceCheckInScreen
 import com.xjtu.toolbox.attendance.faceCheckInLauncher
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.SiteSession
@@ -44,8 +45,6 @@ import com.xjtu.toolbox.auth.ensureLmsWebSso
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.browser.BrowserScreen
-import com.xjtu.toolbox.browser.ExternalBrowserLauncher
-import com.xjtu.toolbox.browser.ExternalBrowserPickerSheet
 import com.xjtu.toolbox.browser.SchoolLinksScreen
 import com.xjtu.toolbox.browser.browserEntryUrl
 import com.xjtu.toolbox.browser.browserCarriesCampusSession
@@ -179,7 +178,7 @@ fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
 
 /** [appPageEntries] 里以 data object 形式注册过的页面（带参数的上面单独判断）。 */
 private val standaloneHostedRoutes: Set<AppRoute> = setOf(
-    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
+    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.FaceCheckIn, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
     AppRoute.Transcript, AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Venue, AppRoute.Jiaocai,
     AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress,
@@ -373,7 +372,6 @@ private class PageEnv(
                     savedState = { createSavedStateHandle() },
                 )
             } else WithSite("new_attendance") { site ->
-                val browser = remember(attendanceContext, site) { ExternalBrowserLauncher(attendanceContext) }
                 AttendanceScreen(
                     // 包一层：这一页每次现拉的流水要顺手落盘、并重画智能卡片。
                     // 不包的话卡片只能等日程页的考勤角标去写缓存，页面对了卡片还错（见那个类的注释）。
@@ -385,10 +383,16 @@ private class PageEnv(
                     },
                     onBack = back,
                     onOpenIclassface = { router.open(AppRoute.Iclassface) },
-                    onOpenFaceCheckIn = faceCheckInLauncher(loginState.accountType, browser::open),
+                    onOpenFaceCheckIn = faceCheckInLauncher(loginState.accountType) { router.open(AppRoute.FaceCheckIn) },
                     savedState = { createSavedStateHandle() },
                 )
-                ExternalBrowserPickerSheet(browser)
+            }
+        }
+        page<AppRoute.FaceCheckIn> {
+            if (demo != null || loginState.accountType != AccountType.UNDERGRADUATE || loginState.accountId.isBlank()) {
+                LaunchedEffect(Unit) { back() }
+            } else WithSite("new_attendance") { site ->
+                FaceCheckInScreen(site, loginState.accountId, onBack = back)
             }
         }
         page<AppRoute.JwappScore> {

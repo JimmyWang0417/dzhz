@@ -82,6 +82,7 @@ private const val BLOCKED_LINK = "已阻止跳转到未允许的网址"
 internal class IosBrowserModel(
     private val workspace: IosWorkspace,
     private val route: AppRoute.Browser,
+    val faceCheckIn: Boolean = false,
 ) : ViewModel() {
     private val startUrl = normalize(route.url)
     private val document = BrowserDocument(startUrl)
@@ -165,8 +166,10 @@ internal class IosBrowserModel(
 
     init {
         IosBrowserData.opened(this)
-        webView.configuration.userContentController.addScriptMessageHandler(IosBrowserBackHandler(this), IosBrowserScripts.BACK_HANDLER)
-        installScripts()
+        if (!faceCheckIn) {
+            webView.configuration.userContentController.addScriptMessageHandler(IosBrowserBackHandler(this), IosBrowserScripts.BACK_HANDLER)
+            installScripts()
+        }
         enter(startUrl, route.then, route.external)
     }
 
@@ -185,7 +188,7 @@ internal class IosBrowserModel(
         val destination = BrowserDestination(raw, then)
         val site = destination.site
         val campusOnly = site == LoginType.LIBRARY || site == LoginType.VENUE
-        val viaGateway = session != null &&
+        val viaGateway = !faceCheckIn && session != null &&
             (VenueBrowserLinks.isOrder(raw, then) || ((!explicit || campusOnly) && session.browserUsesGateway(site)))
         val resolved = runCatching { destination.resolve(viaGateway, iosWebVpn) }.getOrNull()?.takeIf { it.url.isNotEmpty() }
         if (resolved == null) {
@@ -239,6 +242,7 @@ internal class IosBrowserModel(
 
     /** 网页要开新窗口。 */
     fun openHere(request: NSURLRequest) {
+        if (faceCheckIn) return
         val target = request.URL?.absoluteString.orEmpty()
         when {
             closed || browserHost(target).isEmpty() -> Unit
@@ -254,6 +258,14 @@ internal class IosBrowserModel(
         val allow = WKNavigationActionPolicy.WKNavigationActionPolicyAllow
         if (closed || !workspace.isCurrent()) return cancel
         val target = action.request.URL?.absoluteString ?: return cancel
+        if (faceCheckIn && (!faceNavigationAllowed(target) || action.targetFrame == null ||
+                action.shouldPerformDownload || isBrowserOneShotDownload(target))) {
+            if (action.targetFrame?.mainFrame != false) {
+                progress = null
+                failure = IosBrowserFailure("仅支持学校考勤与统一认证页面")
+            }
+            return cancel
+        }
         val tapped = action.navigationType == WKNavigationTypeLinkActivated
         // 验证码换来的附件地址只能请求一次，必须由下载来请求，不能先当网页打开
         if (action.shouldPerformDownload || isBrowserOneShotDownload(target)) {
@@ -289,6 +301,18 @@ internal class IosBrowserModel(
         requested = target
         return allow
     }
+
+    private var faceVisible = false
+
+    fun faceVisibility(visible: Boolean) {
+        faceVisible = visible
+        if (faceCheckIn && !visible && !closed) {
+            webView.setCameraCaptureState(platform.WebKit.WKMediaCaptureState.WKMediaCaptureStateNone, null)
+        }
+    }
+
+    fun canRequestFaceCamera(): Boolean = faceCheckIn && faceVisible && !closed && workspace.isCurrent() &&
+        !provisional && shown && failure == null && faceStudentPage(webView.URL?.absoluteString)
 
     fun started() {
         provisional = true
@@ -588,11 +612,15 @@ internal class IosBrowserModel(
     /** 页面还在栈里但不显示了：别让视频、音频接着放。 */
     fun hidden() {
         onClose = {}
-        if (!closed) webView.pauseAllMediaPlaybackWithCompletionHandler(null)
+        if (!closed) {
+            faceVisibility(false)
+            webView.pauseAllMediaPlaybackWithCompletionHandler(null)
+        }
     }
 
     private fun release() {
         if (closed) return
+        faceVisibility(false)
         closed = true
         events.close()
         entering?.cancel()

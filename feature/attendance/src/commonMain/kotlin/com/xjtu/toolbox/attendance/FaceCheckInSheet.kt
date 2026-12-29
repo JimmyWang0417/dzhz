@@ -2,6 +2,12 @@ package com.xjtu.toolbox.attendance
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.theme.SemanticColors
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,20 +32,15 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.DzhzTheme
 import kotlinx.coroutines.CancellationException
 
-/** 学校手机页的课程和通用签到都在首页内切换。系统浏览器自行登录，不传账号或会话。 */
-fun interface FaceCheckInLauncher {
-    fun open(onLaunched: () -> Unit)
-}
+const val FACE_CHECK_IN_URL = "https://bk-kq.xjtu.edu.cn/studenth5/student/home"
 
+/** 本科考勤专用页。学校在页内完成选课、校验教室和活体检测。 */
 fun faceCheckInLauncher(
     accountType: AccountType?,
-    openInBrowser: (String, () -> Unit) -> Unit,
-): FaceCheckInLauncher? {
-    if (accountType != AccountType.UNDERGRADUATE) return null
-    return FaceCheckInLauncher { onLaunched ->
-        openInBrowser("https://bk-kq.xjtu.edu.cn/studenth5/student/home", onLaunched)
-    }
-}
+    openPage: (String) -> Unit,
+): (() -> Unit)? = if (accountType == AccountType.UNDERGRADUATE) {
+    { openPage(FACE_CHECK_IN_URL) }
+} else null
 
 @Composable
 internal fun FaceCheckInSheet(
@@ -51,7 +52,8 @@ internal fun FaceCheckInSheet(
     val strings = AttendanceStrings.current
     val muted = DzhzTheme.colors.muted
     var info by remember(source) { mutableStateOf<FaceCheckInInfo?>(null) }
-    LaunchedEffect(show, source) {
+    var attempt by remember(source) { mutableStateOf(0) }
+    LaunchedEffect(show, source, attempt) {
         if (!show) return@LaunchedEffect
         info = null
         info = try {
@@ -72,22 +74,14 @@ internal fun FaceCheckInSheet(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(strings.faceInstructions, style = DzhzTheme.type.small, color = muted)
                 val current = info
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(strings.faceToday, Modifier.weight(1f), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+                    if (current != null) TextLink(strings.faceRefresh, { attempt++ })
+                }
                 if (current == null) {
                     Text(strings.faceLoading, style = DzhzTheme.type.small, color = muted)
                 } else {
-                    SolidCard(Modifier.fillMaxWidth()) {
-                        ListRow(
-                            strings.faceService,
-                            note = when (current.serviceAvailable) {
-                                true -> strings.faceServiceReady
-                                false -> strings.faceServiceUnavailable
-                                null -> strings.faceServiceUnknown
-                            },
-                        )
-                    }
-                    Text(strings.faceToday, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                     val courses = current.courses
                     if (courses.isNullOrEmpty()) {
                         Text(
@@ -103,14 +97,40 @@ internal fun FaceCheckInSheet(
                                     overline = listOf(course.hours, course.classroom)
                                         .filter(String::isNotBlank).joinToString(" · "),
                                     note = course.note(strings),
-                                    noteLines = 4,
+                                    titleLines = 3,
+                                    noteLines = 5,
                                 )
                             }
                         }
                     }
+                    val service = current.serviceAvailable
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Tag(
+                            strings.faceService,
+                            color = when (service) {
+                                true -> SemanticColors.current.success.foreground
+                                false -> SemanticColors.current.warning.foreground
+                                null -> muted
+                            },
+                        )
+                        Text(
+                            when (service) {
+                                true -> strings.faceServiceReady
+                                false -> strings.faceServiceUnavailable
+                                null -> strings.faceServiceUnknown
+                            },
+                            color = muted,
+                            style = DzhzTheme.type.small,
+                        )
+                    }
                 }
+                Text(strings.faceInstructions, style = DzhzTheme.type.small, color = muted)
             }
-            // 首页没有直达某节课的 URL；预览失败或单课未开放时仍能进入学校的服务页。
+            // 预览失败时仍能进入学校的核验流程，不能据此断定用户无法签到。
             PillButton(strings.faceOpen, onOpen, Modifier.fillMaxWidth(), primary = true)
         }
     }

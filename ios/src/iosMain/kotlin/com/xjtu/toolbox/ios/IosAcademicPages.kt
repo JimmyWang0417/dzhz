@@ -228,7 +228,7 @@ internal fun IosAttendancePage(context: IosPageContext) {
             source = remember(session) { session.attendanceRecords(onChanged = IosSignals::scheduleChanged) },
             onBack = context.back,
             onOpenIclassface = openCheckins,
-            onOpenFaceCheckIn = faceCheckInLauncher(session.accountType, ::openInSafari),
+            onOpenFaceCheckIn = faceCheckInLauncher(session.accountType) { context.open(AppRoute.FaceCheckIn) },
         )
     }
 }

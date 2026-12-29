@@ -30,7 +30,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalComposeUiApi::class)
 class FaceCheckInSheetTest {
     @Test
-    fun loadsOnDemandAndOnlyOpensTheSchoolAfterConfirmation() = SwingUtilities.invokeAndWait {
+    fun loadsOnDemandAndEntersVerificationOnlyAfterConfirmation() = SwingUtilities.invokeAndWait {
         var reads = 0
         val opened = mutableListOf<String>()
         val source = object : AttendanceSource by AttendanceViewModelTest.FakeAttendanceSource() {
@@ -61,10 +61,7 @@ class FaceCheckInSheetTest {
                         source = source,
                         onBack = { error("意外返回") },
                         onOpenIclassface = { error("误入快速考勤流水") },
-                        onOpenFaceCheckIn = faceCheckInLauncher(AccountType.UNDERGRADUATE) { url, onLaunched ->
-                            opened += url
-                            onLaunched()
-                        },
+                        onOpenFaceCheckIn = faceCheckInLauncher(AccountType.UNDERGRADUATE) { opened += it },
                     )
                 }
             }
@@ -92,13 +89,15 @@ class FaceCheckInSheetTest {
             val file = File("build/reports/layout/attendance-face.png")
             file.parentFile.mkdirs()
             file.writeBytes(assertNotNull(scene.render(time).encodeToData()).bytes)
-            click("在浏览器打开学校考勤")
+            click("进入人脸验证")
             assertEquals(listOf("https://bk-kq.xjtu.edu.cn/studenth5/student/home"), opened)
             click("人脸签到")
             val fallback = nodes().flatMap { it.labels() }
             assertTrue("示例课程" !in fallback)
-            assertTrue("未取得今日课程，可在学校页面查看" in fallback)
-            assertTrue("在浏览器打开学校考勤" in fallback)
+            assertTrue("未能加载今日课程，仍可进入验证" in fallback)
+            assertTrue("进入人脸验证" in fallback)
+            click("重新查询")
+            assertEquals(3, reads)
             assertEquals(1, opened.size)
         } finally {
             scene.close()
