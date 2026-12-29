@@ -109,7 +109,13 @@ internal fun FaceCheckInScreen(site: SiteSession, accountId: String, onBack: () 
     ) { page ->
         if (!closing) key(attempt) {
             Box(Modifier.fillMaxSize().padding(top = page.top).imePadding()) {
-                FaceCheckInPage(site, owner, epoch, ::active, onRetry = { attempt++ })
+                val context = LocalContext.current
+                FaceCheckInPage(
+                    owner, epoch, ::active,
+                    prepare = { prepareFaceStorage(context, owner) },
+                    login = { manager, valid -> prepareFaceLogin(site, manager, valid) },
+                    onRetry = { attempt++ },
+                )
             }
         }
     }
@@ -117,11 +123,12 @@ internal fun FaceCheckInScreen(site: SiteSession, accountId: String, onBack: () 
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun FaceCheckInPage(
-    site: SiteSession,
+internal fun FaceCheckInPage(
     owner: String,
     epoch: Long,
     active: () -> Boolean,
+    prepare: suspend () -> FaceStorage,
+    login: suspend (CookieManager, () -> Boolean) -> Unit,
     onRetry: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -176,7 +183,7 @@ private fun FaceCheckInPage(
     }
     LaunchedEffect(Unit) {
         try {
-            val result = prepareFaceStorage(context, owner)
+            val result = prepare()
             when {
                 !active() -> failure = strings.faceCheckInAccountSwitched
                 result == FaceStorage.BLOCKED -> {
@@ -202,7 +209,7 @@ private fun FaceCheckInPage(
         val manager = cookies ?: return@LaunchedEffect
         fun valid() = currentWebView === web && failure == null && active()
         try {
-            if (mode?.shareLogin == true && valid()) prepareFaceLogin(site, manager, ::valid)
+            if (mode?.shareLogin == true && valid()) login(manager, ::valid)
             if (valid()) web.loadUrl(FACE_CHECK_IN_URL)
             else if (currentWebView === web && failure == null) failure = strings.faceCheckInAccountSwitched
         } catch (cancel: CancellationException) {
