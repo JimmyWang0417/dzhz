@@ -9,6 +9,7 @@ import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.homeConnectionStatus
 import com.xjtu.toolbox.home.homeGlances
 import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.L10nTbdMarkers
 import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.main.BarTab
 import com.xjtu.toolbox.main.BottomTab
@@ -103,6 +104,20 @@ class CoreL10nTest {
     @Test
     fun tbdEntriesAreTrackedPerLanguage() {
         assertEquals(0, CoreStrings.tbdCount(ResolvedLanguage.ZH_CN))
-        assertEquals(2, CoreStrings.tbdCount(ResolvedLanguage.EN))
+        val en = CoreStrings.of(ResolvedLanguage.EN)
+        val marked = listOf(
+            en.devAddDemoConfirmSummary,
+            en.tabPidai,
+            en.pluginsStatusEnabledTools,
+            en.pluginsAccessToolsCount(2),
+            en.pluginsUpdateAppFirst,
+            en.pluginsEnableDefault,
+            en.pluginAllowAgentTitle,
+            en.pluginsNoPagesSub,
+            en.pluginsAccessOnInstallSub,
+            en.pluginsRestartBody("demo"),
+        )
+        marked.forEach { assertTrue(L10nTbdMarkers.containsTbdMarkers(it), it) }
+        assertEquals(marked.size, CoreStrings.tbdCount(ResolvedLanguage.EN))
     }
 }
