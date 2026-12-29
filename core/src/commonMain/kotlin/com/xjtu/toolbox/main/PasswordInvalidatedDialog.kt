@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import io.github.dzhz.ui.overlay.DialogButtons
 import androidx.compose.runtime.Composable
 import io.github.dzhz.ui.platform.BackHandler
@@ -13,20 +14,21 @@ fun PasswordInvalidatedDialog(
     onDismiss: () -> Unit,
     onUpdatePassword: () -> Unit,
 ) {
+    val strings = CoreStrings.current
     BackHandler(onBack = onDismiss)
     RoundDialog(
         show = true,
-        title = "登录密码可能已变更",
-        summary = "「$siteName」登录失败，已暂停自动登录以免账号被锁，请更新密码。",
+        title = strings.passwordInvalidatedTitle,
+        summary = strings.passwordInvalidatedSummary(siteName),
         onDismissRequest = onDismiss,
     ) {
         DialogButtons(
-            "去更新密码",
+            strings.passwordInvalidatedUpdate,
             {
                 onDismiss()
                 onUpdatePassword()
             },
-            cancel = "稍后",
+            cancel = strings.passwordInvalidatedLater,
             onCancel = onDismiss,
         )
     }

@@ -71,6 +71,10 @@ import io.github.dzhz.ui.fields.SearchField
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.score.l10n.ScoreStrings
+import com.xjtu.toolbox.score.l10n.ScoreStringsTable
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /** 成绩页入场动画覆盖的条数：大约一屏（总结卡、学期标题与十来门课），再往后直接就位。 */
 private const val SCORE_ENTER_MAX = 12
@@ -91,6 +95,9 @@ fun JwappScoreScreen(
     cache: JwappScoreCache? = null,
     sampleReport: Boolean = false,
 ) {
+    val strings = ScoreStrings.current
+    val commonStrings = CommonStrings.current
+    val lang = AppLocale.current
     val vm: JwappScoreViewModel = viewModel {
         JwappScoreViewModel(source, jwxt, cache)
     }
@@ -166,7 +173,7 @@ fun JwappScoreScreen(
     }
 
     val filterTermLabel = when {
-        selectedTermIndex == 0 -> "所有学期"
+        selectedTermIndex == 0 -> strings.scoreAllTermsFilter
         else -> {
             val pair = termList.getOrNull(selectedTermIndex - 1)
             pair?.second?.ifBlank { pair.first }.orEmpty()
@@ -174,23 +181,25 @@ fun JwappScoreScreen(
     }
     val pidaiView = androidx.compose.runtime.rememberUpdatedState(Triple(filterTermLabel, filteredScores, displayGpaInfo to selectedGpaInfo))
     com.xjtu.toolbox.ui.components.ReportToPidai(
-        "成绩查询",
-        hint = "要我帮你看看这学期的成绩吗？",
-        orbBottomClearance = { if (gpaSelectMode && !vm.isLoading && vm.errorMessage == null) 88.dp else 0.dp },
+        strings.scoreTitle,
+        hint = strings.scorePidaiHint,
+        orbBottomClearance = { if (gpaSelectMode && !vm.isLoading && vm.errorText == null) 88.dp else 0.dp },
     ) {
         val (term, scores, gpa) = pidaiView.value
         if (scores.isEmpty()) return@ReportToPidai null
+        val s = ScoreStrings.current
+        val currentLang = AppLocale.current
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            filter("学期", term)
-            filter("搜索", searchQuery)
-            filter("分组", selectedGroups.joinToString("、"))
-            gpa.first?.let { note("当前筛选：GPA ${it.gpa}，均分 ${it.averageScore}，${it.totalCredits} 学分，${it.courseCount} 门") }
-            gpa.second?.let { note("用户勾选的 ${selectedCourseIds.size} 门：GPA ${it.gpa}，${it.totalCredits} 学分") }
-            vm.reportHint?.let { note(it) }
-            section("课程", scores, max = 40) { "${it.termCode}｜${it.courseName}｜${it.score}｜${it.coursePoint} 学分" }
+            filter(s.scorePidaiFilterTerm, term)
+            filter(s.scorePidaiFilterSearch, searchQuery)
+            filter(s.scorePidaiFilterGroup, selectedGroups.joinToString("、") { it.localizedLabel(s) })
+            gpa.first?.let { note(s.scorePidaiCurrentGpa(it.gpa.toString(), it.averageScore.toString(), it.totalCredits.toString(), it.courseCount)) }
+            gpa.second?.let { note(s.scorePidaiSelectedGpa(selectedCourseIds.size, it.gpa.toString(), it.totalCredits.toString())) }
+            vm.reportHintText?.resolve(currentLang)?.let { note(it) }
+            section(s.scorePidaiCoursesSection, scores, max = 40) { s.scorePidaiCourseLine(it.termCode, it.courseName, it.score, it.coursePoint.toString()) }
         }
     }
-    val groupedTerms = remember(filteredScores, termList, selectedTermIndex) {
+    val groupedTerms = remember(filteredScores, termList, selectedTermIndex, filterTermLabel) {
         val byCode = filteredScores.groupBy { it.termCode }
         if (selectedTermIndex == 0) {
             val ordered = termList.mapNotNull { (code, name) ->
@@ -208,11 +217,11 @@ fun JwappScoreScreen(
     }
 
     // 各学期 GPA 走势（按筛选后的课算，时间从早到晚）：只在看全部学期、至少两个学期时画
-    val termTrend = remember(groupedTerms, selectedTermIndex) {
+    val termTrend = remember(groupedTerms, selectedTermIndex, strings) {
         if (selectedTermIndex != 0) emptyList()
         else groupedTerms.sortedBy { it.first }.mapNotNull { (_, name, scores) ->
             com.xjtu.toolbox.score.ScoreCalculator.calculateGpaForCourses(scores).takeIf { it.totalCredits > 0 }
-                ?.let { shortTermName(name) to it.gpa }
+                ?.let { shortTermName(name, strings) to it.gpa }
         }
     }
 
@@ -222,8 +231,8 @@ fun JwappScoreScreen(
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     PageScaffold(
-        title = if (gpaSelectMode) "选课算 GPA" else "成绩查询",
-        largeTitle = if (gpaSelectMode) "选课算 GPA" else "成绩查询",
+        title = if (gpaSelectMode) strings.scoreTitleSelectGpa else strings.scoreTitle,
+        largeTitle = if (gpaSelectMode) strings.scoreTitleSelectGpa else strings.scoreTitle,
         navigationIcon = {
             // 放在底栏上时没有上一级，只在选课模式下留「关闭」
             if (gpaSelectMode || !io.github.dzhz.ui.glass.LocalTabRoot.current) GlassToolbarActionButton(onClick = {
@@ -232,7 +241,7 @@ fun JwappScoreScreen(
             }) {
                 Icon(
                     if (gpaSelectMode) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "返回"
+                    contentDescription = commonStrings.back
                 )
             }
             },
@@ -245,7 +254,7 @@ fun JwappScoreScreen(
             ) {
                 // GPA 映射表
                 GlassToolbarActionButton(onClick = { showGpaTips.value = true }) {
-                    Icon(Icons.Default.Info, contentDescription = "GPA 映射")
+                    Icon(Icons.Default.Info, contentDescription = strings.scoreActionGpaMapping)
                 }
                 // 选课算 GPA 切换
                 if (!gpaSelectMode) {
@@ -254,7 +263,7 @@ fun JwappScoreScreen(
                         // 默认全选当前学期
                         selectedCourseIds = currentTermScores.map { it.id }.toSet()
                     }) {
-                        Icon(Icons.Default.Calculate, contentDescription = "选课算GPA")
+                        Icon(Icons.Default.Calculate, contentDescription = strings.scoreActionSelectGpa)
                     }
                 } else {
                     // 全选/取消当前筛选范围内的课程
@@ -263,7 +272,7 @@ fun JwappScoreScreen(
                         val allFilteredSelected = filteredIds.isNotEmpty() && filteredIds.all { it in selectedCourseIds }
                         selectedCourseIds = if (allFilteredSelected) selectedCourseIds - filteredIds else selectedCourseIds + filteredIds
                     }) {
-                        Icon(Icons.Default.SelectAll, contentDescription = "全选当前")
+                        Icon(Icons.Default.SelectAll, contentDescription = strings.scoreActionSelectAll)
                     }
                 }
             }
@@ -277,7 +286,7 @@ fun JwappScoreScreen(
             grades = vm.reportGrades,
             filled = vm.reportFilled.values.toSet(),
             loading = vm.reportLoading,
-            error = vm.reportError,
+            error = vm.reportErrorText?.resolve(lang),
             onRetry = { vm.loadReport(force = true) },
             onDismiss = { showReport = false },
         )
@@ -288,16 +297,16 @@ fun JwappScoreScreen(
                 FullPageState(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = page.top),
-                ) { LoadingState(message = "正在加载成绩数据…", modifier = Modifier.fillMaxSize()) }
+                ) { LoadingState(message = strings.scoreLoading, modifier = Modifier.fillMaxSize()) }
             }
 
-            vm.errorMessage != null -> {
+            vm.errorText != null -> {
                 FullPageState(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = page.top),
                 ) {
                     ErrorState(
-                        message = vm.errorMessage.orEmpty(),
+                        message = vm.errorText?.resolve(lang).orEmpty(),
                         onRetry = vm::retry,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -350,8 +359,8 @@ fun JwappScoreScreen(
                             io.github.dzhz.ui.lists.EntryCard(
                                 icon = Icons.Default.Description,
                                 color = com.xjtu.toolbox.ui.theme.serviceColor(com.xjtu.toolbox.nav.AppRoute.JwappScore.id),
-                                title = "样例成绩报表",
-                                summary = "查看本地样例成绩",
+                                title = strings.scoreSampleReportTitle,
+                                summary = strings.scoreSampleReportSummary,
                                 onClick = { showReport = true; vm.loadReport() },
                             )
                         }
@@ -365,7 +374,7 @@ fun JwappScoreScreen(
                             SearchField(
                                 query = searchQuery,
                                 onQueryChange = { searchQuery = it },
-                                label = "搜索课程",
+                                label = strings.scoreSearchLabel,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             // 学期一排单选、类别一排多选，都是 COUI 分类胶囊；出血到屏幕边，滚动渐隐落在边缘
@@ -375,12 +384,12 @@ fun JwappScoreScreen(
                                     selected = selectedTermIndex,
                                     onSelect = { selectedTermIndex = it; expandedCourseId = null },
                                     // 只写「2026 夏」这样的简称（见 shortTermName）
-                                    label = { if (it == 0) "全部学期" else shortTermName(termList[it - 1].second) },
+                                    label = { if (it == 0) strings.scoreAllTerms else shortTermName(termList[it - 1].second, strings) },
                                     bleed = 16.dp,
                                 )
                             }
                             if (allCategories.isNotEmpty()) {
-                                val all = "全部类别"
+                                val all = strings.scoreAllCategories
                                 AppMultiChipTabRow(
                                     options = listOf<Any>(all) + allCategories,
                                     selected = if (selectedGroups.isEmpty()) setOf(all) else selectedGroups,
@@ -390,7 +399,7 @@ fun JwappScoreScreen(
                                             else -> emptySet()
                                         }
                                     },
-                                    label = { (it as? CourseGroup)?.label ?: all },
+                                    label = { (it as? CourseGroup)?.localizedLabel(strings) ?: all },
                                     bleed = 16.dp,
                                 )
                             }
@@ -399,7 +408,7 @@ fun JwappScoreScreen(
                                 val filteredIds = filteredScores.map { it.id }.toSet()
                                 val allPicked = filteredIds.isNotEmpty() && filteredIds.all { it in selectedCourseIds }
                                 io.github.dzhz.ui.controls.TextLink(
-                                    text = if (allPicked) "取消选中这 ${filteredIds.size} 门" else "选中筛出的 ${filteredIds.size} 门",
+                                    text = if (allPicked) strings.scoreDeselectFiltered(filteredIds.size) else strings.scoreSelectFiltered(filteredIds.size),
                                     onClick = {
                                         selectedCourseIds = if (allPicked) selectedCourseIds - filteredIds else selectedCourseIds + filteredIds
                                     },
@@ -407,10 +416,11 @@ fun JwappScoreScreen(
                                     modifier = Modifier.padding(top = 2.dp).offset(x = (-10).dp),
                                 )
                             }
-                            if (vm.reportHint != null) {
+                            val hint = vm.reportHintText?.resolve(lang)
+                            if (hint != null) {
                                 NoticeBar(
-                                    vm.reportHint.orEmpty(), Modifier.padding(top = 8.dp),
-                                    trailing = if (vm.reportError != null && !vm.reportLoading) { { PillButton("重试", { vm.loadReport(force = true) }, small = true) } } else null,
+                                    hint, Modifier.padding(top = 8.dp),
+                                    trailing = if (vm.reportErrorText != null && !vm.reportLoading) { { PillButton(commonStrings.retry, { vm.loadReport(force = true) }, small = true) } } else null,
                                 )
                             }
                         }
@@ -418,7 +428,7 @@ fun JwappScoreScreen(
 
                     if (filteredScores.isEmpty()) {
                         fullLineItem {
-                            io.github.dzhz.ui.feedback.EmptyState("暂无成绩数据")
+                            io.github.dzhz.ui.feedback.EmptyState(strings.scoreEmpty)
                         }
                     } else {
                         // 一个学期一块面板：学期名、门数、学分、学期 GPA 在面板上沿，一门门课在面板里用细线分开。
@@ -430,7 +440,7 @@ fun JwappScoreScreen(
                             val panel: @Composable () -> Unit = {
                                 Box(Modifier.enterOnce()) {
                                     TermPanel(
-                                        termName = shortTermName(termName),
+                                        termName = shortTermName(termName, strings),
                                         scores = termScores,
                                         // 只看一个学期时上面的总览就是这学期的 GPA，标题行不再重复
                                         showGpa = !single,
@@ -506,7 +516,7 @@ fun JwappScoreScreen(
         // 选课算 GPA 的结果放底部悬浮条：往下勾的时候一直看得见，勾一门更新一次（#546）
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
             GpaSelectionBar(
-                visible = gpaSelectMode && !vm.isLoading && vm.errorMessage == null,
+                visible = gpaSelectMode && !vm.isLoading && vm.errorText == null,
                 gpaInfo = selectedGpaInfo,
                 courses = selectedCourseIds.size,
                 credits = allTermScores.flatMap { it.scoreList }.filter { it.id in selectedCourseIds }.sumOf { it.coursePoint },
@@ -527,6 +537,7 @@ private fun GpaSelectionBar(
     precision: Int,
     onPrecisionToggle: () -> Unit,
 ) {
+    val strings = ScoreStrings.current
     AnimatedVisibility(
         visible = visible,
         enter = androidx.compose.animation.slideInVertically { it } + fadeIn(),
@@ -545,16 +556,16 @@ private fun GpaSelectionBar(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("已选 $courses 门", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold, color = textColor)
+                    Text(strings.scoreSelectedCount(courses), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold, color = textColor)
                     Text(
-                        "${formatFixed(credits.toFloat(), 1)} 学分",
+                        strings.scoreCreditsValue(formatFixed(credits.toFloat(), 1)),
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted,
                     )
                 }
                 StatTiles(
                     listOf(
-                        StatItem("均分", gpaInfo?.averageScore?.takeIf { it > 0 }?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts.takeIf { (gpaInfo?.averageScore ?: 0.0) > 0 }),
+                        StatItem(strings.scoreAvgLabel, gpaInfo?.averageScore?.takeIf { it > 0 }?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts.takeIf { (gpaInfo?.averageScore ?: 0.0) > 0 }),
                         StatItem("GPA", gpaInfo?.gpa?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts.takeIf { gpaInfo?.gpa != null }),
                     ),
                     Modifier.width(168.dp), plain = true,
@@ -577,6 +588,7 @@ fun GpaCard(
     onOpenTranscript: (() -> Unit)? = null,
     extraContent: @Composable ColumnScope.() -> Unit = {},
 ) {
+    val strings = ScoreStrings.current
     val containerColor = io.github.dzhz.ui.surface.AppCardColor
     val textColor = DzhzTheme.colors.ink
     val accentColor = textColor.copy(alpha = 0.12f)
@@ -595,11 +607,11 @@ fun GpaCard(
             StatTiles(
                 listOf(
                     StatItem("GPA", gpaInfo?.gpa?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts.takeIf { gpaInfo?.gpa != null }),
-                    StatItem("均分", gpaInfo?.averageScore?.takeIf { it > 0 }?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts.takeIf { (gpaInfo?.averageScore ?: 0.0) > 0 }),
-                    StatItem("课程", "${gpaInfo?.courseCount ?: totalCourses}"),
-                    StatItem("学分", formatFixed((gpaInfo?.totalCredits ?: totalCredits).toFloat(), 1)),
+                    StatItem(strings.scoreAvgLabel, gpaInfo?.averageScore?.takeIf { it > 0 }?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts.takeIf { (gpaInfo?.averageScore ?: 0.0) > 0 }),
+                    StatItem(strings.scoreCoursesLabel, "${gpaInfo?.courseCount ?: totalCourses}"),
+                    StatItem(strings.scoreCreditsLabel, formatFixed((gpaInfo?.totalCredits ?: totalCredits).toFloat(), 1)),
                 ),
-                Modifier.fillMaxWidth().clip(ContinuousRoundedShape(Corners.Block)).clickable(onClickLabel = "切换小数位", onClick = onPrecisionToggle), plain = true,
+                Modifier.fillMaxWidth().clip(ContinuousRoundedShape(Corners.Block)).clickable(onClickLabel = strings.scoreTogglePrecision, onClick = onPrecisionToggle), plain = true,
             )
             GpaTrend(trend, precision)
             extraContent()
@@ -613,31 +625,32 @@ fun GpaCard(
  * 胶囊上的学期简称：自然年 + 季节，「2025-2026学年 第一学期」→「2025 秋」、第二学期 →「2026 春」、
  * 夏季小学期 →「2026 夏」。完整名字留在下拉菜单里。认不出的格式原样返回。
  */
-private fun shortTermName(name: String): String {
-    val match = Regex("""^(\d{4})-(\d{4})学年\s*(.*)$""").find(name.trim()) ?: return name
+private fun shortTermName(name: String, strings: ScoreStringsTable): String {
+    val match = Regex("""^(\d{4})-(\d{4})学年\s*(.*)$""").find(name.trim()) ?: return name // l10n-ignore
     val (first, second, rest) = match.destructured
     return when {
-        "第一" in rest || "秋" in rest -> "$first 秋"
-        "夏" in rest || "小学期" in rest -> "$second 夏"
-        "第二" in rest || "春" in rest -> "$second 春"
+        "第一" in rest || "秋" in rest -> strings.scoreTermAutumn(first) // l10n-ignore
+        "夏" in rest || "小学期" in rest -> strings.scoreTermSummer(second) // l10n-ignore
+        "第二" in rest || "春" in rest -> strings.scoreTermSpring(second) // l10n-ignore
         else -> name
     }
 }
 
 @Composable
 fun GpaMappingDialog(show: MutableState<Boolean>) {
+    val strings = ScoreStrings.current
     BackHandler(enabled = show.value) { show.value = false }
     RoundSheet(
         halfFirst = false,
         show = show.value,
-        title = "GPA 映射规则",
+        title = strings.gpaMappingTitle,
         onDismissRequest = { show.value = false }
     ) {
             Column(
                 modifier = Modifier.overScrollVertical().verticalScroll(rememberScrollState()).tabContentBottomPadding(),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("4.3 绩点制", style = DzhzTheme.type.body, fontWeight = FontWeight.Bold)
+                Text(strings.gpaScaleTitle, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold)
                 val numericRules = listOf(
                     "95–100 → 4.3", "90–94 → 4.0", "85–89 → 3.7",
                     "81–84 → 3.3", "78–80 → 3.0", "75–77 → 2.7",
@@ -654,24 +667,24 @@ fun GpaMappingDialog(show: MutableState<Boolean>) {
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "等级制按同样分数映射（A+/优+ = 4.3 … F/不及格 = 0）。通过/不通过不计入。",
+                    strings.gpaMappingGradeNote,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                 )
                 Text(
-                    "GPA = Σ(绩点 × 学分) / Σ学分",
+                    strings.gpaFormula,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                 )
                 Text(
-                    "页面数字仅供快速预览，不用于保研、奖学金等正式场景。",
+                    strings.gpaDisclaimer,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                 )
             }
         Spacer(Modifier.height(16.dp))
         PillButton(
-            text = "知道了",
+            text = strings.gpaGotIt,
             onClick = { show.value = false },
             primary = true, tonal = true,
             modifier = Modifier.fillMaxWidth()
@@ -689,17 +702,18 @@ fun GpaModeBreakdown(
     precision: Int = 2,
     embedded: Boolean = false,
 ) {
+    val strings = ScoreStrings.current
     data class GpaMode(val label: String, val filter: (ScoreItem) -> Boolean)
 
-    val modes = remember {
+    val modes = remember(strings) {
         listOf(
-            GpaMode("所有课程") { true },
-            GpaMode("排除通识选修") { it.courseGroup != CourseGroup.GEN_ELECTIVE },
-            GpaMode("排除所有通识") { it.courseGroup != CourseGroup.GEN_CORE && it.courseGroup != CourseGroup.GEN_ELECTIVE }
+            GpaMode(strings.gpaModeAll) { true },
+            GpaMode(strings.gpaModeExcludeGenElective) { it.courseGroup != CourseGroup.GEN_ELECTIVE },
+            GpaMode(strings.gpaModeExcludeAllGen) { it.courseGroup != CourseGroup.GEN_CORE && it.courseGroup != CourseGroup.GEN_ELECTIVE }
         )
     }
 
-    val results = remember(scores) {
+    val results = remember(scores, modes) {
         modes.mapNotNull { mode ->
             val filtered = scores.filter(mode.filter)
             val gpa = if (filtered.isNotEmpty()) calculateGpa(filtered) else null
@@ -713,25 +727,25 @@ fun GpaModeBreakdown(
 
     val body: @Composable () -> Unit = {
         ExpandRow(
-            "分类别绩点", expanded, { expanded = !expanded },
-            trailing = { Text("${results.size} 种统计", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted) },
+            strings.gpaByCategory, expanded, { expanded = !expanded },
+            trailing = { Text(strings.gpaModeCount(results.size), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted) },
             contentPadding = if (embedded) PaddingValues(vertical = 8.dp) else PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         ) {
                 Column(if (embedded) Modifier else Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth()) {
-                        Text("统计范围", style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), color = DzhzTheme.colors.muted)
+                        Text(strings.gpaColScope, style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), color = DzhzTheme.colors.muted)
                         Text("GPA", style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.width(56.dp), textAlign = TextAlign.End, color = DzhzTheme.colors.muted)
-                        Text("均分", style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.width(56.dp), textAlign = TextAlign.End, color = DzhzTheme.colors.muted)
-                        Text("学分", style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.width(48.dp), textAlign = TextAlign.End, color = DzhzTheme.colors.muted)
-                        Text("门数", style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp), textAlign = TextAlign.End, color = DzhzTheme.colors.muted)
+                        Text(strings.scoreAvgLabel, style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.width(56.dp), textAlign = TextAlign.End, color = DzhzTheme.colors.muted)
+                        Text(strings.scoreCreditsLabel, style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.width(48.dp), textAlign = TextAlign.End, color = DzhzTheme.colors.muted)
+                        Text(strings.gpaColCount, style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp), textAlign = TextAlign.End, color = DzhzTheme.colors.muted)
                     }
                     results.forEach { (label, gpa, count) ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(label, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                            PrivateContent(PrivateThings.Amounts, "${label}GPA", Modifier.width(56.dp)) {
+                            PrivateContent(PrivateThings.Amounts, strings.scorePrivateGpaSuffix(label), Modifier.width(56.dp)) {
                                 Text(formatFixed(gpa.gpa, precision), style = DzhzTheme.type.note, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.accent)
                             }
-                            PrivateContent(PrivateThings.Amounts, "${label}均分", Modifier.width(56.dp)) {
+                            PrivateContent(PrivateThings.Amounts, strings.scorePrivateAvgSuffix(label), Modifier.width(56.dp)) {
                                 Text(if (gpa.averageScore > 0) formatFixed(gpa.averageScore, precision) else "—", style = DzhzTheme.type.note, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
                             }
                             Text(formatFixed(gpa.totalCredits, 1), style = DzhzTheme.type.note, modifier = Modifier.width(48.dp), textAlign = TextAlign.End)
@@ -764,29 +778,31 @@ private fun ReportSheet(
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val strings = ScoreStrings.current
+    val commonStrings = CommonStrings.current
     val summary = DzhzTheme.colors.muted
-    RoundSheet(show = show, title = "成绩报表", onDismissRequest = onDismiss) {
+    RoundSheet(show = show, title = strings.scoreReportTitle, onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
             Text(
-                listOf(termName, "未评教的课这里也能看到成绩").filter { it.isNotBlank() }.joinToString(" · "),
+                listOf(termName, strings.scoreReportSubtitle).filter { it.isNotBlank() }.joinToString(" · "),
                 style = DzhzTheme.type.note, color = summary, modifier = Modifier.padding(bottom = 10.dp),
             )
             // 手里还有上次的报表：照常列出来，只在上面说明这次没更新成
             if (error != null && !loading && !grades.isNullOrEmpty()) {
-                NoticeBar(error, Modifier.padding(bottom = 10.dp), tone = NoticeTone.Warning, trailing = { PillButton("重试", onRetry, small = true) })
+                NoticeBar(error, Modifier.padding(bottom = 10.dp), tone = NoticeTone.Warning, trailing = { PillButton(commonStrings.retry, onRetry, small = true) })
             }
             when {
-                grades.isNullOrEmpty() && loading -> LoadingState("正在加载成绩报表…", compact = true)
+                grades.isNullOrEmpty() && loading -> LoadingState(strings.scoreReportLoading, compact = true)
                 grades == null || (grades.isEmpty() && error != null) ->
-                    ErrorState(error ?: "成绩报表尚未加载", onRetry = onRetry, compact = true)
-                grades.isEmpty() -> io.github.dzhz.ui.feedback.EmptyState("报表中暂无该学期成绩", compact = true)
+                    ErrorState(error ?: strings.scoreReportNotLoaded, onRetry = onRetry, compact = true)
+                grades.isEmpty() -> io.github.dzhz.ui.feedback.EmptyState(strings.scoreReportEmpty, compact = true)
                 else -> PrivacyGroup { SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 6.dp)) {
                     grades.forEach { g ->
                         ListRow(
-                            g.courseName, note = "${g.coursePoint} 学分",
+                            g.courseName, note = strings.scoreCreditsValue(g.coursePoint.toString()),
                             trailing = {
-                                if (g in filled) Tag("已补全")
-                                PrivateContent(PrivateThings.Amounts, "${g.courseName}成绩") {
+                                if (g in filled) Tag(strings.scoreReportFilledTag)
+                                PrivateContent(PrivateThings.Amounts, strings.scorePrivateGradeSuffix(g.courseName)) {
                                     Column(horizontalAlignment = Alignment.End) {
                                         Text(g.score, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                                         g.gpa?.let { Text("GPA ${formatFixed(it, 1)}", style = DzhzTheme.type.note, color = summary) }
@@ -799,4 +815,9 @@ private fun ReportSheet(
             }
         }
     }
+}
+
+internal fun CourseGroup.localizedLabel(strings: ScoreStringsTable): String = when (this) {
+    CourseGroup.GEN_CORE -> strings.scoreGroupGenCore
+    CourseGroup.GEN_ELECTIVE -> strings.scoreGroupGenElective
 }

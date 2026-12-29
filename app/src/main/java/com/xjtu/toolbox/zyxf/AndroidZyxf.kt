@@ -25,6 +25,8 @@ import io.github.dzhz.ui.glass.live.glassBackdrop
 import io.github.dzhz.ui.glass.live.rememberGlassBackdrop
 import io.github.dzhz.ui.glass.live.rememberGlassSearchBarState
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /** 学辅资料落进公共 Downloads 并登记进下载记录（[category] 见 [LmsDownloadStore]）。 */
 class AndroidZyxfSaver(
@@ -56,7 +58,7 @@ fun androidZyxfHost(context: Context, demo: Boolean = false): ZyxfBrowseHost {
         override fun openDownloaded(ref: String): Boolean = downloadedFilesHost.openUri(ref)
 
         override fun notifyDownloadComplete() {
-            com.xjtu.toolbox.platform.showBriefMessage("下载完成，已保存到下载")
+            com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.zyxfDownloadDone)
         }
 
         override val share: (ZyxfApi.Entry, String) -> Unit = { entry, uri ->
@@ -66,7 +68,7 @@ fun androidZyxfHost(context: Context, demo: Boolean = false): ZyxfBrowseHost {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             runCatching {
-                app.startActivity(Intent.createChooser(send, "分享「${entry.name}」").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                app.startActivity(Intent.createChooser(send, AppStrings.current.zyxfShareChooser(entry.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
     }
@@ -100,9 +102,9 @@ fun ZyxfSearchHeader(query: String, onQueryChange: (String) -> Unit, onSearch: (
             showCancel = false,
             // 进页面就弹键盘会挡住半屏资料；点输入框时 BasicTextField 自己会取焦
             requestFocusOnExpand = false,
-            placeholder = "搜课件、历年卷、笔记…",
-            cancelText = "取消",
-            clearDescription = "清空搜索",
+            placeholder = AppStrings.current.zyxfSearchPlaceholder,
+            cancelText = CommonStrings.current.cancel,
+            clearDescription = AppStrings.current.zyxfClearSearch,
             dark = LocalIsDarkTheme.current,
             backdrop = backdrop,
             onSearch = onSearch,
@@ -125,9 +127,9 @@ fun ZyxfTopBarSearch(vm: ZyxfBrowseViewModel, searchState: GlassSearchBarState, 
         onExpandedChange = {},
         showCancel = false,
         requestFocusOnExpand = false,
-        placeholder = "搜课件、历年卷、笔记…",
-        cancelText = "取消",
-        clearDescription = "清空搜索",
+        placeholder = AppStrings.current.zyxfSearchPlaceholder,
+        cancelText = CommonStrings.current.cancel,
+        clearDescription = AppStrings.current.zyxfClearSearch,
         dark = LocalIsDarkTheme.current,
         onSearch = {
             vm.runSearch()

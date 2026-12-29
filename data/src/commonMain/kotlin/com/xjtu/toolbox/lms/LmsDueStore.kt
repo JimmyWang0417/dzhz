@@ -67,7 +67,7 @@ object LmsDueStore {
 
     private fun decode(raw: String): List<LmsDue> =
         runCatching { AppJson.decodeFromString<List<LmsDue>>(raw) }
-            .onFailure { Log.w(TAG, "作业截止缓存解析失败", it) }
+            .onFailure { Log.w(TAG, "Failed to parse LMS deadline cache", it) }
             .getOrDefault(emptyList())
 
     /**

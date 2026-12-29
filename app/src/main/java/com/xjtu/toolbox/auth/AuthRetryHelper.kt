@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 在页面内部捕获 [AuthExpiredException] 时调用：
@@ -31,9 +32,9 @@ fun AppLoginState.handleAuthExpired(
         // 同一次失效的其它请求：已经在等重开了，别再清登录（重开那边可能已经重登上了）
         AutoReopenGuard.Decision.DUPLICATE -> Unit
         AutoReopenGuard.Decision.GIVE_UP -> {
-            android.util.Log.w("AppLoginState", "handleAuthExpired(${route.id}): 刚自动重开过仍失效，不再重开")
+            android.util.Log.w("AppLoginState", "handleAuthExpired(${route.id}): 刚自动重开过仍失效，不再重开") // l10n-ignore
             route.loginType?.let(this::clearLogin)
-            com.xjtu.toolbox.platform.showFailure("重新登录后仍然无法访问，请稍后再试")
+            com.xjtu.toolbox.platform.showFailure(AppStrings.current.authReloginFailed)
         }
     }
     onBack()

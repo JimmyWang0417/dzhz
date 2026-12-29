@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.PageScaffold
@@ -77,12 +78,13 @@ fun NoticeDetailScreen(
         loading = false
     }
 
+    val strings = HomeStrings.current
     val current = resolved
     val level = remember(current?.level) { BulletinLevel.parse(current?.level ?: notice.level) }
     val accent = bulletinAccent(level)
 
     PageScaffold(
-        title = "公告详情",
+        title = strings.noticeDetailTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
@@ -94,14 +96,14 @@ fun NoticeDetailScreen(
             Spacer(Modifier.height(page.top))
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 if (current == null) {
-                    if (loading) LoadingState("正在加载公告…") else EmptyState("未找到该公告", "可能已过期，或链接无效")
+                    if (loading) LoadingState(strings.noticeDetailLoading) else EmptyState(strings.noticeDetailNotFound, strings.noticeDetailNotFoundHint)
                     return@Column
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Dot(accent, size = 8.dp)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        bulletinLevelLabel(level),
+                        bulletinLevelLabel(level, strings),
                         style = DzhzTheme.type.note,
                         color = accent,
                         fontWeight = FontWeight.Bold,
@@ -117,14 +119,14 @@ fun NoticeDetailScreen(
                 SolidCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         GithubMarkdown(
-                            current.body.ifBlank { "这条公告没有更多内容。" },
+                            current.body.ifBlank { strings.noticeDetailNoMoreContent },
                         )
                     }
                 }
                 if (current.url.isNotBlank()) {
                     Spacer(Modifier.height(16.dp))
                     PillButton(
-                        text = "在浏览器中打开",
+                        text = strings.noticeDetailOpenInBrowser,
                         onClick = { onOpenUrl(current.url) },
                         modifier = Modifier.fillMaxWidth(),
                         primary = true,

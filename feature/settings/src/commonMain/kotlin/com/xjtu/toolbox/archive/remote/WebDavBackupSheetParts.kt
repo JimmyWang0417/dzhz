@@ -28,6 +28,8 @@ import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.platform.sensitive
@@ -43,17 +45,18 @@ internal fun resolveWebDavScreenMode(isConfigured: Boolean, editingConfig: Boole
 }
 
 internal fun serverUrlInputError(serverUrl: String, urlPolicy: UrlPolicyState): String? {
+    val strings = SettingsStrings.current
     if (urlPolicy.blank) return null
     if (serverUrl.trim().startsWith("http://", ignoreCase = true)) {
         return when (urlPolicy.policy) {
             UrlTransportPolicy.INSECURE_PUBLIC_HTTP ->
-                "非局域网地址必须使用 HTTPS，已禁止明文 HTTP 上传/下载"
+                strings.webdavUrlPublicHttpInput
             UrlTransportPolicy.LOCAL_HTTP ->
-                "明文 HTTP 仅限可信局域网，移动端或浏览器可能拦截，建议使用 HTTPS"
-            else -> "建议使用 HTTPS；${urlPolicy.error ?: "请填写完整 URL"}"
+                strings.webdavUrlLocalHttpInput
+            else -> strings.webdavUrlPreferHttps(urlPolicy.error ?: strings.webdavUrlFillFull)
         }
     }
-    return if (!urlPolicy.valid) "地址格式不正确：${urlPolicy.error ?: "请填写完整 URL"}" else null
+    return if (!urlPolicy.valid) strings.webdavUrlInvalidFormat(urlPolicy.error ?: strings.webdavUrlFillFull) else null
 }
 
 internal fun remoteDirInputError(remoteDir: String): String? {
@@ -80,6 +83,7 @@ internal fun WebDavFormFields(
     onUsername: (String) -> Unit,
     onPassword: (String) -> Unit,
 ) {
+    val strings = SettingsStrings.current
     val dangerColor = SemanticColors.current.danger.foreground
     SolidCard(Modifier.fillMaxWidth()) {
         Column(
@@ -90,7 +94,7 @@ internal fun WebDavFormFields(
                 TextField(
                     value = serverUrl,
                     onValueChange = onServerUrl,
-                    label = "WebDAV 主目录地址（如 https://dav.jianguoyun.com/dav/）",
+                    label = strings.webdavServerUrlLabel,
                     singleLine = true,
                     enabled = enabled,
                     modifier = Modifier.fillMaxWidth(),
@@ -109,7 +113,7 @@ internal fun WebDavFormFields(
                 TextField(
                     value = remoteDir,
                     onValueChange = onRemoteDir,
-                    label = "备份子目录（默认 dzhz-backup，首次上传自动创建）",
+                    label = strings.webdavRemoteDirLabel,
                     singleLine = true,
                     enabled = enabled,
                     modifier = Modifier.fillMaxWidth(),
@@ -127,7 +131,7 @@ internal fun WebDavFormFields(
             TextField(
                 value = username,
                 onValueChange = onUsername,
-                label = "用户名",
+                label = strings.webdavUsernameLabel,
                 singleLine = true,
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
@@ -136,8 +140,8 @@ internal fun WebDavFormFields(
             TextField(
                 value = password,
                 onValueChange = onPassword,
-                label = if (hasSavedPassword && password.isEmpty()) "密码 / 应用专用密码（已保存，留空保留）"
-                else "密码 / 应用专用密码",
+                label = if (hasSavedPassword && password.isEmpty()) strings.webdavPasswordSavedLabel
+                else strings.webdavPasswordLabel,
                 singleLine = true,
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth().sensitive(),
@@ -156,12 +160,13 @@ internal fun WebDavConfigSummaryCard(
     isBusy: Boolean,
     onEdit: () -> Unit,
 ) {
+    val strings = SettingsStrings.current
     val statusLine = when {
         hasSyncEngine && autoSyncState.lastAtMs > 0L ->
-            "上次同步 ${formatBackupTime(autoSyncState.lastAtMs)}"
+            strings.webdavLastSync(formatBackupTime(autoSyncState.lastAtMs))
         record.lastUploadAtMs > 0L ->
-            "上次备份 ${formatBackupTime(record.lastUploadAtMs)}"
-        else -> "尚未备份"
+            strings.webdavLastBackup(formatBackupTime(record.lastUploadAtMs))
+        else -> strings.webdavNeverBackedUp
     }
     SolidCard(Modifier.fillMaxWidth()) {
         Column(
@@ -190,16 +195,16 @@ internal fun WebDavConfigSummaryCard(
                 AppIconButton(onClick = onEdit, enabled = !isBusy) {
                     Icon(
                         imageVector = Icons.Default.Edit,
-                        contentDescription = "编辑配置",
+                        contentDescription = strings.webdavEditConfig,
                         tint = DzhzTheme.colors.muted,
                     )
                 }
             }
             SectionDivider(0.dp, 0.dp)
-            FieldRow("服务器地址", record.serverUrl)
-            FieldRow("备份目录", displayRemoteDir(record.remoteDir))
+            FieldRow(strings.webdavFieldServerUrl, record.serverUrl)
+            FieldRow(strings.webdavFieldRemoteDir, displayRemoteDir(record.remoteDir))
             if (record.username.isNotBlank()) {
-                FieldRow("用户名", record.username)
+                FieldRow(strings.webdavFieldUsername, record.username)
             }
         }
     }
@@ -215,10 +220,11 @@ internal fun WebDavCoreActionsSection(
     onSyncNow: (Boolean) -> Unit,
     onPull: () -> Unit,
 ) {
+    val strings = SettingsStrings.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when {
             isProxy -> PillButton(
-                text = "立即同步",
+                text = strings.webdavSyncNow,
                 onClick = { onSyncNow(false) },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = canOperate,
@@ -229,14 +235,14 @@ internal fun WebDavCoreActionsSection(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 PillButton(
-                    text = "立即同步",
+                    text = strings.webdavSyncNow,
                     onClick = { onSyncNow(false) },
                     modifier = Modifier.weight(1f),
                     enabled = canOperate,
                     primary = true,
                 )
                 PillButton(
-                    text = "拉取恢复",
+                    text = strings.webdavPullRestore,
                     onClick = onPull,
                     modifier = Modifier.weight(1f),
                     enabled = canOperate,
@@ -247,14 +253,14 @@ internal fun WebDavCoreActionsSection(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 PillButton(
-                    text = "上传备份",
+                    text = strings.webdavUploadBackup,
                     onClick = onUpload,
                     modifier = Modifier.weight(1f),
                     enabled = canOperate,
                     primary = true,
                 )
                 PillButton(
-                    text = "拉取恢复",
+                    text = strings.webdavPullRestore,
                     onClick = onPull,
                     modifier = Modifier.weight(1f),
                     enabled = canOperate,
@@ -264,7 +270,7 @@ internal fun WebDavCoreActionsSection(
         if ((isProxy || hasSyncEngine) && pendingConfirmReason.isNotBlank()) {
             NoticeBar(pendingConfirmReason, tone = NoticeTone.Warning)
             PillButton(
-                text = "确认并继续同步",
+                text = strings.webdavConfirmContinueSync,
                 onClick = { onSyncNow(true) },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = canOperate,
@@ -279,18 +285,19 @@ internal fun WebDavBottomCaptions(
     platformNotice: String?,
     persistCredentialsSupported: Boolean,
 ) {
+    val strings = SettingsStrings.current
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            text = "默认不包含校园账号密码、Cookie、会话令牌与 AI API Key",
+            text = strings.webdavCaptionExcluded,
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted,
         )
         if (!persistCredentialsSupported) {
             Text(
-                text = "当前平台密码仅本次会话有效，刷新后需重新输入",
+                text = strings.webdavCaptionSessionPassword,
                 style = DzhzTheme.type.note,
                 color = SemanticColors.current.warning.foreground,
             )
@@ -310,13 +317,14 @@ internal fun WebDavClearConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val strings = SettingsStrings.current
     RoundDialog(
         show = true,
-        title = "清除 WebDAV 配置？",
-        summary = "将移除当前服务器地址、备份目录、账号凭据和自动同步设置，不影响本地数据与远端备份文件。",
+        title = strings.webdavClearDialogTitle,
+        summary = strings.webdavClearDialogSummary,
         onDismissRequest = onDismiss,
     ) {
-        DialogButtons("清除", onConfirm, cancel = "取消", onCancel = onDismiss, danger = true)
+        DialogButtons(strings.webdavClearDialogConfirm, onConfirm, cancel = CommonStrings.current.cancel, onCancel = onDismiss, danger = true)
     }
 }
 
@@ -335,14 +343,14 @@ internal fun WebDavStatusRow(
         ) {
             LoadingArc(size = 16.dp, strokeWidth = 2.dp)
             Text(
-                text = busyLabel.ifBlank { "正在处理…" },
+                text = busyLabel.ifBlank { SettingsStrings.current.webdavBusyDefault },
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted,
                 modifier = Modifier.weight(1f),
             )
             if (onCancel != null) {
                 PillButton(
-                    text = "取消",
+                    text = CommonStrings.current.cancel,
                     onClick = onCancel,
                     primary = true, tonal = true,
                 )

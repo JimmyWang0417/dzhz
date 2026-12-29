@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.SettingsCard
@@ -60,6 +61,7 @@ fun HomeTipPanel(onRoute: (AppRoute) -> Unit, bottomGap: Dp, openableRouteIds: S
 
 @Composable
 private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit) {
+    val strings = HomeStrings.current
     var expanded by remember(tip.id) { mutableStateOf(false) }
     val muted = DzhzTheme.colors.muted
     ExpandRow(
@@ -68,7 +70,7 @@ private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit) {
             Text("💡", style = DzhzTheme.type.small)
             Column(Modifier.weight(1f)) {
                 Text(
-                    "小贴士 · ${tip.kind.label}",
+                    strings.tipsPanelKind(tip.kind.label),
                     style = DzhzTheme.type.note,
                     color = muted,
                     fontWeight = FontWeight.Bold,
@@ -83,7 +85,7 @@ private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit) {
                 )
             }
             AppIconButton(onClick = { TipsStore.dismiss(tip) }) {
-                Icon(Icons.Default.Close, contentDescription = "不再显示这条", tint = muted, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Close, contentDescription = strings.tipsDismissA11y, tint = muted, modifier = Modifier.size(16.dp))
             }
         },
     ) {
@@ -91,9 +93,9 @@ private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit) {
             Text(tip.body, style = DzhzTheme.type.note, color = muted)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                tip.route?.let { route -> TipAction("去试试") { tip.open(route, onRoute) } }
+                tip.route?.let { route -> TipAction(strings.tipsTryIt) { tip.open(route, onRoute) } }
                 Spacer(Modifier.weight(1f))
-                TipAction("更多小贴士", primary = false) { onRoute(AppRoute.Tips) }
+                TipAction(strings.tipsMore, primary = false) { onRoute(AppRoute.Tips) }
             }
         }
     }
@@ -117,12 +119,13 @@ fun TipsScreen(
         BulletinHistoryScreen(history, onBack = { showingHistory = false }, onRoute)
         return
     }
+    val strings = HomeStrings.current
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val revision = TipsStore.revision
     val enabled = remember(revision) { TipsStore.enabled }
     val dismissed = remember(revision) { TipsStore.dismissedCount }
     PageScaffold(
-        title = "小贴士与常见问题",
+        title = strings.tipsScreenTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
@@ -134,19 +137,19 @@ fun TipsScreen(
             Spacer(Modifier.height(page.top))
             SettingsCard {
                 SwitchPreference(
-                    title = "首页显示小贴士",
-                    summary = "每天一条，有公告时让位",
+                    title = strings.tipsShowOnHomeTitle,
+                    summary = strings.tipsShowOnHomeSummary,
                     checked = enabled,
                     onCheckedChange = { TipsStore.enabled = it },
                 )
                 if (dismissed > 0) {
-                    ArrowPreference(title = "恢复已关掉的 $dismissed 条", onClick = TipsStore::restore)
+                    ArrowPreference(title = strings.tipsRestoreDismissed(dismissed), onClick = TipsStore::restore)
                 }
             }
             if (history != null) {
                 Spacer(Modifier.height(12.dp))
                 SettingsCard {
-                    ArrowPreference(title = "历史通知", summary = "回看已关闭的站内公告", onClick = { showingHistory = true })
+                    ArrowPreference(title = strings.bulletinHistoryTitle, summary = strings.tipsHistorySummary, onClick = { showingHistory = true })
                 }
             }
             TipKind.entries.forEach { kind ->
@@ -156,11 +159,11 @@ fun TipsScreen(
                 SettingsCard {
                     Column {
                         items.forEach { tip ->
-                            var open by rememberSaveable(tip.title) { mutableStateOf(false) }
+                            var open by rememberSaveable(tip.id) { mutableStateOf(false) }
                             ExpandRow(tip.title, open, { open = !open }) {
                                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
                                     Text(tip.body, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
-                                    tip.route?.let { route -> TipAction("去试试") { tip.open(route, onRoute) } }
+                                    tip.route?.let { route -> TipAction(strings.tipsTryIt) { tip.open(route, onRoute) } }
                                 }
                             }
                         }

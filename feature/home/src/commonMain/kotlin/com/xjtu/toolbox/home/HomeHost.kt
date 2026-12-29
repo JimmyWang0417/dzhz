@@ -5,10 +5,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.l10n.L10nFormat
 import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
-import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 
@@ -247,4 +247,4 @@ interface HomeHost {
 
 /** 桌面端、Web 端 [HomeHost.dateLabel] 的说法：「10月12日 · 周一」。 */
 fun homeDateLabel(today: LocalDate): String =
-    "${today.month.ordinal + 1}月${today.day}日 · ${WEEKDAY_NAMES_ZH[today.dayOfWeek.ordinal]}"
+    "${L10nFormat.monthDay(today)} · ${L10nFormat.weekdayShort(today.dayOfWeek)}"

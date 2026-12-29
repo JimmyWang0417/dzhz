@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
@@ -173,7 +174,7 @@ class SseAgentTransport : AgentTransport {
                     }
                     throw RuntimeException(agentHttpErrorText(resp.code, errMsg))
                 }
-                val source = resp.body?.source() ?: throw RuntimeException("LLM 响应为空")
+                val source = resp.body?.source() ?: throw RuntimeException(SharedDataStrings.current.agentLlmEmptyResponse)
                 if (responses) return@withContext readResponses(source, onDelta, onReasoningDelta)
                 if (anthropic) return@withContext readAnthropic(source, onDelta, onReasoningDelta)
                 val contentSb = StringBuilder()
@@ -196,7 +197,7 @@ class SseAgentTransport : AgentTransport {
                     if (data == "[DONE]") { completed = true; break }
                     val chunk = runCatching { AppJson.parseToJsonElement(data).jsonObject }.getOrNull() ?: continue
                     // 中转站在 200 里下发的错误帧（限流、余额不足、模型不存在）：照原因报，不当成断流去静默重试
-                    providerError(chunk)?.let { throw RuntimeException("LLM 请求失败：$it") }
+                    providerError(chunk)?.let { throw RuntimeException(SharedDataStrings.current.agentLlmRequestFailed(it)) }
                     chunk.get("usage")?.takeIf { !it.isNull && it.isObject }?.jsonObject
                         ?.get("total_tokens")
                         ?.takeIf { !it.isNull }?.longValue?.let { totalTokens = it }
@@ -231,7 +232,7 @@ class SseAgentTransport : AgentTransport {
                         }
                     }
                 }
-                if (!completed) throw java.io.IOException("连接中断，回复尚未完成，请重试")
+                if (!completed) throw java.io.IOException(SharedDataStrings.current.agentStreamInterrupted)
                 return@withContext AgentStreamResult(
                     contentSb.toString(),
                     reasoningSb.toString(),
@@ -343,12 +344,12 @@ class SseAgentTransport : AgentTransport {
                     val msg = ev.obj("response")?.obj("error")?.stringField("message")?.takeIf { it.isNotBlank() }
                         ?: ev.stringField("message").takeIf { it.isNotBlank() }
                         ?: ev.obj("error")?.stringField("message")?.takeIf { it.isNotBlank() }
-                        ?: "未知错误"
-                    throw RuntimeException("LLM 请求失败：$msg")
+                        ?: SharedDataStrings.current.commonUnknownError
+                    throw RuntimeException(SharedDataStrings.current.agentLlmRequestFailed(msg))
                 }
             }
         }
-        if (!completed) throw java.io.IOException("连接中断，回复尚未完成，请重试")
+        if (!completed) throw java.io.IOException(SharedDataStrings.current.agentStreamInterrupted)
         return AgentStreamResult(
             contentSb.toString(),
             reasoningSb.toString(),
@@ -385,7 +386,7 @@ class SseAgentTransport : AgentTransport {
                 serverTools?.let { listener -> withContext(callbackDispatcher) { listener.onResult(result.name, result.success, result.errorMessage) } }
             }
         }
-        if (!parser.completed) throw java.io.IOException("连接中断，回复尚未完成，请重试")
+        if (!parser.completed) throw java.io.IOException(SharedDataStrings.current.agentStreamInterrupted)
         return parser.result()
     }
 
@@ -393,10 +394,10 @@ class SseAgentTransport : AgentTransport {
     private fun providerError(chunk: JsonObject): String? {
         val error = chunk["error"]?.takeIf { !it.isNull } ?: return null
         (error as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let { return it }
-        val obj = error as? JsonObject ?: return "未知错误"
+        val obj = error as? JsonObject ?: return SharedDataStrings.current.commonUnknownError
         val message = obj["message"]?.takeIf { !it.isNull }?.stringValue?.takeIf { it.isNotBlank() }
         val code = obj["code"]?.takeIf { !it.isNull }?.let { (it as? JsonPrimitive)?.content }?.takeIf { it.isNotBlank() }
-        return listOfNotNull(message, code?.let { "（$it）" }).joinToString("").ifBlank { "未知错误" }
+        return listOfNotNull(message, code?.let { SharedDataStrings.current.agentErrorCodeParen(it) }).joinToString("").ifBlank { SharedDataStrings.current.commonUnknownError }
     }
 
     companion object {

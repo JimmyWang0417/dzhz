@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 /**
  * 移动教务系统 (jwapp) 专用登录
  * 登录后自动提取 Authorization token 并注入到 session headers
@@ -23,7 +24,7 @@ class JwappLogin(
 
     override fun postLogin(response: CasResponse) {
         authToken = response.casLandingUrls().firstNotNullOfOrNull(::landingToken)
-            ?: throw RuntimeException("移动教务登录没有完成，请稍后重试")
+            ?: throw RuntimeException(SharedDataStrings.current.authJwappLoginIncomplete)
     }
 
     companion object {
@@ -37,11 +38,11 @@ class JwappLogin(
         internal fun isAuthFailureBody(body: String): Boolean {
             // 分项成绩接口对「这门课没有细则」也会给 JSON code=401，不能单凭数字当掉登录。
             return body.contains("Authentication error", ignoreCase = true) ||
-                (body.contains("token", ignoreCase = true) && body.contains("过期")) ||
+                (body.contains("token", ignoreCase = true) && body.contains("过期")) || // l10n-ignore
                 (""""code"\s*:\s*401""".toRegex().containsMatchIn(body) &&
                     (body.contains("authentication", ignoreCase = true) ||
-                        body.contains("未登录") ||
-                        body.contains("过期")))
+                        body.contains("未登录") || // l10n-ignore
+                        body.contains("过期"))) // l10n-ignore
         }
 
         const val JWAPP_URL =

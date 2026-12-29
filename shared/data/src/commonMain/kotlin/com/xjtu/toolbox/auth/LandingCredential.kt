@@ -25,10 +25,10 @@ internal fun landingCredential(url: CasUrl, host: String, name: String, secure: 
 /** 日志用：落在哪个站的哪个路径、带了哪些参数。只有参数名，没有值。 */
 internal fun landingShape(url: CasUrl): String {
     val plain = casPlainUrl(url).toString()
-    val target = runCatching { Url(plain) }.getOrNull() ?: return "网址解析不了"
+    val target = runCatching { Url(plain) }.getOrNull() ?: return "网址解析不了" // l10n-ignore
     val names = Regex("[?&#]([A-Za-z0-9_.-]{1,24})=").findAll(plain).map { it.groupValues[1] }.toList()
-    return "${target.protocol.name}://${target.host}:${target.port}${target.encodedPath.substringBefore(';')} 参数=$names" +
-        (if ('#' in plain) " 带#" else "") + if (plain != url.toString()) " 经网关" else ""
+    return "${target.protocol.name}://${target.host}:${target.port}${target.encodedPath.substringBefore(';')} 参数=$names" + // l10n-ignore
+        (if ('#' in plain) " 带#" else "") + if (plain != url.toString()) " 经网关" else "" // l10n-ignore
 }
 
 /** 一路跳过来的每一站，从最后一站往回。 */

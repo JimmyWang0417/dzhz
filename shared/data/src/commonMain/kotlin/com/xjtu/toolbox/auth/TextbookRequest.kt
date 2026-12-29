@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.auth
 
 /** 原版教材服务通过 GET 或检索表单读取文本响应。 */

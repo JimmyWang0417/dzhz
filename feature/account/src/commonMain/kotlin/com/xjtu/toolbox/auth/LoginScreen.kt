@@ -37,6 +37,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.account.l10n.AccountStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundDialog
 
@@ -58,6 +60,8 @@ fun LoginScreen(
     onOpenSettings: (() -> Unit)? = null,
     onOpenAccounts: (() -> Unit)? = null,
 ) {
+    val strings = AccountStrings.current
+    val commonStrings = CommonStrings.current
     val cs = DzhzTheme.colors
     val busy = state is LoginUiState.Submitting
     // 空输入按不住按钮只是省一次必然失败的往返；真正的判据在宿主（它还要判断 service 的冷却/熔断）
@@ -89,7 +93,7 @@ fun LoginScreen(
             onAccountTypeChange?.let { onChange ->
                 val types = listOf(AccountType.UNDERGRADUATE, AccountType.POSTGRADUATE)
                 io.github.dzhz.ui.controls.AppSegmentedTabs(
-                    tabs = listOf("本科生", "研究生"),
+                    tabs = listOf(strings.accountTypeUndergraduate, strings.accountTypePostgraduate),
                     selectedTabIndex = types.indexOf(accountType).coerceAtLeast(0),
                     onTabSelected = { if (!busy) onChange(types[it]) },
                     modifier = Modifier.fillMaxWidth(),
@@ -99,7 +103,7 @@ fun LoginScreen(
             TextField(
                 value = username,
                 onValueChange = onUsernameChange,
-                label = "学号 / 手机号",
+                label = strings.fieldUsernameLabel,
                 singleLine = true,
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
@@ -107,7 +111,7 @@ fun LoginScreen(
             TextField(
                 value = password,
                 onValueChange = onPasswordChange,
-                label = "密码",
+                label = strings.fieldPasswordLabel,
                 singleLine = true,
                 enabled = !busy,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
@@ -126,14 +130,14 @@ fun LoginScreen(
             }
 
             PillButton(
-                "登录", onSubmit, Modifier.fillMaxWidth(), enabled = busy || canSubmit, primary = true,
+                strings.loginButton, onSubmit, Modifier.fillMaxWidth(), enabled = busy || canSubmit, primary = true,
                 // 文案要说明「可能正在等短信验证码」：MFA 是弹窗，但用户可能没立刻看到
-                phase = if (busy) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "正在登录…",
+                phase = if (busy) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.loginBusy,
             )
 
             if (onOpenSettings != null || onOpenAccounts != null) Row {
-                onOpenSettings?.let { TextLink(text = "设置", onClick = it, enabled = !busy, contentPadding = TextLinkDefaults.TouchPadding) }
-                onOpenAccounts?.let { TextLink(text = "账号管理", onClick = it, enabled = !busy, contentPadding = TextLinkDefaults.TouchPadding) }
+                onOpenSettings?.let { TextLink(text = commonStrings.settings, onClick = it, enabled = !busy, contentPadding = TextLinkDefaults.TouchPadding) }
+                onOpenAccounts?.let { TextLink(text = strings.title, onClick = it, enabled = !busy, contentPadding = TextLinkDefaults.TouchPadding) }
             }
 
             footer?.let {
@@ -172,43 +176,45 @@ fun MfaCodeDialog(
     onSubmit: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
+    val strings = AccountStrings.current
+    val commonStrings = CommonStrings.current
     // 键里带 attempt：被拒一次就换一把 key，输入框自然回到空（用户不用自己删掉旧码）
     var code by remember(siteName, attempt) { mutableStateOf("") }
-    var localError by remember(siteName, attempt) { mutableStateOf<String?>(null) }
+    var localError by remember(siteName, attempt) { mutableStateOf(false) }
 
     RoundDialog(
         show = true,
-        title = "两步验证",
-        summary = "登录「$siteName」需要短信验证码",
+        title = strings.mfaTitle,
+        summary = strings.mfaSummary(siteName),
         onDismissRequest = onCancel,
     ) {
         Column(Modifier.fillMaxWidth().imePadding()) {
             Text(
-                phone?.let { "验证码已发送至 $it" } ?: "正在获取手机号…",
+                phone?.let { strings.mfaCodeSent(it) } ?: strings.mfaFetchingPhone,
                 color = DzhzTheme.colors.muted,
                 style = DzhzTheme.type.body,
             )
             Spacer(Modifier.height(12.dp))
             TextField(
                 value = code,
-                onValueChange = { code = it.filter { c -> c.isDigit() }.take(6); localError = null },
-                label = "6 位验证码",
+                onValueChange = { code = it.filter { c -> c.isDigit() }.take(6); localError = false },
+                label = strings.mfaCodeLabel,
                 singleLine = true,
                 enabled = phone != null,
                 modifier = Modifier.fillMaxWidth(),
             )
-            (localError ?: error)?.let {
+            (if (localError) strings.mfaErrorInvalidCode else error)?.let {
                 Spacer(Modifier.height(8.dp))
                 Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
             }
             Spacer(Modifier.height(16.dp))
             Row {
-                PillButton(text = "取消", onClick = onCancel, modifier = Modifier.weight(1f))
+                PillButton(text = commonStrings.cancel, onClick = onCancel, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(12.dp))
                 PillButton(
-                    text = "验证并登录",
+                    text = strings.mfaConfirmButton,
                     onClick = {
-                        if (code.length != 6) localError = "请输入 6 位验证码" else onSubmit(code)
+                        if (code.length != 6) localError = true else onSubmit(code)
                     },
                     enabled = phone != null && code.length == 6,
                     primary = true,

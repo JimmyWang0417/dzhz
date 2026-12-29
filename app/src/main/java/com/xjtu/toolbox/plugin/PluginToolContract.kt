@@ -1,3 +1,4 @@
+// l10n-ignore-file (LLM tool JSON schema validation messages)
 package com.xjtu.toolbox.plugin
 
 import kotlinx.serialization.json.Json

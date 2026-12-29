@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.desktop
 
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.zyxf.download
 import com.xjtu.toolbox.agent.AgentCapability
 import com.xjtu.toolbox.agent.AgentConfig
@@ -219,6 +220,6 @@ internal class DesktopAgentHost(
     override suspend fun saveZyxfFile(fileId: Int): String? = withContext(Dispatchers.IO) {
         runCatching { com.xjtu.toolbox.zyxf.ZyxfApi.download(DesktopZyxfSaver(), fileId) }
             .getOrNull()
-            ?.let { "已保存到下载" }
+            ?.let { DesktopStrings.current.savedToDownloads }
     }
 }

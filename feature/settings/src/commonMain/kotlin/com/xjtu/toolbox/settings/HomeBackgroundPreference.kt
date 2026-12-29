@@ -30,10 +30,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.dzhz.ui.overlay.AppDropdownPreference
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 
 @OptIn(ExperimentalEncodingApi::class)
 @Composable
 internal fun HomeBackgroundPreference(store: SettingsStore, startAction: @Composable () -> Unit) {
+    val strings = SettingsStrings.current
     var mode by remember(HomeLayoutRevision.current) { mutableStateOf(store.homeBackground) }
     // 旧的「主题色 / 主题色渐变」两档已删：存档里还是这两个值时归一到「默认」。
     LaunchedEffect(Unit) {
@@ -50,17 +52,20 @@ internal fun HomeBackgroundPreference(store: SettingsStore, startAction: @Compos
             cropSource = withContext(Dispatchers.Default) {
                 decodeImageSize(bytes)?.let { decodeImage(bytes, it, maxDim = 2048) }
             }
-            if (cropSource == null) showFailure("图片无法读取，请换一张")
+            if (cropSource == null) showFailure(SettingsStrings.current.wallpaperUnreadable)
         }
     }
     val systemAvailable = LocalSystemWallpaperAvailable.current
     val modes = if (systemAvailable) listOf("solid", "image", "system") else listOf("solid", "image")
     AppDropdownPreference(
-        title = "主页背景",
-        items = listOf(if (com.xjtu.toolbox.ui.skin.AppSkins.current?.look?.wallpaper != null) "主题自带" else "默认", "自定义图片") + if (systemAvailable) listOf("跟随系统桌面壁纸") else emptyList(),
+        title = strings.homeBackgroundTitle,
+        items = listOf(
+            if (com.xjtu.toolbox.ui.skin.AppSkins.current?.look?.wallpaper != null) strings.colorSourceSkin else strings.optionDefault,
+            strings.homeBackgroundCustomImage,
+        ) + if (systemAvailable) listOf(strings.homeBackgroundSystemWallpaper) else emptyList(),
         selectedIndex = modes.indexOf(mode).coerceAtLeast(0),
         summary = if (LocalLegacyWallpaperTouch.current) {
-            "Android 12–13 上，显示系统壁纸的页面可能将触摸传给动态壁纸"
+            strings.homeBackgroundLegacyTouchWarning
         } else null,
         startAction = startAction,
         onSelectedIndexChange = { index ->
@@ -74,7 +79,7 @@ internal fun HomeBackgroundPreference(store: SettingsStore, startAction: @Compos
     )
     if (mode == "image") {
         ArrowPreference(
-            title = "更换背景图片",
+            title = strings.homeBackgroundChangeImage,
             startAction = { SettingsIcon(Icons.Default.Image, cPurple) },
             onClick = pickImage,
         )
@@ -82,8 +87,8 @@ internal fun HomeBackgroundPreference(store: SettingsStore, startAction: @Compos
         // 只有「模糊程度」一条：亮度已经删了（壁纸的明暗交给「背景不透明度」，
         // 两张滑条调的是同一件事，留着只会互相抵消；见 SettingsStore.homeWallpaperBlur 的说明）
         SettingsSliderRow(
-            title = "模糊程度",
-            valueText = if (blur == 0) "无" else "$blur dp",
+            title = strings.wallpaperBlurTitle,
+            valueText = if (blur == 0) strings.optionNone else "$blur dp",
             value = blur.toFloat(),
             range = SettingsStore.HERO_IMAGE_BLUR_MIN.toFloat()..SettingsStore.HERO_IMAGE_BLUR_MAX.toFloat(),
             icon = Icons.Default.Tune,
@@ -101,7 +106,7 @@ internal fun HomeBackgroundPreference(store: SettingsStore, startAction: @Compos
     val source = cropSource
     if (source != null) {
         val window = LocalWindowInfo.current.containerSize
-        RoundDialog(show = true, title = "截取主页壁纸", onDismissRequest = { if (!busy) cropSource = null }) {
+        RoundDialog(show = true, title = strings.homeBackgroundCropTitle, onDismissRequest = { if (!busy) cropSource = null }) {
             ImageCropContent(
                 image = source, busy = busy, aspect = window.width.toFloat() / window.height.coerceAtLeast(1), maxOutput = 1600,
                 onCancel = { cropSource = null },
@@ -116,7 +121,7 @@ internal fun HomeBackgroundPreference(store: SettingsStore, startAction: @Compos
                             mode = "image"
                             cropSource = null
                             HomeLayoutRevision.bump()
-                        } else showFailure("图片保存失败，请重试")
+                        } else showFailure(SettingsStrings.current.wallpaperSaveFailed)
                     }
                 },
             )

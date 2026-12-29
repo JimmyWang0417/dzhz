@@ -24,6 +24,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import kotlinx.serialization.Serializable
 
 /** `/api/jwxt*` 端点（`docs/api-contract.md`）。 */
@@ -37,7 +38,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
                 val terms = AppSchoolCourseSource(session.jwxtSite()).terms()
                 call.respond(ApiEnvelope.ok(TermsData(terms.map { TermOptionDto(it.code, it.name) })))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载学期列表")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadTerms)
             }
         }
 
@@ -47,7 +48,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
             try {
                 call.respond(ApiEnvelope.ok(CurrentTermData(AppSchoolCourseSource(session.jwxtSite()).currentTerm())))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载当前学期")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadCurrentTerm)
             }
         }
 
@@ -62,7 +63,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
                 val term = requested ?: currentTerm(session)
                 call.respond(ApiEnvelope.ok(JwxtScheduleApi(session.jwxtSite()).termStart(term)))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载学期起点")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadTermStart)
             }
         }
 
@@ -102,7 +103,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
                     call.respond(ApiEnvelope.ok(ScheduleData(term = term, rows = rows, count = rows.size)))
                 }
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载课表")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadSchedule)
             }
         }
 
@@ -118,7 +119,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
                 val changes = JwxtScheduleApi(session.jwxtSite()).changes(term)
                 call.respond(ApiEnvelope.ok(ChangesData(term = term, count = changes.size, changes = changes)))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载调停补课")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadScheduleChanges)
             }
         }
 
@@ -134,7 +135,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
                 val exams = JwxtScheduleApi(session.jwxtSite()).examSchedule(term)
                 call.respond(ApiEnvelope.ok(ExamsData(term = term, count = exams.size, exams = exams)))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载考试安排")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadExams)
             }
         }
 
@@ -151,7 +152,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
                 val books = JwxtScheduleApi(session.jwxtSite()).textbooks(studentId, term).map { it.toDto() }
                 call.respond(ApiEnvelope.ok(TextbooksData(term = term, count = books.size, books = books)))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载教材")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadTextbooks)
             }
         }
 
@@ -160,7 +161,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
             val term = call.request.queryParameters[JWXT_PARAM_TERM]?.trim()?.takeIf { it.isNotEmpty() }
             val params = call.request.queryParameters
             if (params["all"] != null && params["all"] != "1") {
-                return@get call.respondBadRequestMessage("all 参数只能是 1")
+                return@get call.respondBadRequestMessage(ServerStrings.current.jwxtAllParamInvalid)
             }
             try {
                 val studentId = AccountContext.activeAccountId
@@ -169,7 +170,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
                     .let { all -> if (term == null) all else all.filter { it.term == term } }
                 call.respond(ApiEnvelope.ok(GradesData(grades.map { it.toDto() })))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载成绩")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadGrades)
             }
         }
 
@@ -177,12 +178,12 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
         get(JWXT_SCHOOL_COURSES) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             val params = call.request.queryParameters
-            val page = params.positiveInt("page", 1) ?: return@get call.respondBadRequestMessage("page 需要是正整数")
+            val page = params.positiveInt("page", 1) ?: return@get call.respondBadRequestMessage(ServerStrings.current.paramPagePositiveInt)
             val size = params.positiveInt("size", 20)?.coerceAtMost(200)
-                ?: return@get call.respondBadRequestMessage("size 需要是正整数（上限 200）")
+                ?: return@get call.respondBadRequestMessage(ServerStrings.current.jwxtSizeMax200)
             val weekday = params["weekday"]?.toIntOrNull()?.takeIf { it in 1..7 }
             if (params["weekday"] != null && weekday == null) {
-                return@get call.respondBadRequestMessage("weekday 需要是 1..7")
+                return@get call.respondBadRequestMessage(ServerStrings.current.jwxtWeekdayRange)
             }
             val from = params["from"]?.toIntOrNull()?.takeIf { it > 0 }
             val to = params["to"]?.toIntOrNull()?.takeIf { it > 0 }
@@ -218,7 +219,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "查询全校课表")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionQuerySchoolCourses)
             }
         }
 
@@ -227,7 +228,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             val finishedSpec = call.request.queryParameters["finished"]?.trim()?.ifBlank { null } ?: "0"
             if (finishedSpec !in setOf("0", "1", "all")) {
-                return@get call.respondBadRequestMessage("finished 只能是 0（未评）/ 1（已评）/ all")
+                return@get call.respondBadRequestMessage(ServerStrings.current.jwxtFinishedParamInvalid)
             }
             try {
                 val source = QmsJudgeSource(session.qmsSite())
@@ -242,7 +243,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载评教问卷")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadEvaluations)
             }
         }
 
@@ -286,7 +287,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
                     ApiEnvelope.ok(EvaluationSubmitResult(submitted = true, message = EVALUATION_SUBMITTED_MESSAGE)),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "提交评教")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionSubmitEvaluation)
             }
         }
     }
@@ -559,19 +560,18 @@ internal const val JWXT_PARAM_MERGED = "merged"
 
 
 /** `POST /api/jwxt/evaluations/submit` 的形状不对。 */
-private const val EVALUATION_SUBMIT_BODY_MESSAGE =
-    "请求体需要 responseId（取自 /api/jwxt/evaluations 的同名字段）"
+private val EVALUATION_SUBMIT_BODY_MESSAGE: String get() = ServerStrings.current.jwxtEvalSubmitBody
 
 /** 幂等命中：这张答卷已经评过了。 */
-internal const val EVALUATION_ALREADY_MESSAGE = "这张问卷已经评过了"
+internal val EVALUATION_ALREADY_MESSAGE: String get() = ServerStrings.current.jwxtEvalAlreadySubmitted
 
 /** 进行中的评教任务里没有这张答卷（可能已截止，或 responseId 传错了）。 */
-internal const val EVALUATION_NOT_FOUND_MESSAGE = "问卷不在进行中的评教任务里：可能已截止，或 responseId 传错了"
+internal val EVALUATION_NOT_FOUND_MESSAGE: String get() = ServerStrings.current.jwxtEvalNotFound
 
 /** 上游拒收但没给理由时的那句。 */
-internal const val EVALUATION_REJECTED_MESSAGE = "评教系统没有接受这次提交"
+internal val EVALUATION_REJECTED_MESSAGE: String get() = ServerStrings.current.jwxtEvalRejected
 
-internal const val EVALUATION_SUBMITTED_MESSAGE = "评教已提交"
+internal val EVALUATION_SUBMITTED_MESSAGE: String get() = ServerStrings.current.jwxtEvalSubmitted
 
 /** 教务站点会话（`ServeSession` 注册过的那个）。 */
 internal fun ServeSession.jwxtSite(): SiteSession = sessionManager.getSite(ServeSession.JWXT_SITE_KEY)
@@ -582,13 +582,13 @@ internal fun ServeSession.qmsSite(): SiteSession = sessionManager.getSite(ServeS
 /** 「这个请求问的是哪个学期」（`/api/jwxt/term-start` 与 `/api/jwxt/schedule` 共用）。 */
 private suspend fun currentTerm(session: ServeSession): String {
     val term = AppSchoolCourseSource(session.jwxtSite()).currentTerm()
-    if (term.isBlank()) throw IllegalStateException("教务未返回当前学期代码")
+    if (term.isBlank()) throw IllegalStateException(ServerStrings.current.jwxtNoCurrentTerm)
     return term
 }
 
 /** `?term=` 的形状：`2026-2027-1`，不对就 400。 */
-private const val JWXT_TERM_SHAPE_MESSAGE = "term 需要形如 2026-2027-1"
+private val JWXT_TERM_SHAPE_MESSAGE: String get() = ServerStrings.current.jwxtTermShape
 
 /** `?merged=` 的形状（`/api/jwxt/schedule` 那一条）：给了但不是 `1` 就 400，不静默当成默认那一档。 */
-private const val JWXT_MERGED_SHAPE_MESSAGE = "merged 参数只能是 1"
+private val JWXT_MERGED_SHAPE_MESSAGE: String get() = ServerStrings.current.jwxtMergedShape
 

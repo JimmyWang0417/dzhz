@@ -29,6 +29,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import java.io.File
 import java.util.zip.ZipFile
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 private const val TAG = "PluginManager"
 
@@ -135,7 +136,7 @@ internal class PluginManager private constructor(private val appContext: Context
         try {
             appContext.contentResolver.openInputStream(uri)?.use { input ->
                 temp.outputStream().use { output -> input.copyTo(output) }
-            } ?: throw IllegalArgumentException("读不到这个文件")
+            } ?: throw IllegalArgumentException(AppStrings.current.pluginCannotReadFile)
         } catch (t: Throwable) {
             temp.delete()
             throw t
@@ -147,29 +148,29 @@ internal class PluginManager private constructor(private val appContext: Context
     suspend fun inspectFile(temp: File): PendingPluginInstall = withContext(Dispatchers.IO) {
         try {
             require(temp.length() in 1..(MAX_PACKAGE_BYTES + 8L * 1024 * 1024)) {
-                "插件包为空，或者大得离谱"
+                AppStrings.current.pluginPkgEmptyOrHuge
             }
 
             val inspected = PluginPackages.inspect(temp)
             val manifest = inspected.runtime
             require(manifest.minAppVersionCode <= BuildConfig.VERSION_CODE) {
-                "这个插件要求 App 版本 ${manifest.minAppVersionCode}+，当前 ${BuildConfig.VERSION_CODE}"
+                AppStrings.current.pluginRequiresNewerApp(manifest.minAppVersionCode, BuildConfig.VERSION_CODE)
             }
 
             val existing = currentRecords().firstOrNull { it.id == manifest.id }
             if (existing != null) {
                 require(existing.signerSha256.isNotBlank() && existing.signerSha256 == inspected.signerSha256) {
-                    "更新必须使用与已安装版本相同的签名密钥"
+                    AppStrings.current.pluginUpdateSigMismatch
                 }
                 require(manifest.versionCode > existing.versionCode) {
-                    "新版本 versionCode 必须大于已装的 ${existing.versionCode}"
+                    AppStrings.current.pluginUpdateVersionOlder(existing.versionCode)
                 }
             }
 
             // dex 插件才需要检查入口类；web 插件不加载代码
             if (manifest.type == "dex") {
                 val apkEntry = inspected.files[manifest.dexApk]
-                    ?: throw IllegalArgumentException("包里没有 ${manifest.dexApk}")
+                    ?: throw IllegalArgumentException(AppStrings.current.pluginMissingDex(manifest.dexApk))
                 val tempApk = File(appContext.cacheDir, "plugin_inspect_${System.nanoTime()}.apk")
                 try {
                     PluginPackages.extractOne(temp, apkEntry, tempApk)
@@ -204,7 +205,7 @@ internal class PluginManager private constructor(private val appContext: Context
         // The install dialog's consent applies only to the version and permissions it inspected.
         if (existingRecords.firstOrNull { it.id == manifest.id } != pending.previousRecord) {
             cancel(pending)
-            error("插件状态已变化，请重新选择安装包并确认。")
+            error(AppStrings.current.pluginStateChanged)
         }
         val pluginDir = File(PluginRegistry.root(appContext), manifest.id).apply { mkdirs() }
         val target = File(pluginDir, manifest.versionCode.toString())
@@ -214,7 +215,7 @@ internal class PluginManager private constructor(private val appContext: Context
         try {
             PluginPackages.extract(pending.tempPackage, pending.inspected.files.values, staging)
             target.deleteRecursively()
-            check(staging.renameTo(target)) { "插件包落盘失败" }
+            check(staging.renameTo(target)) { AppStrings.current.pluginSavePkgFailed }
         } catch (t: Throwable) {
             staging.deleteRecursively()
             throw t
@@ -347,7 +348,7 @@ internal class PluginManager private constructor(private val appContext: Context
             } catch (e: VirtualMachineError) {
                 throw e
             } catch (t: Throwable) {
-                Log.w(TAG, "插件计时回调失败：${timer.pluginId}", t)
+                Log.w(TAG, "插件计时回调失败：${timer.pluginId}", t) // l10n-ignore
             }
         }
     }
@@ -400,11 +401,11 @@ internal class PluginManager private constructor(private val appContext: Context
         val record = currentRecords().firstOrNull { it.id == id } ?: return null
         if (!record.enabled || id in brokenIds) return null
         record.manifest.apiVersionError()?.let {
-            Log.w(TAG, "无法加载插件 $id：$it")
+            Log.w(TAG, "无法加载插件 $id：$it") // l10n-ignore
             return null
         }
         record.manifest.hostVersionError()?.let {
-            Log.w(TAG, "无法加载插件 $id：$it")
+            Log.w(TAG, "无法加载插件 $id：$it") // l10n-ignore
             return null
         }
         loaded[id]?.takeIf { it.record.versionCode == record.versionCode && it.current() }?.let { return it }
@@ -414,7 +415,7 @@ internal class PluginManager private constructor(private val appContext: Context
         if (!apk.isFile) return null
         val dexDir = File(appContext.codeCacheDir, "plugin_dex/$id/${record.versionCode}")
         if (!dexDir.exists() && !dexDir.mkdirs()) {
-            Log.w(TAG, "无法创建 dex 目录 $dexDir")
+            Log.w(TAG, "无法创建 dex 目录 $dexDir") // l10n-ignore
             return null
         }
         val demo = com.xjtu.toolbox.dev.DemoOptions.schedule
@@ -440,7 +441,7 @@ internal class PluginManager private constructor(private val appContext: Context
         } catch (e: VirtualMachineError) {
             throw e
         } catch (t: Throwable) {
-            Log.w(TAG, "加载插件 $id 失败", t)
+            Log.w(TAG, "加载插件 $id 失败", t) // l10n-ignore
             null
         }
     }
@@ -474,7 +475,7 @@ internal class PluginManager private constructor(private val appContext: Context
                     val suffixes = AccountStore().list().map { AccountContext.suffixFor(it.accountId) } + SessionManager.ANONYMOUS_SUFFIX
                     suffixes.distinct().forEach { SessionBackend.removeSnapshots(it, stale) }
                     SiteSnapshots.awaitPending()
-                }.onFailure { Log.w(TAG, "清理插件站点快照失败：${it.message}") }
+                }.onFailure { Log.w(TAG, "清理插件站点快照失败：${it.message}") } // l10n-ignore
                 cachedRecords = next
             }
             synchronized(lock) {
@@ -496,17 +497,17 @@ internal class PluginManager private constructor(private val appContext: Context
             val cls = try {
                 Class.forName(manifest.entryClass, false, loader)
             } catch (e: ClassNotFoundException) {
-                throw IllegalArgumentException("找不到入口类 ${manifest.entryClass}")
+                throw IllegalArgumentException(AppStrings.current.pluginEntryNotFound(manifest.entryClass))
             } catch (e: LinkageError) {
-                throw IllegalArgumentException("入口类加载失败：${e.message}")
+                throw IllegalArgumentException(AppStrings.current.pluginEntryLoadFailed(e.message.orEmpty()))
             }
             require(PluginEntry::class.java.isAssignableFrom(cls)) {
-                "入口类 ${manifest.entryClass} 没有实现 PluginEntry"
+                AppStrings.current.pluginEntryBadType(manifest.entryClass)
             }
             val dexCount = ZipFile(apk).use { zip ->
                 zip.entries().asSequence().count { it.name.matches(Regex("classes\\d*\\.dex")) }
             }
-            require(dexCount in 1..MAX_DEX_FILES) { "dex 文件数 $dexCount 超出 1–$MAX_DEX_FILES" }
+            require(dexCount in 1..MAX_DEX_FILES) { "dex 文件数 $dexCount 超出 1–$MAX_DEX_FILES" } // l10n-ignore
         } finally {
             runCatching { dexDir.deleteRecursively() }
         }

@@ -31,22 +31,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.lms.l10n.LmsStrings
+import com.xjtu.toolbox.lms.l10n.LmsStringsTable
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.overlay.RoundSheet
 
 /** 思源学堂的附加功能：各页顶栏菜单里一项，点开是一张只放这一个功能的半屏页。 */
-internal enum class LmsExtra(val title: String, val icon: ImageVector) {
-    RECENT_COURSES("最近访问的课程", Icons.Default.History),
-    ATTENDANCE("课堂签到", Icons.Default.HowToReg),
-    INTERACTION("课堂互动", Icons.Default.QuestionAnswer),
-    STUDY_STATS("学习统计", Icons.Default.BarChart),
-    AI_ASSISTANT("AI 助手", Icons.Default.AutoAwesome),
-    KNOWLEDGE("知识图谱", Icons.Default.Hub),
-    CORRECTIONS("我的错题本", Icons.Default.EditNote),
-    QUIZZES("课件小测", Icons.Default.Quiz),
-    UNPLAYED("未看片段", Icons.Default.Timelapse),
+internal enum class LmsExtra(val icon: ImageVector) {
+    RECENT_COURSES(Icons.Default.History),
+    ATTENDANCE(Icons.Default.HowToReg),
+    INTERACTION(Icons.Default.QuestionAnswer),
+    STUDY_STATS(Icons.Default.BarChart),
+    AI_ASSISTANT(Icons.Default.AutoAwesome),
+    KNOWLEDGE(Icons.Default.Hub),
+    CORRECTIONS(Icons.Default.EditNote),
+    QUIZZES(Icons.Default.Quiz),
+    UNPLAYED(Icons.Default.Timelapse),
+    ;
+
+    fun title(strings: LmsStringsTable): String = when (this) {
+        RECENT_COURSES -> strings.extraRecentCourses
+        ATTENDANCE -> strings.extraAttendance
+        INTERACTION -> strings.extraInteraction
+        STUDY_STATS -> strings.extraStudyStats
+        AI_ASSISTANT -> strings.extraAiAssistant
+        KNOWLEDGE -> strings.extraKnowledge
+        CORRECTIONS -> strings.extraCorrections
+        QUIZZES -> strings.extraQuizzes
+        UNPLAYED -> strings.extraUnplayed
+    }
 }
 
 /** 课程页能用的附加功能，本端没接的不列。 */
@@ -76,9 +91,10 @@ internal fun activityExtras(source: LmsSource, activity: LmsActivity): List<LmsE
 @Composable
 internal fun LmsExtrasMenu(extras: List<LmsExtra>, enabled: Boolean = true, onOpen: (LmsExtra) -> Unit) {
     if (extras.isEmpty()) return
+    val strings = LmsStrings.current
     if (!enabled) {
         GlassToolbarActionButton(enabled = false, onClick = {}) {
-            Icon(Icons.Default.MoreVert, contentDescription = "更多功能")
+            Icon(Icons.Default.MoreVert, contentDescription = strings.moreFeatures)
         }
         return
     }
@@ -87,9 +103,9 @@ internal fun LmsExtrasMenu(extras: List<LmsExtra>, enabled: Boolean = true, onOp
         GlassIconMenu(
             expanded = expanded,
             onExpandedChange = { expanded = it },
-            icon = { Icon(Icons.Default.MoreVert, contentDescription = "更多功能", tint = DzhzTheme.colors.ink) },
+            icon = { Icon(Icons.Default.MoreVert, contentDescription = strings.moreFeatures, tint = DzhzTheme.colors.ink) },
         ) {
-            extras.forEach { extra -> option(extra.title, icon = extra.icon) { onOpen(extra) } }
+            extras.forEach { extra -> option(extra.title(strings), icon = extra.icon) { onOpen(extra) } }
         }
     }
 }
@@ -100,7 +116,8 @@ internal fun LmsExtrasMenu(extras: List<LmsExtra>, enabled: Boolean = true, onOp
  */
 @Composable
 internal fun LmsExtraSheet(extra: LmsExtra?, onDismiss: () -> Unit, content: @Composable (LmsExtra) -> Unit) {
-    RoundSheet(extra, onDismiss, title = { it.title }) { shown ->
+    val strings = LmsStrings.current
+    RoundSheet(extra, onDismiss, title = { it.title(strings) }) { shown ->
         Column(
             Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 560.dp)
                 .verticalScroll(rememberScrollState())

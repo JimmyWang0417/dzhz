@@ -148,6 +148,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.reflect.KClass
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 画子页要用的那几样（压栈与放到底栏上共用）。 */
 class AppPageDeps(
@@ -305,8 +306,8 @@ private class PageEnv(
             account = loginState.accountId.ifEmpty { null },
             onAskPidai = { item ->
                 com.xjtu.toolbox.agent.AgentPendingPrompt.set(
-                    "展开说说「${item.title}」",
-                    snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}",
+                    "展开说说「${item.title}」", // l10n-ignore
+                    snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}", // l10n-ignore
                 )
                 router.open(AppRoute.Agent)
             },
@@ -452,7 +453,7 @@ private class PageEnv(
                         com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
                     },
                     reAuthenticate = {
-                        val creds = loginState.sessionManager?.credentials ?: error("未配置凭据")
+                        val creds = loginState.sessionManager?.credentials ?: error(AppStrings.current.navCredentialsNotConfigured)
                         withContext(Dispatchers.IO) {
                             site.ensureLogin(creds.first, creds.second, force = true, userInitiated = true)
                         }
@@ -771,7 +772,7 @@ private class PageEnv(
             YellowPageScreen(
                 api = yellowPageApi,
                 onBack = back,
-                errorText = { FriendlyError.of(it, "加载") },
+                errorText = { FriendlyError.of(it, AppStrings.current.navLoadAction) },
             )
         }
         page<AppRoute.DegreeProgress> {
@@ -1048,31 +1049,31 @@ private class PageEnv(
         }
         // 每个游戏页都记时长，给学期总结用
         page<AppRoute.Game2048> {
-            TrackGamePlaytime("2048")
+            TrackGamePlaytime("2048") // l10n-ignore
             Gpa2048Screen(onBack = back)
         }
         page<AppRoute.GameMerge> {
-            TrackGamePlaytime("合成")
+            TrackGamePlaytime("合成") // l10n-ignore
             MergeGameScreen(onBack = back)
         }
         page<AppRoute.GameBlocks> {
-            TrackGamePlaytime("方块")
+            TrackGamePlaytime("方块") // l10n-ignore
             BlocksScreen(onBack = back)
         }
         page<AppRoute.GameHop> {
-            TrackGamePlaytime("跳一跳")
+            TrackGamePlaytime("跳一跳") // l10n-ignore
             HopScreen(onBack = back, landmarkImages = rememberHopLandmarkImages())
         }
         page<AppRoute.GameGomoku> {
-            TrackGamePlaytime("五子棋")
+            TrackGamePlaytime("五子棋") // l10n-ignore
             GomokuScreen(onBack = back, onlineLobby = rememberAppOnlineLobby())
         }
         page<AppRoute.GameGo> {
-            TrackGamePlaytime("围棋")
+            TrackGamePlaytime("围棋") // l10n-ignore
             GoScreen(onBack = back, onlineLobby = rememberAppOnlineLobby())
         }
         page<AppRoute.GameXiangqi> {
-            TrackGamePlaytime("象棋")
+            TrackGamePlaytime("象棋") // l10n-ignore
             XiangqiScreen(onBack = back, onlineLobby = rememberAppOnlineLobby())
         }
         page<AppRoute.TermReport> {
@@ -1143,13 +1144,13 @@ internal fun feedbackDiagnostics(context: android.content.Context): String = dia
 )
 
 private fun diagnosticsText(context: android.content.Context, startup: String?): String = listOfNotNull(
-    "app版本：${com.xjtu.toolbox.BuildConfig.VERSION_NAME} (${com.xjtu.toolbox.BuildConfig.VERSION_CODE})",
-    "预览版：${if (com.xjtu.toolbox.BuildConfig.IS_PREVIEW) "是" else "否"}",
-    "设备型号：${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
-    "系统版本：${android.os.Build.DISPLAY}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+    "app版本：${com.xjtu.toolbox.BuildConfig.VERSION_NAME} (${com.xjtu.toolbox.BuildConfig.VERSION_CODE})", // l10n-ignore
+    "预览版：${if (com.xjtu.toolbox.BuildConfig.IS_PREVIEW) "是" else "否"}", // l10n-ignore
+    "设备型号：${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}", // l10n-ignore
+    "系统版本：${android.os.Build.DISPLAY}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})", // l10n-ignore
     startup,
     com.xjtu.toolbox.error.CrashReporter.latestCrash(context)?.let {
-        "<details><summary>最近一次崩溃日志</summary>\n\n```\n${it.trim()}\n```\n</details>"
+        "<details><summary>最近一次崩溃日志</summary>\n\n```\n${it.trim()}\n```\n</details>" // l10n-ignore
     },
 ).joinToString("\n")
 

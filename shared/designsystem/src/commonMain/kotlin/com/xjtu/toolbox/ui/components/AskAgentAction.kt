@@ -4,6 +4,7 @@ import io.github.dzhz.ui.controls.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.runtime.Composable
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 
 /**
@@ -12,7 +13,8 @@ import io.github.dzhz.ui.glass.GlassToolbarActionButton
  */
 @Composable
 fun AskAgentAction(summary: String, onConfirm: () -> Unit) {
+    val strings = CommonStrings.current
     GlassToolbarActionButton(onClick = onConfirm) {
-        Icon(Icons.Default.SmartToy, contentDescription = "问小岱：$summary")
+        Icon(Icons.Default.SmartToy, contentDescription = strings.askAgentSummary(summary))
     }
 }

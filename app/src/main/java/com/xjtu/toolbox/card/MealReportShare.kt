@@ -10,10 +10,11 @@ import com.xjtu.toolbox.platform.showFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 「干饭人账单」海报在 Android 上的存图。 */
-fun appMealReportExport(context: Context): MealReportExport = MealReportExport("存图分享") { image ->
-    shareImage(context, image, "meal-report.png", "分享干饭人账单")
+fun appMealReportExport(context: Context): MealReportExport = MealReportExport(AppStrings.current.cardSaveAndShare) { image ->
+    shareImage(context, image, "meal-report.png", AppStrings.current.cardShareMealReport)
 }
 
 /** 把一张图写进 cache/exports，再弹系统分享。 */
@@ -27,7 +28,7 @@ suspend fun shareImage(context: Context, image: ImageBitmap, fileName: String, c
         }
     }.getOrNull()
     if (file == null) {
-        showFailure("图片没存下来，再试一次")
+        showFailure(AppStrings.current.cardSaveImageFailed)
         return
     }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

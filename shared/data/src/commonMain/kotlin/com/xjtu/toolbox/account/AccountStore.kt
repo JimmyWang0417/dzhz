@@ -98,7 +98,7 @@ class AccountStore internal constructor(openStore: () -> KeyValueStore) {
     } catch (e: SecureStoreUnavailable) {
         throw e
     } catch (_: Exception) {
-        Log.w(TAG, "账号表读取失败")
+        Log.w(TAG, "账号表读取失败") // l10n-ignore
         null
     }
 

@@ -1,3 +1,4 @@
+// l10n-ignore-file (developer-only secret dialer code)
 package com.xjtu.toolbox.dev
 
 import android.content.BroadcastReceiver

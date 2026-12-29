@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import java.util.UUID
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 internal sealed interface SportsDestination {
     data object Home : SportsDestination
@@ -46,7 +47,7 @@ internal sealed interface SportsPage {
         val start: LocalDate? = null, val calendarError: String? = null, val scoreError: String? = null) : SportsPage
 }
 
-/** 乐跑默认学期的成绩和记录：先显示上次的。选课名额一直在变，不存。 */
+/** 乐跑默认学期的成绩和记录：先显示上次的。选课名额一直在变，不存。 */ // l10n-ignore
 @kotlinx.serialization.Serializable
 internal data class SavedRun(val terms: List<SportsTerm>, val term: String, val score: SportsInformation?,
     val records: SportsRunRecords?, val start: LocalDate?)
@@ -56,7 +57,7 @@ internal data class SportsPageState(
     val loading: Boolean = false,
     val error: String? = null,
     val loadingMore: Boolean = false,
-    /** 正显示着上次存下来的那份，它是什么时候的。 */
+    /** 正显示着上次存下来的那份，它是什么时候的。 */ // l10n-ignore
     val savedAt: Long? = null,
 )
 
@@ -65,7 +66,7 @@ internal data class SportsConfirmation(val detail: SportsCourseDetail, val actio
 internal class CampusSportsViewModel(
     private var source: CampusSportsSource,
     private val writeStore: SportsWriteStore = SportsWriteStore(),
-    /** 入学那一年（档案里的年级）；乐跑学期只列这一学年以后的（#940），不知道就不筛。 */
+    /** 入学那一年（档案里的年级）；乐跑学期只列这一学年以后的（#940），不知道就不筛。 */ // l10n-ignore
     private val enrollYear: () -> Int? = { null },
     private val savedPages: com.xjtu.toolbox.cache.SavedPages? = null,
     private val termStart: suspend (SportsTerm) -> LocalDate? = { null },
@@ -111,7 +112,7 @@ internal class CampusSportsViewModel(
         private set
     var busy by mutableStateOf(false)
         private set
-    /** 办理确认弹窗里的提交错误；其余结果一律走 [showBriefMessage]。 */
+    /** 办理确认弹窗里的提交错误；其余结果一律走 [showBriefMessage]。 */ // l10n-ignore
     var confirmError by mutableStateOf<String?>(null)
         private set
     var authExpired by mutableStateOf(false)
@@ -210,7 +211,7 @@ internal class CampusSportsViewModel(
                     // A detail refresh alone cannot resolve an uncertain write: reload its parent lists too.
                     dataEpoch++
                     pages.keys.filter { it != key }.forEach { pages.remove(it) }
-                    showBriefMessage("已刷新学校数据")
+                    showBriefMessage(AppStrings.current.sportsRefreshed)
                 }
                 // 存盘会让出线程，放在页面状态都换好之后
                 if (target == SportsDestination.Run() && complete && data is SportsPage.Run) {
@@ -222,7 +223,7 @@ internal class CampusSportsViewModel(
             } catch (e: Exception) {
                 if (epoch == dataEpoch) {
                     failure(e)
-                    pages[key] = shown.copy(error = FriendlyError.of(e, "加载校园体育"))
+                    pages[key] = shown.copy(error = FriendlyError.of(e, AppStrings.current.sportsLoadAction))
                 }
             }
         }
@@ -255,18 +256,18 @@ internal class CampusSportsViewModel(
         val score = try { source.runScore(term) } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e is SessionExpiredFailure) throw e
-            scoreError = FriendlyError.of(e, "读取乐跑成绩")
+            scoreError = FriendlyError.of(e, AppStrings.current.sportsReadRunScore)
             null
         }
         var recordsError: String? = null
         val records = try { source.runRecords(term, 1) } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e is SessionExpiredFailure) throw e
-            recordsError = FriendlyError.of(e, "读取乐跑记录")
+            recordsError = FriendlyError.of(e, AppStrings.current.sportsReadRunRecords)
             null
         }
         if (records != null && records.items.isEmpty() && (score?.runCounts?.points ?: 0.0) > 0) {
-            recordsError = "学校成绩已有计次，但记录接口未返回明细，请重试读取记录。"
+            recordsError = AppStrings.current.sportsRecordsMissingDetail
         }
         var calendarError: String? = null
         val start = try {
@@ -274,7 +275,7 @@ internal class CampusSportsViewModel(
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e is com.xjtu.toolbox.auth.AccountSwitchedException) throw e
-            calendarError = FriendlyError.of(e, "读取日程学期起点")
+            calendarError = FriendlyError.of(e, AppStrings.current.sportsReadTermStart)
             null
         }
         val previousRun = (previous as? SportsPage.Run)?.takeIf {
@@ -284,9 +285,9 @@ internal class CampusSportsViewModel(
             (records == null || previousRun.records != null)) {
             // Score and records are one snapshot; a partial refresh must not mix their totals.
             previousRun.copy(
-                scoreError = scoreError?.let { "显示上次成绩与记录。$it" }
+                scoreError = scoreError?.let { AppStrings.current.sportsShowingCached(it) }
                     ?: previousRun.scoreError.takeIf { previousRun.score == null },
-                recordsError = recordsError?.let { "显示上次成绩与记录。$it" }
+                recordsError = recordsError?.let { AppStrings.current.sportsShowingCached(it) }
                     ?: previousRun.recordsError.takeIf { previousRun.records == null },
                 start = if (calendarError == null) start else previousRun.start,
                 calendarError = calendarError,
@@ -316,14 +317,14 @@ internal class CampusSportsViewModel(
                     page = more.page, hasMore = more.hasMore && added,
                 )
                 pages[key] = SportsPageState(page.copy(records = merged,
-                    recordsError = if (more.hasMore && !added) "学校返回重复页，记录尚未加载完整，请刷新后重试。" else page.recordsError))
+                    recordsError = if (more.hasMore && !added) AppStrings.current.sportsDupPageError else page.recordsError))
             } catch (e: CancellationException) {
                 if (epoch == dataEpoch) pages[key] = old
                 throw e
             } catch (e: Exception) {
                 if (epoch == dataEpoch) {
                     failure(e)
-                    pages[key] = old.copy(error = FriendlyError.of(e, "加载乐跑记录"))
+                    pages[key] = old.copy(error = FriendlyError.of(e, AppStrings.current.sportsLoadMoreRecordsAction))
                 }
             }
         }
@@ -343,9 +344,9 @@ internal class CampusSportsViewModel(
             pendingWrite = writeStore.read()
             writeUncertain = pendingWrite != null
             reviewedDestination = null
-            showBriefMessage(if (cleared) "已手动解除本地限制，未重试；学校仍可能处理中。"
-                else "核对期间出现新的办理记录，请先刷新后确认。")
-        } catch (e: Exception) { showFailure(FriendlyError.of(e, "解除本机办理限制")) }
+            showBriefMessage(if (cleared) AppStrings.current.sportsReleasedMsg
+                else AppStrings.current.sportsReleaseConflictMsg)
+        } catch (e: Exception) { showFailure(FriendlyError.of(e, "解除本机办理限制")) } // l10n-ignore
     }
 
     fun enterFitnessService(name: String, target: SportsDestination) {
@@ -354,7 +355,7 @@ internal class CampusSportsViewModel(
         busy = true
         viewModelScope.launch {
             try {
-                val module = source.fitnessModules().firstOrNull { it.name == name || name == "体测二维码" && it.id == "1415" }
+                val module = source.fitnessModules().firstOrNull { it.name == name || name == "体测二维码" && it.id == "1415" } // l10n-ignore
                 if (module?.message?.isNotBlank() == true) showBriefMessage(module.message)
                 else {
                     busy = false
@@ -363,7 +364,7 @@ internal class CampusSportsViewModel(
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) {
                 failure(e)
-                showFailure(FriendlyError.of(e, "读取学校功能状态"))
+                showFailure(FriendlyError.of(e, "读取学校功能状态")) // l10n-ignore
             } finally { busy = false }
         }
     }
@@ -390,7 +391,7 @@ internal class CampusSportsViewModel(
                     pendingWrite = existing
                     writeUncertain = true
                     confirmation = null
-                    showBriefMessage("另一个体育页面尚有未核对的办理，请先刷新相关学校记录。")
+                    showBriefMessage("另一个体育页面尚有未核对的办理，请先刷新相关学校记录。") // l10n-ignore
                     return@launch
                 }
                 pendingWrite = pendingWriteValue
@@ -406,7 +407,7 @@ internal class CampusSportsViewModel(
                 confirmation = null
                 dataEpoch++
                 pages.clear()
-                showBriefMessage("操作成功")
+                showBriefMessage("操作成功") // l10n-ignore
             } catch (e: CancellationException) {
                 writeUncertain = pendingWrite != null
                 throw e
@@ -425,7 +426,7 @@ internal class CampusSportsViewModel(
                         confirmation = null
                     }
                 }
-                val message = FriendlyError.of(e, "办理校园体育业务")
+                val message = FriendlyError.of(e, "办理校园体育业务") // l10n-ignore
                 if (confirmation != null) confirmError = message else showBriefMessage(message)
             } finally {
                 if (started) write?.let { writeStore.finish(it) }

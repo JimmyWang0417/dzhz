@@ -10,6 +10,8 @@ import com.xjtu.toolbox.cache.DemoData
 import com.xjtu.toolbox.cache.SavedPages
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.score.l10n.ScoreStrings
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.safeStringOrNull
 import com.xjtu.toolbox.util.todayOnCampus
@@ -21,6 +23,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
+internal class DegreePlanNotFoundException : IllegalStateException(ScoreStrings.current.degreePlanNotFound)
+internal class DegreeGradesMissingException : IllegalStateException(ScoreStrings.current.degreeGradesUnavailable)
 /** 用户自己确认的抵扣（`课程号 -> 课组 id`），按账号存本机。教务并不知道。 */
 object DegreeConfirmations {
     private const val KEY = "confirmed"
@@ -70,13 +74,15 @@ internal class DegreeViewModel(
     /** 正显示着上次存下来的那份，它是什么时候的。 */
     var savedAt by mutableStateOf<Long?>(null); private set
     var recalculating by mutableStateOf(false); private set
-    var notice by mutableStateOf<String?>(null); private set
+    var noticeText by mutableStateOf<UiText?>(null); private set
+    val notice: String? get() = noticeText?.resolve()
     private var confirmed = if (account == null) emptyMap() else DegreeConfirmations.load(demo)
 
     var planResults by mutableStateOf<List<DegreePlanSummary>>(emptyList()); private set
     var planHasMore by mutableStateOf(false); private set
     var planLoading by mutableStateOf(false); private set
-    var planError by mutableStateOf<String?>(null); private set
+    var planErrorText by mutableStateOf<UiText?>(null); private set
+    val planError: String? get() = planErrorText?.resolve()
     private var planJob: Job? = null
     private var loadJob: Job? = null
 
@@ -101,14 +107,16 @@ internal class DegreeViewModel(
         isLoading = true
         error = null
         val plan = viewingPlan
-        if (plan != null) notice = null
+        if (plan != null) noticeText = null
         loadJob = viewModelScope.launch {
             try {
                 if (plan != null) {
                     val fresh = source.fetchPlan(plan)
                     if (!isActive || !current()) return@launch
-                    check(plan.code.isNotBlank() && fresh.planCode == plan.code &&
-                        (fresh.groups.isNotEmpty() || fresh.courses.isNotEmpty())) { "找不到这个培养方案" }
+                    if (!(plan.code.isNotBlank() && fresh.planCode == plan.code &&
+                        (fresh.groups.isNotEmpty() || fresh.courses.isNotEmpty()))) {
+                        throw DegreePlanNotFoundException()
+                    }
                     // 即使取数端意外附带了个人报告，也不能用来评估其他方案。
                     progress = DegreeBuilder.build(fresh.copy(report = null))
                     gradesMissing = fresh.gradesMissing
@@ -122,7 +130,7 @@ internal class DegreeViewModel(
                     val fresh = source.fetch()
                     if (!isActive || !current()) return@launch
                     // 成绩这次没取到：上次的更全，留着上次的
-                    if (fresh.gradesMissing && savedAt != null) throw IllegalStateException("成绩暂时没取到")
+                    if (fresh.gradesMissing && savedAt != null) throw DegreeGradesMissingException()
                     savedAt = null
                     showMine(fresh)
                     isLoading = false
@@ -134,7 +142,7 @@ internal class DegreeViewModel(
                 if (!current()) return@launch
                 error = e
                 isLoading = false
-                if (plan != null && progress != null) notice = "刷新失败，显示上次的估算结果"
+                if (plan != null && progress != null) noticeText = UiText.dynamic { ScoreStrings.of(it).degreeRefreshFallbackNotice }
             }
         }
     }
@@ -154,11 +162,14 @@ internal class DegreeViewModel(
         if (!preference.save(plan)) {
             // 回滚本身也可能失败，以实际能读回的选择为准。
             defaultPlan = preference.load(fallback = defaultPlan)
-            notice = if (defaultPlan == plan) "存储异常，请重新打开页面确认默认方案" else "默认方案未保存，请重试"
+            noticeText = UiText.dynamic { lang ->
+                val s = ScoreStrings.of(lang)
+                if (defaultPlan == plan) s.degreeStorageErrorConfirm else s.degreeSaveDefaultFailed
+            }
             return false
         }
         defaultPlan = plan
-        notice = null
+        noticeText = null
         return true
     }
 
@@ -194,7 +205,7 @@ internal class DegreeViewModel(
         if (!current()) return
         loadJob?.cancel()
         viewingPlan = null
-        notice = null
+        noticeText = null
         val own = mine
         if (own != null && savedAt == null) {
             isLoading = false
@@ -212,7 +223,7 @@ internal class DegreeViewModel(
         if (!current()) return
         planJob?.cancel()
         planLoading = true
-        planError = null
+        planErrorText = null
         planJob = viewModelScope.launch {
             try {
                 val page = source.searchPlans(keyword.trim(), grade)
@@ -225,7 +236,7 @@ internal class DegreeViewModel(
                 if (!current()) return@launch
                 planResults = emptyList()
                 planHasMore = false
-                planError = "没查到方案，稍后再试"
+                planErrorText = UiText.dynamic { ScoreStrings.of(it).degreePlanSearchError }
                 planLoading = false
             }
         }
@@ -235,17 +246,17 @@ internal class DegreeViewModel(
     fun recalculate() {
         if (recalculating || browsing || !current()) return
         recalculating = true
-        notice = null
+        noticeText = null
         recalculateJob = viewModelScope.launch {
             try {
                 val done = source.recalculate()
                 if (!isActive || !current()) return@launch
-                if (!done) notice = "教务还在计算，稍后下拉刷新看看"
+                if (!done) noticeText = UiText.dynamic { ScoreStrings.of(it).degreeRecalculatePending }
                 load()
             } catch (e: Exception) {
                 ensureActive()
                 if (!current()) return@launch
-                notice = "重新计算没成功，下面还是上次的结果"
+                noticeText = UiText.dynamic { ScoreStrings.of(it).degreeRecalculateFailed }
             } finally {
                 if (isActive) recalculating = false
             }

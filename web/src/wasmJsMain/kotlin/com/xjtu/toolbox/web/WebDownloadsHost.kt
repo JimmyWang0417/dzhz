@@ -9,6 +9,7 @@ import com.xjtu.toolbox.media.DownloadStats
 import com.xjtu.toolbox.media.DownloadsHost
 import com.xjtu.toolbox.media.DownloadsSnapshot
 import com.xjtu.toolbox.media.ServeDownloadsApi
+import com.xjtu.toolbox.web.l10n.WebStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -54,7 +55,7 @@ internal class WebDownloadsHost(private val api: ServeDownloadsApi) : DownloadsH
         // 取数失败时发一句提示，并标记快照无效，避免清掉上次成功加载的任务和选择。
         val list = runCatching { api.list() }.getOrElse { error ->
             if (error is CancellationException) throw error
-            _notices.tryEmit(FriendlyError.of(error, "读下载列表"))
+            _notices.tryEmit(FriendlyError.of(error, WebStrings.current.downloadsReadList))
             return DownloadsSnapshot(tasks = emptyList(), stats = DownloadStats(0, 0, 0), isFresh = false)
         }
         // 目录那一格跟着列表一起回来（同一个响应），顺手更新给屏上的弹窗用
@@ -62,14 +63,14 @@ internal class WebDownloadsHost(private val api: ServeDownloadsApi) : DownloadsH
         return DownloadsSnapshot(tasks = list.tasks, stats = list.stats)
     }
 
-    override suspend fun pauseDownload(taskId: Long) = action("暂停", api.pause(taskId))
+    override suspend fun pauseDownload(taskId: Long) = action(WebStrings.current.downloadsPause, api.pause(taskId))
 
-    override suspend fun resumeDownload(taskId: Long) = action("恢复", api.resume(taskId))
+    override suspend fun resumeDownload(taskId: Long) = action(WebStrings.current.downloadsResume, api.resume(taskId))
 
-    override suspend fun cancelDownload(taskId: Long) = action("取消", api.cancel(taskId))
+    override suspend fun cancelDownload(taskId: Long) = action(WebStrings.current.downloadsCancel, api.cancel(taskId))
 
     override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) =
-        action("删除", api.delete(taskId, deleteFile))
+        action(WebStrings.current.downloadsDelete, api.delete(taskId, deleteFile))
 
     /**
      * 三个「全部」动作：serve 那一族**没有**批量端点（桌面那一屏是本机循环调的）⇒ 这里也循环。
@@ -77,19 +78,19 @@ internal class WebDownloadsHost(private val api: ServeDownloadsApi) : DownloadsH
      * ⚠️ 逐条调的好处是**失败只影响那一条**（例如「已完成」那一条会回 409，其余照常）；坏处是 N 发请求。
      */
     override suspend fun pauseAll() {
-        val tasks = listOrNotice("全部暂停") ?: return
+        val tasks = listOrNotice(WebStrings.current.downloadsPauseAll) ?: return
         tasks.filter { it.status == STATUS_DOWNLOADING || it.status == STATUS_PENDING }
             .forEach { runCatching { api.pause(it.id) } }
     }
 
     override suspend fun resumeAll() {
-        val tasks = listOrNotice("全部继续") ?: return
+        val tasks = listOrNotice(WebStrings.current.downloadsResumeAll) ?: return
         tasks.filter { it.status == STATUS_PAUSED || it.status == STATUS_PENDING }
             .forEach { runCatching { api.resume(it.id) } }
     }
 
     override suspend fun cancelAll() {
-        val tasks = listOrNotice("全部取消")?.filter { it.isActive } ?: return
+        val tasks = listOrNotice(WebStrings.current.downloadsCancelAll)?.filter { it.isActive } ?: return
         tasks.forEach { runCatching { api.cancel(it.id) } }
     }
 
@@ -111,7 +112,7 @@ internal class WebDownloadsHost(private val api: ServeDownloadsApi) : DownloadsH
      * **正常的业务结果**，不是异常。屏收到 [notices] 就弹一个一次性提示（见 `DownloadNoticeDialog`）。
      */
     private fun action(what: String, outcome: com.xjtu.toolbox.core.net.ServeActionOutcome) {
-        if (!outcome.ok) _notices.tryEmit("$what：${outcome.message}")
+        if (!outcome.ok) _notices.tryEmit(WebStrings.current.downloadsActionMessage(what, outcome.message))
     }
 
     private companion object {

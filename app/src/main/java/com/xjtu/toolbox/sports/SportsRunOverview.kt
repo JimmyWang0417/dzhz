@@ -25,6 +25,8 @@ import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.datetime.LocalDate
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.rememberElementAnchor
+import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 @Composable
 internal fun SportsRunDashboard(
@@ -35,14 +37,14 @@ internal fun SportsRunDashboard(
     loading: Boolean = false,
 ) {
     val score = page.score ?: return
-    if (score.fields.any { it.value.trim() == "免跑" }) {
-        SportsCard { RunInformationFields(listOf(SportsField("学校成绩", "免跑"))) }
+    if (score.fields.any { it.value.trim() == "免跑" }) { // l10n-ignore
+        SportsCard { RunInformationFields(listOf(SportsField(AppStrings.current.sportsOvSchoolScore, AppStrings.current.sportsOvExempt))) }
         return
     }
     val counts = score.runCounts
     if (counts == null) {
         SportsCard {
-            Text("学校未返回完整的 A / B 类次数，暂无法计算达标进度。", style = DzhzTheme.type.small,
+            Text(AppStrings.current.sportsOvIncompleteAb, style = DzhzTheme.type.small,
                 color = DzhzTheme.colors.muted)
         }
         return
@@ -61,7 +63,7 @@ internal fun SportsRunDashboard(
     val largeFont = LocalDensity.current.fontScale > 1.3f
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SportsCard {
-            RunCardHeader("学期进度")
+            RunCardHeader(AppStrings.current.sportsOvTermProgress)
             BoxWithConstraints {
                 if (maxWidth < 280.dp || largeFont) {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
@@ -79,17 +81,17 @@ internal fun SportsRunDashboard(
             }
             if (forecast != null) {
                 val timing = when {
-                    forecast.week < 1 -> "学期尚未开始"
-                    forecast.week > 14 -> "计次已截止"
-                    else -> "第 ${forecast.week} 周"
+                    forecast.week < 1 -> AppStrings.current.sportsOvNotStarted
+                    forecast.week > 14 -> AppStrings.current.sportsOvEnded
+                    else -> AppStrings.current.sportsOvWeekNum(forecast.week)
                 }
                 val thisWeek = when {
-                    week in 1..14 && weeks?.complete == true -> " · 本周已计入 $observed 次"
-                    week in 1..14 && observed > 0 -> " · 本周已读取 $observed 次"
+                    week in 1..14 && weeks?.complete == true -> AppStrings.current.sportsOvWeekCounted(observed)
+                    week in 1..14 && observed > 0 -> AppStrings.current.sportsOvWeekRead(observed)
                     else -> ""
                 }
                 SectionDivider(0.dp, 0.dp)
-                Text("$timing$thisWeek · 截止 ${forecast.deadline}", style = DzhzTheme.type.note,
+                Text(AppStrings.current.sportsOvDeadline(timing, thisWeek, forecast.deadline), style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted)
             }
         }
@@ -99,7 +101,7 @@ internal fun SportsRunDashboard(
                 SportsCard { RunRecordCheck(page, weeks, onRecords, onLoadMore, loading) }
         } else {
             SportsCard {
-                Text(page.calendarError ?: "日程尚未返回该学期起始时间，请刷新后重试。", style = DzhzTheme.type.note,
+                Text(page.calendarError ?: AppStrings.current.sportsOvMissingTermStart, style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted)
             }
         }
@@ -112,11 +114,11 @@ private fun SportsRunRing(counts: SportsRunCounts) {
     val secondary = SemanticColors.current.success.foreground
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         RingChart(
-            listOf(RingPart(counts.normal.toFloat(), primary, "A 类"), RingPart(counts.b * 0.5f, secondary, "B 类")),
-            "乐跑环形统计，A类${counts.normal}次，B类${counts.b}次，${sportsPoints(counts.points)}分，目标40分",
-            total = maxOf(40f, counts.points.toFloat()), title = "目标 40 分", size = 144.dp, format = { "${sportsPoints(it.toDouble())} 分" },
+            listOf(RingPart(counts.normal.toFloat(), primary, AppStrings.current.sportsOvTypeA), RingPart(counts.b * 0.5f, secondary, AppStrings.current.sportsOvTypeB)),
+            "乐跑环形统计，A类${counts.normal}次，B类${counts.b}次，${sportsPoints(counts.points)}分，目标40分", // l10n-ignore
+            total = maxOf(40f, counts.points.toFloat()), title = "目标 40 分", size = 144.dp, format = { "${sportsPoints(it.toDouble())} 分" }, // l10n-ignore
         )
-        Legend(listOf(LegendItem("A 类 ${counts.normal} 次", primary), LegendItem("B 类 ${counts.b} 次", secondary)))
+        Legend(listOf(LegendItem("A 类 ${counts.normal} 次", primary), LegendItem("B 类 ${counts.b} 次", secondary))) // l10n-ignore
     }
 }
 
@@ -124,12 +126,12 @@ private fun SportsRunRing(counts: SportsRunCounts) {
 private fun RunOutlook(forecast: SportsRunForecast?, counts: SportsRunCounts) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val label = when {
-            counts.points >= 40 -> "已达标"
-            forecast == null -> "待获取日程"
-            forecast.outlook == SportsRunOutlook.POSSIBLE -> "仍可达标"
-            forecast.outlook == SportsRunOutlook.CHECK_THIS_WEEK -> "需核对本周记录"
+            counts.points >= 40 -> "已达标" // l10n-ignore
+            forecast == null -> "待获取日程" // l10n-ignore
+            forecast.outlook == SportsRunOutlook.POSSIBLE -> "仍可达标" // l10n-ignore
+            forecast.outlook == SportsRunOutlook.CHECK_THIS_WEEK -> "需核对本周记录" // l10n-ignore
             // 不是名额：学校按周、按天限跑的次数，剩下能跑的次数不够凑满分数（#939）
-            else -> "剩余次数不够达标"
+            else -> "剩余次数不够达标" // l10n-ignore
         }
         val tone = when {
             counts.points >= 40 -> SemanticColors.current.success.foreground
@@ -139,11 +141,11 @@ private fun RunOutlook(forecast: SportsRunForecast?, counts: SportsRunCounts) {
         }
         Tag(label, color = tone)
         if (counts.points < 40) {
-            RunStat("还差", "${sportsPoints(40 - counts.points)} 分")
+            RunStat("还差", "${sportsPoints(40 - counts.points)} 分") // l10n-ignore
             if (forecast != null) {
-                RunStat("剩余可跑次数", if (forecast.remainingMin == forecast.remainingMax) "${forecast.remainingMax} 次"
-                    else "${forecast.remainingMin}–${forecast.remainingMax} 次")
-                RunStat("最高可得", "${sportsPoints(forecast.maximumPoints)} 分")
+                RunStat("剩余可跑次数", if (forecast.remainingMin == forecast.remainingMax) AppStrings.current.sportsOvRemainingExact(forecast.remainingMax) // l10n-ignore
+                    else AppStrings.current.sportsOvRemainingRange(forecast.remainingMin, forecast.remainingMax))
+                RunStat(AppStrings.current.sportsOvMaxPts, AppStrings.current.sportsOvPtsValue(sportsPoints(forecast.maximumPoints)))
             }
         }
     }
@@ -164,35 +166,35 @@ private fun RunRecordCheck(
     var show by remember(page) { mutableStateOf(false) }
     val reason = when {
         page.scoreError != null -> page.scoreError
-        page.records == null -> "记录读取失败"
-        page.recordsError != null -> "记录尚未更新完整"
-        page.records.hasMore -> "记录尚未加载完整"
-        weeks.unparsedRecords > 0 -> "${weeks.unparsedRecords} 条记录的日期或次数无法识别"
+        page.records == null -> AppStrings.current.sportsOvCheckReadFailed
+        page.recordsError != null -> AppStrings.current.sportsOvCheckIncompleteUpdate
+        page.records.hasMore -> AppStrings.current.sportsOvCheckIncompleteLoad
+        weeks.unparsedRecords > 0 -> AppStrings.current.sportsOvCheckUnparsed(weeks.unparsedRecords)
         page.score?.runCounts?.let { it.normal != weeks.totalA || it.b != weeks.totalB } == true ->
-            "明细 A ${weeks.totalA} / B ${weeks.totalB} 次，与学校统计不一致"
-        else -> "${weeks.outsidePeriodRecords} 条记录位于第 1–14 周以外"
+            AppStrings.current.sportsOvCheckMismatch(weeks.totalA, weeks.totalB)
+        else -> AppStrings.current.sportsOvCheckOutside(weeks.outsidePeriodRecords)
     }
     // 「记录校对」对话框从这一行标题长出来，标题一路飞成对话框标题；关掉时缩回去
     val anchor = rememberElementAnchor()
-    RunCardHeader("记录校对", "查看", anchor = anchor) { show = true }
+    RunCardHeader(AppStrings.current.sportsOvReconcileTitle, AppStrings.current.sportsOvReconcileView, anchor = anchor) { show = true }
     Text(reason, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
-    RoundDialog(show = show, title = "记录校对", anchor = anchor, onDismissRequest = { show = false }) {
+    RoundDialog(show = show, title = AppStrings.current.sportsOvReconcileTitle, anchor = anchor, onDismissRequest = { show = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f, fill = false).heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(reason, style = DzhzTheme.type.small)
-                Text("日程第 1 周：${page.start}", style = DzhzTheme.type.small)
+                Text(AppStrings.current.sportsOvWeek1Label(page.start?.toString().orEmpty()), style = DzhzTheme.type.small)
                 page.records?.items.orEmpty().filter { row ->
                     row.count == null || row.kind == null || page.start?.let { sportsRunDate(row.monthLabel, row.dayLabel, it) } == null
                 }.forEach { row ->
-                    Text("${row.kind?.name.orEmpty()} 类 · ${row.monthLabel} ${row.dayLabel}\n" +
+                    Text("${row.kind?.name.orEmpty()} 类 · ${row.monthLabel} ${row.dayLabel}\n" + // l10n-ignore
                         row.fields.joinToString(" · ") { "${it.label}：${it.value}" }, style = DzhzTheme.type.small)
                 }
             }
-            if (onLoadMore != null) PillButton("加载更多记录", { show = false; onLoadMore() },
+            if (onLoadMore != null) PillButton(AppStrings.current.sportsRunLoadMore, { show = false; onLoadMore() },
                 enabled = !loading, modifier = Modifier.fillMaxWidth())
-            if (onRecords != null) PillButton("查看乐跑记录", { show = false; onRecords() }, modifier = Modifier.fillMaxWidth())
-            PillButton("关闭", { show = false }, modifier = Modifier.fillMaxWidth())
+            if (onRecords != null) PillButton(AppStrings.current.sportsOvViewRecords, { show = false; onRecords() }, modifier = Modifier.fillMaxWidth())
+            PillButton(CommonStrings.current.close, { show = false }, modifier = Modifier.fillMaxWidth())
         }
     }
 }

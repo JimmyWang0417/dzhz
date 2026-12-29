@@ -10,14 +10,15 @@ import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinLevel
+import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.inbox.InboxItem
+import com.xjtu.toolbox.l10n.L10nFormat
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.schedule.isSystemCalendar
 import com.xjtu.toolbox.util.CampusTimeZone
-import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.todayOnCampus
@@ -40,7 +41,7 @@ object HomeHero {
     const val LOOKAHEAD_DAYS = 15
 
     /** 课表和自建日程两周内都空着时「下一项」那句，三端共用；首页据此知道这一格可以让给待办。 */
-    const val NOTHING_TITLE = "接下来两周没有安排"
+    const val NOTHING_TITLE = "接下来两周没有安排" // l10n-ignore
 
     /** 没登录时 Hero 左下角那个图标。 */
     val LOGIN_ICON: ImageVector get() = Icons.AutoMirrored.Filled.Login
@@ -61,17 +62,20 @@ object HomeHero {
     fun placeholder(
         loaded: Boolean,
         scheduleMissing: Boolean,
-        loadingTitle: String = "正在读取本机课表…",
-        emptyDetail: String = "点这里看整学期",
-    ): HomeNextUp = when {
-        !loaded -> HomeNextUp(icon = LOADING_ICON, title = loadingTitle)
-        scheduleMissing -> HomeNextUp(
-            icon = MISSING_ICON,
-            title = "课表还没同步",
-            detail = "点这里去同步",
-            route = AppRoute.Schedule,
-        )
-        else -> HomeNextUp(icon = EMPTY_ICON, title = NOTHING_TITLE, detail = emptyDetail, route = AppRoute.Schedule)
+        loadingTitle: String = HomeStrings.current.heroLoadingSchedule,
+        emptyDetail: String = HomeStrings.current.heroEmptyDetail,
+    ): HomeNextUp {
+        val strings = HomeStrings.current
+        return when {
+            !loaded -> HomeNextUp(icon = LOADING_ICON, title = loadingTitle)
+            scheduleMissing -> HomeNextUp(
+                icon = MISSING_ICON,
+                title = strings.heroScheduleMissingTitle,
+                detail = strings.heroScheduleMissingDetail,
+                route = AppRoute.Schedule,
+            )
+            else -> HomeNextUp(icon = EMPTY_ICON, title = NOTHING_TITLE, detail = emptyDetail, route = AppRoute.Schedule)
+        }
     }
 
     /** 待办顶上「下一项」时的图标。 */
@@ -128,18 +132,19 @@ object HomeHero {
                 val endMinute = course.resolveEndMinute(isSummer)
                 val dayLabel = dateLabel(targetDate, today)
                 val minutesUntil = startAt.minutesFromEpoch() - now.minutesFromEpoch()
+                val strings = HomeStrings.current
                 return HomeNextUp(
                     icon = EMPTY_ICON,
                     title = course.courseName,
                     timeLabel = clock(safeStartMinute),
                     timeCaption = when {
                         endMinute == null -> dayLabel
-                        endMinute >= 24 * 60 -> "至 00:00"
-                        else -> "至 " + clock(endMinute)
+                        endMinute >= 24 * 60 -> strings.heroUntilMidnight
+                        else -> strings.heroUntil(clock(endMinute))
                     },
                     eta = eta(minutesUntil),
                     detail = buildString {
-                        if (dayLabel != "今天" && endMinute != null) append(" · $dayLabel")
+                        if (targetDate != today && endMinute != null) append(" · $dayLabel")
                         if (course.location.isNotBlank()) append(" · ${course.location}")
                     }.trimStart(' ', '·').takeIf { it.isNotBlank() },
                     startAt = startAt,
@@ -162,11 +167,12 @@ object HomeHero {
         val earlier = nextUp.title == NOTHING_TITLE || nextUp.startAt?.let { it > at } == true
         if (!earlier) return null
         val dayLabel = dateLabel(at.date, now.date)
+        val strings = HomeStrings.current
         return HomeNextUp(
             icon = DUE_ICON,
             title = due.title,
             timeLabel = clock(at.hour * 60 + at.minute),
-            timeCaption = if (dayLabel == "今天") "截止" else "$dayLabel 截止",
+            timeCaption = if (at.date == now.date) strings.heroDeadline else strings.heroDeadlineOn(dayLabel),
             eta = eta(minutesUntil),
             detail = due.source.takeIf { it.isNotBlank() },
             startAt = at,
@@ -197,25 +203,28 @@ object HomeHero {
 
     /** 「2小时后」/「3天后」那一行倒计时。 */
     fun eta(minutesUntil: Long): String {
-        if (minutesUntil <= 0) return "即将开始"
-        if (minutesUntil < 60) return "${minutesUntil}分钟后"
+        val strings = HomeStrings.current
+        if (minutesUntil <= 0) return strings.heroEtaSoon
+        if (minutesUntil < 60) return strings.heroEtaMinutes(minutesUntil)
         val hours = minutesUntil / 60
         val remainMinutes = minutesUntil % 60
         if (hours < 24) {
-            return if (remainMinutes == 0L) "${hours}小时后" else "${hours}小时${remainMinutes}分钟后"
+            return if (remainMinutes == 0L) strings.heroEtaHours(hours) else strings.heroEtaHoursMinutes(hours, remainMinutes)
         }
         val days = hours / 24
         val remainHours = hours % 24
-        return if (remainHours == 0L) "${days}天后" else "${days}天${remainHours}小时后"
+        return if (remainHours == 0L) strings.heroEtaDays(days) else strings.heroEtaDaysHours(days, remainHours)
     }
 
     /** 「今天 / 明天 / 后天 / 周三 / 10月12日」。 */
-    fun dateLabel(targetDate: LocalDate, today: LocalDate): String =
-        when ((targetDate.toEpochDays() - today.toEpochDays()).toInt()) {
-            0 -> "今天"
-            1 -> "明天"
-            2 -> "后天"
-            in 3..6 -> WEEKDAY_NAMES_ZH[targetDate.dayOfWeek.ordinal]
-            else -> "${targetDate.month.ordinal + 1}月${targetDate.day}日"
+    fun dateLabel(targetDate: LocalDate, today: LocalDate): String {
+        val strings = HomeStrings.current
+        return when ((targetDate.toEpochDays() - today.toEpochDays()).toInt()) {
+            0 -> strings.dateToday
+            1 -> strings.dateTomorrow
+            2 -> strings.dateDayAfterTomorrow
+            in 3..6 -> L10nFormat.weekdayShort(targetDate.dayOfWeek)
+            else -> L10nFormat.monthDay(targetDate)
         }
+    }
 }

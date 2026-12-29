@@ -14,6 +14,7 @@ import platform.Foundation.writeToFile
 import kotlin.io.encoding.Base64
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 // 目录名与桌面一致：会话那个数据存档按名字认
 private fun sessionsDirectory(accountId: String) = "${keyValueStoreRootPath()}/agent_sessions${iosAccountSuffix(accountId)}"
@@ -23,7 +24,7 @@ private fun imagesDirectory(accountId: String) = "${keyValueStoreRootPath()}/age
 internal fun deleteIosAgentFiles(accountId: String) {
     val manager = NSFileManager.defaultManager
     for (path in listOf(sessionsDirectory(accountId), imagesDirectory(accountId))) {
-        if (manager.fileExistsAtPath(path)) check(manager.removeItemAtPath(path, null)) { "小岱的本机数据没有删干净" }
+        if (manager.fileExistsAtPath(path)) check(manager.removeItemAtPath(path, null)) { IosStrings.current.agentDataDeleteIncomplete }
     }
 }
 
@@ -44,7 +45,7 @@ internal class IosAgentFiles(
     private fun ensure(directory: String) {
         if (manager.fileExistsAtPath(directory)) return
         check(manager.createDirectoryAtPath(directory, withIntermediateDirectories = true, attributes = null, error = null)) {
-            "无法创建小岱的本机目录"
+            IosStrings.current.agentDirCreateFailed
         }
     }
 
@@ -68,14 +69,14 @@ internal class IosAgentFiles(
         sessionPath(name)?.let { NSData.dataWithContentsOfFile(it) }?.toByteArray()?.decodeToString()
 
     override fun replace(name: String, contents: String) {
-        val path = requireNotNull(sessionPath(name)) { "非法会话文件名" }
+        val path = requireNotNull(sessionPath(name)) { IosStrings.current.agentSessionFilenameInvalid }
         var written = false
         commit {
             ensure(sessions)
-            check(contents.encodeToByteArray().toNSData().writeToFile(path, atomically = true)) { "存储空间不足或不可写" }
+            check(contents.encodeToByteArray().toNSData().writeToFile(path, atomically = true)) { IosStrings.current.agentStorageFullOrReadonly }
             written = true
         }
-        check(written) { "账号已切换" }
+        check(written) { IosStrings.current.commonAccountSwitched }
     }
 
     override fun remove(name: String) {

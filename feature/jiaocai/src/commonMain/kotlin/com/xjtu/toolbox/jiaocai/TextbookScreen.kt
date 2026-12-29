@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
+import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStrings
 import com.xjtu.toolbox.jiaocai1.Jiaocai1BrowseContent
 import com.xjtu.toolbox.jiaocai1.Jiaocai1Cache
 import com.xjtu.toolbox.jiaocai1.Jiaocai1PageImages
@@ -81,7 +82,12 @@ fun TextbookScreen(
     jiaocai1Vm?.bind()
     val jiaocai1Images = lib?.let { (libSource, _) -> remember(libSource) { Jiaocai1PageImages(libSource) } }
 
-    val tabs = if (lib != null || onUnavailableLibrary != null) listOf("查教材", "书架", "全文库") else listOf("查教材")
+    val strings = JiaocaiStrings.current
+    val tabs = if (lib != null || onUnavailableLibrary != null) {
+        listOf(strings.tabCatalog, strings.tabShelf, strings.tabLibrary)
+    } else {
+        listOf(strings.tabCatalog)
+    }
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, tabs.lastIndex)) }
     val selectTab: (Int) -> Unit = { index ->
         if (index > 0 && onUnavailableLibrary != null) onUnavailableLibrary()
@@ -91,28 +97,28 @@ fun TextbookScreen(
     if (lib != null && selectedTab > 0) {
         Jiaocai1UsageNotice(onDecline = { if (initialTab > 0) onBack() else selectedTab = 0 })
     }
-    com.xjtu.toolbox.ui.components.ReportToPidai("教材") {
+    com.xjtu.toolbox.ui.components.ReportToPidai(strings.screenTitle) {
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            filter("栏", tabs.getOrNull(selectedTab))
+            filter(strings.pidaiFilterTab, tabs.getOrNull(selectedTab))
             when (selectedTab) {
                 0 -> {
-                    filter("搜索", jiaocaiVm.keyword)
-                    jiaocaiVm.selected?.let { note("正在看教材：${it.title}｜${it.author}｜${it.summary}") }
+                    filter(strings.pidaiFilterSearch, jiaocaiVm.keyword)
+                    jiaocaiVm.selected?.let { note(strings.pidaiViewingTextbook(it.title, it.author, it.summary)) }
                     if (jiaocaiVm.books.isNotEmpty()) {
-                        section("教材结果", jiaocaiVm.books, max = 20) { "${it.title}｜${it.author}" }
+                        section(strings.pidaiSectionCatalogResults, jiaocaiVm.books, max = 20) { "${it.title}｜${it.author}" }
                     }
                 }
                 1 -> {
                     val shelf = jiaocai1Vm?.shelf?.value.orEmpty()
-                    section("书架", shelf, max = 20) { "${it.title}｜${it.author}" }
+                    section(strings.tabShelf, shelf, max = 20) { "${it.title}｜${it.author}" }
                 }
                 else -> {
                     val libVm = jiaocai1Vm
                     if (libVm != null) {
-                        filter("搜索", libVm.keyword)
-                        if (libVm.clsName.isNotBlank()) filter("分类", libVm.clsName)
+                        filter(strings.pidaiFilterSearch, libVm.keyword)
+                        if (libVm.clsName.isNotBlank()) filter(strings.pidaiFilterCategory, libVm.clsName)
                         if (libVm.books.isNotEmpty()) {
-                            section("全文库结果", libVm.books, max = 20) { "${it.title}｜${it.author}｜${it.publishDate}" }
+                            section(strings.pidaiSectionLibraryResults, libVm.books, max = 20) { "${it.title}｜${it.author}｜${it.publishDate}" }
                         }
                     }
                 }
@@ -145,7 +151,7 @@ fun TextbookScreen(
 
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
-        title = "教材",
+        title = strings.screenTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         bottomContent = {

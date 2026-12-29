@@ -6,6 +6,7 @@ import com.xjtu.toolbox.network.PersistentCookieJar
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import okhttp3.Cookie
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 internal fun sportsRunCookies(cookies: List<Cookie>): List<Cookie> =
     cookies.filter {
@@ -26,7 +27,7 @@ internal class SportsRunCookies {
         val jar = site?.client?.cookieJar as? PersistentCookieJar ?: return
         val manager = CookieManager.getInstance()
         for (cookie in sportsRunCookies(jar.loadAllForHost("tyxylp.xjtu.edu.cn"))) {
-            check(currentAccount()) { "账号已切换，请重新进入。" }
+            check(currentAccount()) { AppStrings.current.sportsWebAccountSwitched }
             installed += cookie
             suspendCancellableCoroutine { continuation ->
                 manager.setCookie(SPORTS_RUN_WEB_ORIGIN + cookie.path, cookie.toString()) {
@@ -34,7 +35,7 @@ internal class SportsRunCookies {
                 }
             }
         }
-        check(currentAccount()) { "账号已切换，请重新进入。" }
+        check(currentAccount()) { AppStrings.current.sportsWebAccountSwitched }
         manager.flush()
     }
 

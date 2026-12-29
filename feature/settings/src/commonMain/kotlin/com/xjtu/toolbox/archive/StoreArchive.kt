@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import kotlin.time.Clock
 
 /** 统一存档层的纯函数门面。 */
@@ -27,8 +28,8 @@ object StoreArchive {
         now: Long = 0L,
     ): Map<String, ByteArray> {
         binaryFiles.forEach { bf ->
-            require(ArchivePaths.isSafeSuffix(bf.suffix)) { "二进制文件账号后缀非法：${bf.suffix}" }
-            require(ArchivePaths.isSafeRelativePath(bf.relPath)) { "二进制文件相对路径非法：${bf.relPath}" }
+            require(ArchivePaths.isSafeSuffix(bf.suffix)) { "二进制文件账号后缀非法：${bf.suffix}" } // l10n-ignore
+            require(ArchivePaths.isSafeRelativePath(bf.relPath)) { "二进制文件相对路径非法：${bf.relPath}" } // l10n-ignore
         }
         val effectiveOptions = if (now != 0L) options.copy(now = { now }) else options
         val text = exportText(
@@ -414,13 +415,14 @@ object StoreArchive {
                 continue
             }
             if (!tolerant) {
+                val strings = SettingsStrings.current
                 val unrestored = rollback(undo, target)
                 val tail = if (unrestored == 0) {
-                    "已撤回这次导入写下的所有内容"
+                    strings.archiveRollbackAll
                 } else {
-                    "有 $unrestored 处没能撤回，本机数据可能已部分改动"
+                    strings.archiveRollbackPartial(unrestored)
                 }
-                return ImportResult.Failed("${describe(step)}；$tail")
+                return ImportResult.Failed(strings.archiveApplyFailed(describe(step), tail))
             }
             // 这一笔没落地，端内没动 —— 计数上等于本端胜。
             when (step) {
@@ -563,13 +565,16 @@ object StoreArchive {
     }
 
     /** 失败那一笔的说明（回滚报告要指出是哪一笔不顺）。 */
-    private fun describe(step: ArchiveImportStep): String = when (step) {
-        is ArchiveImportStep.PutKey -> "写 ${step.rawName} 的 ${step.key} 时不顺"
-        is ArchiveImportStep.RemoveKey -> "删 ${step.rawName} 的 ${step.key} 时不顺"
-        is ArchiveImportStep.PutFile -> "写 ${step.relPath} 时不顺"
-        is ArchiveImportStep.PutBinaryFile -> "写 ${step.relPath} 时不顺"
-        is ArchiveImportStep.RemoveFile -> "删 ${step.relPath} 时不顺"
-        is ArchiveImportStep.WriteRows -> "写 ${step.relPath} 的行时不顺"
+    private fun describe(step: ArchiveImportStep): String {
+        val strings = SettingsStrings.current
+        return when (step) {
+            is ArchiveImportStep.PutKey -> strings.archiveStepPutKey(step.rawName, step.key)
+            is ArchiveImportStep.RemoveKey -> strings.archiveStepRemoveKey(step.rawName, step.key)
+            is ArchiveImportStep.PutFile -> strings.archiveStepPutFile(step.relPath)
+            is ArchiveImportStep.PutBinaryFile -> strings.archiveStepPutFile(step.relPath)
+            is ArchiveImportStep.RemoveFile -> strings.archiveStepRemoveFile(step.relPath)
+            is ArchiveImportStep.WriteRows -> strings.archiveStepWriteRows(step.relPath)
+        }
     }
 
     /** 本端没有这个键 ⇒ 写入；有 ⇒ 双方都有 `at` 时新者胜（相同也算本端胜），缺一方 ⇒ 本端胜。 */
@@ -582,24 +587,25 @@ object StoreArchive {
 
     /** 校验 + 解码（[inspect] 与 [import] 的共同前置）；任何一步不对就是一句明确的原因。 */
     private fun validate(source: ArchiveSource): Validated {
+        val strings = SettingsStrings.current
         val storePaths = source.storeNames()
-        val manifestJson = source.readManifest() ?: return Validated.Failed("缺 manifest.json")
+        val manifestJson = source.readManifest() ?: return Validated.Failed(strings.archiveValidateMissingManifest)
         val manifest = runCatching { ArchiveCodec.decodeManifest(manifestJson) }.getOrElse {
-            return Validated.Failed("manifest.json 解不开：${it.message ?: it::class.simpleName}")
+            return Validated.Failed(strings.archiveValidateManifestDecode(it.message ?: it::class.simpleName.orEmpty()))
         }
-        if (manifest.format != ARCHIVE_FORMAT) return Validated.Failed("format 不是 $ARCHIVE_FORMAT")
+        if (manifest.format != ARCHIVE_FORMAT) return Validated.Failed(strings.archiveValidateBadFormat(ARCHIVE_FORMAT))
         if (manifest.version != ARCHIVE_VERSION && manifest.version != MINUTE_ARCHIVE_VERSION) {
-            return Validated.Failed("不认识的版本 ${manifest.version}")
+            return Validated.Failed(strings.archiveValidateBadVersion(manifest.version))
         }
 
         val collisions = ArchiveNames.detectCollision(manifest.accounts)
-        if (collisions.isNotEmpty()) return Validated.Failed("账号后缀碰撞：${collisions.joinToString()}")
+        if (collisions.isNotEmpty()) return Validated.Failed(strings.archiveValidateSuffixCollision(collisions.joinToString()))
 
         val records = mutableListOf<ArchiveCodec.StoreRecord>()
         storePaths.forEach { path ->
-            val json = source.readStore(path) ?: return Validated.Failed("$path 读不出来")
+            val json = source.readStore(path) ?: return Validated.Failed(strings.archiveValidateStoreUnreadable(path))
             records += runCatching { ArchiveCodec.decodeStore(json) }.getOrElse {
-                return Validated.Failed("$path 解不开：${it.message ?: it::class.simpleName}")
+                return Validated.Failed(strings.archiveValidateStoreDecode(path, it.message ?: it::class.simpleName.orEmpty()))
             }
         }
         return Validated.Ok(manifest, storePaths.sorted(), records)

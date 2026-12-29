@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.main.AppWindowActivity
 import io.github.dzhz.ui.platform.BackHandler
+import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 class StackWidgetConfigActivity : AppWindowActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,7 +74,7 @@ class StackWidgetConfigActivity : AppWindowActivity() {
                                 setResult(RESULT_OK, result)
                                 finish()
                             } else {
-                                showFailure("保存失败，请重试")
+                                showFailure(CommonStrings.current.saveFailed)
                                 saving = false
                             }
                         }
@@ -82,10 +84,10 @@ class StackWidgetConfigActivity : AppWindowActivity() {
             val scroll = rememberGlassTopAppBarScrollBehavior()
             PageScaffold(
                 stringResource(R.string.stack_widget_name), onBack = { if (!saving) finish() }, scrollBehavior = scroll,
-                actions = { GlassToolbarTextButton("保存", { save() }, enabled = !saving) },
+                actions = { GlassToolbarTextButton(CommonStrings.current.save, { save() }, enabled = !saving) },
             ) { page ->
                 Column(Modifier.fillMaxSize().verticalScroll(rememberReportedScrollState(scroll)).padding(top = page.top, bottom = 24.dp)) {
-                    SmallTitle("已选，按住拖动调整翻页顺序")
+                    SmallTitle(AppStrings.current.widgetStackSelectedHint)
                     SettingsCard {
                         ReorderRows(
                             cards, key = { it },
@@ -93,12 +95,12 @@ class StackWidgetConfigActivity : AppWindowActivity() {
                             modifier = Modifier.padding(horizontal = 16.dp),
                         ) { card ->
                             Text(stringResource(card.label), Modifier.weight(1f))
-                            AppIconButton({ selection = StackWidgetCard.encode(cards - card) }, enabled = !saving && cards.size > 1) { Icon(Glyphs.Close, "移除") }
+                            AppIconButton({ selection = StackWidgetCard.encode(cards - card) }, enabled = !saving && cards.size > 1) { Icon(Glyphs.Close, AppStrings.current.widgetStackRemove) }
                         }
                     }
                     val rest = StackWidgetCard.entries - cards.toSet()
                     if (rest.isNotEmpty()) {
-                        SmallTitle("可添加")
+                        SmallTitle(AppStrings.current.widgetStackAvailable)
                         SettingsCard { Column {
                             rest.forEach { card ->
                                 PreferenceItem(

@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.degree
 
 import com.xjtu.toolbox.auth.AuthExpiredException

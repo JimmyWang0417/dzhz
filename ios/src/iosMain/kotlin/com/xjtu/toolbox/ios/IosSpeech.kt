@@ -41,6 +41,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 小岱的语音输入：优先用系统的中文识别，系统的用不了时才交给用户配的 DeepSeek。 */
 @Composable
@@ -165,7 +166,7 @@ private fun iosRecognizer(): SFSpeechRecognizer? {
 
 /** 系统一次最多认一分钟，长录音切成几段依次认。能在本机识别时不联网。 */
 private suspend fun recognizeOnIos(wav: ByteArray): Result<String> {
-    val recognizer = iosRecognizer() ?: return Result.failure(IllegalStateException("系统语音识别不可用"))
+    val recognizer = iosRecognizer() ?: return Result.failure(IllegalStateException(IosStrings.current.speechUnavailable))
     return try {
         val pcm = wav.copyOfRange(WAV_HEADER, wav.size)
         val step = SpeechPcm.segmentBytes(pcm.size, 55)
@@ -177,7 +178,7 @@ private suspend fun recognizeOnIos(wav: ByteArray): Result<String> {
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (e: Exception) {
-        Result.failure(IllegalStateException("语音识别失败，请重试", e))
+        Result.failure(IllegalStateException(IosStrings.current.speechFailedRetry, e))
     }
 }
 
@@ -188,7 +189,7 @@ private const val NO_SPEECH = 1110L
 private suspend fun recognize(recognizer: SFSpeechRecognizer, wav: ByteArray): String {
     val path = NSTemporaryDirectory() + "speech-${Uuid.random()}.wav"
     try {
-        check(withContext(Dispatchers.IO) { wav.toNSData().writeToFile(path, atomically = true) }) { "录音无法写入" }
+        check(withContext(Dispatchers.IO) { wav.toNSData().writeToFile(path, atomically = true) }) { IosStrings.current.speechWriteFailed }
         val request = SFSpeechURLRecognitionRequest(uRL = NSURL.fileURLWithPath(path))
         request.shouldReportPartialResults = false
         request.addsPunctuation = true

@@ -13,6 +13,7 @@ import com.xjtu.toolbox.schedule.ScheduleChangeEvent
 import com.xjtu.toolbox.schedule.SourceSchedule
 import com.xjtu.toolbox.schedule.TextbookItem
 import com.xjtu.toolbox.schedule.parseWeeksText
+import com.xjtu.toolbox.web.l10n.WebStrings
 import io.ktor.client.HttpClient
 
 /** Web 这一端的教务取数口。 */
@@ -84,7 +85,7 @@ internal class WebScheduleSource(
         // serve 按 `?term=` 查哪个学期就答哪个；campus-api 不认，会把当前学期的开学日当成它答回来 ⇒ 静默错答不如抛错。
         if (!serve && code.isNotEmpty() && code != now) {
             throw UnsupportedOperationException(
-                "网页版只能查看当前学期（$now）",
+                WebStrings.current.scheduleTermOnlyCurrent(now),
             )
         }
         val start = api.termStart(code)

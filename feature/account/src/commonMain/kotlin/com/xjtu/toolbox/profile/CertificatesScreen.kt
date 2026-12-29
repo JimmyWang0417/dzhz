@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.account.ProfileMenuGroup
 import com.xjtu.toolbox.account.ProfileMenuRow
+import com.xjtu.toolbox.account.l10n.AccountStrings
+import com.xjtu.toolbox.account.l10n.AccountStringsTable
 import com.xjtu.toolbox.home.EnrollmentCertificate
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.lists.SectionDivider
@@ -40,6 +42,7 @@ internal data class ProofItem(
 
 /** [external] 标记要另登校外账号的公开站点。 */
 internal data class ProofGroup(
+    val id: String,
     val title: String,
     val hint: String?,
     val items: List<ProofItem>,
@@ -51,26 +54,29 @@ internal data class ProofGroup(
  * （教务处手册只写了「每一类资料当日仅允许申请一次」），写错了比不写更误导，以平台页面为准。
  * 学信网、四六级是外部站点，App 只放链接不代登录。
  */
-internal val proofGroups = listOf(
-    ProofGroup("学校开具", null, listOf(
-        ProofItem("成绩单", "官方签章，在线申请", AppRoute.Transcript, undergradOnly = true),
+internal val proofGroups: List<ProofGroup>
+    get() = proofGroups(AccountStrings.current)
+
+internal fun proofGroups(strings: AccountStringsTable): List<ProofGroup> = listOf(
+    ProofGroup("school", strings.certificatesGroupSchool, null, listOf(
+        ProofItem(strings.certificatesItemTranscriptTitle, strings.certificatesItemOfficialOnlineSubtitle, AppRoute.Transcript, undergradOnly = true),
         ProofItem(
-            "在读证明（中文）", "官方签章，在线申请",
+            strings.certificatesItemEnrollmentZhTitle, strings.certificatesItemOfficialOnlineSubtitle,
             AppRoute.Browser(EnrollmentCertificate.CHINESE.url), undergradOnly = true,
         ),
         ProofItem(
-            "在读证明（中英文）", "出国交换、签证用",
+            strings.certificatesItemEnrollmentBilingualTitle, strings.certificatesItemEnrollmentBilingualSubtitle,
             AppRoute.Browser(EnrollmentCertificate.BILINGUAL.url), undergradOnly = true,
         ),
-        ProofItem("学籍证明", "官方签章，在线申请", AppRoute.Browser(EnrollmentCertificate.HOME), undergradOnly = true),
+        ProofItem(strings.certificatesItemStatusTitle, strings.certificatesItemOfficialOnlineSubtitle, AppRoute.Browser(EnrollmentCertificate.HOME), undergradOnly = true),
     )),
-    ProofGroup("学信网", "需学信网账号", external = true, items = listOf(
-        ProofItem("学籍在线验证报告", "免费，即时生成", AppRoute.Browser("https://my.chsi.com.cn/archive/bab/xj/show.action")),
-        ProofItem("学历证书电子注册备案表", "毕业后可用，免费", AppRoute.Browser("https://my.chsi.com.cn/archive/rzbg/index.action")),
-        ProofItem("学信档案", "学籍、学历、学位查询", AppRoute.Browser("https://my.chsi.com.cn/archive/index.jsp")),
+    ProofGroup("chsi", strings.certificatesGroupChsi, strings.certificatesGroupChsiHint, external = true, items = listOf(
+        ProofItem(strings.certificatesItemChsiRecordTitle, strings.certificatesItemChsiRecordSubtitle, AppRoute.Browser("https://my.chsi.com.cn/archive/bab/xj/show.action")),
+        ProofItem(strings.certificatesItemChsiDiplomaTitle, strings.certificatesItemChsiDiplomaSubtitle, AppRoute.Browser("https://my.chsi.com.cn/archive/rzbg/index.action")),
+        ProofItem(strings.certificatesItemChsiArchiveTitle, strings.certificatesItemChsiArchiveSubtitle, AppRoute.Browser("https://my.chsi.com.cn/archive/index.jsp")),
     )),
-    ProofGroup("其他", null, external = true, items = listOf(
-        ProofItem("四六级电子成绩单", "免费，可下载历次成绩", AppRoute.Browser("https://cjcx.neea.edu.cn/")),
+    ProofGroup("other", strings.certificatesGroupOther, null, external = true, items = listOf(
+        ProofItem(strings.certificatesItemCetTitle, strings.certificatesItemCetSubtitle, AppRoute.Browser("https://cjcx.neea.edu.cn/")),
     )),
 )
 
@@ -108,20 +114,21 @@ fun CertificatesScreen(
     onOpenExternal: ((String) -> Unit)? = null,
     onNavigate: (AppRoute) -> Unit,
 ) {
+    val strings = AccountStrings.current
     val visible = LocalPageVisible.current
     val scroll = rememberGlassTopAppBarScrollBehavior()
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scroll)
-    PageScaffold(title = "证明材料", onBack = onBack, scrollBehavior = scroll) { page ->
+    PageScaffold(title = strings.certificatesTitle, onBack = onBack, scrollBehavior = scroll) { page ->
         PageList(
             state = listState,
             contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            proofGroups.forEach { group ->
+            proofGroups(strings).forEach { group ->
                 val items = group.items.filter { !it.undergradOnly || accountType == AccountType.UNDERGRADUATE }
                 if (items.isEmpty()) return@forEach
-                item(key = "${group.title}-hint") {
+                item(key = "${group.id}-hint") {
                     // 分组名就是标题；需要额外条件的（学信网要另注册账号）跟一个短词
                     Text(
                         listOfNotNull(group.title, group.hint).joinToString(" · "),
@@ -129,7 +136,7 @@ fun CertificatesScreen(
                         color = DzhzTheme.colors.muted,
                     )
                 }
-                item(key = "${group.title}-group") {
+                item(key = "${group.id}-group") {
                     ProfileMenuGroup {
                         items.forEachIndexed { index, item ->
                             if (index > 0) SectionDivider()
@@ -143,7 +150,7 @@ fun CertificatesScreen(
                             )
                             if (onOpenExternal != null) publicCertificateUrl(item.route)?.let { url ->
                                 TextLink(
-                                    text = "用系统浏览器打开",
+                                    text = strings.certificatesOpenInBrowser,
                                     modifier = Modifier.align(Alignment.End).padding(end = 8.dp),
                                     onClick = { if (visible.value) onOpenExternal(url) },
                                 )
@@ -155,7 +162,7 @@ fun CertificatesScreen(
             item(key = "grad-note") {
                 if (accountType == AccountType.POSTGRADUATE) {
                     Text(
-                        "在读证明、学籍证明暂只支持本科生",
+                        strings.certificatesPostgradNote,
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted,
                     )

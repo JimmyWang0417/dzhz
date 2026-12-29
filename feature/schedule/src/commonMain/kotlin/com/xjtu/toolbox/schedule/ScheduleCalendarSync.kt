@@ -34,6 +34,8 @@ import com.xjtu.toolbox.error.FriendlyError
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
+import com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.theme.TextSizes
@@ -141,14 +143,14 @@ internal class ScheduleCalendarSync(
             .takeIf { it.sessionCount > 0 }
     }
 
-    fun targetDisplayLabel(): String {
+    fun targetDisplayLabel(strings: ScheduleStringsTable = ScheduleStrings.current): String {
         val p = currentPrefs(vm.accountId.ifEmpty { host.login.accountId })
         return if (p.targetCalendarId == null) {
-            "岱宗盒子课表（默认 · 应用专属）"
+            strings.calTargetAppOwnedName
         } else {
-            val name = p.targetCalendarName?.takeIf(String::isNotBlank) ?: "已选系统日历"
+            val name = p.targetCalendarName?.takeIf(String::isNotBlank) ?: strings.calTargetSelectedFallback
             val account = p.targetCalendarAccount?.takeIf(String::isNotBlank)
-            if (account != null) "$name（$account）" else name
+            if (account != null) strings.calTargetWithAccount(name, account) else name
         }
     }
 
@@ -174,7 +176,7 @@ internal class ScheduleCalendarSync(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                if (current()) showFailure(FriendlyError.of(error, "读取系统日历列表"))
+                if (current()) showFailure(FriendlyError.of(error, ScheduleStrings.current.calActionLoadList))
             } finally {
                 loadingCalendars = false
             }
@@ -230,7 +232,7 @@ internal class ScheduleCalendarSync(
         prefs = CalendarSyncStateStore.updatePreferences(account) { it.copy(reminderMinutes = wanted) }
         rerunAutoSync()
         if (!prefs.autoSyncEnabled && wanted != null && prefs.lastSyncAtMs != null) {
-            showBriefMessage("重新同步整学期课表后生效")
+            showBriefMessage(ScheduleStrings.current.calReminderEffectiveOnResync)
         }
     }
 
@@ -246,11 +248,11 @@ internal class ScheduleCalendarSync(
         scope.launch {
             try {
                 if (writer.authorize(readOnly = false)) apply(namespace, color ?: DEFAULT_SYNC_CALENDAR_COLOR)
-                else showBriefMessage("需要日历读写权限才能改颜色")
+                else showBriefMessage(ScheduleStrings.current.calErrSetColorPerm)
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                showFailure(FriendlyError.of(error, "修改日历颜色"))
+                showFailure(FriendlyError.of(error, ScheduleStrings.current.calActionSetColor))
             }
         }
     }
@@ -261,7 +263,7 @@ internal class ScheduleCalendarSync(
         if (!enabled) {
             prefs = CalendarSyncStateStore.updatePreferences(account) { it.copy(autoSyncEnabled = false) }
             loadedAccountId = account
-            showBriefMessage("已关闭自动同步课表")
+            showBriefMessage(ScheduleStrings.current.calAutoSyncDisabledMsg)
             return
         }
         // 首次开启自动同步前先预览并请求读写权限；用户确认后才真正打开开关。
@@ -272,7 +274,7 @@ internal class ScheduleCalendarSync(
         val writer = host.systemCalendarWriter ?: return
         val captured = vm.captureScheduleSession()
         val start = vm.startOfTerm ?: run {
-            showBriefMessage("还没拿到开学日期，请刷新课表后再同步")
+            showBriefMessage(ScheduleStrings.current.calErrMissingStartDate)
             return
         }
         val account = vm.accountId
@@ -283,7 +285,7 @@ internal class ScheduleCalendarSync(
         val totalWeeks = vm.totalWeeks.coerceAtLeast(TermWeeks.DEFAULT_TOTAL_WEEKS)
         val summary = CalendarSyncIds.summarizeTermTimetable(courses, term, totalWeeks)
         if (summary.sessionCount == 0) {
-            showBriefMessage("当前学期暂无可同步的教务课程")
+            showBriefMessage(ScheduleStrings.current.calErrNoTermCourses)
             return
         }
         val termLabel = vm.termLabel(term)
@@ -297,8 +299,8 @@ internal class ScheduleCalendarSync(
         run(current) {
             val needWriteUpfront = enableAutoSyncOnConfirm
             if (!writer.authorize(readOnly = !needWriteUpfront)) {
-                val msg = if (needWriteUpfront) "需要日历读写权限才能开启自动同步，可改用 ICS 文件"
-                else "日历读取权限未授予，可改用 ICS 文件"
+                val msg = if (needWriteUpfront) ScheduleStrings.current.calErrPermAutoSync
+                else ScheduleStrings.current.calErrPermRead
                 prefs = CalendarSyncStateStore.updatePreferences(account) {
                     it.copy(lastSyncStatus = CalendarSyncRunStatus.NO_PERMISSION, lastSyncError = msg)
                 }
@@ -310,7 +312,7 @@ internal class ScheduleCalendarSync(
             val namespace = withContext(host.io) { CalendarSyncIds.ensureNamespace(account, current) }
             val destination = writer.resolveTarget(namespace, activePrefs)
             if (destination == null) {
-                val msg = "所选目标日历不存在或不可写，请重新选择目标日历"
+                val msg = ScheduleStrings.current.calErrTargetMissing
                 prefs = CalendarSyncStateStore.updatePreferences(account) {
                     it.copy(lastSyncStatus = CalendarSyncRunStatus.TARGET_MISSING, lastSyncError = msg)
                 }
@@ -388,7 +390,7 @@ internal class ScheduleCalendarSync(
         run(expected.isCurrent) {
             try {
                 if (!writer.authorize(readOnly = false)) {
-                    val msg = "日历写入权限未授予，可改用 ICS 文件"
+                    val msg = ScheduleStrings.current.calErrPermWrite
                     prefs = CalendarSyncStateStore.updatePreferences(expected.accountId) {
                         it.copy(lastSyncStatus = CalendarSyncRunStatus.NO_PERMISSION, lastSyncError = msg)
                     }
@@ -399,7 +401,7 @@ internal class ScheduleCalendarSync(
                 val activePrefs = CalendarSyncStateStore.readPreferences(expected.accountId)
                 val resolvedDest = writer.resolveTarget(expected.accountNamespace, activePrefs)
                 if (resolvedDest == null) {
-                    val msg = "所选目标日历不存在或不可写，请重新选择"
+                    val msg = ScheduleStrings.current.calErrTargetMissingShort
                     prefs = CalendarSyncStateStore.updatePreferences(expected.accountId) {
                         it.copy(lastSyncStatus = CalendarSyncRunStatus.TARGET_MISSING, lastSyncError = msg)
                     }
@@ -435,7 +437,7 @@ internal class ScheduleCalendarSync(
                 }
                 // 预览里没列出过的删除不直接执行，让用户重新看一遍
                 if (latestPlan.removals.any { now -> expected.plan.removals.none { it.key == now.key && it.previous == now.previous } }) {
-                    showBriefMessage("系统日历已变化，请重新预览")
+                    showBriefMessage(ScheduleStrings.current.calErrChangedRepreview)
                     return@run
                 }
                 withContext(host.io) {
@@ -473,17 +475,18 @@ internal class ScheduleCalendarSync(
                 }
                 loadedAccountId = expected.accountId
                 if (latestPlan.hasMutations) host.onSystemCalendarChanged()
+                val strings = ScheduleStrings.current
                 val toast = if (expected.enableAutoSyncOnConfirm) {
-                    if (latestPlan.hasMutations || latestPlan.preservedReminderCount > 0) "已开启自动同步 · $summaryText" else "已开启自动同步，当前课表已是最新"
+                    if (latestPlan.hasMutations || latestPlan.preservedReminderCount > 0) strings.calAutoSyncEnabledSummary(summaryText) else strings.calAutoSyncEnabledUpToDate
                 } else {
-                    if (latestPlan.hasMutations) "已同步整学期课表 · $summaryText" else summaryText
+                    if (latestPlan.hasMutations) strings.calTermSyncedSummary(summaryText) else summaryText
                 }
                 showBriefMessage(toast)
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
                 if (expected.isCurrent()) {
-                    val message = FriendlyError.of(error, "同步整学期课表")
+                    val message = FriendlyError.of(error, ScheduleStrings.current.calActionSyncTerm)
                     prefs = CalendarSyncStateStore.updatePreferences(expected.accountId) {
                         it.copy(lastSyncStatus = CalendarSyncRunStatus.FAILED, lastSyncError = message)
                     }
@@ -504,7 +507,7 @@ internal class ScheduleCalendarSync(
         val sampleKey = expected.desired.keys.firstOrNull() ?: return
         run(expected.isCurrent) {
             try {
-                check(writer.authorize(readOnly = false)) { "日历写入权限未授予" }
+                check(writer.authorize(readOnly = false)) { ScheduleStrings.current.calErrPermWriteSimple }
                 rename(sampleKey, destination, alias, expected.isCurrent)
                 if (expected.isCurrent()) {
                     val renamed = calendarSyncDisplayName(sampleKey, alias)
@@ -512,7 +515,7 @@ internal class ScheduleCalendarSync(
                         if (it.lastSyncTargetId == destination.calendarId) it.copy(lastSyncTargetName = renamed) else it
                     }
                     loadedAccountId = expected.accountId
-                    showBriefMessage("已修改日历名称，日程未变")
+                    showBriefMessage(ScheduleStrings.current.calRenamedMsg)
                 }
             } finally {
                 termReview = null
@@ -552,7 +555,7 @@ internal class ScheduleCalendarSync(
             prefs = CalendarSyncStateStore.updatePreferences(account) {
                 it.copy(
                     lastSyncStatus = CalendarSyncRunStatus.NO_PERMISSION,
-                    lastSyncError = "日历读写权限未授予，请打开「系统日历」重新授权",
+                    lastSyncError = ScheduleStrings.current.calErrPermAutoSyncLost,
                 )
             }
             return
@@ -567,7 +570,7 @@ internal class ScheduleCalendarSync(
                         prefs = CalendarSyncStateStore.updatePreferences(account) {
                             it.copy(
                                 lastSyncStatus = CalendarSyncRunStatus.TARGET_MISSING,
-                                lastSyncError = "所选目标日历不存在或不可写，请重新选择",
+                                lastSyncError = ScheduleStrings.current.calErrTargetMissingShort,
                             )
                         }
                         return
@@ -634,7 +637,7 @@ internal class ScheduleCalendarSync(
                     prefs = CalendarSyncStateStore.updatePreferences(account) {
                         it.copy(
                             lastSyncStatus = CalendarSyncRunStatus.FAILED,
-                            lastSyncError = FriendlyError.of(error, "自动同步课表"),
+                            lastSyncError = FriendlyError.of(error, ScheduleStrings.current.calActionAutoSync),
                         )
                     }
                 }
@@ -669,7 +672,7 @@ internal class ScheduleCalendarSync(
         termReview = null
         run(current) {
             if (!writer.authorize(readOnly = true)) {
-                showBriefMessage("日历读取权限未授予，可改用 ICS 文件")
+                showBriefMessage(ScheduleStrings.current.calErrPermRead)
                 return@run
             }
             requireSaved(course, current)
@@ -680,7 +683,7 @@ internal class ScheduleCalendarSync(
             if (entries.isEmpty()) return@run
             val previews = entries.mapValues { writer.preview(it.key) }
             val target = previews.values.first().destination
-            check(previews.values.all { it.destination == target }) { "系统日历已变化，请重新预览" }
+            check(previews.values.all { it.destination == target }) { ScheduleStrings.current.calErrChangedRepreview }
             withContext(host.io) { writer.requireIndependentLessons(account, target, entries.keys) }
             val changes = mutableListOf<CalendarSyncChange>()
             val unchanged = mutableListOf<CalendarSyncFields>()
@@ -689,7 +692,7 @@ internal class ScheduleCalendarSync(
                 if (change == null) unchanged += fields else changes += change
             }
             if (!current()) return@run
-            if (changes.isEmpty() && !canRename) showBriefMessage("已与系统日历一致")
+            if (changes.isEmpty() && !canRename) showBriefMessage(ScheduleStrings.current.calAlreadyUpToDate)
             else review = Review(entries.keys.first(), target, changes, unchanged, course, week, current)
         }
     }
@@ -708,10 +711,10 @@ internal class ScheduleCalendarSync(
         if (review !== expected || destination.calendarId == null || alias.isBlank()) return
         run(expected.isCurrent) {
             try {
-                check(writer.authorize(readOnly = false)) { "日历写入权限未授予" }
+                check(writer.authorize(readOnly = false)) { ScheduleStrings.current.calErrPermWriteSimple }
                 requireSaved(expected.course, expected.isCurrent)
                 rename(expected.key, destination, alias, expected.isCurrent)
-                if (expected.isCurrent()) showBriefMessage("已修改日历名称，日程未变")
+                if (expected.isCurrent()) showBriefMessage(ScheduleStrings.current.calRenamedMsg)
             } finally {
                 review = null
             }
@@ -728,7 +731,7 @@ internal class ScheduleCalendarSync(
         run(expected.isCurrent) {
             try {
                 if (!writer.authorize(readOnly = false)) {
-                    showBriefMessage("日历写入权限未授予，可改用 ICS 文件")
+                    showBriefMessage(ScheduleStrings.current.calErrPermWrite)
                     return@run
                 }
                 requireSaved(expected.course, expected.isCurrent)
@@ -740,7 +743,7 @@ internal class ScheduleCalendarSync(
                 }
                 val confirmed = expected.changes.map { change ->
                     if (reviewedChange(change.key, change.fields, writer.preview(change.key)) != change) {
-                        showBriefMessage("系统日历已变化，请重新预览")
+                        showBriefMessage(ScheduleStrings.current.calErrChangedRepreview)
                         return@run
                     }
                     val destination = change.destination
@@ -753,7 +756,7 @@ internal class ScheduleCalendarSync(
                 confirmed.first().destination?.let { writer.colorNewCalendar(account, it) }
                 if (!expected.isCurrent()) return@run
                 host.onSystemCalendarChanged()
-                showBriefMessage("已同步 ${confirmed.size} 条日程")
+                showBriefMessage(ScheduleStrings.current.calSyncedCount(confirmed.size))
             } finally {
                 review = null
             }
@@ -764,11 +767,11 @@ internal class ScheduleCalendarSync(
         calendarSyncChange(key, fields, preview.matches)?.copy(destination = preview.destination)
 
     private suspend fun requireSaved(course: CustomCourse?, current: () -> Boolean) {
-        if (!current()) throw CancellationException("账号或学期已切换")
+        if (!current()) throw CancellationException("账号或学期已切换") // l10n-ignore
         if (course == null) return
         val matches = withContext(host.io) { host.customCourses.getByTerm(course.accountId, course.termCode) }
-        if (!current()) throw CancellationException("账号或学期已切换")
-        check(matches.singleOrNull { it.id == course.id } == course) { "自建日程已变化，请重新预览" }
+        if (!current()) throw CancellationException("账号或学期已切换") // l10n-ignore
+        check(matches.singleOrNull { it.id == course.id } == course) { ScheduleStrings.current.calErrCustomChanged }
     }
 
     private fun run(isCurrent: () -> Boolean, action: suspend () -> Unit) {
@@ -780,7 +783,7 @@ internal class ScheduleCalendarSync(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                if (isCurrent()) showFailure(FriendlyError.of(error, "同步系统日历"))
+                if (isCurrent()) showFailure(FriendlyError.of(error, ScheduleStrings.current.calActionSyncGeneric))
             } finally {
                 busy = false
             }
@@ -788,26 +791,28 @@ internal class ScheduleCalendarSync(
     }
 
     companion object {
-        internal fun formatPlanSummary(plan: CalendarSyncBatchPlan): String = buildList {
-            if (plan.insertCount > 0) add("新增 ${plan.insertCount} 条")
-            if (plan.updateCount > 0) add("更新 ${plan.updateCount} 条")
-            if (plan.removeCount > 0) add("清理 ${plan.removeCount} 条")
-            if (plan.protectedCount > 0) add("保留手动修改 ${plan.protectedCount} 条")
-            if (plan.preservedReminderCount > 0) add(plan.reminderNotice())
-        }.joinToString("，").ifEmpty { "已是最新" }
+        internal fun formatPlanSummary(plan: CalendarSyncBatchPlan, strings: ScheduleStringsTable = ScheduleStrings.current): String = buildList {
+            if (plan.insertCount > 0) add(strings.calPlanAdded(plan.insertCount.toString()))
+            if (plan.updateCount > 0) add(strings.calPlanUpdated(plan.updateCount.toString()))
+            if (plan.removeCount > 0) add(strings.calPlanRemoved(plan.removeCount.toString()))
+            if (plan.protectedCount > 0) add(strings.calPlanProtected(plan.protectedCount.toString()))
+            if (plan.preservedReminderCount > 0) add(plan.reminderNotice(strings))
+        }.joinToString(strings.diffCommaSep).ifEmpty { strings.calPlanUpToDate }
 
-        private fun upToDateSummary(plan: CalendarSyncBatchPlan, sessionCount: Int): String =
-            if (plan.preservedReminderCount > 0) formatPlanSummary(plan)
-            else if (plan.protectedCount > 0) "已是最新（保留 ${plan.protectedCount} 条手动修改）"
-            else "已是最新（共 $sessionCount 节）"
+        private fun upToDateSummary(plan: CalendarSyncBatchPlan, sessionCount: Int, strings: ScheduleStringsTable = ScheduleStrings.current): String =
+            if (plan.preservedReminderCount > 0) formatPlanSummary(plan, strings)
+            else if (plan.protectedCount > 0) strings.calPlanUpToDateProtected(plan.protectedCount.toString())
+            else strings.calPlanUpToDateCount(sessionCount.toString())
     }
 }
 
-private fun CalendarSyncBatchPlan.reminderNotice() = "${preservedReminderCount} 条日程的提醒未同步，请在系统日历核对"
+private fun CalendarSyncBatchPlan.reminderNotice(strings: ScheduleStringsTable = ScheduleStrings.current) =
+    strings.calPlanReminderNotice(preservedReminderCount)
 
 @Composable
 internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
     val review = sync.termReview?.takeIf { it.isCurrent() } ?: return
+    val strings = ScheduleStrings.current
     val plan = review.plan
     val target = plan.destination
     val sampleKey = review.desired.keys.firstOrNull()
@@ -818,7 +823,7 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
     RoundSheet(
         halfFirst = false,
         show = true,
-        title = if (review.enableAutoSyncOnConfirm) "开启自动同步并同步整学期课表" else "同步整学期课表",
+        title = if (review.enableAutoSyncOnConfirm) strings.calDialogTitleEnableAuto else strings.calDialogTitleSyncTerm,
         onDismissRequest = { sync.dismiss() },
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -832,7 +837,7 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
                         value = alias,
                         onValueChange = { alias = it.take(32) },
                         singleLine = true,
-                        label = "日历备注（可选，在系统日历中可见）",
+                        label = strings.calDialogAliasLabel,
                         enabled = !sync.busy,
                     )
                 }
@@ -842,24 +847,29 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
                     target.displayName
                 }
                 if (renaming) {
-                    Text("仅将「${target.displayName}」改名为「$proposed」，不更改日程。")
+                    Text(strings.calDialogRenamePreview(target.displayName, proposed))
                 } else {
                     val s = review.summary
-                    val accountSuffix = target.accountName.takeIf { !target.isAppOwned && it.isNotBlank() }?.let { "（$it）" }.orEmpty()
+                    val accountSuffix = target.accountName.takeIf { !target.isAppOwned && it.isNotBlank() }?.let { " ($it)" }.orEmpty()
                     SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
-                        FieldRow("学期范围", "${review.termLabel}，第 ${s.startWeek}–${s.endWeek} 周")
-                        FieldRow("课程数量", "${s.courseCount} 门，共 ${s.sessionCount} 次课")
-                        FieldRow("目标日历", "$destinationName$accountSuffix")
+                        FieldRow(strings.calFieldTermRange, strings.calTermRangeValue(review.termLabel, s.startWeek.toString(), s.endWeek.toString()))
+                        FieldRow(strings.calFieldCourseCount, strings.calCourseCountValue(s.courseCount.toString(), s.sessionCount.toString()))
+                        FieldRow(strings.calFieldTarget, "$destinationName$accountSuffix")
                         StatTiles(
-                            listOf(StatItem("新增", "${plan.insertCount}"), StatItem("更新", "${plan.updateCount}"), StatItem("清理", "${plan.removeCount}"), StatItem("未变", "${plan.unchangedCount}")),
+                            listOf(
+                                StatItem(strings.calStatAdd, "${plan.insertCount}"),
+                                StatItem(strings.calStatUpdate, "${plan.updateCount}"),
+                                StatItem(strings.calStatRemove, "${plan.removeCount}"),
+                                StatItem(strings.calStatUnchanged, "${plan.unchangedCount}"),
+                            ),
                             Modifier.padding(top = 8.dp), plain = true,
                         )
                     }
                     Text(
-                        (if (plan.changes.isNotEmpty()) termPlanWriteSummary(plan) + "。" else "") +
-                            (if (plan.protectedCount > 0) "跳过手动修改过的 ${plan.protectedCount} 条。" else "") +
-                            (if (plan.preservedReminderCount > 0) plan.reminderNotice() + "。" else "") +
-                            "只更新和清理本应用创建的课表日程，不会修改手动创建或编辑的日程。",
+                        (if (plan.changes.isNotEmpty()) termPlanWriteSummary(plan, strings) + " " else "") +
+                            (if (plan.protectedCount > 0) strings.calDialogProtectedNote(plan.protectedCount.toString()) else "") +
+                            (if (plan.preservedReminderCount > 0) plan.reminderNotice(strings) + " " else "") +
+                            strings.calDialogScopeNote,
                         Modifier.padding(top = 8.dp), color = DzhzTheme.colors.muted, fontSize = TextSizes.Note,
                     )
                     TermPlanDetails(plan, scroll)
@@ -867,7 +877,7 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
             }
             if (renaming) {
                 PillButton(
-                    text = "确认改名",
+                    text = strings.calBtnConfirmRename,
                     enabled = !sync.busy,
                     onClick = { sync.renameTermCalendar(review, alias) },
                     modifier = Modifier.fillMaxWidth(),
@@ -876,17 +886,17 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
             } else if (plan.hasMutations || review.enableAutoSyncOnConfirm) {
                 PillButton(
                     text = when {
-                        review.enableAutoSyncOnConfirm -> "确认开启并同步"
-                        else -> "确认同步"
+                        review.enableAutoSyncOnConfirm -> strings.calBtnConfirmEnableSync
+                        else -> strings.calBtnConfirmSync
                     },
-                    phase = if (sync.busy) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "正在同步",
+                    phase = if (sync.busy) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.calBtnSyncing,
                     onClick = { sync.confirmTermSync(review, alias) },
                     modifier = Modifier.fillMaxWidth(),
                     primary = true,
                 )
             }
             PillButton(
-                text = "取消",
+                text = strings.customActionCancel,
                 enabled = !sync.busy,
                 onClick = { sync.dismiss() },
                 modifier = Modifier.fillMaxWidth(),
@@ -898,6 +908,7 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
 @Composable
 internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
     val review = sync.review?.takeIf { it.isCurrent() } ?: return
+    val strings = ScheduleStrings.current
     val changes = review.changes
     val updating = changes.count { it.previous != null }
     val target = review.destination
@@ -908,46 +919,46 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
     RoundSheet(
         halfFirst = false,
         show = true,
-        title = if (review.course == null) "同步第${review.week}周的教务课表" else "同步自建日程",
+        title = if (review.course == null) strings.calDialogTitleSyncWeek(review.week.toString()) else strings.calDialogTitleSyncCustom,
         onDismissRequest = { sync.dismiss() },
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 if (target != null && (target.calendarId == null || sync.canRename)) {
                     TextField(value = alias, onValueChange = { alias = it.take(32) }, singleLine = true,
-                        label = "日历备注（可选，在系统日历中可见）", enabled = !sync.busy)
+                        label = strings.calDialogAliasLabel, enabled = !sync.busy)
                 }
                 val destination = if (target?.calendarId == null && alias.isNotBlank()) proposed
-                    else target?.displayName ?: "岱宗盒子课表"
+                    else target?.displayName ?: strings.calTargetAppOwnedShort
                 if (renaming) {
-                    Text("仅将「$destination」改名为「$proposed」，不更改日程。")
+                    Text(strings.calDialogRenamePreview(destination, proposed))
                 } else {
                     SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
-                        FieldRow("目标日历", destination)
-                        StatTiles(listOf(StatItem("新增", "${changes.size - updating}"), StatItem("更新", "$updating"), StatItem("未变", "${review.unchanged.size}")), Modifier.padding(top = 8.dp), plain = true)
+                        FieldRow(strings.calFieldTarget, destination)
+                        StatTiles(listOf(StatItem(strings.calStatAdd, "${changes.size - updating}"), StatItem(strings.calStatUpdate, "$updating"), StatItem(strings.calStatUnchanged, "${review.unchanged.size}")), Modifier.padding(top = 8.dp), plain = true)
                     }
-                    if (review.course == null) Text("调课后新时段会新增日程，旧日程需要自行移除。", Modifier.padding(top = 8.dp), color = DzhzTheme.colors.muted, fontSize = TextSizes.Note)
+                    if (review.course == null) Text(strings.calDialogWeekRescheduleNote, Modifier.padding(top = 8.dp), color = DzhzTheme.colors.muted, fontSize = TextSizes.Note)
                     changes.forEach { change ->
-                        change.previous?.let { Text("原日程\n${calendarSyncSummary(it.fields)}") }
-                        val action = if (change.previous == null) "新增" else "更新为"
-                        Text("$action\n${calendarSyncSummary(change.fields)}", modifier = Modifier.padding(top = 8.dp))
+                        change.previous?.let { Text("${strings.calDiffPrevious}\n${calendarSyncSummary(it.fields, strings)}") }
+                        val action = if (change.previous == null) strings.calPlanActionAdd else strings.calDiffUpdateTo
+                        Text("$action\n${calendarSyncSummary(change.fields, strings)}", modifier = Modifier.padding(top = 8.dp))
                     }
-                    review.unchanged.forEach { Text("未变 · ${it.title} · ${calendarSyncDateTime(it.startMs)}") }
+                    review.unchanged.forEach { Text(strings.calDiffUnchangedRow(it.title, calendarSyncDateTime(it.startMs))) }
                 }
             }
             if (renaming) PillButton(
-                text = "确认改名", enabled = !sync.busy, onClick = { sync.rename(review, alias) },
+                text = strings.calBtnConfirmRename, enabled = !sync.busy, onClick = { sync.rename(review, alias) },
                 modifier = Modifier.fillMaxWidth(),
                 primary = true,
             ) else if (changes.isNotEmpty()) PillButton(
-                text = "确认同步",
-                phase = if (sync.busy) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "正在同步",
+                text = strings.calBtnConfirmSync,
+                phase = if (sync.busy) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.calBtnSyncing,
                 onClick = { sync.confirm(review, alias) },
                 modifier = Modifier.fillMaxWidth(),
                 primary = true,
             )
             PillButton(
-                text = "取消", enabled = !sync.busy, onClick = { sync.dismiss() },
+                text = strings.customActionCancel, enabled = !sync.busy, onClick = { sync.dismiss() },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -955,41 +966,50 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
 }
 
 /** 只计本次新增和更新，不把清理、未变和受保护的日程算进写入量。 */
-internal fun termPlanWriteSummary(plan: CalendarSyncBatchPlan): String {
+internal fun termPlanWriteSummary(plan: CalendarSyncBatchPlan, strings: ScheduleStringsTable = ScheduleStrings.current): String {
     val sessions = plan.changes.sumOf { it.fields.recurrence?.count ?: 1 }
-    return "本次写入 ${plan.changes.size} 条日程，覆盖 $sessions 次课"
+    return strings.calPlanWriteSummary(plan.changes.size.toString(), sessions.toString())
 }
 
 /** 同名散课仍汇总为一行，每个重复系列单列以保留自己的起点、频率和课次。 */
-internal data class TermPlanRow(val action: String, val count: Int, val first: CalendarSyncFields) {
-    val label: String get() = buildString {
-        append("$action · ${first.title}")
+internal data class TermPlanRow(val action: String, val count: Int, val first: CalendarSyncFields, val isRemoval: Boolean = false) {
+    val label: String get() = label(ScheduleStrings.current)
+
+    fun label(strings: ScheduleStringsTable): String {
         val rule = first.recurrence
-        if (rule != null) {
-            val frequency = if (rule.intervalWeeks == 1) "每周" else "隔周"
-            append(" · $frequency，共 ${rule.count} 次")
-        } else if (count > 1) append(" ×$count")
+        return when {
+            rule != null -> strings.calRowRecurrence(
+                action,
+                first.title,
+                if (rule.intervalWeeks == 1) strings.calFreqWeekly else strings.calFreqBiweekly,
+                rule.count.toString(),
+            )
+            count > 1 -> strings.calRowCount(action, first.title, count.toString())
+            else -> strings.calRowSingle(action, first.title)
+        }
     }
 }
 
 /** 顺序为新增、更新、清理，各自按最早上课时间排。 */
-internal fun termPlanRows(plan: CalendarSyncBatchPlan): List<TermPlanRow> {
-    fun rows(action: String, fields: List<CalendarSyncFields>): List<TermPlanRow> {
+internal fun termPlanRows(plan: CalendarSyncBatchPlan, strings: ScheduleStringsTable = ScheduleStrings.current): List<TermPlanRow> {
+    fun rows(action: String, fields: List<CalendarSyncFields>, isRemoval: Boolean = false): List<TermPlanRow> {
         val (single, series) = fields.partition { it.recurrence == null }
         val grouped = single.groupBy { it.title }.values.map { same ->
-            TermPlanRow(action, same.size, same.minBy { it.startMs })
+            TermPlanRow(action, same.size, same.minBy { it.startMs }, isRemoval)
         }
-        return (grouped + series.map { TermPlanRow(action, 1, it) }).sortedBy { it.first.startMs }
+        return (grouped + series.map { TermPlanRow(action, 1, it, isRemoval) }).sortedBy { it.first.startMs }
     }
     val (added, updated) = plan.changes.partition { it.previous == null }
-    return rows("新增", added.map { it.fields }) + rows("更新", updated.map { it.fields }) +
-        rows(REMOVE_ACTION, plan.removals.map { it.previous.fields })
+    return rows(strings.calPlanActionAdd, added.map { it.fields }) +
+        rows(strings.calPlanActionUpdate, updated.map { it.fields }) +
+        rows(strings.calPlanActionRemove, plan.removals.map { it.previous.fields }, isRemoval = true)
 }
 
 /** 逐门课的明细，默认收起；点一下展开，并把这一行滚到顶部。必须直接放在 [scroll] 滚动的那个 Column 里。 */
 @Composable
 internal fun TermPlanDetails(plan: CalendarSyncBatchPlan, scroll: ScrollState) {
-    val rows = remember(plan) { termPlanRows(plan) }
+    val strings = ScheduleStrings.current
+    val rows = remember(plan, strings) { termPlanRows(plan, strings) }
     if (rows.isEmpty()) return
     var expanded by remember(plan) { mutableStateOf(false) }
     var top by remember { mutableIntStateOf(0) }
@@ -1003,20 +1023,20 @@ internal fun TermPlanDetails(plan: CalendarSyncBatchPlan, scroll: ScrollState) {
         scroll.animateScrollTo(top)
     }
     TextLink(
-        if (expanded) "收起明细" else "查看明细（${rows.distinctBy { it.first.title }.size} 门课）", { expanded = !expanded },
+        if (expanded) strings.calDetailsHide else strings.calDetailsShow(rows.distinctBy { it.first.title }.size), { expanded = !expanded },
         Modifier.onPlaced { top = it.positionInParent().y.roundToInt() }, style = DzhzTheme.type.note, expanded = expanded,
     )
     ExpandBody(expanded) {
         rows.forEach { row ->
             Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                 Text(
-                    row.label,
+                    row.label(strings),
                     fontSize = TextSizes.Small,
-                    color = if (row.action == REMOVE_ACTION) SemanticColors.current.warning.foreground
+                    color = if (row.isRemoval) SemanticColors.current.warning.foreground
                         else DzhzTheme.colors.ink,
                 )
                 Text(
-                    calendarSyncDateTime(row.first.startMs) + (if (row.count > 1 || row.first.recurrence != null) " 起" else "") +
+                    (if (row.count > 1 || row.first.recurrence != null) strings.calTimeFrom(calendarSyncDateTime(row.first.startMs)) else calendarSyncDateTime(row.first.startMs)) +
                         row.first.location.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty(),
                     fontSize = TextSizes.Note,
                     color = DzhzTheme.colors.muted,
@@ -1026,11 +1046,9 @@ internal fun TermPlanDetails(plan: CalendarSyncBatchPlan, scroll: ScrollState) {
     }
 }
 
-private const val REMOVE_ACTION = "清理"
-
-private fun calendarSyncSummary(fields: CalendarSyncFields): String = listOf(
+private fun calendarSyncSummary(fields: CalendarSyncFields, strings: ScheduleStringsTable = ScheduleStrings.current): String = listOf(
     fields.title,
-    "${calendarSyncDateTime(fields.startMs)} 至 ${calendarSyncDateTime(fields.endMs)}",
+    strings.calTimeRange(calendarSyncDateTime(fields.startMs), calendarSyncDateTime(fields.endMs)),
     fields.location,
     fields.description,
 ).filter(String::isNotBlank).joinToString("\n")

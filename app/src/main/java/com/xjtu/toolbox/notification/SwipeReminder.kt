@@ -87,7 +87,7 @@ internal object SwipeReminders {
             val at = if (minute != null) campusEpochMsOf(LocalDateTime(now.date, LocalTime(minute / 60, minute % 60)))
             else campusEpochMsOf(LocalDateTime(now.date.plus(1, DateTimeUnit.DAY), LocalTime(0, 5)))
             schedule(context, at, fromWorker)
-        }.onFailure { Log.w(TAG, "排期失败", it) }
+        }.onFailure { Log.w(TAG, "排期失败", it) } // l10n-ignore
     }
 
     private fun schedule(context: Context, at: Long, fromWorker: Boolean) {
@@ -140,7 +140,7 @@ internal object SwipeReminders {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "没问到：${e.message}")
+                Log.w(TAG, "没问到：${e.message}") // l10n-ignore
                 Verdict.UNKNOWN
             }
             if (verdict == Verdict.UNKNOWN && !isTried(plan.account, block)) {
@@ -201,7 +201,7 @@ class SwipeReminderWorker(context: Context, params: WorkerParameters) : Coroutin
             throw e
         } catch (e: Exception) {
             // 出错也要往下排，不然后面的课就都不提醒了
-            Log.w(TAG, "本轮检查失败", e)
+            Log.w(TAG, "本轮检查失败", e) // l10n-ignore
         }
         SwipeReminders.sync(applicationContext, fromWorker = true)
         return Result.success()

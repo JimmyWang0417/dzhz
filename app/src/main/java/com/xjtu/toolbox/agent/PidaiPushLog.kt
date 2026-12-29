@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 把屁岱推送全文追加到「推送记录」会话及其模型历史（#194）。 */
 internal object PidaiPushLog {
@@ -15,15 +16,15 @@ internal object PidaiPushLog {
 
     /** 推送种类，由任务 key 推出：早报、晚间预告或用户交代的定时任务。 */
     fun kindOf(key: String): String = when {
-        key == "morning" -> "今日简报"
-        key == "evening" -> "明日预告"
-        key == "weekly" -> "周报"
-        else -> "定时任务"
+        key == "morning" -> AppStrings.current.agentPushMorning
+        key == "evening" -> AppStrings.current.agentPushEvening
+        key == "weekly" -> AppStrings.current.agentPushWeekly
+        else -> AppStrings.current.agentPushTask
     }
 
     /** 气泡首行：标题，第二行日期时间与种类，记录多了也分得清是哪天哪一条。 */
     internal fun header(title: String, kind: String, at: java.time.ZonedDateTime): String =
-        "**$title**\n\n_${at.monthValue}月${at.dayOfMonth}日 ${weekdayZh(at.dayOfWeek.value)} " +
+        "**$title**\n\n_${at.monthValue}月${at.dayOfMonth}日 ${weekdayZh(at.dayOfWeek.value)} " + // l10n-ignore
             "%02d:%02d · ${kind}_".format(at.hour, at.minute)
 
     /** @return 这条记录的时间戳（点通知时据此定位），写盘失败返回 null。 */
@@ -51,6 +52,6 @@ internal object PidaiPushLog {
         val flat = body.replace('\n', ' ').trim()
         if (flat.length <= PREVIEW_CHARS) return flat
         val head = flat.take(PREVIEW_CHARS).let { if (it.last().isHighSurrogate()) it.dropLast(1) else it }
-        return head.trimEnd() + "…点击查看详情"
+        return head.trimEnd() + AppStrings.current.agentPushTapDetail
     }
 }

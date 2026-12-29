@@ -235,7 +235,7 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                android.util.Log.w("MainScreen", "补课表缓存失败", e)
+                android.util.Log.w("MainScreen", "补课表缓存失败", e) // l10n-ignore
             }
         }
     }
@@ -263,7 +263,7 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    android.util.Log.w("MainScreen", "首页刷新失败", e)
+                    android.util.Log.w("MainScreen", "首页刷新失败", e) // l10n-ignore
                 } finally {
                     if (req.force) HomeSignals.pullRefreshing = false
                 }

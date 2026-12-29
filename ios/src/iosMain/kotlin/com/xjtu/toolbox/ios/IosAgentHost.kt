@@ -57,6 +57,7 @@ import kotlinx.datetime.LocalDateTime
 import kotlin.concurrent.Volatile
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 小岱在 iOS 上的宿主：模型直连用户配置的服务商，校园数据用当前这份会话静默取。跟着账号重建。 */
 internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
@@ -110,7 +111,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
     override fun saveConfig(config: AgentConfig) {
         if (this.config == null) loadConfig()
         if (this.config == null) {
-            showFailure("暂时无法访问钥匙串，设置未保存")
+            showFailure(IosStrings.current.commonKeychainUnavailableUnsaved)
             return
         }
         workspace.publishIfCurrent {
@@ -118,7 +119,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
                 vault.save(config.copy(keyConfigured = false, searchKeyConfigured = false))
                 this.config = config
             } catch (_: Exception) {
-                showBriefMessage("设置未保存，请解锁手机后重试")
+                showBriefMessage(IosStrings.current.commonSettingsUnsavedUnlock)
             }
         }
     }
@@ -146,7 +147,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
         if (!active) return
         val done = CompletableDeferred<Unit>()
         answering = done
-        workspace.scope.launch { withIosBackgroundTime("小岱回答") { done.await() } }
+        workspace.scope.launch { withIosBackgroundTime(IosStrings.current.agentBgAnswer) { done.await() } }
     }
 
     // ── 工具 ──
@@ -241,7 +242,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
         if (workspace.demo != null || fileId <= 0) return null
         return try {
             saveIosMaterial(workspace, fileId)
-            "已保存到下载管理"
+            IosStrings.current.commonSavedToDownloads
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {

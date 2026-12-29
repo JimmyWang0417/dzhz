@@ -71,6 +71,7 @@ import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.xjtu.toolbox.community.CommunityRepo
 import com.xjtu.toolbox.community.GithubRefKind
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /**
  * GitHub 风格 Markdown（GFM）渲染：社区帖子、公告、投票、反馈回复、更新说明共用。
@@ -227,7 +228,7 @@ private fun parseDetails(region: String, quoted: Boolean): PostPart.Details {
     val title = summary?.groupValues?.get(1)?.lines()?.joinToString(" ") { it.trim() }?.trim().orEmpty()
     val body = if (summary != null) rest.substring(summary.range.last + 1) else rest
     return PostPart.Details(
-        summary = title.ifBlank { "详情" },
+        summary = title,
         body = body.trimIndent().trim('\n'),
         open = head != null && DETAILS_OPEN_ATTR.containsMatchIn(head.value.substring("<details".length)),
         quoted = quoted,
@@ -365,12 +366,14 @@ private fun appendImagePart(parts: MutableList<PostPart>, image: PostPart.Image,
 @Composable
 private fun DetailsBlock(details: PostPart.Details, color: Color, textStyle: TextStyle) {
     var expanded by remember(details) { mutableStateOf(details.open) }
+    val strings = CommonStrings.current
+    val summary = details.summary.ifBlank { strings.markdownDetails }
     SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block) {
         ExpandRow(
             expanded, { expanded = !expanded },
             header = {
                 // 标题也是 Markdown，能带链接和代码，不能当一行普通文字
-                GithubMarkdown(details.summary, Modifier.weight(1f).semantics { onClick(if (expanded) "收起" else "展开", null) }, color, textStyle)
+                GithubMarkdown(summary, Modifier.weight(1f).semantics { onClick(if (expanded) strings.markdownCollapse else strings.markdownExpand, null) }, color, textStyle)
             },
         ) {
             if (details.body.isNotBlank()) GithubMarkdown(details.body, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), color, textStyle)
@@ -531,13 +534,14 @@ private fun Modifier.postImageFrame(width: Int?, ratio: Float?, extra: Modifier)
 private fun PostImageFailed(supported: Boolean, url: String) {
     val summary = DzhzTheme.colors.muted
     val uriHandler = LocalUriHandler.current
+    val strings = CommonStrings.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = summary)
         Text(
-            if (supported) "图片加载失败，点按重试" else "暂不支持在应用内加载此来源的图片",
+            if (supported) strings.markdownImageLoadFailed else strings.markdownImageSourceUnsupported,
             style = DzhzTheme.type.note, color = summary,
         )
-        TextLink("在浏览器中打开", { runCatching { uriHandler.openUri(url) } })
+        TextLink(strings.markdownOpenInBrowser, { runCatching { uriHandler.openUri(url) } })
     }
 }
 
@@ -546,7 +550,8 @@ private fun PostImageFailed(supported: Boolean, url: String) {
 private fun ImageViewer(
     open: Boolean, url: String, alt: String, thumbWidth: Int, ratio: Float?, anchor: ElementAnchor, onDismiss: () -> Unit,
 ) {
-    PictureViewer(open, onDismiss, description = alt.ifBlank { "图片" }, anchor = { anchor }, ratio = { ratio }) { _, zoom ->
+    val strings = CommonStrings.current
+    PictureViewer(open, onDismiss, description = alt.ifBlank { strings.markdownImageAlt }, anchor = { anchor }, ratio = { ratio }) { _, zoom ->
         // 原图到之前先用正文里那张垫着，放大的过程不会是一片黑
         var ready by remember(url) { mutableStateOf(false) }
         if (!ready) githubPictures.Render(url, null, zoom, thumbWidth)

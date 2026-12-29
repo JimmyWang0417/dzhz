@@ -157,7 +157,7 @@ internal object StackWidgetUpdater {
                 publish(id)
                 published.add(id)
             } catch (error: Exception) {
-                Log.w("StackWidget", "小组件 $id 发布失败", error)
+                Log.w("StackWidget", "小组件 $id 发布失败", error) // l10n-ignore
             }
         }
         return published

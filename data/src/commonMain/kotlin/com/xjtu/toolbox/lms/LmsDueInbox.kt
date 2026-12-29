@@ -32,5 +32,5 @@ internal fun publishLmsDeadlines(items: List<LmsDue>, account: String) {
     val merged = LmsDeadlineCache.save(items, account) ?: return
     runCatching {
         InboxStore.setTodos(InboxCategories.LMS, OwnInbox.lmsTodos(merged), account.ifEmpty { null })
-    }.onFailure { Log.w("LmsDueStore", "作业待办更新失败", it) }
+    }.onFailure { Log.w("LmsDueStore", "Failed to update LMS todo inbox", it) }
 }

@@ -5,6 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.multiplatform")
     // 没有它 :app 消费不了 :core（jvm 变体对 Android 消费者不可见）。
     id("com.android.kotlin.multiplatform.library")
+    id("toolbox.kmp.l10n")
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)

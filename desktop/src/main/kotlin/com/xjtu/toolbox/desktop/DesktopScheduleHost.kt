@@ -2,6 +2,7 @@ package com.xjtu.toolbox.desktop
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.ensureSite
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.desktop.notify.DesktopReminders
 import com.xjtu.toolbox.emptyroom.EmptyRoomApi
 import com.xjtu.toolbox.inbox.InboxStore
@@ -85,13 +86,14 @@ internal class DesktopScheduleHost(private val auth: DesktopAuth) : ScheduleHost
     override fun shareFile(content: String, fileName: String, mimeType: String): Boolean {
         val ext = if (mimeType == "text/calendar") "ics" else "txt"
         val name = if (fileName.endsWith(".$ext", ignoreCase = true)) fileName else "$fileName.$ext"
-        val saved = DesktopFileDialogs.saveBytes("导出日历", name, content.toByteArray(Charsets.UTF_8))
+        val strings = DesktopStrings.current
+        val saved = DesktopFileDialogs.saveBytes(strings.scheduleExportCalendarTitle, name, content.toByteArray(Charsets.UTF_8))
         val file = saved.getOrNull()
         showFailure(
             when {
-                saved.isFailure -> "导出失败：文件写不进去，换个位置或文件名再试"
-                file != null -> "已导出到 ${file.path}"
-                else -> "已取消导出"
+                saved.isFailure -> strings.scheduleExportWriteFailed
+                file != null -> strings.exportedToPath(file.path)
+                else -> strings.scheduleExportCancelled
             },
         )
         return file != null

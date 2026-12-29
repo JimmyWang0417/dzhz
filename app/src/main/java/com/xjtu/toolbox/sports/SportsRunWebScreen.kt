@@ -29,6 +29,8 @@ import com.xjtu.toolbox.plugin.PluginWebUi
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.util.WebViewAccountStorage
+import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 internal const val SPORTS_RUN_WEB_ORIGIN = "https://tyxylp.xjtu.edu.cn"
 
@@ -40,7 +42,7 @@ internal fun isSportsRunWebOrigin(url: String): Boolean = runCatching {
 
 /** The H5 App.onLaunch reads credentials from the hash query, then removes them from history. */
 internal fun sportsRunWebEntry(tokens: Map<String, String>): String {
-    check(FitnessProtocol.REQUIRED_LAUNCH_FIELDS.all { !tokens[it].isNullOrBlank() }) { "校园体育登录已失效，请重新进入。" }
+    check(FitnessProtocol.REQUIRED_LAUNCH_FIELDS.all { !tokens[it].isNullOrBlank() }) { AppStrings.current.sportsWebExpired }
     val query = Uri.Builder().apply {
         (FitnessProtocol.REQUIRED_LAUNCH_FIELDS + listOf("nonce", "login_type")).forEach { key ->
             tokens[key]?.takeIf(String::isNotBlank)?.let { appendQueryParameter(key, it) }
@@ -79,14 +81,14 @@ internal fun SportsRunWebScreen(site: SiteSession?, accountId: String, onClose: 
     fun matchingAccount() = AccountContext.switchEpoch == epoch &&
         (AccountContext.activeAccountId == null || AccountContext.activeAccountId == accountId)
     val entry = remember(site, epoch) { runCatching {
-        check(site != null) { "校园体育会话未就绪，请返回后重试。" }
-        check(matchingAccount()) { "账号已切换，请重新进入。" }
+        check(site != null) { AppStrings.current.sportsWebNotReady }
+        check(matchingAccount()) { AppStrings.current.sportsWebAccountSwitched }
         sportsRunWebEntry(site.localToken.toMap())
     } }
     Box(Modifier.fillMaxSize().testTag("sports-run-web")) {
         val failure = entry.exceptionOrNull()
         if (failure != null) Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            AppIconButton(onClick = { onClose(false) }, modifier = Modifier.padding(8.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
+            AppIconButton(onClick = { onClose(false) }, modifier = Modifier.padding(8.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, CommonStrings.current.back) }
             ErrorState(failure.message.orEmpty(), { onClose(false) })
         } else SportsRunBrowser(site, entry.getOrThrow(), ::matchingAccount, onClose)
     }
@@ -98,7 +100,7 @@ private fun SportsRunBrowser(site: SiteSession?, entry: String, matchingAccount:
     // 仅在真实会话已就绪时请求通知，不阻塞返回导航或让弹窗与网页定位请求重叠。
     var permissionChecked by remember { mutableStateOf(false) }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) showBriefMessage("未允许通知，锁屏或切换应用可能中断定位。请保持亮屏。")
+        if (!granted) showBriefMessage(AppStrings.current.sportsWebNoNotifWarn)
         permissionChecked = true
     }
     LaunchedEffect(Unit) {
@@ -122,7 +124,7 @@ private fun SportsRunBrowser(site: SiteSession?, entry: String, matchingAccount:
             location = true,
             busy = { url -> isSportsRunActive(url).also { if (it) ran = true } },
             leaveGuard = sportsRunBackConfirmationScript(),
-            leaveMessage = "退出后网页定位可能中断。请先在学校页面结束并保存跑步。",
+            leaveMessage = AppStrings.current.sportsWebLeaveMsg,
             pageScript = { url -> extension?.script(url, colors.card.toArgb(), colors.ink.toArgb(), colors.accent.toArgb(), dark) },
             active = { !WebViewAccountStorage.isClearing && matchingAccount() },
             prepare = { cookies.install(site) { !WebViewAccountStorage.isClearing && matchingAccount() } },

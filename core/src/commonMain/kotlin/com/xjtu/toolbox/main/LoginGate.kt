@@ -32,6 +32,9 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SiteLoginGateResult
 import com.xjtu.toolbox.auth.withTimeoutPausedWhile
+import com.xjtu.toolbox.core.l10n.CoreStrings
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.BackButton
 import io.github.dzhz.ui.page.LocalPageVisible
 import io.github.dzhz.ui.controls.PillButton
@@ -101,7 +104,7 @@ fun LoginGate(
         content()
         return
     }
-    var failure by remember(account) { mutableStateOf<String?>(null) }
+    var failure by remember(account) { mutableStateOf<UiText?>(null) }
     var waiting by remember(account) { mutableStateOf(true) }
     var lockedUntil by remember(account) { mutableLongStateOf(0L) }
     var attempt by remember(account) { mutableIntStateOf(0) }
@@ -110,7 +113,7 @@ fun LoginGate(
         waiting = true
         val awaitingMfaInput = loginState.awaitingMfaInput
         if (awaitingMfaInput == null || !loginState.hasCredentials) {
-            failure = "请先在「我的」里登录校园账号"
+            failure = UiText.dynamic { CoreStrings.of(it).loginGateSignInFirst }
             waiting = false
             return@LaunchedEffect
         }
@@ -119,12 +122,12 @@ fun LoginGate(
         // 等验证码时不提示超时：弹窗还开着，这时说「连接超时」会让人以为白输了
         val quick = withTimeoutPausedWhile(GATE_WAIT_MS, awaitingMfaInput) { job.await() }
         waiting = false
-        if (quick == null) failure = "${type.label}连接超时"
+        if (quick == null) failure = UiText.dynamic { CoreStrings.of(it).loginGateTimeout(type.label) }
         val outcome = quick ?: job.await()
         if (outcome.ok) {
             ready = true
         } else {
-            failure = outcome.error
+            failure = outcome.error?.let { UiText.raw(it) }
             lockedUntil = nowMillis() + outcome.retryAfterSeconds * 1000L
         }
     }
@@ -136,6 +139,8 @@ fun LoginGate(
             delay(500L)
         }
     }
+    val strings = CoreStrings.current
+    val common = CommonStrings.current
     val body: @Composable () -> Unit = {
         if (onBack != null) Box(Modifier.padding(start = 12.dp, top = 8.dp)) { BackButton(onBack) }
         Column(
@@ -144,16 +149,16 @@ fun LoginGate(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(title, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.ink)
-            val message = failure
+            val message = failure?.resolve()
             if (message == null) {
                 ThemedLoader()
-                Text("正在连接${type.label}…", color = DzhzTheme.colors.muted)
+                Text(strings.loginGateConnecting(type.label), color = DzhzTheme.colors.muted)
             } else {
                 Text(message, color = DzhzTheme.colors.muted, textAlign = TextAlign.Center)
                 if (loginState.hasCredentials) {
                     // 一次只登一遍：这次结果出来之前、网关冷却没过之前都不能再点
                     val enabled = !waiting && lockedFor == 0L
-                    PillButton(if (lockedFor > 0L) "$lockedFor 秒后可重试" else "重试", onClick = { attempt++ }, enabled = enabled, primary = true)
+                    PillButton(if (lockedFor > 0L) strings.loginGateRetryAfter(lockedFor) else common.retry, onClick = { attempt++ }, enabled = enabled, primary = true)
                 }
             }
         }

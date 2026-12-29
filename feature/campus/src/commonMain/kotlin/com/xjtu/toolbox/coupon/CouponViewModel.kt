@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.cache.SavedPages
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import kotlinx.coroutines.CancellationException
@@ -104,9 +105,9 @@ internal class CouponViewModel(
                 if (e is SessionExpiredFailure) {
                     authExpiredChannel.send(Unit)
                 } else if (append) {
-                    loadMoreError = FriendlyError.of(e, "加载更多")
+                    loadMoreError = FriendlyError.of(e, CampusStrings.current.couponActionLoadMore)
                 } else {
-                    errorMessage = FriendlyError.of(e, "加载加餐券")
+                    errorMessage = FriendlyError.of(e, CampusStrings.current.couponActionLoad)
                 }
             } finally {
                 // 被新请求（切分类）顶掉的旧任务不收尾：不然新请求还在路上就把加载态清了，先闪一下「暂无」（#1028）
@@ -127,12 +128,13 @@ internal class CouponViewModel(
         if (filter == CouponFilter.AVAILABLE) pendingCount = count
         if (filter == CouponFilter.USABLE) usableCount = count
         if (pendingCount < 0 && usableCount < 0) return
+        val strings = CampusStrings.current
         val parts = buildList {
-            if (pendingCount > 0) add("$pendingCount 个待领取")
-            if (usableCount > 0) add("$usableCount 个待使用")
+            if (pendingCount > 0) add(strings.couponSummaryPending(pendingCount))
+            if (usableCount > 0) add(strings.couponSummaryUsable(usableCount))
         }
         val count = if (pendingCount >= 0 && usableCount >= 0) pendingCount + usableCount else null
-        onSummary(parts.firstOrNull() ?: "暂无可用", parts.drop(1).firstOrNull(), count)
+        onSummary(parts.firstOrNull() ?: strings.couponSummaryNone, parts.drop(1).firstOrNull(), count)
     }
 
     fun receive(coupon: CouponRecord) {
@@ -144,7 +146,7 @@ internal class CouponViewModel(
             try {
                 val detail = runCatching { source.getCouponDetail(id) }.getOrNull()
                 source.activateCoupon(id)
-                statusMessage = detail?.title?.takeIf { it.isNotBlank() } ?: "已领取 ${coupon.voucherName}"
+                statusMessage = detail?.title?.takeIf { it.isNotBlank() } ?: CampusStrings.current.couponClaimedFallback(coupon.voucherName)
                 load(silent = true)
             } catch (e: CancellationException) {
                 throw e
@@ -152,7 +154,7 @@ internal class CouponViewModel(
                 if (e is SessionExpiredFailure) {
                     authExpiredChannel.send(Unit)
                 } else {
-                    statusMessage = FriendlyError.of(e, "领取")
+                    statusMessage = FriendlyError.of(e, CampusStrings.current.couponActionClaim)
                 }
             } finally {
                 receivingIds = receivingIds - id

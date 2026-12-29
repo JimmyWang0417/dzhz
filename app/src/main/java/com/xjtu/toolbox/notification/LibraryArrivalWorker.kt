@@ -57,7 +57,7 @@ class LibraryArrivalWorker(
             return Result.success()
         } catch (e: Exception) {
             // 查不到（断网、掉登录）不放弃整条：下一轮照查，轮数照样封顶
-            Log.w(TAG, "到馆复查没查到预约：${e.message}")
+            Log.w(TAG, "到馆复查没查到预约：${e.message}") // l10n-ignore
             LibraryProbeResult.Failed
         }
         val waiting = when (booking) {
@@ -93,8 +93,8 @@ object LibraryArrivalWatch {
     internal fun waiting(booking: MyBookingInfo?): Boolean {
         if (booking == null) return false
         return when (booking.statusText) {
-            "已预约", "暂离" -> true
-            "使用中", in INACTIVE_BOOKING_STATUSES -> false
+            "已预约", "暂离" -> true // l10n-ignore
+            "使用中", in INACTIVE_BOOKING_STATUSES -> false // l10n-ignore
             else -> LibraryReminderWorker.ACTION_CHECK_IN in booking.actionUrls ||
                 LibraryReminderWorker.ACTION_RETURN in booking.actionUrls
         }

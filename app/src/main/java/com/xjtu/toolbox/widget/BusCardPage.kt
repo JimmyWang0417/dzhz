@@ -65,7 +65,7 @@ internal object BusCardPage {
                 StackWidgetUpdater.requestUpdate(app)
             } catch (e: Exception) {
                 failedAt = System.currentTimeMillis()
-                Log.w("BusCard", "校车时刻表没查到", e)
+                Log.w("BusCard", "校车时刻表没查到", e) // l10n-ignore
             } finally {
                 fetching.set(false)
             }

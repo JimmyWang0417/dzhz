@@ -21,23 +21,44 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+import com.xjtu.toolbox.community.l10n.CommunityStringsTable
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.RoundDialog
 
-/** 关闭原因（DiscussionCloseReason）。 */
-val CLOSE_REASONS = listOf("RESOLVED" to "已解决", "OUTDATED" to "已过时", "DUPLICATE" to "重复")
-
-/** 折叠原因（ReportedContentClassifiers）。 */
-val MINIMIZE_REASONS = listOf(
-    "SPAM" to "垃圾信息", "ABUSE" to "辱骂", "OFF_TOPIC" to "跑题", "OUTDATED" to "已过时",
-    "DUPLICATE" to "重复", "RESOLVED" to "已解决", "LOW_QUALITY" to "低质量",
+internal fun closeReasons(strings: CommunityStringsTable): List<Pair<String, String>> = listOf(
+    "RESOLVED" to strings.closeReasonResolved,
+    "OUTDATED" to strings.closeReasonOutdated,
+    "DUPLICATE" to strings.closeReasonDuplicate,
 )
 
-fun closeReasonLabel(reason: String) = CLOSE_REASONS.firstOrNull { it.first == reason }?.second ?: "已关闭"
+internal fun minimizeReasons(strings: CommunityStringsTable): List<Pair<String, String>> = listOf(
+    "SPAM" to strings.minimizeReasonSpam,
+    "ABUSE" to strings.minimizeReasonAbuse,
+    "OFF_TOPIC" to strings.minimizeReasonOffTopic,
+    "OUTDATED" to strings.minimizeReasonOutdated,
+    "DUPLICATE" to strings.minimizeReasonDuplicate,
+    "RESOLVED" to strings.minimizeReasonResolved,
+    "LOW_QUALITY" to strings.minimizeReasonLowQuality,
+)
+
+/** 关闭原因（DiscussionCloseReason）。 */
+val CLOSE_REASONS: List<Pair<String, String>> get() = closeReasons(CommunityStrings.current)
+
+/** 折叠原因（ReportedContentClassifiers）。 */
+val MINIMIZE_REASONS: List<Pair<String, String>> get() = minimizeReasons(CommunityStrings.current)
+
+internal fun closeReasonLabel(reason: String, strings: CommunityStringsTable): String =
+    closeReasons(strings).firstOrNull { it.first == reason }?.second ?: strings.closeReasonDefault
+
+fun closeReasonLabel(reason: String): String = closeReasonLabel(reason, CommunityStrings.current)
+
+internal fun minimizeReasonLabel(reason: String, strings: CommunityStringsTable): String =
+    minimizeReasons(strings).firstOrNull { it.first == reason.uppercase().replace('-', '_') }?.second ?: strings.minimizeReasonDefault
 
 /** GitHub 返回的折叠原因是小写加连字符（off-topic），这里统一成枚举名再查。 */
-fun minimizeReasonLabel(reason: String) =
-    MINIMIZE_REASONS.firstOrNull { it.first == reason.uppercase().replace('-', '_') }?.second ?: "已折叠"
+fun minimizeReasonLabel(reason: String): String = minimizeReasonLabel(reason, CommunityStrings.current)
 
 /**
  * 引用某条回复，写成标准 Markdown 引用块，GitHub 网页和别的客户端上一样显示：
@@ -70,7 +91,7 @@ fun MoreMenu(actions: List<MenuAction>) {
     if (actions.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     Box {
-        AppIconButton({ open = true }) { Icon(Icons.Outlined.MoreHoriz, contentDescription = "更多") }
+        AppIconButton({ open = true }) { Icon(Icons.Outlined.MoreHoriz, contentDescription = CommonStrings.current.more) }
         AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             menuActions(actions)
         }
@@ -110,20 +131,21 @@ fun ConfirmDialog(
     danger: Boolean = false,
 ) {
     RoundDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {
-        DialogButtons(confirm, onConfirm, cancel = "取消", onCancel = onDismiss, danger = danger)
+        DialogButtons(confirm, onConfirm, cancel = CommonStrings.current.cancel, onCancel = onDismiss, danger = danger)
     }
 }
 
 /** 被折叠的回复：只露一行原因，点开再看。 */
 @Composable
 fun MinimizedNotice(reason: String, onExpand: () -> Unit) {
+    val strings = CommunityStrings.current
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            "这条回复已被折叠（${minimizeReasonLabel(reason)}）",
+            strings.minimizedNotice(minimizeReasonLabel(reason, strings)),
             style = DzhzTheme.type.small,
             color = DzhzTheme.colors.muted,
             modifier = Modifier.weight(1f),
         )
-        TextLink("显示", onExpand)
+        TextLink(strings.showAction, onExpand)
     }
 }

@@ -3,8 +3,8 @@ package com.xjtu.toolbox.officialservices
 import com.xjtu.toolbox.util.toDialableTel
 import com.xjtu.toolbox.util.withXianAreaCode
 
-private val LANDLINE = Regex("""(?:(?:电话|联系电话|咨询电话|办公电话)[：:][ 　]*)?((?:029|\(029\)|（029）)[ 　]*-?[ 　]*)?([2-9][0-9]{3})[- 　]?([0-9]{4})""")
-private val SEPARATOR = Regex("""[,，、/;；|或\r\n]+""")
+private val LANDLINE = Regex("""(?:(?:电话|联系电话|咨询电话|办公电话)[：:][ 　]*)?((?:029|\(029\)|（029）)[ 　]*-?[ 　]*)?([2-9][0-9]{3})[- 　]?([0-9]{4})""") // l10n-ignore
+private val SEPARATOR = Regex("""[,，、/;；|或\r\n]+""") // l10n-ignore
 
 // 离线缓存和预填拨号共用整串校验。区号和号码内的分隔符不交给通用取号器猜测。
 internal fun String.directoryLandlines(): List<String>? {
@@ -33,7 +33,7 @@ internal fun String.displayDirectoryContact(): String {
  */
 internal fun firstDialableTel(contact: String): String? {
     contact.directoryLandlines()?.firstOrNull()?.let { return it }
-    for (chunk in contact.split(Regex("""[,，、/;；|]|或"""))) {
+    for (chunk in contact.split(Regex("""[,，、/;；|]|或"""))) { // l10n-ignore
         val groups = chunk.trim().split(Regex("""[\s\u3000]+""")).filter { it.isNotBlank() }
         val multipleNumbers = groups.size > 1 && groups.all { g -> g.count(Char::isDigit) >= 7 }
         for (candidate in if (multipleNumbers) groups else listOf(chunk)) {

@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.overlay.RoundDialog
 
 private const val PREFS = "feature_hints"
@@ -42,22 +43,23 @@ fun ReportPrivacyNotice(onDecline: () -> Unit) {
         onDecline()
     }
 
+    val strings = CommonStrings.current
     RoundDialog(
         show = show.value,
-        title = "使用说明",
-        summary = "手账用你本机已有的记录生成，不上传。",
+        title = strings.reportPrivacyTitle,
+        summary = strings.reportPrivacySummary,
         onDismissRequest = { decline() },
     ) {
         Column(Modifier.fillMaxWidth()) {
             PillButton(
-                text = "同意并继续",
+                text = strings.reportPrivacyAccept,
                 onClick = { accept() },
                 modifier = Modifier.fillMaxWidth(),
                 primary = true,
             )
             Spacer(Modifier.height(8.dp))
             PillButton(
-                text = "不同意并返回",
+                text = strings.reportPrivacyDecline,
                 onClick = { decline() },
                 modifier = Modifier.fillMaxWidth(),
             )

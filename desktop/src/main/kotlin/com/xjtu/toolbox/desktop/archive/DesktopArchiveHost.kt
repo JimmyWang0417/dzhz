@@ -43,6 +43,7 @@ import com.xjtu.toolbox.archive.sync.WebDavSyncTransport
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.desktop.DesktopBuildConfig
 import com.xjtu.toolbox.desktop.DesktopScheduleHost
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.desktop.accountScopedStoreName
 import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
 import com.xjtu.toolbox.desktop.media.DesktopDownloadTaskStore
@@ -107,7 +108,7 @@ object DesktopArchiveHost {
     val appVersion: String get() = "v${DesktopBuildConfig.VERSION_NAME} (desktop)"
 
     /** 数据根（`archiveDataRoot()`；jvm 上恒非 null）。 */
-    fun dataRoot(): File = File(archiveDataRoot() ?: error("这一端没有数据根"))
+    fun dataRoot(): File = File(archiveDataRoot() ?: error("这一端没有数据根")) // l10n-ignore
 
     /** 本机导出的目录形态：`<数据根>/export/archive/`。 */
     fun archiveRoot(): File = File(File(dataRoot(), EXPORT_DIR), ARCHIVE_DIR)
@@ -230,7 +231,7 @@ object DesktopArchiveHost {
      */
     internal fun forgetSyncBaseline() {
         val file = File(dataRoot(), BASELINE_FILE)
-        check(!file.exists() || file.delete()) { "同步记录没删干净" }
+        check(!file.exists() || file.delete()) { "同步记录没删干净" } // l10n-ignore
     }
 
     /** 构建桌面端 [UnifiedSyncEngine]；默认 `onOutcome` 留空，避免与 `performSyncNow` 重复记账。 */
@@ -315,7 +316,7 @@ object DesktopArchiveHost {
         override fun snapshot(includeSessions: Boolean): SyncSourceSnapshot {
             val account = AccountContext.activeAccountId
             val result = collect(account, includeSessions)
-            check(account == AccountContext.activeAccountId) { "采集期间账号已变更，已中止同步" }
+            check(account == AccountContext.activeAccountId) { "采集期间账号已变更，已中止同步" } // l10n-ignore
             pinnedAccountId = account
             pinnedAtMs = System.currentTimeMillis()
             return result
@@ -349,7 +350,7 @@ object DesktopArchiveHost {
     ) : ArchiveImportTarget by delegate {
         private fun check() {
             val now = currentAccount()?.takeIf { it.isNotBlank() }
-            if (now != pinned?.takeIf { it.isNotBlank() }) error("账号已变更，已中止本次同步写回")
+            if (now != pinned?.takeIf { it.isNotBlank() }) error("账号已变更，已中止本次同步写回") // l10n-ignore
         }
         /** 引擎在发布前复查分区：取当前账号（而不是钉住的），切号才会被发现。 */
         override fun rowAccountPartition(): String? = currentAccount().orEmpty()
@@ -377,17 +378,17 @@ object DesktopArchiveHost {
         override fun supportsRowFamily(relPath: String): Boolean = delegate.supportsRowFamily(relPath)
         override fun rowAccountPartition(): String? = delegate.rowAccountPartition()
         override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) =
-            error("当前为只读模式，已禁止写入")
+            error(DesktopStrings.current.archiveReadOnlyForbidden)
         override fun putFile(suffix: String, relPath: String, content: String) =
-            error("当前为只读模式，已禁止写入")
+            error(DesktopStrings.current.archiveReadOnlyForbidden)
         override fun putBinaryFile(suffix: String, relPath: String, bytes: ByteArray) =
-            error("当前为只读模式，已禁止写入")
+            error(DesktopStrings.current.archiveReadOnlyForbidden)
         override fun applyRowFile(suffix: String, relPath: String, content: String): Boolean = false
         override fun deleteRowFile(suffix: String, relPath: String): Boolean = false
         override fun removeKey(rawName: String, key: String): Boolean = false
         override fun removeFile(suffix: String, relPath: String): Boolean = false
         override fun writeRows(relPath: String, add: List<JsonObject>, replace: List<JsonObject>): RowsUndo =
-            error("当前为只读模式，已禁止写入")
+            error(DesktopStrings.current.archiveReadOnlyForbidden)
         override fun undoRows(relPath: String, undo: RowsUndo): Boolean = false
     }
 
@@ -495,8 +496,8 @@ object DesktopArchiveHost {
     ): PendingArchivePlan? {
         val path = pendingArchives().firstOrNull() ?: return null
         val entries = runCatching { ArchiveIo.read(path) }.getOrElse {
-            Log.w(TAG, "待导入档案 ${path.name} 读不出来：${it.message ?: it::class.simpleName}（端内零变化）")
-            val reason = "读不出来：${it.message ?: it::class.simpleName}"
+            Log.w(TAG, "待导入档案 ${path.name} 读不出来：${it.message ?: it::class.simpleName}（端内零变化）") // l10n-ignore
+            val reason = DesktopStrings.current.archiveReadFailed(it.message ?: it::class.simpleName.orEmpty())
             return PendingArchivePlan(path, ArchiveCheck.Failed(reason), DesktopArchivePlanOutcome.Failed(reason))
         }
         return when (val check = checkArchive(entries)) {
@@ -525,14 +526,14 @@ object DesktopArchiveHost {
     fun maybeImportPendingArchive(accountId: String? = null): PendingArchive? {
         val path = pendingArchives().firstOrNull() ?: return null
         val entries = runCatching { ArchiveIo.read(path) }.getOrElse {
-            Log.w(TAG, "待导入档案 ${path.name} 读不出来：${it.message ?: it::class.simpleName}（端内零变化）")
-            val reason = "读不出来：${it.message ?: it::class.simpleName}"
+            Log.w(TAG, "待导入档案 ${path.name} 读不出来：${it.message ?: it::class.simpleName}（端内零变化）") // l10n-ignore
+            val reason = DesktopStrings.current.archiveReadFailed(it.message ?: it::class.simpleName.orEmpty())
             return PendingArchive(path, ArchiveCheck.Failed(reason), DesktopImportOutcome.Failed(reason))
         }
         val check = checkArchive(entries)
         val outcome = when (check) {
             is ArchiveCheck.Failed -> {
-                Log.w(TAG, "待导入档案 ${path.name} 不可用：${check.reason}（端内零变化）")
+                Log.w(TAG, "待导入档案 ${path.name} 不可用：${check.reason}（端内零变化）") // l10n-ignore
                 DesktopImportOutcome.Failed(check.reason)
             }
             is ArchiveCheck.Ok -> DesktopArchiveImport.run(
@@ -547,7 +548,7 @@ object DesktopArchiveHost {
     /** 自校验一份档案（纯读） */
     fun checkArchive(path: File): ArchiveCheck {
         val entries = runCatching { ArchiveIo.read(path) }.getOrElse {
-            return ArchiveCheck.Failed("读不出来：${it.message ?: it::class.simpleName}")
+            return ArchiveCheck.Failed(DesktopStrings.current.archiveReadFailed(it.message ?: it::class.simpleName.orEmpty()))
         }
         return checkArchive(entries)
     }

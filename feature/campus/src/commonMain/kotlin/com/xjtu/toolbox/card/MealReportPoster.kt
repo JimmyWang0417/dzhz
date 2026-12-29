@@ -50,7 +50,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.Dp
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.ui.components.JiaoxiaoxiAvatar
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -142,8 +144,10 @@ private fun LocalDate.dotted(): String =
 
 /** 消费分析页里的入口：一行标题加人设，点开看整张海报。 */
 @Composable
-internal fun MealReportEntry(report: MealReport, onOpen: () -> Unit) =
-    EntryCard("干饭人账单", "${report.meals} 顿 · ${report.persona} · 可生成海报", Icons.Default.Restaurant, onOpen)
+internal fun MealReportEntry(report: MealReport, onOpen: () -> Unit) {
+    val strings = CampusStrings.current
+    EntryCard(strings.mealReportTitle, strings.mealReportEntrySummary(report.meals, report.persona), Icons.Default.Restaurant, onOpen)
+}
 
 /** 全屏看海报，底下一个按钮存成图片分享出去。 */
 @Composable
@@ -173,13 +177,15 @@ internal fun MealReportDialog(report: MealReport, exporter: MealReportExport, on
                     appPrimary = appPrimary,
                 )
             }
+            val strings = CampusStrings.current
+            val common = CommonStrings.current
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton("关闭", onClick = onDismiss, modifier = Modifier.weight(1f), primary = true, tonal = true)
+                PillButton(common.close, onClick = onDismiss, modifier = Modifier.weight(1f), primary = true, tonal = true)
                 // 日/月图标显示当前海报的深浅，点一下切换
                 PillButton(onClick = { darkPoster = !darkPoster }, primary = true, tonal = true) {
                     Icon(
                         if (darkPoster) Icons.Default.DarkMode else Icons.Default.LightMode,
-                        contentDescription = if (darkPoster) "暗色海报，点按切换为浅色" else "浅色海报，点按切换为暗色",
+                        contentDescription = if (darkPoster) strings.mealReportToggleToLight else strings.mealReportToggleToDark,
                         tint = DzhzTheme.colors.ink,
                     )
                 }
@@ -217,6 +223,7 @@ private fun MealReportPosterContent(report: MealReport, modifier: Modifier) {
     val body = TextStyle(fontFamily = AppFontFamily, fontSize = 13.sp, lineHeight = 19.sp, color = INK_MUTED)
     val accent = Accent
 
+    val strings = CampusStrings.current
     Column(
         modifier
             .fillMaxWidth()
@@ -232,40 +239,39 @@ private fun MealReportPosterContent(report: MealReport, modifier: Modifier) {
         Box(Modifier.fillMaxWidth().height(2.dp).background(INK))
         Spacer(Modifier.height(26.dp))
 
-        Text("干饭人账单", style = Editorial.kicker.copy(fontSize = 13.sp), color = INK_MUTED)
+        Text(strings.mealReportTitle, style = Editorial.kicker.copy(fontSize = 13.sp), color = INK_MUTED)
         Spacer(Modifier.height(6.dp))
         Text(report.persona, style = Editorial.masthead.copy(fontSize = 38.sp, lineHeight = 46.sp), color = INK)
         Spacer(Modifier.height(4.dp))
         Text("「${report.personaLine}」", style = body.copy(color = accent))
         Spacer(Modifier.height(20.dp))
 
-        Text("这段时间的餐饮消费", style = body)
+        Text(strings.mealReportSpendSubtitle, style = body)
         Row(verticalAlignment = Alignment.Bottom) {
             Text("${report.meals}", style = Editorial.figure.copy(fontSize = 64.sp, lineHeight = 70.sp), color = accent)
             Spacer(Modifier.width(6.dp))
-            Text("笔", style = Editorial.headline, color = INK, modifier = Modifier.padding(bottom = 10.dp))
+            Text(strings.mealReportUnitTx, style = Editorial.headline, color = INK, modifier = Modifier.padding(bottom = 10.dp))
         }
         Text(
-            "共 ${money(report.mealSpend)}，平均每笔 ${money(report.avgMeal)}，" +
-                "占全部支出的 ${percent0(report.mealShare * 100)}",
+            strings.mealReportSpendDesc(money(report.mealSpend), money(report.avgMeal), percent0(report.mealShare * 100)),
             style = body,
         )
         if (report.noodleBowls > 0) {
-            Text("够吃 ${report.noodleBowls} 碗 ${MealReport.NOODLE_PRICE} 元的牛肉面", style = body)
+            Text(strings.mealReportNoodleBowls(report.noodleBowls, MealReport.NOODLE_PRICE), style = body)
         }
 
         Spacer(Modifier.height(20.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ReportMetric("用餐天数", "${report.days}", "天", Modifier.weight(1f))
-            ReportMetric("早餐记录", "${report.breakfastDays}", "天", Modifier.weight(1f))
-            ReportMetric("夜宵记录", "${report.lateNights}", "笔", Modifier.weight(1f))
+            ReportMetric(strings.mealReportMetricDays, "${report.days}", strings.mealReportUnitDay, Modifier.weight(1f))
+            ReportMetric(strings.mealReportMetricBreakfast, "${report.breakfastDays}", strings.mealReportUnitDay, Modifier.weight(1f))
+            ReportMetric(strings.mealReportMetricSupper, "${report.lateNights}", strings.mealReportUnitTxShort, Modifier.weight(1f))
         }
         if (report.hourlyCounts.any { it > 0 }) {
             Spacer(Modifier.height(26.dp))
-            Text("你的干饭生物钟", style = Editorial.headline.copy(fontSize = 19.sp), color = INK)
+            Text(strings.mealReportClockTitle, style = Editorial.headline.copy(fontSize = 19.sp), color = INK)
             Spacer(Modifier.height(4.dp))
             Text(
-                report.peak?.let { (hour, quip) -> "高峰在 $hour 点：$quip" } ?: "各时段餐饮消费笔数",
+                report.peak?.let { (hour, quip) -> strings.mealReportClockPeak(hour, quip) } ?: strings.mealReportClockFallback,
                 style = body.copy(fontSize = 11.sp),
             )
             Spacer(Modifier.height(12.dp))
@@ -278,13 +284,13 @@ private fun MealReportPosterContent(report: MealReport, modifier: Modifier) {
         }
         if (report.favoriteMerchants.isNotEmpty()) {
             Spacer(Modifier.height(26.dp))
-            Text("常去的三家", style = Editorial.headline.copy(fontSize = 19.sp), color = INK)
+            Text(strings.mealReportTopStalls, style = Editorial.headline.copy(fontSize = 19.sp), color = INK)
             Spacer(Modifier.height(10.dp))
             report.favoriteMerchants.forEachIndexed { index, (name, count) ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("0${index + 1}", style = Editorial.figure.copy(fontSize = 22.sp), color = accent, modifier = Modifier.width(38.dp))
                     Text(name, modifier = Modifier.weight(1f), style = body.copy(color = INK), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("$count 次", style = body.copy(color = accent), modifier = Modifier.padding(start = 8.dp))
+                    Text(strings.mealReportVisitCount(count), style = body.copy(color = accent), modifier = Modifier.padding(start = 8.dp))
                 }
                 val ratio = count.toFloat() / report.favoriteMerchants.first().second.coerceAtLeast(1)
                 Box(Modifier.fillMaxWidth().height(3.dp).background(RULE)) {
@@ -292,28 +298,28 @@ private fun MealReportPosterContent(report: MealReport, modifier: Modifier) {
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text("${report.favoriteMerchants.first().first}应该给你发张会员卡", style = body.copy(fontSize = 11.sp))
+            Text(strings.mealReportVipHint(report.favoriteMerchants.first().first), style = body.copy(fontSize = 11.sp))
         }
 
         Spacer(Modifier.height(24.dp))
-        report.canteen?.let { (name, n) -> PosterItem("最常去", name, "去了 $n 次") }
-        report.stall?.let { (name, n) -> PosterItem("最爱的档口", name, "点了 $n 回") }
-        report.earliest?.let { PosterItem("最早消费", clock(it), "${it.time.take(10)} · ${it.displayMerchant}") }
+        report.canteen?.let { (name, n) -> PosterItem(strings.mealReportLabelCanteen, name, strings.mealReportNoteCanteen(n)) }
+        report.stall?.let { (name, n) -> PosterItem(strings.mealReportLabelStall, name, strings.mealReportNoteStall(n)) }
+        report.earliest?.let { PosterItem(strings.mealReportLabelEarliest, clock(it), "${it.time.take(10)} · ${it.displayMerchant}") }
         report.latest?.let {
             // 凌晨才吃的那一顿配一句
-            val lateNote = if ((MealReport.clockOf(it) ?: 0) >= 24 * 60) " · 那晚发生了什么？" else ""
-            PosterItem("最晚消费", clock(it), "${it.time.take(10)} · ${it.displayMerchant}$lateNote")
+            val lateNote = if ((MealReport.clockOf(it) ?: 0) >= 24 * 60) strings.mealReportLatestAfterMidnight else ""
+            PosterItem(strings.mealReportLabelLatest, clock(it), "${it.time.take(10)} · ${it.displayMerchant}$lateNote")
         }
         if (report.lateNights > 0 || report.drinks > 0) {
-            PosterItem("夜宵与饮品", "${report.lateNights} 笔 · ${report.drinks} 笔", "22 点后消费 · 咖啡奶茶等饮品")
+            PosterItem(strings.mealReportLabelNightDrinks, strings.mealReportValueNightDrinks(report.lateNights, report.drinks), strings.mealReportNoteNightDrinks)
         }
-        report.priciest?.let { PosterItem("最高单笔", money(-it.amount), it.displayMerchant) }
+        report.priciest?.let { PosterItem(strings.mealReportLabelPriciest, money(-it.amount), it.displayMerchant) }
 
         Spacer(Modifier.height(30.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("岱宗盒子", style = Editorial.headline.copy(fontSize = 16.sp), color = INK)
-                Text("本地统计，不上传", style = body.copy(fontSize = 11.sp))
+                Text(strings.mealReportFooterBrand, style = Editorial.headline.copy(fontSize = 16.sp), color = INK)
+                Text(strings.mealReportFooterPrivacy, style = body.copy(fontSize = 11.sp))
             }
             MealBadge(60.dp)
         }

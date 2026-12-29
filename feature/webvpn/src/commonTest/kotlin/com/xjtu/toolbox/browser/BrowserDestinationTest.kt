@@ -1,10 +1,21 @@
 package com.xjtu.toolbox.browser
 
 import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import kotlin.test.*
 
 class BrowserDestinationTest {
+    @BeforeTest
+    fun setUp() {
+        AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        AppLocale.overrideForTest(null)
+    }
     private val encoded = mutableListOf<String>()
     private val vpn = object : WebVpnCodec {
         override fun toVpnUrl(url: String): String {

@@ -31,6 +31,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.main.PageFrame
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 退出、切换会把当前页面整个拆掉，作业不能挂在页面的作用域上，不然做到一半就被取消。 */
 private val accountScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -56,25 +57,25 @@ internal fun IosProfileScreen(context: IosPageContext, frame: PageFrame) {
     ) {
         // 单独一张，不和日常入口挤在一组里
         ProfileMenuGroup {
-            PreferenceItem(if (demo != null) "退出演示账号" else "退出当前账号", icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) }, danger = true, onClick = { confirming = true })
+            PreferenceItem(if (demo != null) IosStrings.current.profileExitDemo else IosStrings.current.profileLogoutCurrent, icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) }, danger = true, onClick = { confirming = true })
         }
     } }
 
     if (confirming) {
         RoundDialog(
             show = true,
-            title = if (demo != null) "退出演示账号？" else "退出当前账号？",
-            summary = if (demo != null) "演示账号会保留，之后可在「账号管理」中切回。"
-                else "账号仍保存在本机，可在「账号管理」中切回或删除。",
+            title = if (demo != null) IosStrings.current.profileExitDemoTitle else IosStrings.current.profileLogoutCurrentTitle,
+            summary = if (demo != null) IosStrings.current.profileExitDemoSummary
+                else IosStrings.current.profileLogoutCurrentSummary,
             onDismissRequest = { confirming = false },
         ) {
             DialogButtons(
-                "退出",
+                IosStrings.current.commonActionLogout,
                 {
                     confirming = false
                     if (demo != null) leaveDemo(workspace) else logout(workspace)
                 },
-                cancel = "取消",
+                cancel = IosStrings.current.commonCancel,
                 onCancel = { confirming = false },
             )
         }
@@ -82,7 +83,7 @@ internal fun IosProfileScreen(context: IosPageContext, frame: PageFrame) {
 }
 
 private fun leaveDemo(workspace: IosWorkspace) {
-    if (!workspace.options.leave()) showFailure("保存失败，请重试")
+    if (!workspace.options.leave()) showFailure(IosStrings.current.commonSaveFailedRetry)
 }
 
 private fun logout(workspace: IosWorkspace) {
@@ -92,7 +93,7 @@ private fun logout(workspace: IosWorkspace) {
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (failure: Exception) {
-            showFailure(FriendlyError.of(failure, "退出"))
+            showFailure(FriendlyError.of(failure, IosStrings.current.profileActionLogout))
         }
     }
 }

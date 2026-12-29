@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlin.math.max
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 @Composable
 fun AvatarCropDialog(uri: Uri, onCancel: () -> Unit, onConfirm: (Bitmap) -> Unit) {
@@ -28,10 +29,10 @@ fun AvatarCropDialog(uri: Uri, onCancel: () -> Unit, onConfirm: (Bitmap) -> Unit
         failed = source == null
     }
     BackHandler { onCancel() }
-    RoundDialog(show = true, title = "调整头像", onDismissRequest = onCancel) {
+    RoundDialog(show = true, title = AppStrings.current.avatarCropperTitle, onDismissRequest = onCancel) {
         val bitmap = source
         when {
-            failed -> ErrorState("这张图片读不出来，换一张试试", compact = true)
+            failed -> ErrorState(AppStrings.current.avatarCropperLoadFailed, compact = true)
             bitmap == null -> LoadingState(message = null, compact = true)
             else -> ImageCropContent(
                 image = remember(bitmap) { bitmap.asImageBitmap() },

@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.LocalAuthExpiry
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.feedback.DropRefresh
@@ -66,6 +67,7 @@ fun FitnessScreen(
 ) {
     val authExpiry = LocalAuthExpiry.current
     val scope = rememberCoroutineScope()
+    val strings = CampusStrings.current
     var years by remember { mutableStateOf<List<FitnessYear>>(emptyList()) }
     var selectedYearId by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedYear = years.firstOrNull { it.yearNum == selectedYearId }
@@ -107,8 +109,8 @@ fun FitnessScreen(
                     catch (e: Exception) { if (e.isAuthExpiry()) throw e else Result.failure(e) }
                 val s = result.getOrNull()
                 if (s == null) {
-                    lastError = result.exceptionOrNull()?.let { FriendlyError.of(it, "查询体测") }
-                        ?: "该学年暂无体测数据"
+                    lastError = result.exceptionOrNull()?.let { FriendlyError.of(it, strings.fitnessActionQuery) }
+                        ?: strings.fitnessNoYearData
                     continue
                 }
                 if (s.hasResults()) {
@@ -132,7 +134,7 @@ fun FitnessScreen(
             } else {
                 selectedYearId = candidates.firstOrNull()?.yearNum
                 score = null
-                error = lastError ?: "该学年暂无体测数据"
+                error = lastError ?: strings.fitnessNoYearData
             }
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
@@ -140,7 +142,7 @@ fun FitnessScreen(
                 authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
                 return
             }
-            error = FriendlyError.of(e, "查询体测")
+            error = FriendlyError.of(e, strings.fitnessActionQuery)
         } finally {
             loading = false
         }
@@ -162,7 +164,7 @@ fun FitnessScreen(
             }
             score = null
             savedAt = null
-            error = FriendlyError.of(e, "查询体测")
+            error = FriendlyError.of(e, strings.fitnessActionQuery)
         } finally {
             loading = false
         }
@@ -183,7 +185,7 @@ fun FitnessScreen(
                         authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
                         return
                     }
-                    error = FriendlyError.of(e, "查询体测")
+                    error = FriendlyError.of(e, strings.fitnessActionQuery)
                 }
             } ?: loadYears()
         } finally {
@@ -192,13 +194,13 @@ fun FitnessScreen(
     }
 
     LaunchedEffect(source) { loadYears() }
-    com.xjtu.toolbox.ui.components.ReportToPidai("体测查询", hint = "要我帮你看看哪项最好提分吗？") {
+    com.xjtu.toolbox.ui.components.ReportToPidai(strings.fitnessTitle, hint = strings.fitnessPidaiHint) {
         val s = score ?: return@ReportToPidai null
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            filter("学年", selectedYear?.name)
-            note("总分：${s.totalScore}（${s.totalGrade}）${s.reportStatus.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}")
+            filter(strings.fitnessPidaiFilterYear, selectedYear?.name)
+            note(strings.fitnessPidaiTotal(s.totalScore, s.totalGrade, s.reportStatus.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()))
             if (s.items.isNotEmpty()) {
-                section("体测分项", s.items, max = 20) { "${it.name}：${it.value}（${it.grade}）" }
+                section(strings.fitnessPidaiItems, s.items, max = 20) { "${it.name}：${it.value}（${it.grade}）" } // l10n-ignore
             }
         }
     }
@@ -207,7 +209,7 @@ fun FitnessScreen(
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
 
     PageScaffold(
-        title = "体测查询",
+        title = strings.fitnessTitle,
         subtitle = com.xjtu.toolbox.cache.savedSubtitle(savedAt, updating = loading || isRefreshing, normal = selectedYear?.name),
         onBack = onBack,
         scrollBehavior = scrollBehavior,
@@ -219,7 +221,7 @@ fun FitnessScreen(
                 io.github.dzhz.ui.glass.GlassIconMenu(
                     expanded = yearMenuOpen,
                     onExpandedChange = { yearMenuOpen = it },
-                    icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学年") },
+                    icon = { Icon(Icons.Default.DateRange, contentDescription = strings.fitnessSwitchYearDesc) },
                 ) {
                     years.forEach { year ->
                         option(year.name, selected = year == selectedYear) {
@@ -239,13 +241,13 @@ fun FitnessScreen(
         ) {
             when {
                 loading && score == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
-                    LoadingState("正在读取体测成绩…", Modifier.fillMaxSize())
+                    LoadingState(strings.fitnessLoading, Modifier.fillMaxSize())
                 }
                 years.isEmpty() && error != null && score == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
-                    ErrorState("查询失败：$error", onRetry = { scope.launch { loadYears() } }, modifier = Modifier.fillMaxSize())
+                    ErrorState(strings.fitnessError(error.orEmpty()), onRetry = { scope.launch { loadYears() } }, modifier = Modifier.fillMaxSize())
                 }
                 years.isEmpty() -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
-                    EmptyState("暂无可查询的体测学年", modifier = Modifier.fillMaxSize())
+                    EmptyState(strings.fitnessEmptyYears, modifier = Modifier.fillMaxSize())
                 }
                 else -> {
                     val wide = isWideLayout()
@@ -256,14 +258,14 @@ fun FitnessScreen(
                                     SolidCard(Modifier.enterOnce().fillMaxWidth().padding(horizontal = 16.dp)) {
                                         Column {
                                             Text(
-                                                "项目成绩",
+                                                strings.fitnessItemsTitle,
                                                 style = DzhzTheme.type.body,
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
                                             )
-                                            if (result.items.any { it.value == "未测" }) {
+                                            if (result.items.any { it.value == "未测" }) { // l10n-ignore
                                                 Text(
-                                                    "灰色的项目学校还没有成绩：可能是这一年还没测，也可能是你这个年级不用测，以体育部的通知为准。",
+                                                    strings.fitnessUntestedNote,
                                                     style = DzhzTheme.type.note,
                                                     color = DzhzTheme.colors.muted,
                                                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).offset(y = (-6).dp),
@@ -296,7 +298,7 @@ fun FitnessScreen(
                             if (error != null && score == null) {
                                 item {
                                     ErrorState(
-                                        "查询失败：$error",
+                                        strings.fitnessError(error.orEmpty()),
                                         onRetry = { scope.launch { refreshCurrent() } },
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                                     )
@@ -325,6 +327,7 @@ private fun Throwable.isAuthExpiry(): Boolean =
 
 @Composable
 private fun ScoreHero(score: FitnessScore) {
+    val strings = CampusStrings.current
     val primary = DzhzTheme.colors.accent
     val summary = DzhzTheme.colors.muted
     SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -333,7 +336,7 @@ private fun ScoreHero(score: FitnessScore) {
                 base = io.github.dzhz.ui.surface.AppCardColor, accent = primary, modifier = Modifier.matchParentSize(),
             )
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("体测总分", color = summary, style = DzhzTheme.type.note)
+                Text(strings.fitnessTotalScore, color = summary, style = DzhzTheme.type.note)
                 val total = score.totalScore.trim().toDoubleOrNull()
                 if (total != null) {
                     RollingNumberText(value = total,
@@ -348,7 +351,8 @@ private fun ScoreHero(score: FitnessScore) {
 @Composable
 private fun FitnessItemRow(item: FitnessItem, onClick: (() -> Unit)?) {
     // 学校没给成绩的项目（还没测、这一级不测）：整行灰掉、写「暂未测试」，不当成缺考的红字（#941）
-    val untested = item.value == "未测"
+    val strings = CampusStrings.current
+    val untested = item.value == "未测" // l10n-ignore
     val muted = DzhzTheme.colors.muted
     val accent = when {
         untested -> muted.copy(alpha = 0.5f)
@@ -360,7 +364,7 @@ private fun FitnessItemRow(item: FitnessItem, onClick: (() -> Unit)?) {
         ListRow(item.name, Modifier.enterOnce(), leading = { Dot(accent, size = 9.dp) }, trailing = {
             Column(horizontalAlignment = Alignment.End) {
                     if (untested) {
-                        Text("暂未测试", style = DzhzTheme.type.small, color = muted)
+                        Text(strings.fitnessUntested, style = DzhzTheme.type.small, color = muted)
                     } else {
                         Text(
                             item.value,

@@ -180,7 +180,7 @@ internal object DynamicScheduleScheduler {
             // 自动勿扰和动态通知就一直停着，直到下次打开 App 才恢复。
             DynamicScheduleNotifier.cancel(context)
             runCatching { schedule(context, System.currentTimeMillis() + RETRY_MS) }
-            Log.w("DynamicSchedule", "本地日程通知刷新失败", e)
+            Log.w("DynamicSchedule", "本地日程通知刷新失败", e) // l10n-ignore
         }
     }
 
@@ -233,7 +233,7 @@ internal object DynamicScheduleWatchdog {
             // KEEP：每到一个边界都会走到这里，不能每次都把周期重置掉。
             WorkManager.getInstance(context.applicationContext)
                 .enqueueUniquePeriodicWork(UNIQUE, ExistingPeriodicWorkPolicy.KEEP, request)
-        }.onFailure { Log.w("DynamicSchedule", "兜底任务排程失败", it) }
+        }.onFailure { Log.w("DynamicSchedule", "兜底任务排程失败", it) } // l10n-ignore
     }
 
     fun cancel(context: Context) {

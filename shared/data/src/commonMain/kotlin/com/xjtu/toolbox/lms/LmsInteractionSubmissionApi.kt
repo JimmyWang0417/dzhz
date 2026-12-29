@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.util.safeDoubleOrNull
 import com.xjtu.toolbox.util.safeIntOrNull
 import kotlinx.serialization.json.JsonArray
@@ -17,13 +18,13 @@ internal suspend fun readInteractionSubmission(
     require(activityId > 0)
     val value = get(LmsPath.INTERACTION_SUBMISSION.path(activityId))
     if (value == JsonNull) return null
-    val row = value as? JsonObject ?: error("互动教材作答记录格式异常")
+    val row = value as? JsonObject ?: error(SharedDataStrings.current.lmsInteractionFormatInvalid)
     if (row.isEmpty()) return null
-    check("activity_id" !in row || row["activity_id"].safeIntOrNull() == activityId) { "互动教材作答记录不匹配" }
+    check("activity_id" !in row || row["activity_id"].safeIntOrNull() == activityId) { SharedDataStrings.current.lmsInteractionRecordMismatch }
     val finished = when (row.text("status")) {
         "finished" -> true
         "not_finished" -> false
-        else -> error("无法识别互动教材作答状态")
+        else -> error(SharedDataStrings.current.lmsInteractionStatusUnknown)
     }
     val selected = (row["submission_data"] as? JsonObject)?.selections()
     val subjects = (row["subjects_data"] as? JsonObject)?.get("subjects") as? JsonArray
@@ -92,7 +93,7 @@ private fun JsonObject.answer(index: Int, ids: Set<Int>): LmsInteractionAnswer? 
         id to label
     }.toMap()
     if (choices.size != ids.size) return null
-    val title = text("description")?.let(::htmlToPlainText)?.takeIf { it.isNotBlank() } ?: "第 ${index + 1} 题"
+    val title = text("description")?.let(::htmlToPlainText)?.takeIf { it.isNotBlank() } ?: SharedDataStrings.current.lmsQuestionNumber(index + 1)
     return LmsInteractionAnswer(title, choices.values.toList())
 }
 

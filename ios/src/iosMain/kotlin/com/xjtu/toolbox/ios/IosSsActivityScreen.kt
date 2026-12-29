@@ -85,6 +85,8 @@ import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import com.xjtu.toolbox.util.nowOnCampus
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
+import com.xjtu.toolbox.ios.l10n.IosStrings
+import com.xjtu.toolbox.l10n.AppLocale
 
 /**
  * 智慧社区活动（#465）：找活动、一键报名 / 取消、现场签到签退、我的报名。附件 / 团体报名跳网页。
@@ -109,20 +111,20 @@ internal fun IosSsActivityScreen(
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(tab) { if (tab == 1 && vm.mine == null) vm.loadMine() }
-    val tabs = listOf("活动", "我的报名")
-    com.xjtu.toolbox.ui.components.ReportToPidai("活动报名", hint = "要我帮你挑挑能开证明或加分的活动吗？") {
+    val tabs = listOf(IosStrings.current.ssTabActivities, IosStrings.current.ssTabMine)
+    com.xjtu.toolbox.ui.components.ReportToPidai(IosStrings.current.ssTitle, hint = IosStrings.current.ssPidaiHint) {
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
             vm.detail?.let { d ->
-                note("正在查看活动详情：${d.base.title}｜${d.base.org}｜时间 ${d.base.start} ~ ${d.base.end}｜地点 ${d.place}｜积分 ${d.base.points}｜${if (d.applied) "已报名" else "未报名"}")
+                note("正在查看活动详情：${d.base.title}｜${d.base.org}｜时间 ${d.base.start} ~ ${d.base.end}｜地点 ${d.place}｜积分 ${d.base.points}｜${if (d.applied) "已报名" else "未报名"}") // l10n-ignore
             }
             if (tab == 1) {
-                filter("页面", "我的报名")
+                filter("页面", "我的报名") // l10n-ignore
                 val mineList = vm.mine.orEmpty()
-                section("我的报名", mineList, max = 25) { "${it.title}｜${it.activityStatus}｜审核 ${it.review}｜${it.start}" }
+                section("我的报名", mineList, max = 25) { "${it.title}｜${it.activityStatus}｜审核 ${it.review}｜${it.start}" } // l10n-ignore
             } else {
-                filter("页面", if (vm.groupProof) "集体活动" else "活动列表")
-                filter("搜索", vm.keyword)
-                section("活动", vm.activities, max = 25) { "${it.title}｜${it.status.label}｜${it.start}｜积分 ${it.points}" }
+                filter("页面", if (vm.groupProof) "集体活动" else "活动列表") // l10n-ignore
+                filter("搜索", vm.keyword) // l10n-ignore
+                section("活动", vm.activities, max = 25) { "${it.title}｜${it.status.label}｜${it.start}｜积分 ${it.points}" } // l10n-ignore
             }
         }
     }
@@ -131,7 +133,7 @@ internal fun IosSsActivityScreen(
     val openWeb: (String) -> Unit = { url -> vm.markWebPending(); onOpenWeb(url) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.refreshAfterWeb() }
     PageScaffold(
-        title = "活动报名",
+        title = IosStrings.current.ssTitle,
         subtitle = if (tab == 0) com.xjtu.toolbox.cache.savedSubtitle(vm.savedAt, updating = vm.loading || vm.refreshing)
         else com.xjtu.toolbox.cache.savedSubtitle(vm.mineSavedAt, updating = vm.mineError == null),
         onBack = onBack,
@@ -179,20 +181,20 @@ private fun ActivityList(vm: IosSsActivityViewModel, padding: PaddingValues, gla
                 TextField(
                     value = vm.keyword,
                     onValueChange = { vm.keyword = it },
-                    label = "搜活动名称，如「讲座」",
+                    label = IosStrings.current.ssSearchLabel,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { vm.search() }),
                 )
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip("集体活动", selected = vm.groupProof) { vm.showGroupProof() }
-                    listOf(SsActivityApi.Order.TIME to "按时间", SsActivityApi.Order.HOT to "按热度", SsActivityApi.Order.POINTS to "按积分").forEach { (o, label) ->
+                    Chip(IosStrings.current.ssFilterGroup, selected = vm.groupProof) { vm.showGroupProof() }
+                    listOf(SsActivityApi.Order.TIME to IosStrings.current.ssSortTime, SsActivityApi.Order.HOT to IosStrings.current.ssSortHot, SsActivityApi.Order.POINTS to IosStrings.current.ssSortPoints).forEach { (o, label) ->
                         Chip(label, selected = !vm.groupProof && vm.order == o) { vm.sortBy(o) }
                     }
                 }
                 if (vm.groupProof) Text(
-                    "讲座、报告、分享会这类活动通常能开集体活动证明，活动介绍里多半不写；能否开以主办方为准。",
+                    IosStrings.current.ssGroupProofHint,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                     modifier = Modifier.padding(top = 8.dp),
@@ -205,7 +207,7 @@ private fun ActivityList(vm: IosSsActivityViewModel, padding: PaddingValues, gla
                 ErrorState(message = vm.error.orEmpty(), onRetry = { vm.reload() }, modifier = Modifier.fillMaxWidth().height(320.dp))
             }
             vm.activities.isEmpty() -> item(key = "empty") {
-                EmptyState(title = "没有找到活动", subtitle = "换个关键词试试", modifier = Modifier.fillMaxWidth().height(320.dp))
+                EmptyState(title = IosStrings.current.ssEmptyTitle, subtitle = IosStrings.current.ssEmptySubtitle, modifier = Modifier.fillMaxWidth().height(320.dp))
             }
             else -> {
                 items(vm.activities, key = { "activity:${it.id}" }) { a ->
@@ -231,7 +233,7 @@ private fun MineList(vm: IosSsActivityViewModel, padding: PaddingValues, glassTo
         }
         mine == null -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) { SkeletonList(Modifier.fillMaxSize()) }
         mine.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) {
-            EmptyState(title = "还没有报名记录", subtitle = "在「活动」里找感兴趣的报名", modifier = Modifier.fillMaxSize())
+            EmptyState(title = IosStrings.current.ssMineEmptyTitle, subtitle = IosStrings.current.ssMineEmptySubtitle, modifier = Modifier.fillMaxSize())
         }
         else -> {
             // 重复报名也逐行展示；审核状态变化时仍保留该行的身份。
@@ -325,7 +327,7 @@ private fun ActivityCard(a: SsActivity, vm: IosSsActivityViewModel, info: IosSsA
             // 详情（后台预取）到了用明写的标签；没到之前只能按标题推测
             val explicit = info?.explicitTags.orEmpty()
             val tags = explicit.map { it to true } + listOfNotNull(
-                (GUESSED_GROUP to false).takeIf { a.likelyGroupProof && "集体活动" !in explicit },
+                (GUESSED_GROUP to false).takeIf { a.likelyGroupProof && "集体活动" !in explicit }, // l10n-ignore
                 (NO_APPLY to false).takeIf { (info?.needApply ?: a.needApply) == false },
             ) + listOf(a.nature, a.ability).filter { it.isNotBlank() }.map { it to false }
             if (tags.isNotEmpty()) FlowRow(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -334,8 +336,8 @@ private fun ActivityCard(a: SsActivity, vm: IosSsActivityViewModel, info: IosSsA
             Text(
                 listOfNotNull(
                     a.start.takeIf { it.isNotBlank() },
-                    "${a.participants} 人参与",
-                    a.points.takeIf { it.isNotBlank() && it != "0" }?.let { "$it 分" },
+                    IosStrings.current.ssParticipantsCount(a.participants),
+                    a.points.takeIf { it.isNotBlank() && it != "0" }?.let { IosStrings.current.ssPointsValue(it) },
                 ).joinToString(" · "),
                 style = DzhzTheme.type.note, color = DzhzTheme.colors.muted,
             )
@@ -348,14 +350,14 @@ private fun ActivityCard(a: SsActivity, vm: IosSsActivityViewModel, info: IosSsA
 private fun signLocationBlocker(d: SsActivityDetail, here: Pair<Double, Double>?): String? {
     val spot = d.signSpot
     val radius = d.signRadiusMeters
-    if (spot == null || radius == null) return "这个活动要定位签到，但没读到签到点，请到网页完成"
-    if (here == null) return "没拿到定位：请允许定位权限、打开定位后再试"
+    if (spot == null || radius == null) return IosStrings.current.ssSignNoSpot
+    if (here == null) return IosStrings.current.ssSignNoLocation
     if (SsActivityApi.withinSignRange(here, spot, radius)) return null
-    return "不在签到范围内：离签到点约 ${SsActivityApi.signDistanceMeters(here, spot).toInt()} 米，要在 $radius 米内"
+    return IosStrings.current.ssSignOutOfRange(SsActivityApi.signDistanceMeters(here, spot).toInt(), radius)
 }
 
-private const val GUESSED_GROUP = "疑似集体活动"
-private const val NO_APPLY = "无需报名"
+private val GUESSED_GROUP: String get() = IosStrings.current.ssGuessedGroup
+private val NO_APPLY: String get() = IosStrings.current.ssNoApply
 
 @Composable
 private fun ActivitySheet(vm: IosSsActivityViewModel, locate: (suspend () -> Pair<Double, Double>?)?, onOpenWeb: (String) -> Unit) {
@@ -367,14 +369,14 @@ private fun ActivitySheet(vm: IosSsActivityViewModel, locate: (suspend () -> Pai
     fun startSign(detail: SsActivityDetail) {
         code = ""
         if (!detail.locationRequired) { signing = true; return }
-        if (locate == null) { vm.toast = "这个活动要按定位确认在场，这里没有定位，请在手机上签到"; return }
+        if (locate == null) { vm.toast = IosStrings.current.ssSignLocationUnsupported; return }
         scope.launch {
-            vm.toast = "正在确认位置…"
+            vm.toast = IosStrings.current.ssLocating
             val blocker = signLocationBlocker(detail, locate())
             if (blocker == null) signing = true else vm.toast = blocker
         }
     }
-    RoundSheet(vm.detailId?.let { ShownActivity(it, d, vm.detailError) }, { vm.close() }, title = { it.detail?.base?.title ?: "活动详情" }) { shown ->
+    RoundSheet(vm.detailId?.let { ShownActivity(it, d, vm.detailError) }, { vm.close() }, title = { it.detail?.base?.title ?: IosStrings.current.ssDetailTitle }) { shown ->
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
             when {
                 shown.error != null -> ErrorState(shown.error, onRetry = { vm.open(shown.id) }, compact = true)
@@ -383,17 +385,17 @@ private fun ActivitySheet(vm: IosSsActivityViewModel, locate: (suspend () -> Pai
             }
         }
     }
-    RoundDialog(show = signing, title = "现场签到 / 签退", summary = "输入现场给出的 6 位验证码", onDismissRequest = { signing = false }) {
+    RoundDialog(show = signing, title = IosStrings.current.ssOnsiteDialogTitle, summary = IosStrings.current.ssOnsiteDialogSummary, onDismissRequest = { signing = false }) {
         TextField(
             value = code,
             onValueChange = { code = it.filter(Char::isLetterOrDigit).take(6) },
-            label = "验证码",
+            label = IosStrings.current.ssOnsiteCodeLabel,
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
         Spacer(Modifier.height(16.dp))
-        DialogButtons("提交", { signing = false; vm.signIn(code) }, cancel = "取消", onCancel = { signing = false }, enabled = code.length == 6)
+        DialogButtons(IosStrings.current.commonActionSubmit, { signing = false; vm.signIn(code) }, cancel = IosStrings.current.commonCancel, onCancel = { signing = false }, enabled = code.length == 6)
     }
 }
 
@@ -401,23 +403,23 @@ private fun ActivitySheet(vm: IosSsActivityViewModel, locate: (suspend () -> Pai
 private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: IosSsActivityViewModel, onOpenWeb: (String) -> Unit, onSign: () -> Unit) {
     val a = d.base
     val facts = listOfNotNull(
-        "状态" to a.status.label,
-        ("时间" to listOf(a.start, a.end).filter { it.isNotBlank() }.joinToString(" 至 ")).takeIf { it.second.isNotBlank() },
-        ("地点" to d.place).takeIf { d.place.isNotBlank() },
-        ("主办" to a.org).takeIf { a.org.isNotBlank() },
-        ("报名" to "${d.applyStart} 至 ${d.applyEnd}").takeIf { d.needApply && (d.applyStart.isNotBlank() || d.applyEnd.isNotBlank()) },
-        ("报名" to "无需报名，按时参加即可").takeIf { !d.needApply },
-        ("名额" to "${d.quota} 人，已有 ${a.participants} 人").takeIf { d.quota != null },
-        ("范围" to d.scope).takeIf { d.scope.isNotBlank() },
-        ("课外学分" to listOf(a.nature, a.ability).filter { it.isNotBlank() }.joinToString(" · ")).takeIf { a.nature.isNotBlank() || a.ability.isNotBlank() },
-        ("积分" to listOf(a.points, d.pointsBreakdown.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty()).joinToString("")).takeIf { a.points.isNotBlank() && a.points != "0" },
-        ("集体活动" to "标题像讲座类活动，通常可开证明，以主办方为准").takeIf { a.likelyGroupProof && "集体活动" !in d.explicitTags },
-        ("我的状态" to "已报名").takeIf { d.applied },
+        IosStrings.current.ssFactStatus to a.status.label,
+        (IosStrings.current.ssFactTime to listOf(a.start, a.end).filter { it.isNotBlank() }.joinToString(IosStrings.current.ssRangeTo)).takeIf { it.second.isNotBlank() },
+        (IosStrings.current.ssFactPlace to d.place).takeIf { d.place.isNotBlank() },
+        (IosStrings.current.ssFactOrg to a.org).takeIf { a.org.isNotBlank() },
+        (IosStrings.current.ssFactApply to "${d.applyStart}${IosStrings.current.ssRangeTo}${d.applyEnd}").takeIf { d.needApply && (d.applyStart.isNotBlank() || d.applyEnd.isNotBlank()) },
+        (IosStrings.current.ssFactApply to IosStrings.current.ssFactNoApplyDesc).takeIf { !d.needApply },
+        (IosStrings.current.ssFactQuota to IosStrings.current.ssFactQuotaValue(d.quota ?: 0, a.participants)).takeIf { d.quota != null },
+        (IosStrings.current.ssFactScope to d.scope).takeIf { d.scope.isNotBlank() },
+        (IosStrings.current.ssFactCredit to listOf(a.nature, a.ability).filter { it.isNotBlank() }.joinToString(" · ")).takeIf { a.nature.isNotBlank() || a.ability.isNotBlank() },
+        (IosStrings.current.ssFactPoints to listOf(a.points, d.pointsBreakdown.takeIf { it.isNotBlank() }?.let { IosStrings.current.ssPointsBreakdown(it) }.orEmpty()).joinToString("")).takeIf { a.points.isNotBlank() && a.points != "0" },
+        (IosStrings.current.ssFilterGroup to IosStrings.current.ssFactGroupDesc).takeIf { a.likelyGroupProof && "集体活动" !in d.explicitTags }, // l10n-ignore
+        (IosStrings.current.ssFactMyStatus to IosStrings.current.ssStatusApplied).takeIf { d.applied },
     )
     // 描述里明写的标签直接确认；没写「集体活动」但标题像讲座的，标成「疑似」
     val tags = d.explicitTags.map { it to true } +
         listOfNotNull(
-            (GUESSED_GROUP to false).takeIf { a.likelyGroupProof && "集体活动" !in d.explicitTags },
+            (GUESSED_GROUP to false).takeIf { a.likelyGroupProof && "集体活动" !in d.explicitTags }, // l10n-ignore
             (NO_APPLY to false).takeIf { !d.needApply },
         )
     // 正文只用剩下的高度：固定上限在长屏 / 大字号下会把底部按钮挤扁
@@ -432,8 +434,9 @@ private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: IosSsActivityViewMod
                 Text(v, style = DzhzTheme.type.note)
             }
         }
-        val body = remember(d.contentHtml, d.notice) {
-            listOf(htmlToPlainText(d.contentHtml), htmlToPlainText(d.notice).let { if (it.isBlank()) it else "须知：$it" })
+        val currentLocale = AppLocale.current
+        val body = remember(d.contentHtml, d.notice, currentLocale) {
+            listOf(htmlToPlainText(d.contentHtml), htmlToPlainText(d.notice).let { if (it.isBlank()) it else IosStrings.current.ssNoticePrefix(it) })
                 .filter { it.isNotBlank() }.joinToString("\n\n")
         }
         if (body.isNotBlank()) {
@@ -447,16 +450,16 @@ private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: IosSsActivityViewMod
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             d.applied && d.onsiteSignIn && a.status != SsActivityStatus.ENDED ->
-                PillButton(if (d.locationRequired) "现场签到 / 签退（需定位）" else "现场签到 / 签退", onClick = onSign, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), primary = true)
+                PillButton(if (d.locationRequired) IosStrings.current.ssBtnSignLocation else IosStrings.current.ssBtnSign, onClick = onSign, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), primary = true)
             d.needApply && !d.applied && d.applyMode != SsApplyMode.ONE_CLICK ->
-                PillButton(if (d.applyMode == SsApplyMode.GROUP) "去网页团体报名" else "去网页上传附件报名", onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth(), primary = true)
+                PillButton(if (d.applyMode == SsApplyMode.GROUP) IosStrings.current.ssBtnGroupWeb else IosStrings.current.ssBtnAttachmentWeb, onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth(), primary = true)
             d.needApply && !d.applied ->
-                PillButton(if (vm.busy) "提交中…" else blocker ?: "一键报名", onClick = { vm.apply() }, enabled = blocker == null && !vm.busy, modifier = Modifier.fillMaxWidth(), primary = true)
+                PillButton(if (vm.busy) IosStrings.current.ssBtnSubmitting else blocker ?: IosStrings.current.ssBtnOneClick, onClick = { vm.apply() }, enabled = blocker == null && !vm.busy, modifier = Modifier.fillMaxWidth(), primary = true)
         }
         if (d.canCancel) {
-            PillButton(text = "取消报名", onClick = { vm.cancel() }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth())
+            PillButton(text = IosStrings.current.ssBtnCancelApply, onClick = { vm.cancel() }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth())
         }
-        PillButton(text = "在网页中打开", onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth())
+        PillButton(text = IosStrings.current.ssBtnOpenWeb, onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth())
     }
 }
 

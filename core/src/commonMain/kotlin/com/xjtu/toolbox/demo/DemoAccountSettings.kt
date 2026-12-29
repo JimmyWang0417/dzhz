@@ -8,6 +8,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import com.xjtu.toolbox.account.AccountsController
 import com.xjtu.toolbox.account.DemoAccountsController
 import com.xjtu.toolbox.community.ConfirmDialog
+import com.xjtu.toolbox.core.l10n.CoreStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
@@ -67,7 +69,7 @@ fun SettingsHost.withDeveloperOptions(
             page ?: { back -> DeveloperOptions(options, forced == true, back) }
         } else null
         override val onDevOptionsUnlocked: (() -> Unit)? = if (forced == null) {
-            { if (options.unlock()) showBriefMessage("开发者选项已打开") else showFailure("保存失败，请重试") }
+            { if (options.unlock()) showBriefMessage(CoreStrings.current.devOptionsUnlocked) else showFailure(CommonStrings.current.saveFailed) }
         } else null
     }
 
@@ -103,35 +105,37 @@ fun DeveloperOptions(
     /** 端上自己的开发者工具（如安卓的通知剧本），排在演示账号之后。 */
     extra: (@Composable () -> Unit)? = null,
 ) {
+    val strings = CoreStrings.current
+    val common = CommonStrings.current
     var master by remember { mutableStateOf(forced || options.enabled) }
     var confirming by remember { mutableStateOf(false) }
     fun close() {
-        if (master || options.disable()) onBack() else showFailure("保存失败，请重试")
+        if (master || options.disable()) onBack() else showFailure(CommonStrings.current.saveFailed)
     }
     BackHandler { if (confirming) confirming = false else close() }
-    SettingsSubPage(title = "开发者选项", onBack = ::close) {
+    SettingsSubPage(title = strings.devOptionsTitle, onBack = ::close) {
         if (!forced) SettingsCard {
-            SwitchPreference(title = "开发者选项", checked = master, onCheckedChange = { master = it })
+            SwitchPreference(title = strings.devOptionsTitle, checked = master, onCheckedChange = { master = it })
         }
         if (master) SettingsCard {
             ArrowPreference(
-                title = "添加演示账号",
-                summary = "已添加，请前往账号管理页移除".takeIf { options.added },
+                title = strings.devAddDemoAccount,
+                summary = strings.devDemoAddedRemoveHint.takeIf { options.added },
                 enabled = !options.added,
                 onClick = { confirming = true },
             )
         }
         if (master) extra?.invoke()
         if (confirming) ConfirmDialog(
-            title = "添加演示账号？",
-            summary = "添加后可在账号管理中切换到小岱。",
-            confirm = "添加",
+            title = strings.devAddDemoConfirmTitle,
+            summary = strings.devAddDemoConfirmSummary,
+            confirm = strings.devAddAction,
             onDismiss = { confirming = false },
             onConfirm = {
                 if (options.add()) {
                     confirming = false
-                    showBriefMessage("已添加，可在账号管理中切换")
-                } else showFailure("保存失败，请重试")
+                    showBriefMessage(CoreStrings.current.devDemoAddedToast)
+                } else showFailure(common.saveFailed)
             },
         )
     }

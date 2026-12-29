@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.inbox.InboxData
 import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.inbox.InboxStore
@@ -32,9 +33,10 @@ object SelfTodoReminderPlan {
     internal fun message(todo: SelfTodo, inbox: InboxData): Message {
         val level = InboxRules.importanceOf(inbox, SelfTodoRules.inboxId(todo.id))
         val prefix = InboxRules.importanceLabel(level)?.let { "$it · " }.orEmpty()
+        val s = DataStrings.current
         return Message(
-            title = "待办：$prefix${todo.title}",
-            text = SelfTodoRules.dueText(todo)?.let { "截止 $it" } ?: "快截止了",
+            title = s.selfTodoReminderTitle(prefix, todo.title),
+            text = SelfTodoRules.dueText(todo)?.let { s.selfTodoReminderDue(it) } ?: s.selfTodoReminderSoon,
         )
     }
 }

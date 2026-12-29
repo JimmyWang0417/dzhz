@@ -1,10 +1,11 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 internal data class AgentTextChunk(val part: Int, val parts: Int, val body: String)
 
 /** 按 UTF-16 单元数分段，代理对跨界时整体留给下一段。只截取请求的那一段，越界时返回首段或末段。 */
 internal fun agentTextChunk(text: String, requested: Int, limit: Int): AgentTextChunk {
-    require(limit >= 2) { "每段至少要能容纳一对代理项" }
+    require(limit >= 2) { SharedDataStrings.current.agentChunkLimitMin }
     val page = requested.coerceAtLeast(1)
     var start = 0
     var parts = 1

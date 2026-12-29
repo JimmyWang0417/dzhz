@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.judge
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.ensureSite
 import kotlinx.coroutines.sync.Mutex
@@ -18,7 +19,7 @@ class GraduateJudgeSource(private val sessions: SessionManager) : JudgeSource<Gr
         ).also { api = it }
     }
 
-    override val confirmText get() = "（系统不允许全部「优秀」，会有一项自动改为「良好」），确定继续？"
+    override val confirmText get() = SharedDataStrings.current.judgeNoAllExcellentConfirm
     override suspend fun load() = api().getQuestionnaires().let { all ->
         all.filter { it.assessment == "allow" } to all.filter { it.finished }
     }

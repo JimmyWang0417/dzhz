@@ -4,6 +4,8 @@ package com.xjtu.toolbox.community
 // 界面改用 MIUIX，按论坛帖子列表重排：作者头像、时间、分类、回复数、点赞、状态标签，分类筛选，下拉刷新，滑到底自动翻页。
 
 import androidx.compose.ui.platform.LocalUriHandler
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.lists.PageList
 import androidx.compose.material.icons.filled.PushPin
 import io.github.dzhz.ui.overlay.DialogButtons
@@ -100,6 +102,8 @@ fun DiscussionsScreen(
     onAccount: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
+    val strings = CommunityStrings.current
+    val common = CommonStrings.current
     val listState = key(state.sections, state.filter) { rememberLazyListState() }
     var pinnedExpanded by rememberSaveable { mutableStateOf(false) }
     val (pinned, posts) = remember(state.items) { state.items.partition(GithubDiscussion::pinned) }
@@ -134,7 +138,7 @@ fun DiscussionsScreen(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
         CommunityPage(
-            title = "社区",
+            title = strings.communityTitle,
             onBack = onBack,
             root = true,
             edgeToEdgeBottom = true,
@@ -143,21 +147,21 @@ fun DiscussionsScreen(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CommunityBarAction(Icons.Outlined.Edit, "发帖", onClick = onCreate)
+                    CommunityBarAction(Icons.Outlined.Edit, strings.newPost, onClick = onCreate)
                     Box {
                         io.github.dzhz.ui.glass.GlassIconMenu(
                             expanded = showOptions,
                             onExpandedChange = { showOptions = it },
-                            icon = { Icon(Icons.Outlined.MoreHoriz, contentDescription = "更多", tint = DzhzTheme.colors.ink) },
+                            icon = { Icon(Icons.Outlined.MoreHoriz, contentDescription = common.more, tint = DzhzTheme.colors.ink) },
                         ) {
-                            submenu(title = "状态", summary = state.stateFilter.label) {
+                            submenu(title = strings.filterState, summary = state.stateFilter.label) {
                                 DiscussionStateFilter.entries.forEach { filter ->
                                     option(filter.label, selected = filter == state.stateFilter) {
                                         onState(filter)
                                     }
                                 }
                             }
-                            submenu(title = "排序", summary = state.sort.label) {
+                            submenu(title = strings.filterSort, summary = state.sort.label) {
                                 DiscussionSort.entries.forEach { sort ->
                                     option(sort.label, selected = sort == state.sort) {
                                         onSort(sort)
@@ -165,9 +169,9 @@ fun DiscussionsScreen(
                                 }
                             }
                             if (chips.size > 1) {
-                                val currentCategory = chips.firstOrNull { it.id == state.filter }?.name ?: "全部"
-                                submenu(title = "分类", summary = currentCategory) {
-                                    option("全部", selected = state.filter == null) { onFilter(null) }
+                                val currentCategory = chips.firstOrNull { it.id == state.filter }?.name ?: common.all
+                                submenu(title = strings.filterCategory, summary = currentCategory) {
+                                    option(common.all, selected = state.filter == null) { onFilter(null) }
                                     chips.forEach { category ->
                                         option(category.name, selected = category.id == state.filter) {
                                             onFilter(category.id)
@@ -175,14 +179,14 @@ fun DiscussionsScreen(
                                     }
                                 }
                             } else if (state.categoriesError) {
-                                option("分类加载失败，点此重试", onClick = onRetryCategories)
+                                option(strings.categoriesLoadFailedRetry, onClick = onRetryCategories)
                             }
-                            option("只看我发的", selected = mine) {
+                            option(strings.onlyMyPosts, selected = mine) {
                                 onAuthor(if (mine) null else me)
                             }
                             divider()
-                            option("在浏览器打开") { uriHandler.openUri(CommunityRepo.WEB_URL) }
-                            option("退出 GitHub 账号") {
+                            option(strings.openInBrowser) { uriHandler.openUri(CommunityRepo.WEB_URL) }
+                            option(strings.signOutGithub) {
                                 onAccount()
                             }
                         }
@@ -226,7 +230,7 @@ fun DiscussionsScreen(
                                     val section = byName[picked]
                                     onSections(if (section == null) emptySet() else setOf(section))
                                 },
-                                label = { byName[it]?.title ?: "全部" },
+                                label = { byName[it]?.title ?: common.all },
                                 bleed = 12.dp,
                             )
                         }
@@ -251,7 +255,7 @@ fun DiscussionsScreen(
                             if (posts.isEmpty() && state.nextCursor == null && state.loaded && !state.loadError) {
                                 item(key = "no-unpinned-posts") {
                                     Text(
-                                        "暂无其他帖子",
+                                        strings.noOtherPosts,
                                         modifier = feedWidth.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp),
                                         style = DzhzTheme.type.note,
                                         color = DzhzTheme.colors.muted,
@@ -261,16 +265,16 @@ fun DiscussionsScreen(
                         }
                         when {
                             state.items.isEmpty() && state.loading && !state.loaded -> item(key = "loading") {
-                                LoadingState("正在加载帖子…", feedWidth.fillMaxWidth().padding(vertical = 48.dp))
+                                LoadingState(strings.loadingPosts, feedWidth.fillMaxWidth().padding(vertical = 48.dp))
                             }
                             state.items.isEmpty() && state.loadError -> item(key = "error") {
-                                ErrorState("帖子加载失败，检查网络后重试", onRetry = onRefresh, modifier = feedWidth.fillMaxWidth().padding(vertical = 32.dp))
+                                ErrorState(strings.loadPostsFailed, onRetry = onRefresh, modifier = feedWidth.fillMaxWidth().padding(vertical = 32.dp))
                             }
                             state.items.isEmpty() -> item(key = "empty") {
                                 val filtering = state.sections.isNotEmpty() || state.filter != null || state.author != null || state.stateFilter != DiscussionStateFilter.OPEN
                                 EmptyState(
-                                    if (filtering) "没有符合条件的帖子" else "还没有帖子",
-                                    if (filtering) "换个筛选条件试试" else "点右上角发帖按钮发第一帖",
+                                    if (filtering) strings.noMatchingPosts else strings.noPostsYet,
+                                    if (filtering) strings.tryOtherFilters else strings.tapToCreateFirstPost,
                                     Icons.Outlined.Forum, feedWidth.fillMaxWidth().padding(vertical = 48.dp),
                                 )
                             }
@@ -287,9 +291,9 @@ fun DiscussionsScreen(
                             Box(feedWidth.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                                 when {
                                     state.loading -> LoadingArc(size = 22.dp)
-                                    state.loadError -> io.github.dzhz.ui.controls.TextLink(text = "加载失败，点这里重试", onClick = onLoadMore)
+                                    state.loadError -> io.github.dzhz.ui.controls.TextLink(text = strings.loadFailedTapRetry, onClick = onLoadMore)
                                     state.nextCursor == null -> Text(
-                                        "没有更多帖子了",
+                                        strings.noMorePosts,
                                         style = DzhzTheme.type.note,
                                         color = DzhzTheme.colors.muted,
                                     )
@@ -314,6 +318,7 @@ private fun PinnedDiscussionSection(
     modifier: Modifier = Modifier,
 ) {
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
     val visible = if (expanded) posts else posts.take(PINNED_PREVIEW_COUNT)
     val hasMore = posts.size > PINNED_PREVIEW_COUNT
     SolidCard(modifier.fillMaxWidth()) {
@@ -322,12 +327,12 @@ private fun PinnedDiscussionSection(
                 discussion.title,
                 // 置顶帖这一行也长成帖子页（一镜到底），标题飞到主帖标题上
                 Modifier.sharedContainer(PostShared.card(discussion.id), ContinuousRoundedShape(Corners.Card), Alignment.TopCenter),
-                leading = { Icon(Icons.Default.PushPin, "置顶", Modifier.size(18.dp), tint = colors.muted) }, titleModifier = Modifier.sharedText(PostShared.title(discussion.id)), titleLines = 1,
+                leading = { Icon(Icons.Default.PushPin, strings.pinnedTag, Modifier.size(18.dp), tint = colors.muted) }, titleModifier = Modifier.sharedText(PostShared.title(discussion.id)), titleLines = 1,
                 onClick = { onOpen(discussion) },
             )
         }
         if (hasMore) {
-            TextLink(if (expanded) "收起置顶" else "查看全部 ${posts.size} 条置顶", onToggle, Modifier.fillMaxWidth(), color = colors.muted, style = DzhzTheme.type.note, expanded = expanded)
+            TextLink(if (expanded) strings.collapsePinned else strings.expandAllPinned(posts.size), onToggle, Modifier.fillMaxWidth(), color = colors.muted, style = DzhzTheme.type.note, expanded = expanded)
         }
     }
 }
@@ -340,6 +345,7 @@ private fun DiscussionCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
     val summary = remember(discussion.body) { markdownSummary(discussion.body, imageAlt = false) }
     val images = remember(discussion.body) { extractDiscussionImages(discussion.body) }
     val timeLabel = communityTime(discussion.updatedAt.ifEmpty { discussion.createdAt })
@@ -359,7 +365,7 @@ private fun DiscussionCard(
     ) {
         // 双行作者头：左侧 32dp 头像 + 作者/次行时间与编号，右侧语义色分类胶囊
         Byline(
-            discussion.author ?: "已注销用户", meta = metaText,
+            discussion.author ?: strings.deletedUser, meta = metaText,
             avatar = { CommunityAvatar(discussion.authorAvatar, discussion.author, 32.dp, Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape)) },
             tags = if (discussion.authorIsAdmin) ({ AdminTag() }) else null,
             trailing = {
@@ -423,7 +429,7 @@ private fun DiscussionCard(
             DiscussionStateTags(discussion)
             // 评论数放最右边：和详情主帖互动栏「左边是赞和表情、右边是其他」一个排法
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Icons.Outlined.ChatBubbleOutline, "评论", tint = colors.muted, modifier = Modifier.size(17.dp))
+                Icon(Icons.Outlined.ChatBubbleOutline, strings.commentsTitle, tint = colors.muted, modifier = Modifier.size(17.dp))
                 Text("${discussion.comments}", style = DzhzTheme.type.note, color = colors.muted)
             }
         }
@@ -465,7 +471,7 @@ private fun DiscussionPollPreview(poll: GithubPoll) {
             PollOption(option.text, option.mine, {}, share = if (poll.total > 0) option.votes.toFloat() / poll.total else 0f, enabled = false)
         }
         Text(
-            "投票 · 共 ${poll.options.size} 个选项 · ${poll.total} 人参与",
+            CommunityStrings.current.pollPreviewSummary(poll.options.size, poll.total),
             style = DzhzTheme.type.note,
             color = colors.muted,
         )
@@ -501,7 +507,7 @@ val COMMUNITY_ORANGE = Color(0xFFBC4C00)
 /** 宿主提供的诊断信息（App 版本、机型、系统）；null = 这一端不提供，发帖页不出现相关入口（#463）。 */
 val LocalCommunityDiagnostics = androidx.compose.runtime.staticCompositionLocalOf<(() -> String)?> { null }
 
-private const val DIAGNOSTICS_HEADER = "> ### 诊断信息"
+private const val DIAGNOSTICS_HEADER = "> ### 诊断信息" // l10n-ignore
 
 internal fun hasDiagnostics(body: String): Boolean = body.lines().any { it.trim() == DIAGNOSTICS_HEADER }
 
@@ -547,6 +553,7 @@ fun DiscussionComposer(
     onRetryCategories: () -> Unit,
 ) {
     var preview by remember { mutableStateOf(false) }
+    val strings = CommunityStrings.current
     // 无权发帖的分类（如通知公告）不列出
     val postable = remember(state.categories, state.viewerPermission) { postableCategories(state.categories, state.viewerPermission) }
     // 分区加载好了还没选（或选中的发不了）：默认选第一个可发的，少点一下
@@ -577,12 +584,12 @@ fun DiscussionComposer(
         }
     }
     CommunityPage(
-        title = "发帖",
+        title = strings.newPost,
         onBack = { if (!state.submitting) onBack() },
         actions = {
             // 顶栏文字动作：与右侧圆钮同一套 COUI 玻璃材质（原版 text 分支，40dp 高胶囊）
             GlassToolbarTextButton(
-                text = if (state.submitting) "发布中…" else "发布",
+                text = if (state.submitting) strings.publishing else strings.publishAction,
                 onClick = { if (diagnostics != null && !hasDiagnostics(state.body)) askDiagnostics = true else onSubmit() },
                 enabled = canSubmit,
             )
@@ -591,18 +598,18 @@ fun DiscussionComposer(
         if (askDiagnostics && diagnostics != null) {
             RoundDialog(
                 show = true,
-                title = "附带诊断信息？",
-                summary = "应用版本、设备型号、系统版本和最近一次崩溃日志会写在正文末尾，不含账号密码。",
+                title = strings.attachDiagnosticsTitle,
+                summary = strings.attachDiagnosticsSummary,
                 onDismissRequest = { askDiagnostics = false },
             ) {
                 DialogButtons(
-                    "附带并发布",
+                    strings.attachAndPublish,
                     {
                         askDiagnostics = false
                         onEdit(state.title, withDiagnostics(state.body, diagnostics()), state.categoryId)
                         pendingSubmit = true
                     },
-                    cancel = "不附带", onCancel = { askDiagnostics = false; onSubmit() },
+                    cancel = strings.publishWithoutDiagnostics, onCancel = { askDiagnostics = false; onSubmit() },
                 )
             }
         }
@@ -630,7 +637,7 @@ fun DiscussionComposer(
                 TextField(
                     value = state.title,
                     onValueChange = { if (it.length <= 256) onEdit(it, state.body, state.categoryId) },
-                    label = "标题",
+                    label = strings.titleLabel,
                     singleLine = true,
                     enabled = !state.submitting,
                     modifier = Modifier.fillMaxWidth(),
@@ -640,7 +647,7 @@ fun DiscussionComposer(
                     onValueChange = { onEdit(state.title, it, state.categoryId) },
                     preview = preview,
                     onPreviewChange = { preview = it },
-                    label = "正文，支持 Markdown，输入 @ 可提到别人",
+                    label = strings.bodyMarkdownMentionHint,
                     enabled = !state.submitting,
                     minLines = 10,
                     mentionCandidates = candidates,
@@ -650,20 +657,20 @@ fun DiscussionComposer(
 }
             if (postable.firstOrNull { it.id == state.categoryId }?.acceptsAnswers == true) {
                 Text(
-                    "这是问答分类：别人的回复可以被你采纳为答案。",
+                    strings.qaCategoryHint,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                 )
             }
             if (state.submitError) {
                 Text(
-                    state.submitMessage?.let { "发布失败：$it" } ?: "发布失败，检查网络后重试。",
+                    state.submitMessage?.let { strings.publishFailedWithReason(it) } ?: strings.publishFailedNetwork,
                     color = DzhzTheme.colors.danger,
                     style = DzhzTheme.type.small,
                 )
             }
             Text(
-                "帖子会公开发布在 GitHub 上，署名是你的 GitHub 用户名。",
+                strings.publicPostSignatureNote,
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted,
             )
@@ -683,16 +690,18 @@ private fun DiscussionCategoryRow(
     onPick: (String) -> Unit,
 ) {
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
+    val common = CommonStrings.current
     var open by remember { mutableStateOf(false) }
     Box {
         PillButton({ if (failed) onRetry() else open = true }, Modifier.fillMaxWidth(), enabled = enabled && !loading) {
-            Text("分类", style = DzhzTheme.type.small, color = colors.muted)
+            Text(strings.categoryLabel, style = DzhzTheme.type.small, color = colors.muted)
             Spacer(Modifier.width(12.dp))
             Text(
                 when {
-                    failed -> "加载失败，点这里重试"
-                    loading -> "加载中…"
-                    else -> categories.firstOrNull { it.id == selectedId }?.name ?: "选个分类"
+                    failed -> strings.loadFailedTapRetry
+                    loading -> common.loading
+                    else -> categories.firstOrNull { it.id == selectedId }?.name ?: strings.pickCategory
                 },
                 Modifier.weight(1f), style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = if (failed) colors.danger else colors.ink,
             )
@@ -714,8 +723,8 @@ private fun DiscussionCategoryRow(
 /** 输入框下面那一条：诊断信息已经附上，发出去时在正文末尾（预览里能看到，日志是折叠的）。 */
 @Composable
 private fun AttachedDiagnosticsChip(enabled: Boolean, onRemove: () -> Unit) = NoticeBar(
-    "已附诊断信息：版本、机型、系统和最近一次崩溃日志，发布时接在正文末尾",
-    trailing = { TextLink("移除", onRemove, enabled = enabled) },
+    CommunityStrings.current.attachedDiagnosticsNotice,
+    trailing = { TextLink(CommunityStrings.current.removeAction, onRemove, enabled = enabled) },
 )
 
 /**
@@ -735,6 +744,7 @@ fun MarkdownEditor(
     /** 非 null 时显示「插入诊断信息」，返回要插的引用块。 */
     diagnostics: (() -> String)? = null,
 ) {
+    val strings = CommunityStrings.current
     // 附上的诊断信息（含整段崩溃日志）不进输入框：框里只有用户自己写的，诊断块挂在下面一条小条上，
     // 改字时原样接回末尾。整段堆栈摊在输入框里，发帖页会长得翻不到底
     val (written, attached) = remember(value) { splitDiagnostics(value) }
@@ -747,7 +757,7 @@ fun MarkdownEditor(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             io.github.dzhz.ui.controls.AppSegmentedTabs(
-                tabs = listOf("编辑", "预览"),
+                tabs = listOf(strings.editTab, strings.previewTab),
                 selectedTabIndex = if (preview) 1 else 0,
                 onTabSelected = { onPreviewChange(it == 1) },
                 modifier = Modifier.width(144.dp),
@@ -757,7 +767,7 @@ fun MarkdownEditor(
             // 反馈类分类：图片左边一个「插入诊断信息」，已插过就不再显示（#463）
             if (diagnostics != null && attached == null && !hasDiagnostics(value)) {
                 TextLink(
-                    "插入诊断信息",
+                    strings.insertDiagnostics,
                     {
                         val text = joinDiagnostics(field.text, diagnosticsBlock(diagnostics()))
                         if (text.length <= 65536) onValueChange(text)
@@ -769,7 +779,7 @@ fun MarkdownEditor(
                 val start = field.selection.min
                 val end = field.selection.max
                 val text = field.text.replaceRange(start, end, markdown)
-                require(joinDiagnostics(text, attached).length <= 65536) { "正文已接近长度上限，请缩短后再插入图片" }
+                require(joinDiagnostics(text, attached).length <= 65536) { strings.bodyTooLongForImage }
                 field = TextFieldValue(text, TextRange(start + markdown.length))
                 emit(text)
                 onPreviewChange(false)
@@ -784,7 +794,7 @@ fun MarkdownEditor(
                 SolidCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         if (value.isBlank()) {
-                            Text("还没写内容", color = DzhzTheme.colors.muted)
+                            Text(strings.emptyPreview, color = DzhzTheme.colors.muted)
                         } else {
                             GithubMarkdown(value)
                         }

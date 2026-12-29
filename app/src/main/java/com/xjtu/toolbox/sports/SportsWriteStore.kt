@@ -54,7 +54,7 @@ internal class FileSportsWriteJournal(
 
     override fun write(text: String) = synchronized(lock) {
         val parent = requireNotNull(file.parentFile)
-        check(parent.isDirectory || parent.mkdirs()) { "无法创建办理状态目录" }
+        check(parent.isDirectory || parent.mkdirs()) { "无法创建办理状态目录" } // l10n-ignore
         val temp = File.createTempFile(file.name, ".tmp", parent)
         try {
             FileOutputStream(temp).use {
@@ -73,7 +73,7 @@ internal class SportsWriteStore(private val journal: SportsWriteJournal = Sports
 
     /** Atomically install this attempt only when no other page has an unresolved write. */
     fun begin(value: PendingSportsWrite): PendingSportsWrite? = synchronized(lock) {
-        require(value.attempt.isNotBlank()) { "办理记录缺少唯一尝试标识" }
+        require(value.attempt.isNotBlank()) { "办理记录缺少唯一尝试标识" } // l10n-ignore
         val current = readUnlocked()
         if (current != null) return@synchronized current
         journal.write(Json.encodeToString(value))

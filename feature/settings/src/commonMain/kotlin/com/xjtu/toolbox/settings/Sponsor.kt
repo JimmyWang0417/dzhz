@@ -65,6 +65,6 @@ internal object Sponsor {
         append("https://ifdian.net/order/create?product_type=1&plan_id=").append(plan)
         append("&sku=").append("""[{"sku_id":"$sku","count":$yuan}]""".encodeURLParameter())
         append("&custom_order_id=").append("dzhz_$source".encodeURLParameter())
-        name.trim().take(MAX_NAME).takeIf { it.isNotEmpty() }?.let { append("&remark=").append("称呼：$it".encodeURLParameter()) }
+        name.trim().take(MAX_NAME).takeIf { it.isNotEmpty() }?.let { append("&remark=").append("称呼：$it".encodeURLParameter()) } // l10n-ignore
     }
 }

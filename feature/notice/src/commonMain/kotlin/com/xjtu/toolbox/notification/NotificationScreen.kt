@@ -44,6 +44,10 @@ import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.notice.l10n.NoticeStrings
+import com.xjtu.toolbox.notice.l10n.NoticeStringsTable
+import com.xjtu.toolbox.notice.l10n.localizedName
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import androidx.compose.runtime.saveable.rememberSaveable
 import io.github.dzhz.ui.adaptive.AdaptivePanes
@@ -63,6 +67,7 @@ fun NotificationScreen(
 ) {
     // 右边开着哪一篇。窗口变窄时只剩列表，再拉宽还在
     var reading by rememberSaveable { mutableStateOf<String?>(null) }
+    val strings = NoticeStrings.current
     AdaptivePanes(paneWidth = NoticeListWidth, minMainWidth = 420.dp, modifier = Modifier.fillMaxSize()) { wide ->
         val split = wide && article != null
         TwoPane(
@@ -71,7 +76,7 @@ fun NotificationScreen(
             list = { NoticeListPage(source, onBack, onNavigate, onAskAgent, preferences, reading.takeIf { split }, if (split) ({ reading = it }) else null) },
             detail = {
                 val link = reading
-                if (link == null || article == null) Box(Modifier.fillMaxSize(), Alignment.Center) { EmptyState("选一条通知", "点左边任意一条查看原文") }
+                if (link == null || article == null) Box(Modifier.fillMaxSize(), Alignment.Center) { EmptyState(strings.detailEmptyTitle, strings.detailEmptySubtitle) }
                 else key(link) { article(link) { reading = null } }
             },
         )
@@ -91,6 +96,8 @@ private fun NoticeListPage(
     reading: String?,
     onRead: ((String) -> Unit)?,
 ) {
+    val strings = NoticeStrings.current
+    val common = CommonStrings.current
     // 与 :app 同一个 ViewModel（只是取数换成了端口）；两端都用 androidx.lifecycle 的
     // `viewModel { }`（:core 里是 JetBrains 版，同 API、同版本）。演示传自己的偏好，键要分开，否则桌面端会复用普通模式那份。
     val vm: NotificationViewModel = viewModel(key = "notifications" + (if (preferences != null) "_demo" else "") + com.xjtu.toolbox.account.AccountContext.safeSuffix()) { if (preferences == null) NotificationViewModel(source, pages = com.xjtu.toolbox.cache.savedPages(source)) else NotificationViewModel(source, preferences) }
@@ -124,19 +131,24 @@ private fun NoticeListPage(
         shown to candidates.size - shown.size
     }
     val shownState = androidx.compose.runtime.rememberUpdatedState(filteredNotifications)
-    com.xjtu.toolbox.ui.components.ReportToPidai("通知公告", hint = "要我帮你挑出和你有关的通知吗？") {
+    com.xjtu.toolbox.ui.components.ReportToPidai(strings.noticeTitle, hint = strings.noticePidaiHint) {
+        val snap = NoticeStrings.current
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            filter("来源", vm.focusedSource?.displayName ?: "全部（${vm.selectedSources.joinToString("、") { it.displayName }}）")
-            filter("标签", vm.selectedTag)
-            if (searching) filter("搜索", vm.searchQuery)
-            section("通知", shownState.value) { "${it.dateText}｜${it.source.displayName}｜${it.title}｜${it.link}" }
+            filter(
+                snap.snapshotFilterSource,
+                vm.focusedSource?.localizedName(snap)
+                    ?: snap.snapshotAllSources(vm.selectedSources.joinToString(snap.listSeparator) { it.localizedName(snap) }),
+            )
+            filter(snap.snapshotFilterTag, vm.selectedTag)
+            if (searching) filter(snap.snapshotFilterSearch, vm.searchQuery)
+            section(snap.snapshotSectionNotices, shownState.value) { "${it.dateText}｜${it.source.localizedName(snap)}｜${it.title}｜${it.link}" }
         }
     }
     // 点小岱球先出「通知盘点」面板；点了其中一条先收起大半屏再打开
     val openNotice = rememberUpdatedState<(String) -> Unit> { onNavigate(AppRoute.Browser(it)) }
     com.xjtu.toolbox.ui.components.RegisterPidaiPanel(
-        remember {
-            com.xjtu.toolbox.ui.components.PidaiPanel("通知盘点", ask = "这几条里哪些要马上处理？") { scope ->
+        remember(strings) {
+            com.xjtu.toolbox.ui.components.PidaiPanel(strings.picksTitle, ask = strings.picksAskPrompt) { scope ->
                 NoticePicksPanel(scope) { url -> scope.close(); openNotice.value(url) }
             }
         },
@@ -165,15 +177,15 @@ private fun NoticeListPage(
     // 当前来源写在大标题下面，右上角一颗按钮换来源：不再在正文里放一条来源横幅
     val sources = vm.selectedSources
     PageScaffold(
-        title = "通知公告",
+        title = strings.noticeTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         subtitle = when {
             // 只在没更新成功时说；正在更新时来源照常显示
             vm.savedAt != null && (vm.errorMessage != null || vm.skippedSourceNotice != null) -> com.xjtu.toolbox.cache.savedSubtitle(vm.savedAt, updating = false)
-            sources.isEmpty() -> "还没选来源"
-            sources.size <= 2 -> sources.joinToString("、") { it.displayName }
-            else -> sources.take(2).joinToString("、") { it.displayName } + " 等 ${sources.size} 个来源"
+            sources.isEmpty() -> strings.sourceNoneSelected
+            sources.size <= 2 -> sources.joinToString(strings.listSeparator) { it.localizedName(strings) }
+            else -> strings.subtitleMoreSources(sources.take(2).joinToString(strings.listSeparator) { it.localizedName(strings) }, sources.size)
         },
         actions = {
             // 日常筛选交给列表顶上的来源条和搜索；来源管理与通知规则收进「更多」（#544）
@@ -181,10 +193,10 @@ private fun NoticeListPage(
             io.github.dzhz.ui.glass.GlassIconMenu(
                 expanded = menuOpen,
                 onExpandedChange = { menuOpen = it },
-                icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
+                icon = { Icon(Icons.Default.MoreHoriz, contentDescription = common.more) },
             ) {
-                option("管理通知来源", icon = Icons.Outlined.Newspaper) { showSourceSheet = true }
-                option(if (vm.rulesActive) "通知规则（已启用）" else "通知规则", icon = Icons.Outlined.FilterList) { showRuleSheet = true }
+                option(strings.menuManageSources, icon = Icons.Outlined.Newspaper) { showSourceSheet = true }
+                option(if (vm.rulesActive) strings.menuRulesActive else strings.ruleSheetTitle, icon = Icons.Outlined.FilterList) { showRuleSheet = true }
             }
         },
     ) { page ->
@@ -214,7 +226,7 @@ private fun NoticeListPage(
                 !(vm.errorMessage != null && notifications.isEmpty()) &&
                 notifications.isNotEmpty()
             if (!listShown) Spacer(Modifier.height(page.top))
-            val bannerText = if (searching) vm.searchNotice else vm.skippedSourceNotice
+            val bannerText = (if (searching) vm.searchNotice else vm.skippedSourceNotice)?.resolve()
             if (!listShown) {
                 NoticeSearchBar(vm, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 bannerText?.let { SkippedNoticeBanner(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
@@ -227,12 +239,12 @@ private fun NoticeListPage(
 
                 vm.errorMessage != null && notifications.isEmpty() ->
                     ErrorState(
-                        message = vm.errorMessage ?: "未知错误",
+                        message = vm.errorMessage?.resolve() ?: strings.unknownError,
                         onRetry = vm::reload,
                         modifier = Modifier.fillMaxSize()
                     )
 
-                !listShown -> EmptyState(title = "暂无通知", modifier = Modifier.fillMaxSize())
+                !listShown -> EmptyState(title = strings.emptyNotices, modifier = Modifier.fillMaxSize())
 
                 else -> NoticeListBody(
                     vm = vm,
@@ -266,6 +278,7 @@ private fun NoticeBlockWordHost(
     show: Boolean,
     onDismiss: () -> Unit,
 ) {
+    val strings = NoticeStrings.current
     NoticeBlockWordSheet(
         show = show,
         notice = notice,
@@ -274,8 +287,8 @@ private fun NoticeBlockWordHost(
         onConfirm = { words ->
             onDismiss()
             val addition = vm.blockWords(notice.source, words)
-            if (addition == null) showBriefMessage("这些词已在屏蔽列表中")
-            else showUndo("已为${notice.source.displayName}添加 ${addition.added.size} 个屏蔽词") { vm.undoBlockedWords(addition) }
+            if (addition == null) showBriefMessage(strings.blockWordsAlreadyListed)
+            else showUndo(strings.undoBlockedWords(addition.added.size, notice.source.localizedName(strings))) { vm.undoBlockedWords(addition) }
         },
     )
 }
@@ -289,18 +302,21 @@ private fun NoticeSearchBar(vm: NotificationViewModel, modifier: Modifier) {
     io.github.dzhz.ui.fields.SearchField(
         query = vm.searchQuery,
         onQueryChange = { vm.searchQuery = it },
-        label = "搜索已选来源的通知",
+        label = NoticeStrings.current.noticeSearchLabel,
         modifier = modifier.fillMaxWidth()
     )
 }
 
 /** 通知源静默跳过提示：让用户知道"不是没通知，是某些源被静默"。 */
 @Composable
-private fun SkippedNoticeBanner(msg: String, modifier: Modifier) = NoticeBar(
-    msg,
-    modifier.semantics(mergeDescendants = true) { contentDescription = "通知源不可达，$msg" },
-    tone = NoticeTone.Warning,
-)
+private fun SkippedNoticeBanner(msg: String, modifier: Modifier) {
+    val desc = NoticeStrings.current.skippedBannerDesc(msg)
+    NoticeBar(
+        msg,
+        modifier.semantics(mergeDescendants = true) { contentDescription = desc },
+        tone = NoticeTone.Warning,
+    )
+}
 
 /** 有通知时的下拉刷新 + 卡片网格 + 顶部加载进度条。 */
 @Composable
@@ -320,6 +336,8 @@ private fun NoticeListBody(
     reading: String?,
     onRead: ((String) -> Unit)?,
 ) {
+    val strings = NoticeStrings.current
+    val common = CommonStrings.current
     val searching = vm.searching
     var isPullRefreshing by remember { mutableStateOf(false) }
     LaunchedEffect(vm.isLoading) { if (!vm.isLoading) isPullRefreshing = false }
@@ -342,7 +360,7 @@ private fun NoticeListBody(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp),
                 spacing = 8.dp,
             ) {
-                noticeHeaderItems(vm, shown, hiddenByRules, bannerText, onManageSources, onEditRules)
+                noticeHeaderItems(vm, shown, hiddenByRules, bannerText, onManageSources, onEditRules, strings, common)
                 if (shown.isEmpty()) {
                     fullLineItem(key = "no_match") {
                         if (searching && vm.searchLoading) {
@@ -351,14 +369,14 @@ private fun NoticeListBody(
                             }
                         } else {
                             EmptyState(
-                                title = "没有匹配的通知",
+                                title = strings.emptyNoMatch,
                                 subtitle = when {
-                                    hiddenByRules > 0 -> "有 $hiddenByRules 条被通知规则隐藏了"
+                                    hiddenByRules > 0 -> strings.emptyHiddenByRules(hiddenByRules)
                                     // 站内检索失败或不支持时 searchResults 为 null：只能说本地没有
-                                    searching && vm.searchResults == null -> "已加载的通知里没有匹配，换个关键词试试"
-                                    searching -> "站内也没搜到，换个关键词试试"
-                                    vm.selectedTag != null -> "已加载的通知里没有这个分类"
-                                    else -> "请尝试更改搜索关键词"
+                                    searching && vm.searchResults == null -> strings.emptySearchLocalNoMatch
+                                    searching -> strings.emptySearchRemoteNoMatch
+                                    vm.selectedTag != null -> strings.emptyTagNoMatch
+                                    else -> strings.emptyTryOtherKeyword
                                 },
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp)
                             )
@@ -394,7 +412,7 @@ private fun NoticeListBody(
                 if (!searching && !vm.tagAutoLoad && vm.hasMorePages && !vm.isLoadingMore) {
                     fullLineItem(key = "keep_looking") {
                         io.github.dzhz.ui.controls.TextLink(
-                            text = if (vm.loadMoreFailed) "没加载出来，点击重试" else "继续往前找",
+                            text = if (vm.loadMoreFailed) strings.loadMoreFailedRetry else strings.keepLookingForTag,
                             onClick = if (vm.loadMoreFailed) vm::retryLoadMore else vm::keepLookingForTag,
                         )
                     }
@@ -431,6 +449,8 @@ private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScop
     bannerText: String?,
     onManageSources: () -> Unit,
     onEditRules: () -> Unit,
+    strings: NoticeStringsTable,
+    common: com.xjtu.toolbox.ui.l10n.CommonStringsTable,
 ) {
     val searching = vm.searching
     fullLineItem(key = "search") { NoticeSearchBar(vm, Modifier) }
@@ -449,9 +469,9 @@ private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScop
             },
             label = { s ->
                 when (s) {
-                    is NotificationSource -> s.displayName
-                    MANAGE_SOURCES -> "＋ 来源"
-                    else -> "全部来源"
+                    is NotificationSource -> s.localizedName(strings)
+                    MANAGE_SOURCES -> strings.chipAddSource
+                    else -> strings.chipAllSources
                 }
             },
             bleed = 16.dp,
@@ -466,7 +486,7 @@ private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScop
                 options = (listOf("") + listOfNotNull(vm.selectedTag) + tagOptions).distinct(),
                 selected = vm.selectedTag.orEmpty(),
                 onSelect = { vm.selectTag(it.ifEmpty { null }) },
-                label = { it.ifEmpty { "全部" } },
+                label = { it.ifEmpty { common.all } },
                 bleed = 16.dp,
             )
         }
@@ -483,15 +503,15 @@ private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScop
             ) {
                 Text(
                     listOfNotNull(
-                        "站内搜到 ${shown.size} 条 · 按时间排列".takeIf { searchCount },
-                        "规则隐藏了 $hiddenByRules 条".takeIf { hiddenByRules > 0 },
+                        strings.searchResultCount(shown.size).takeIf { searchCount },
+                        strings.hiddenByRulesCount(hiddenByRules).takeIf { hiddenByRules > 0 },
                     ).joinToString(" · "),
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                     modifier = Modifier.weight(1f),
                 )
                 if (hiddenByRules > 0) {
-                    io.github.dzhz.ui.controls.TextLink(text = "改规则", onClick = onEditRules)
+                    io.github.dzhz.ui.controls.TextLink(text = strings.actionEditRules, onClick = onEditRules)
                 }
             }
         }
@@ -503,19 +523,19 @@ private const val MANAGE_SOURCES = "\u0000manage"
 
 // ==================== 日期格式化 ====================
 
-private fun formatRelativeDate(date: LocalDate): String {
+private fun formatRelativeDate(date: LocalDate, strings: NoticeStringsTable): String {
     return try {
         val today = todayOnCampus()
         val days = date.daysUntil(today).toLong()
         when {
-            days < -1L  -> "${-days}\u5929\u540e"   // \u672a\u6765\u8d85\u8fc71\u5929
-            days == -1L -> "\u660e\u65e5"
-            days == 0L  -> "\u4eca\u65e5"
-            days == 1L  -> "\u6628\u65e5"
-            days in 2..6 -> "${days}\u5929\u524d"
-            days in 7..13 -> "\u4e0a\u5468"
-            days in 14..30 -> "${days / 7}\u5468\u524d"
-            days in 31..365 -> "${days / 30}\u4e2a\u6708\u524d"
+            days < -1L  -> strings.relDaysLater((-days).toInt())
+            days == -1L -> strings.relTomorrow
+            days == 0L  -> strings.relToday
+            days == 1L  -> strings.relYesterday
+            days in 2..6 -> strings.relDaysAgo(days.toInt())
+            days in 7..13 -> strings.relLastWeek
+            days in 14..30 -> strings.relWeeksAgo((days / 7).toInt())
+            days in 31..365 -> strings.relMonthsAgo((days / 30).toInt())
             else -> date.toString()
         }
     } catch (_: Exception) {
@@ -535,6 +555,7 @@ private fun NotificationCard(
     /** 原文正开在右边。 */
     open: Boolean = false,
 ) {
+    val strings = NoticeStrings.current
     var menuOpen by remember { mutableStateOf(false) }
     Box {
         NotificationCardBody(
@@ -549,8 +570,8 @@ private fun NotificationCard(
             onDismissRequest = { menuOpen = false },
             morph = io.github.dzhz.ui.overlay.MenuMorph.FromRow,
         ) {
-            if (onAskAgent != null) option("问小岱") { onAskAgent() }
-            option("屏蔽词…", onClick = onBlockWords)
+            if (onAskAgent != null) option(strings.menuAskPidai) { onAskAgent() }
+            option(strings.menuBlockWords, onClick = onBlockWords)
         }
     }
 }
@@ -563,6 +584,7 @@ private fun NotificationCardBody(
     onClick: () -> Unit,
     open: Boolean,
 ) {
+    val strings = NoticeStrings.current
     SolidCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -596,7 +618,7 @@ private fun NotificationCardBody(
                 ) {
                     // 合并模式下显示来源标签
                     if (showSource) {
-                        Tag(notification.source.displayName)
+                        Tag(notification.source.localizedName(strings))
                     }
                     // 标签只是说明，不能点：写成和右边来源、日期同一种小字。
                     // 以前套的是可点的 AppSuggestionChip，还把高度硬压到 24dp，比组件自己要的矮，字被上下切掉。
@@ -615,7 +637,7 @@ private fun NotificationCardBody(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (notification.dated) formatRelativeDate(notification.date) else notification.dateText,
+                        text = if (notification.dated) formatRelativeDate(notification.date, strings) else strings.dateUnknown,
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted
                     )

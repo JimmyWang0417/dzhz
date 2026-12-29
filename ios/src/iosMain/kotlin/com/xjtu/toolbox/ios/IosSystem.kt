@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 通知、后台刷新、小组件的总入口，其他页面只跟它打交道。 */
 internal object IosSystem {
@@ -49,7 +50,7 @@ internal object IosSystem {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            Log.w(TAG, "提醒与小组件没有更新", failure)
+            Log.w(TAG, "提醒与小组件没有更新", failure) // l10n-ignore
         }
     }
 
@@ -83,7 +84,7 @@ internal object IosSystem {
     fun notifyScheduleChange(message: String) {
         if (inDemo()) return
         if (IosNotify.allowed && ReminderState().isEnabled(ReminderKind.SCHEDULE)) {
-            IosNotify.add(IosNotice("now:schedule", "课表有变动", message, IosReminderPlan.SCHEDULE_LINK, thread = "schedule"))
+            IosNotify.add(IosNotice("now:schedule", IosStrings.current.systemScheduleChangedTitle, message, IosReminderPlan.SCHEDULE_LINK, thread = "schedule"))
         } else {
             showBriefMessage(message)
         }
@@ -102,7 +103,7 @@ internal object IosSystem {
         try {
             IosLibraryReminders.observe(workspace.accountId, booking)
         } catch (failure: Exception) {
-            Log.w(TAG, "图书馆提醒没有更新", failure)
+            Log.w(TAG, "图书馆提醒没有更新", failure) // l10n-ignore
         }
     }
 

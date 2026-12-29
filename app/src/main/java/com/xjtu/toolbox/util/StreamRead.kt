@@ -2,6 +2,7 @@ package com.xjtu.toolbox.util
 
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 在内存上限内读完 [InputStream]，避免使用仅 API 33 才有的 `InputStream.readNBytes`，
@@ -20,7 +21,7 @@ internal fun readLimitedBytes(input: InputStream, maximum: Int): ByteArray {
         val count = input.read(buffer)
         if (count < 0) break
         size += count
-        check(size <= maximum) { "文件超过允许的大小（上限 ${maximum} 字节）" }
+        check(size <= maximum) { AppStrings.current.utilFileTooLarge(maximum) }
         out.write(buffer, 0, count)
     }
     return out.toByteArray()

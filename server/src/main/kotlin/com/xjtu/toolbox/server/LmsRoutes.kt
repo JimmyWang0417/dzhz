@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.server.l10n.ServerStrings
+
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.lms.AppLmsSource
@@ -41,14 +43,14 @@ internal fun Route.lmsRoutes(session: ServeSession) {
                 val courses = lmsSource().myCourses()
                 call.respond(ApiEnvelope.ok(LmsCoursesData(courses.map { it.toDto() })))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载学堂课程")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadLmsCourses)
             }
         }
 
         // ── 某门课的活动列表 ──────────────────────────────────────────
         get(LMS_ACTIVITIES) {
             if (!session.authenticated) return@get call.respondLoginRequired()
-            val courseId = call.requireIntParam(LMS_PARAM_COURSE_ID, "课程 id（取自 /api/lms/courses 的 id）")
+            val courseId = call.requireIntParam(LMS_PARAM_COURSE_ID, ServerStrings.current.lmsHintCourseIdFromList)
                 ?: return@get
             try {
                 val activities = lmsSource().courseActivities(courseId)
@@ -62,14 +64,14 @@ internal fun Route.lmsRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载课程活动")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadLmsActivities)
             }
         }
 
         // ── 某门课的活动加分栏（对齐新站课程侧栏，归属以学校分栏接口为准）──
         get(LMS_OUTLINE) {
             if (!session.authenticated) return@get call.respondLoginRequired()
-            val courseId = call.requireIntParam(LMS_PARAM_COURSE_ID, "课程 id（取自 /api/lms/courses 的 id）")
+            val courseId = call.requireIntParam(LMS_PARAM_COURSE_ID, ServerStrings.current.lmsHintCourseIdFromList)
                 ?: return@get
             try {
                 val outline = lmsSource().courseOutline(courseId)
@@ -84,7 +86,7 @@ internal fun Route.lmsRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载课程栏目")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadLmsOutline)
             }
         }
 
@@ -95,18 +97,18 @@ internal fun Route.lmsRoutes(session: ServeSession) {
             try {
                 call.respond(ApiEnvelope.ok(LmsNotificationsData(lmsSource().notifications(offset))))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载学堂消息")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadLmsNotifications)
             }
         }
         get("$LMS_BULLETINS/detail") {
             if (!session.authenticated) return@get call.respondLoginRequired()
-            val id = call.requireIntParam("id", "公告 id") ?: return@get
-            val courseId = call.requireIntParam(LMS_PARAM_COURSE_ID, "课程 id", min = 0) ?: return@get
+            val id = call.requireIntParam("id", ServerStrings.current.lmsHintBulletinId) ?: return@get
+            val courseId = call.requireIntParam(LMS_PARAM_COURSE_ID, ServerStrings.current.lmsHintCourseId, min = 0) ?: return@get
             try {
                 val detail = lmsSource().bulletinDetail(id, courseId)
                 call.respond(ApiEnvelope.ok(listOfNotNull(detail).toBulletinsData()))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载公告详情")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadLmsBulletinDetail)
             }
         }
         get(LMS_BULLETINS) {
@@ -118,7 +120,7 @@ internal fun Route.lmsRoutes(session: ServeSession) {
                 val list = if (org) source.orgBulletins(page) else source.allCourseBulletins(page)
                 call.respond(ApiEnvelope.ok(list.toBulletinsData()))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载公告")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadLmsBulletins)
             }
         }
         get(LMS_UNREAD) {
@@ -145,35 +147,35 @@ internal fun Route.lmsRoutes(session: ServeSession) {
                 if (failures.size == 3) throw failures.first()
                 call.respond(ApiEnvelope.ok(data))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载未读数")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadLmsUnread)
             }
         }
         post(LMS_BULLETIN_READ) {
             if (!session.authenticated) return@post call.respondLoginRequired()
-            val id = call.requireIntParam("id", "公告 id") ?: return@post
+            val id = call.requireIntParam("id", ServerStrings.current.lmsHintBulletinId) ?: return@post
             // 全校公告 courseId 是 0
             val courseId = call.request.queryParameters[LMS_PARAM_COURSE_ID]?.toIntOrNull() ?: 0
             try {
-                call.respondRead(lmsSource().markBulletinRead(LmsBulletin(id = id, courseId = courseId)), "标记公告已读")
+                call.respondRead(lmsSource().markBulletinRead(LmsBulletin(id = id, courseId = courseId)), ServerStrings.current.actionMarkBulletinRead)
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "标记公告已读")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionMarkBulletinRead)
             }
         }
         post(LMS_NOTIFICATIONS_READ) {
             if (!session.authenticated) return@post call.respondLoginRequired()
             try {
-                call.respondRead(lmsSource().markNotificationsRead(), "标记消息已读")
+                call.respondRead(lmsSource().markNotificationsRead(), ServerStrings.current.actionMarkNotificationsRead)
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "标记消息已读")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionMarkNotificationsRead)
             }
         }
 
         // ── 单个活动详情 ──────────────────────────────────────────────
         get(LMS_ACTIVITY) {
             if (!session.authenticated) return@get call.respondLoginRequired()
-            val courseId = call.requireIntParam(LMS_PARAM_COURSE_ID, "课程 id（取自 /api/lms/courses 的 id）")
+            val courseId = call.requireIntParam(LMS_PARAM_COURSE_ID, ServerStrings.current.lmsHintCourseIdFromList)
                 ?: return@get
-            val activityId = call.requireIntParam(LMS_PARAM_ACTIVITY_ID, "活动 id（取自 /api/lms/activities 的 id）")
+            val activityId = call.requireIntParam(LMS_PARAM_ACTIVITY_ID, ServerStrings.current.lmsHintActivityIdFromList)
                 ?: return@get
             try {
                 val source = lmsSource()
@@ -181,7 +183,7 @@ internal fun Route.lmsRoutes(session: ServeSession) {
                 val brief = source.courseActivities(courseId).firstOrNull { it.id == activityId }
                 call.respond(ApiEnvelope.ok(source.activityDetail(activityId, brief).toDetailDto()))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载学堂活动详情")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadLmsActivityDetail)
             }
         }
 
@@ -224,7 +226,7 @@ internal fun Route.lmsRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "配学堂课程")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionMatchLmsCourse)
             }
         }
     }
@@ -381,7 +383,7 @@ private suspend fun io.ktor.server.application.ApplicationCall.respondRead(ok: B
     if (ok) respond(ApiEnvelope.ok(LmsReadData(true)))
     else respond(
         io.ktor.http.HttpStatusCode.BadGateway,
-        ApiEnvelope<LmsReadData>(ApiErrors.UPSTREAM_FAILED, LmsReadData(false), "${what}失败：学校未接受"),
+        ApiEnvelope<LmsReadData>(ApiErrors.UPSTREAM_FAILED, LmsReadData(false), ServerStrings.current.lmsMarkReadRejected(what)),
     )
 
 /** 一门课的活动加分栏；[homeworkSubmitted] 的键是作业 id（JSON 对象键只能是字符串）。 */
@@ -594,4 +596,4 @@ internal const val LMS_PARAM_COURSE_ID = "courseId"
 internal const val LMS_PARAM_ACTIVITY_ID = "activityId"
 
 /** 配对查询至少要给课程号或课名之一。 */
-internal const val LMS_COURSE_MATCH_QUERY_MESSAGE = "缺查询条件：至少给 courseCode 或 courseName"
+internal val LMS_COURSE_MATCH_QUERY_MESSAGE: String get() = ServerStrings.current.lmsCourseMatchQueryRequired

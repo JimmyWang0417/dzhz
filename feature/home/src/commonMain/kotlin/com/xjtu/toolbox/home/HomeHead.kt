@@ -68,7 +68,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.bulletin.BulletinNoticePanel
 import com.xjtu.toolbox.bulletin.bulletinLevelLabel
+import com.xjtu.toolbox.home.l10n.HomeStrings
+import com.xjtu.toolbox.home.l10n.HomeStringsTable
 import com.xjtu.toolbox.inbox.InboxCategories
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.L10nFormat
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.tips.HomeTipPanel
@@ -80,7 +84,6 @@ import io.github.dzhz.ui.overlay.morphSource
 import io.github.dzhz.ui.overlay.rememberElementAnchor
 import io.github.dzhz.ui.theme.Editorial
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
-import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.LocalDateTime
 
@@ -134,6 +137,7 @@ internal fun HomeGreeting(
     /** 只占位置、不画出来的那一份传 false，不白跑出场。 */
     drawn: Boolean = true,
 ) {
+    val strings = HomeStrings.current
     val name = host.greetingName
     val greeting = AppSkins.greeting()
     val bright = head.head.lightInk || LocalIsDarkTheme.current
@@ -143,7 +147,7 @@ internal fun HomeGreeting(
             val week = host.weekNumber.takeIf { HomeCard.WEEK_NUMBER in host.honoredCards && it in 1..MAX_TEACHING_WEEK }
             // 天气单独接收点击，日期可以省略，给右侧网络状态和版本按钮留出空间。
             Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
-                val date = if (week != null) "第 $week 周 · ${WEEKDAY_NAMES_ZH[today.dayOfWeek.ordinal]}" else host.dateLabel
+                val date = if (week != null) strings.weekWithWeekday(week, L10nFormat.weekdayShort(today.dayOfWeek)) else host.dateLabel
                 Text(
                     listOfNotNull(date, SolarTerms.today()).joinToString(" · "),
                     fontSize = TextSizes.Note,
@@ -163,7 +167,7 @@ internal fun HomeGreeting(
                 HomeChannelBadgePill(it, host.onChannelBadgeTap.takeIf { touchable }, compact = true)
             }
         }
-        val hello = if (name.isBlank()) greeting else "$greeting，$name"
+        val hello = if (name.isBlank()) greeting else strings.greetingWithName(greeting, name)
         val style = Editorial.masthead.copy(fontSize = TextSizes.Large, lineHeight = 38.sp)
         if (drawn) BlurRevealText(hello, style = style, color = head.head.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         else Text(hello, style = style, color = head.head.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -229,7 +233,7 @@ private fun rememberHeadline(host: HomeHost): Headline {
     val seat = remember(com.xjtu.toolbox.emptyroom.StudySeatStore.revision, host.studySeatAccount, now) {
         com.xjtu.toolbox.emptyroom.StudySeatStore.current(host.studySeatAccount, now)
     }
-    val head = remember(scheduled, todos, exam, notices, hint, tip, now, seat) {
+    val head = remember(scheduled, todos, exam, notices, hint, tip, now, seat, AppLocale.current) {
         HomeHeadlines.of(scheduled, todos, exam, notices, hint, hasTip = tip != null, now = now, seat = seat)
     }
     return Headline(head, tip, now)
@@ -238,6 +242,7 @@ private fun rememberHeadline(host: HomeHost): Headline {
 /** 大卡加小行：同一块玻璃，小行没有内容时不占高度。 */
 @Composable
 private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHeadline, tip: Tip?, now: LocalDateTime, modifier: Modifier) {
+    val strings = HomeStrings.current
     val anchor = rememberElementAnchor()
     var sheet by remember { mutableStateOf(false) }
     var sheetShown by remember { mutableStateOf(false) }
@@ -254,18 +259,18 @@ private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHea
                 eta = lead.eta,
                 trailing = if (!lead.quiet) null else ({
                     Spacer(Modifier.width(5.dp))
-                    Icon(Icons.Default.DarkMode, contentDescription = "上课勿扰已开", tint = head.muted, modifier = Modifier.size(12.dp))
+                    Icon(Icons.Default.DarkMode, contentDescription = strings.headDndEnabled, tint = head.muted, modifier = Modifier.size(12.dp))
                 }),
                 arrow = lead.timeLabel == null && lead.route != null,
-                onLongClick = configure, onLongClickLabel = HEAD_CONFIGURE,
+                onLongClick = configure, onLongClickLabel = strings.headConfigureHero,
             )
         }
         // 没有带时间的事时，最要紧的那件自己当主角：标题加一句来源；提示、贴士、「什么都没有」只占一行
         headline.line?.let { line ->
             val solo = headline.lead == null
-            val from = if (solo) line.from(now) else null
+            val from = if (solo) line.from(now, strings) else null
             HeadLine(
-                head, if (from != null) line.title() else line.text(tip, now),
+                head, if (from != null) line.title() else line.text(tip, now, strings),
                 modifier = Modifier.morphSource(anchor),
                 note = from, urgent = line.urgentAt(now), solo = solo, more = headline.more,
                 onClick = when (line) {
@@ -276,7 +281,7 @@ private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHea
                     is HeadItem.Hint, HeadItem.Empty -> if (solo) ({ host.onRoute(AppRoute.Schedule) }) else null
                 },
                 onMore = openSheet,
-                onLongClick = configure.takeIf { solo }, onLongClickLabel = HEAD_CONFIGURE,
+                onLongClick = configure.takeIf { solo }, onLongClickLabel = strings.headConfigureHero,
             )
         }
     }
@@ -288,8 +293,6 @@ private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHea
         onGone = { sheetShown = false },
     )
 }
-
-private const val HEAD_CONFIGURE = "设置首页头图"
 
 private fun HomeHost.openTodo(todo: HeadItem.Todo) {
     val target = todo.item.route?.let(::appRouteOf)?.takeIf { openableRouteIds?.contains(it.id) != false }
@@ -304,24 +307,27 @@ private fun HeadItem.urgentAt(now: LocalDateTime): Boolean = when (this) {
     else -> false
 }
 
-private fun HeadItem.text(tip: Tip?, now: LocalDateTime): String = when (this) {
+private fun HeadItem.text(tip: Tip?, now: LocalDateTime, strings: HomeStringsTable): String = when (this) {
     is HeadItem.Todo -> {
         val prefix = when {
-            at == null -> "待办"
-            at <= now -> "已逾期"
-            at.date == now.date -> if (at.hour >= 18) "今晚截止" else "今天截止"
-            else -> HomeHero.dateLabel(at.date, now.date) + "截止"
+            at == null -> strings.headTodoPrefix
+            at <= now -> strings.headTodoOverdue
+            at.date == now.date -> if (at.hour >= 18) strings.headTodoDueTonight else strings.headTodoDueToday
+            else -> strings.headTodoDueOn(HomeHero.dateLabel(at.date, now.date))
         }
-        "$prefix：${item.title}"
+        strings.headLineItem(prefix, item.title)
     }
     is HeadItem.Exam -> when (val days = (exam.startAt.date.toEpochDays() - now.date.toEpochDays()).toInt()) {
-        0, 1, 2 -> HomeHero.dateLabel(exam.startAt.date, now.date)
-        else -> "$days 天后"
-    } + "考${exam.title}"
-    is HeadItem.Notice -> (if (bulletin.isPoll) "调查" else if (urgent) bulletinLevelLabel(bulletin.level) else "公告") + "：${bulletin.title}"
+        0, 1, 2 -> strings.headExamSoon(HomeHero.dateLabel(exam.startAt.date, now.date), exam.title)
+        else -> strings.headExamDaysLater(days, exam.title)
+    }
+    is HeadItem.Notice -> {
+        val prefix = if (bulletin.isPoll) strings.bulletinKindPoll else if (urgent) bulletinLevelLabel(bulletin.level, strings) else strings.headNoticePrefix
+        strings.headLineItem(prefix, bulletin.title)
+    }
     is HeadItem.Hint -> text
-    HeadItem.Tip -> "小贴士：${tip?.title.orEmpty()}"
-    HeadItem.Empty -> "这两周没课，也没有待办"
+    HeadItem.Tip -> strings.headTipLine(tip?.title.orEmpty())
+    HeadItem.Empty -> strings.headEmptySchedule
 }
 
 /** 自己当主角时的标题：不带「公告：」「今晚截止：」这类前缀，那些写在下一行。 */
@@ -338,16 +344,16 @@ private fun HomeExam.whenText(now: LocalDateTime): String? =
     if (startAt.date <= now.date) label else HomeHeadlines.whenText(startAt, now, hasClock)
 
 /** 自己当主角时标题下面那句：从哪来、什么时候。null = 这一条只占一行。 */
-private fun HeadItem.from(now: LocalDateTime): String? = when (this) {
+private fun HeadItem.from(now: LocalDateTime, strings: HomeStringsTable): String? = when (this) {
     is HeadItem.Todo -> listOfNotNull(
         item.source.takeIf { it.isNotBlank() },
-        HomeHeadlines.whenText(at, now)?.let { if (at != null && at <= now) it else "$it 截止" } ?: "没设截止时间",
+        HomeHeadlines.whenText(at, now)?.let { if (at != null && at <= now) it else strings.headDueAt(it) } ?: strings.headNoDeadline,
     ).joinToString(" · ")
-    is HeadItem.Exam -> listOfNotNull("考试", exam.whenText(now), exam.place).joinToString(" · ")
+    is HeadItem.Exam -> listOfNotNull(strings.headExamLabel, exam.whenText(now), exam.place).joinToString(" · ")
     is HeadItem.Notice -> when {
-        bulletin.isPoll -> "调查"
-        urgent -> bulletinLevelLabel(bulletin.level) + "公告"
-        else -> "公告"
+        bulletin.isPoll -> strings.bulletinKindPoll
+        urgent -> strings.headUrgentNoticeLabel(bulletinLevelLabel(bulletin.level, strings))
+        else -> strings.headNoticePrefix
     }
     is HeadItem.Hint, HeadItem.Tip, HeadItem.Empty -> null
 }
@@ -364,6 +370,7 @@ private fun HeadSheet(
     onClose: () -> Unit,
     onGone: () -> Unit,
 ) {
+    val strings = HomeStrings.current
     val leave: (() -> Unit) -> Unit = { action -> onGone(); action() }
     val notices = head.rest.filterIsInstance<HeadItem.Notice>()
     val dated = head.rest.filter { it is HeadItem.Todo || it is HeadItem.Exam }
@@ -380,7 +387,7 @@ private fun HeadSheet(
         onDismissRequest = onClose,
         onDismissed = onGone,
         anchor = anchor,
-        title = if (head.rest.isEmpty()) "小贴士" else "接下来 ${head.rest.size} 件",
+        title = if (head.rest.isEmpty()) strings.headSheetTitleTip else strings.headSheetTitleUpcoming(head.rest.size),
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             notices.filter { it.urgent }.takeIf { it.isNotEmpty() }?.let { panel(it) }
@@ -401,7 +408,7 @@ private fun HeadSheet(
             }
             if (HomeCard.INBOX in host.honoredCards) {
                 TextLink(
-                    text = "打开收纳",
+                    text = strings.headOpenInbox,
                     chevron = true,
                     onClick = { leave { host.onRoute(AppRoute.Inbox) } },
                     modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -413,6 +420,7 @@ private fun HeadSheet(
 
 @Composable
 private fun DatedRow(item: HeadItem, now: LocalDateTime, onClick: () -> Unit) {
+    val strings = HomeStrings.current
     val colors = DzhzTheme.colors
     val bar: Color
     val title: String
@@ -428,19 +436,21 @@ private fun DatedRow(item: HeadItem, now: LocalDateTime, onClick: () -> Unit) {
         is HeadItem.Exam -> {
             bar = colors.danger
             title = item.exam.title
-            from = listOfNotNull("考试", item.exam.place).joinToString(" · ")
+            from = listOfNotNull(strings.headExamLabel, item.exam.place).joinToString(" · ")
             time = item.exam.whenText(now)
         }
         else -> return
     }
-    // 「明天 23:59」拆开：钟点放左边，哪天放右边；只有一截的（已逾期、12月30日）放左边
-    val parts = time.orEmpty().split(' ')
+    // 「明天 23:59」拆开：钟点放左边，哪天放右边；只有一截的（已逾期、12月30日、Oct 19）放左边
+    val rawTime = time.orEmpty()
+    val spaceIdx = rawTime.lastIndexOf(' ')
+    val hasTrailingClock = spaceIdx > 0 && rawTime.substring(spaceIdx + 1).contains(':')
     AgendaRow(
         title = title,
-        time = parts.last(),
+        time = if (hasTrailingClock) rawTime.substring(spaceIdx + 1) else rawTime,
         color = if (item.urgentAt(now)) colors.danger else bar,
         note = from,
-        hint = if (parts.size > 1) parts.first() else "",
+        hint = if (hasTrailingClock) rawTime.substring(0, spaceIdx) else "",
         onClick = onClick,
     )
 }
@@ -448,6 +458,7 @@ private fun DatedRow(item: HeadItem, now: LocalDateTime, onClick: () -> Unit) {
 @Composable
 private fun GreetingWeather(host: HomeHost, tint: Color, touchable: Boolean) {
     if (!host.showsCampusWeather) return
+    val strings = HomeStrings.current
     val weather by CampusWeatherStore.snapshots.collectAsState()
     val minute = rememberCampusNow()
     val forecast = remember(weather, minute) {
@@ -460,7 +471,7 @@ private fun GreetingWeather(host: HomeHost, tint: Color, touchable: Boolean) {
     }
     Row(
         modifier = if (touchable) Modifier.clickable(
-            onClickLabel = "查看逐时天气与课程",
+            onClickLabel = strings.weatherOpenSheetA11y,
             role = androidx.compose.ui.semantics.Role.Button,
         ) { open = true } else Modifier,
         verticalAlignment = Alignment.CenterVertically,

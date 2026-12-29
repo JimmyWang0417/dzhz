@@ -82,7 +82,7 @@ class CommunityWatch(
         context.ensureActive()
         val items = result.getOrElse {
             if (it is kotlinx.coroutines.CancellationException) throw it
-            Log.w("CommunityWatch", "社区本轮跳过：${it.message}")
+            Log.w("CommunityWatch", "Community round skipped: ${it.message}")
             return
         }
         if (!current()) return

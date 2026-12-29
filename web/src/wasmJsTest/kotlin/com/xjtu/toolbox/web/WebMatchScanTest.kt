@@ -2,6 +2,11 @@
 
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+
 import com.xjtu.toolbox.platform.CodeMatrix
 import com.xjtu.toolbox.platform.qrCodeModules
 import com.xjtu.toolbox.platform.qrDecodeArgb
@@ -13,6 +18,12 @@ import kotlin.test.assertTrue
 
 /** 匹配交友那一屏「扫码」这一档在真浏览器里的验收。 */
 class WebMatchScanTest {
+
+    @BeforeTest
+    fun pinZhLocale() = AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
+
+    @AfterTest
+    fun clearLocale() = AppLocale.overrideForTest(null)
 
     @Test
     fun `画布上的二维码经那一段 ARGB 换算回到 Kotlin 之后能解出原文`() {

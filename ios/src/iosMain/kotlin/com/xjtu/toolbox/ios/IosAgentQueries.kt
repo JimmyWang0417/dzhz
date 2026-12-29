@@ -67,7 +67,7 @@ import kotlinx.serialization.json.JsonObject
 
 /** 偏好里记的校区（键名含「校区」的那条）。 */
 private fun AgentMemory.preferredCampus(): String? =
-    all().firstOrNull { (key, _) -> "校区" in key }?.second?.takeIf { it.isNotBlank() }
+    all().firstOrNull { (key, _) -> "校区" in key }?.second?.takeIf { it.isNotBlank() } // l10n-ignore
 
 /** 真实账号的课表读写，工具「查课表」和「加日程」共用。 */
 internal class IosAgentSchedule(
@@ -91,7 +91,7 @@ internal class IosAgentSchedule(
             null
         } catch (e: Exception) {
             if (e is CancellationException || e is AccountSwitchedFailure) throw e
-            ToolReply.failed("get_schedule", FriendlyError.of(e, "同步课表"))
+            ToolReply.failed("get_schedule", FriendlyError.of(e, "同步课表")) // l10n-ignore
         }
     }
 
@@ -231,12 +231,12 @@ private suspend fun oneRoom(
     until: Int?,
     seatLine: String,
 ): ScheduleAgentResult {
-    fun key(text: String) = text.filterNot { it == '-' || it == '－' || it.isWhitespace() }.removeSuffix("教室").lowercase()
+    fun key(text: String) = text.filterNot { it == '-' || it == '－' || it.isWhitespace() }.removeSuffix("教室").lowercase() // l10n-ignore
     fun reply(text: String) = ScheduleAgentResult(if (seatLine.isEmpty()) text else "$seatLine\n$text")
     val wanted = key(name)
-    val given = campus?.trim()?.removeSuffix("校区")?.takeIf { it.isNotEmpty() }
+    val given = campus?.trim()?.removeSuffix("校区")?.takeIf { it.isNotEmpty() } // l10n-ignore
     // 创新港的楼在课表里写作「1-2050」，楼栋表里是「1号巨构」
-    val building = CampusMaps.buildingOf(name).let { if (it.isNotEmpty() && it.all(Char::isDigit)) "${it}号巨构" else it }
+    val building = CampusMaps.buildingOf(name).let { if (it.isNotEmpty() && it.all(Char::isDigit)) "${it}号巨构" else it } // l10n-ignore
     val places = CAMPUS_BUILDINGS.filterKeys { given == null || it.startsWith(given) }
         .flatMap { (area, buildings) -> buildings.map { area to it } }
     val (area, found) = places.firstOrNull { it.second == building }
@@ -250,9 +250,9 @@ private suspend fun oneRoom(
     val free = room.status.mapIndexedNotNull { index, status -> if (status == 0) index + 1 else null }
     val asked = until?.let {
         val enough = stay == RoomStay.RestOfDay || (stay as? RoomStay.Until)?.let { next -> next.minute >= it } == true
-        "｜${if (enough) "能" else "不能"}一直坐到 ${minuteOfDayText(it)}"
+        "｜${if (enough) "能" else "不能"}一直坐到 ${minuteOfDayText(it)}" // l10n-ignore
     }.orEmpty()
-    val text = "${room.name}｜${room.size} 座｜今天空闲节次 ${free.joinToString(",").ifEmpty { "无" }}｜${roomStayText(stay)}$asked"
+    val text = "${room.name}｜${room.size} 座｜今天空闲节次 ${free.joinToString(",").ifEmpty { "无" }}｜${roomStayText(stay)}$asked" // l10n-ignore
     return reply(text).copy(
         widget = RoomWidget("${room.name} ${now.date}", listOf(room), -1, display = WidgetDisplay(view = "slots")),
     )

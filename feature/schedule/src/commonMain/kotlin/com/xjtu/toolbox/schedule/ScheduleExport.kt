@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
+import com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -23,14 +25,15 @@ object ScheduleExport {
         courses: List<CourseItem>,
         startOfTerm: LocalDate,
         termName: String,
-        holidayDates: Set<LocalDate> = emptySet()
+        holidayDates: Set<LocalDate> = emptySet(),
+        strings: ScheduleStringsTable = ScheduleStrings.current,
     ): String {
         val sb = StringBuilder()
         sb.appendLine("BEGIN:VCALENDAR")
         sb.appendLine("VERSION:2.0")
         sb.appendLine("PRODID:-//XJTUToolBox//Schedule//CN")
         sb.appendLine("CALSCALE:GREGORIAN")
-        sb.appendLine("X-WR-CALNAME:$termName 日程")
+        sb.appendLine("X-WR-CALNAME:${strings.icsCalName(termName)}")
         sb.appendLine("X-WR-TIMEZONE:Asia/Shanghai")
 
         // 嵌入时区定义
@@ -66,16 +69,16 @@ object ScheduleExport {
                 sb.appendLine("SUMMARY:${escapeIcs(course.courseName)}")
                 sb.appendLine("LOCATION:${escapeIcs(course.location)}")
                 val desc = listOfNotNull(
-                    "教师: ${course.teacher}",
-                    course.courseType.takeIf { it.isNotEmpty() }?.let { "类型: $it" },
-                    "节次: 第${course.startSection}-${course.endSection}节",
-                    "周次: 第${week}周",
+                    strings.icsDescTeacher(course.teacher),
+                    course.courseType.takeIf { it.isNotEmpty() }?.let { strings.icsDescType(it) },
+                    strings.icsDescSections(course.startSection, course.endSection),
+                    strings.icsDescWeek(week),
                 ).joinToString("\n")
                 sb.appendLine("DESCRIPTION:${escapeIcs(desc)}")
                 // 上课前 15 分钟提醒
                 sb.appendLine("BEGIN:VALARM")
                 sb.appendLine("ACTION:DISPLAY")
-                sb.appendLine("DESCRIPTION:${escapeIcs(course.courseName)} 即将上课")
+                sb.appendLine("DESCRIPTION:${strings.icsAlarmDesc(escapeIcs(course.courseName))}")
                 sb.appendLine("TRIGGER:-PT15M")
                 sb.appendLine("END:VALARM")
                 sb.appendLine("END:VEVENT")

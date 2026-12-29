@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.attendance
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.buildJsonObject
 import com.xjtu.toolbox.util.stringValue
@@ -33,7 +34,7 @@ internal object KqHttp {
             try {
                 val (code, body) = site.readAttendance(endpoint, jsonBody)
                 if (code in 500..599 || body.isBlank()) {
-                    lastError = RuntimeException("考勤系统响应异常 (HTTP $code)")
+                    lastError = RuntimeException(SharedDataStrings.current.attendanceHttpAbnormal(code))
                     return@repeat
                 }
                 return parseResponse(site.siteName, code, body)
@@ -46,7 +47,7 @@ internal object KqHttp {
                 lastError = e
             }
         }
-        throw lastError ?: RuntimeException("考勤系统请求失败")
+        throw lastError ?: RuntimeException(SharedDataStrings.current.attendanceRequestFailed)
     }
 
     private fun parseResponse(siteName: String, code: Int, body: String): JsonObject {
@@ -58,11 +59,11 @@ internal object KqHttp {
         if (apiCode == 4001) throw AuthExpiredException(siteName)
         if (apiCode != null && apiCode != 0) {
             val msg = json.get("message")?.takeIf { !it.isNull }?.stringValue
-                ?.ifBlank { null } ?: "考勤接口返回 code=$apiCode"
+                ?.ifBlank { null } ?: SharedDataStrings.current.attendanceApiCodeError(apiCode)
             throw RuntimeException(msg)
         }
         if (code in 200..299) return json
-        throw RuntimeException("考勤接口请求失败 (HTTP $code)")
+        throw RuntimeException(SharedDataStrings.current.attendanceApiRequestFailed(code))
     }
 
     fun first(obj: JsonObject, vararg keys: String): JsonElement? =

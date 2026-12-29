@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.community
 
 import io.ktor.client.HttpClient

@@ -61,6 +61,9 @@ import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.overlay.AppDropdownPreference
 import io.github.dzhz.ui.lists.SwitchPreference
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
+import com.xjtu.toolbox.settings.l10n.SettingsStringsTable
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /**
  * 「主页设置」抽屉。
@@ -79,6 +82,7 @@ fun HomeSettingsSheet(
     onDismiss: () -> Unit,
     showTips: Boolean = false,
 ) {
+    val strings = SettingsStrings.current
     // 只有开着的那一份写这个标记：设置页里还挂着另一份（关着），别让它把标记冲掉
     DisposableEffect(show) {
         if (show) HomeSettingsOverlay.open = true
@@ -89,7 +93,7 @@ fun HomeSettingsSheet(
     RoundSheet(
         show = show,
         modifier = Modifier.peekSheetModifier(peek),
-        title = "主页设置",
+        title = strings.homeSettingsTitle,
         // 默认左右 24dp 内边距再叠卡片的 16dp 就成了 40dp；去掉这一层，标题与卡片的对齐和设置页一致
         sideMargin = 0.dp,
         // miuix 的遮罩只能开关，淡出期间换成 peekSheetModifier 自己画的那层
@@ -115,6 +119,8 @@ fun HomeSettingsSheet(
  */
 @Composable
 internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifier, showTips: Boolean = false) {
+    val strings = SettingsStrings.current
+    val common = CommonStrings.current
     // 卡片组独有：整页布局（分组与格位）、液态折射、圆角、背景不透明度
     val store = remember { HomeLayoutStore() }
     // 两套布局共用：背景、卡片材质
@@ -142,10 +148,12 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
         onLoaded = { text ->
             // 内容对不对交给编解码判定：解不出来就当这次没导，错误只说人话、不抛格式细节
             val parsed = BoardCodec.decode(text)
-            if (parsed == null) showBriefMessage("这个文件不是岱宗盒子的布局") else pendingImport = parsed
+            if (parsed == null) showBriefMessage(SettingsStrings.current.homeLayoutInvalidFile) else pendingImport = parsed
         },
-        onError = { showFailure(it.ifEmpty { "读不出这个文件" }) },
+        onError = { showFailure(it.ifEmpty { SettingsStrings.current.homeLayoutReadError }) },
     )
+    val cornerPresets = cardCornerPresets(strings)
+    val homeLayoutLabels = homeLayoutLabels(strings)
 
     // 抽屉关掉时把「连续值也改过了」告诉首页（滑条不逐帧 bump，见 notifyChanged 的说明）。
     // 圆角那条滑条例外：它松手时自己 bump 一次（见下面的 onValueChangeFinished），
@@ -159,11 +167,11 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
         // 不让它忽隐忽现（滑条例外：没有可调的对象时拖它没有任何反应，只能收起）
 
         // ── 卡片：首页长什么样、卡片的形状与质感 ──
-        SmallTitle("卡片")
+        SmallTitle(strings.homeSettingsSectionCard)
         SettingsCard {
             AppDropdownPreference(
-                title = "首页样式",
-                items = HOME_LAYOUT_LABELS,
+                title = strings.homeLayoutStyleTitle,
+                items = homeLayoutLabels,
                 selectedIndex = HOME_LAYOUT_VALUES.indexOf(layout).coerceAtLeast(0),
                 startAction = { SettingsIcon(Icons.Default.Dashboard, cBlue) },
                 onSelectedIndexChange = { index ->
@@ -175,20 +183,20 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
             // 圆角只有卡片组有；编辑态悬浮条恒为全圆，不吃这个值。存的仍是 dp，老存档按最近一档显示
             if (cards) {
                 AppDropdownPreference(
-                    title = "卡片形状",
-                    items = CARD_CORNER_PRESETS.map { it.second },
-                    selectedIndex = CARD_CORNER_PRESETS.indices.minBy { abs(CARD_CORNER_PRESETS[it].first - corner) },
+                    title = strings.cardShapeTitle,
+                    items = cornerPresets.map { it.second },
+                    selectedIndex = cornerPresets.indices.minBy { abs(cornerPresets[it].first - corner) },
                     startAction = { SettingsIcon(Icons.Default.Widgets, cTeal) },
                     onSelectedIndexChange = { index ->
-                        corner = CARD_CORNER_PRESETS[index].first
+                        corner = cornerPresets[index].first
                         store.cardCorner = corner
                         store.notifyChanged()
                     },
                 )
                 // 折射要有壁纸可折：没设图片时留着这一行但点不动，并说清楚为什么
                 SwitchPreference(
-                    title = "卡片玻璃折射",
-                    summary = if (wallpaper) "卡片边缘折射背景，关闭可省电" else "把背景设为自定义图片后可用",
+                    title = strings.cardGlassRefractionTitle,
+                    summary = if (wallpaper) strings.cardGlassRefractionOnSummary else strings.cardGlassRefractionOffSummary,
                     checked = refraction && wallpaper,
                     enabled = wallpaper,
                     startAction = { SettingsIcon(Icons.Default.WaterDrop, cBlue) },
@@ -202,7 +210,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
         }
 
         // ── 背景：三套布局共用 ──
-        SmallTitle("背景")
+        SmallTitle(strings.homeSettingsSectionBackground)
         SettingsCard {
             HomeBackgroundPreference(settings, startAction = { SettingsIcon(Icons.Default.Wallpaper, cPurple) })
             if (wallpaper) {
@@ -210,7 +218,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                 val limit = io.github.dzhz.ui.background.rememberWallpaperOpacityLimit(wallpaperImage)
                 val shown = opacity.coerceAtMost(limit)
                 SettingsSliderRow(
-                    title = "壁纸不透明度",
+                    title = strings.wallpaperOpacityTitle,
                     valueText = "$shown%",
                     value = shown.toFloat(),
                     range = HomeLayoutStore.BACKGROUND_OPACITY_MIN.toFloat()..limit.toFloat(),
@@ -225,8 +233,8 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                 )
             }
             SwitchPreference(
-                title = "其他页面也用这张背景",
-                summary = "复用首页背景图和模糊程度",
+                title = strings.shareHomeWallpaperTitle,
+                summary = strings.shareHomeWallpaperSummary,
                 checked = remember(revision) { settings.shareHomeWallpaper },
                 startAction = { SettingsIcon(Icons.Default.Collections, cPurple) },
                 onCheckedChange = {
@@ -238,12 +246,12 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
 
         // ── 内容与数据：小贴士、布局的导出导入，破坏性的「恢复默认」压在最底 ──
         if (showTips || cards) {
-            SmallTitle("内容与数据")
+            SmallTitle(strings.homeSettingsSectionContentData)
             SettingsCard {
                 if (showTips) {
                     SwitchPreference(
-                        title = "首页小贴士",
-                        summary = "每天一条，有公告时让位",
+                        title = strings.homeTipsTitle,
+                        summary = strings.homeTipsSummary,
                         checked = remember(TipsStore.revision) { TipsStore.enabled },
                         startAction = { SettingsIcon(Icons.Default.Lightbulb, cOrange) },
                         onCheckedChange = { TipsStore.enabled = it },
@@ -251,29 +259,29 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                 }
                 if (cards) {
                     PreferenceItem(
-                        title = "导出布局",
+                        title = strings.exportLayoutTitle,
                         summary = savedLayout
-                            ?.let { "当前 ${it.groups.size} 组 · ${it.groups.sumOf { g -> g.tiles.size }} 个组件，存成文件" }
-                            ?: "当前是默认布局，没有可导出的",
+                            ?.let { strings.exportLayoutSummary(it.groups.size, it.groups.sumOf { g -> g.tiles.size }) }
+                            ?: strings.exportLayoutDefaultSummary,
                         icon = { SettingsIcon(Icons.Default.FileUpload, cTeal) },
                         onClick = {
                             val saved = store.saved
                             if (saved == null) {
-                                showBriefMessage("还没有自定义过布局，首页现在是默认布局")
+                                showBriefMessage(strings.exportLayoutEmptyToast)
                             } else {
                                 saveLayoutFile(HOME_LAYOUT_FILE_NAME, BoardCodec.encode(saved))
                             }
                         },
                     )
                     PreferenceItem(
-                        title = "导入布局",
-                        summary = "从文件读回，覆盖当前的分组与摆放",
+                        title = strings.importLayoutTitle,
+                        summary = strings.importLayoutSummary,
                         icon = { SettingsIcon(Icons.Default.FolderOpen, cBlue) },
                         onClick = { pickLayoutFile() },
                     )
                     PreferenceItem(
-                        title = "恢复默认布局",
-                        summary = "分组、顺序、大小回到刚安装时",
+                        title = strings.resetLayoutTitle,
+                        summary = strings.resetLayoutSummary,
                         icon = { SettingsIcon(Icons.Default.RestartAlt, cPink) },
                         onClick = { confirmReset = true },
                     )
@@ -287,17 +295,17 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
     if (confirmReset) {
         RoundDialog(
             show = true,
-            title = "恢复默认分组和布局",
+            title = strings.resetLayoutConfirmTitle,
             onDismissRequest = { confirmReset = false },
         ) {
             Column(Modifier.fillMaxWidth()) {
                 Text(
-                    "将恢复默认分组与排版，当前自定义布局会被清除且无法恢复。",
+                    strings.resetLayoutConfirmBody,
                     style = DzhzTheme.type.small,
                 )
                 Spacer(Modifier.height(16.dp))
                 DialogButtons(
-                    "恢复默认",
+                    strings.resetLayoutConfirmButton,
                     {
                         store.reset()
                         opacity = store.backgroundOpacity
@@ -306,7 +314,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                         // HomeLayoutResetRevision 换），不用等用户再点一次保存
                         onDismiss()
                     },
-                    cancel = "取消",
+                    cancel = common.cancel,
                     onCancel = { confirmReset = false },
                 )
             }
@@ -318,26 +326,27 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
     pendingImport?.let { imported ->
         RoundDialog(
             show = true,
-            title = "导入自定义布局",
+            title = strings.importLayoutConfirmTitle,
             onDismissRequest = { pendingImport = null },
         ) {
             Column(Modifier.fillMaxWidth()) {
                 Text(
-                    "文件里有 ${imported.groups.size} 组 · " +
-                        "${imported.groups.sumOf { group -> group.tiles.size }} 个组件。" +
-                        "导入将覆盖当前首页排版，操作无法恢复。",
+                    strings.importLayoutConfirmBody(
+                        imported.groups.size,
+                        imported.groups.sumOf { group -> group.tiles.size },
+                    ),
                     style = DzhzTheme.type.small,
                 )
                 Spacer(Modifier.height(16.dp))
                 DialogButtons(
-                    "导入",
+                    strings.actionImport,
                     {
                         store.importLayout(imported)
                         pendingImport = null
                         // 和「恢复默认」一样：导完就收起抽屉，首页当场换成导入的布局
                         onDismiss()
                     },
-                    cancel = "取消",
+                    cancel = common.cancel,
                     onCancel = { pendingImport = null },
                 )
             }
@@ -417,11 +426,11 @@ internal fun SettingsSliderRow(
 }
 
 /** 卡片形状的几档（圆角 dp）：最后一档在任何尺寸上都会被截成圆形。 */
-private val CARD_CORNER_PRESETS = listOf(
-    8 to "方正",
-    HomeLayoutStore.CARD_CORNER_DEFAULT to "标准",
-    32 to "圆润",
-    HomeLayoutStore.CARD_CORNER_MAX to "圆形",
+private fun cardCornerPresets(strings: SettingsStringsTable): List<Pair<Int, String>> = listOf(
+    8 to strings.cardShapeSquare,
+    HomeLayoutStore.CARD_CORNER_DEFAULT to strings.cardShapeStandard,
+    32 to strings.cardShapeRounded,
+    HomeLayoutStore.CARD_CORNER_MAX to strings.cardShapeCircle,
 )
 
 /**
@@ -433,5 +442,6 @@ private val HOME_LAYOUT_VALUES = listOf(
     SettingsStore.HOME_LAYOUT_CLASSIC,
     SettingsStore.HOME_LAYOUT_CARDS,
 )
-private val HOME_LAYOUT_LABELS = listOf("分类卡片", "自定义卡片")
+private fun homeLayoutLabels(strings: SettingsStringsTable): List<String> =
+    listOf(strings.homeLayoutClassic, strings.homeLayoutCards)
 

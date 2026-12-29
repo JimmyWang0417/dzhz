@@ -17,6 +17,7 @@ import com.xjtu.toolbox.R
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.RequestCodes
 import kotlin.math.roundToInt
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 object CampusCardWidgetUpdater {
     fun requestUpdate(context: Context, refreshSmartWidget: Boolean = true) {
@@ -116,9 +117,9 @@ object CampusCardWidgetUpdater {
             if (height / scale < 115f) {
                 val spending = listOf(
                     formatMoney(data.todaySpend),
-                    "早 ${formatMealMoney(data.breakfast)}",
-                    "午 ${formatMealMoney(data.lunch)}",
-                    "晚 ${formatMealMoney(data.dinner)}",
+                    AppStrings.current.widgetMealBreakfast(formatMealMoney(data.breakfast)),
+                    AppStrings.current.widgetMealLunch(formatMealMoney(data.lunch)),
+                    AppStrings.current.widgetMealDinner(formatMealMoney(data.dinner)),
                 )
                 setTextViewText(R.id.widget_card_today, spending.joinToString(" · "))
                 setTextViewTextSize(R.id.widget_card_today, TypedValue.COMPLEX_UNIT_SP, 11f * scale)

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.desktop.media
 
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.desktop.lms.DesktopLmsSaver
 import com.xjtu.toolbox.media.DownloadDirInfo
 import com.xjtu.toolbox.media.DownloadManager
@@ -46,16 +47,18 @@ object DesktopDownloads {
     )
 
     /** 下载目录信息弹窗的桌面文案（与 `:app` 的 `appDownloadDirInfo()` 对位）。 */
-    val dirInfo: DownloadDirInfo get() = DownloadDirInfo(
-        filesLocation = DesktopLmsSaver.publicPathLabel(),
-        notes = listOf(
-            "成绩单、思源课件、资料站文件保存到 ~/Downloads 下（与系统约定的默认下载目录一致）",
-            "这一页的文件组列的正是 ~/Downloads 里现有的文件（含课程子目录），最多 300 个；同级同名文件会互相覆盖，与文件夹里看到的一致",
-            "课堂回放视频保存在 ~/Downloads/ClassReplay（目录名与 Android 那条一样），可以用任意播放器打开；它不混在文件组里，由上面那组任务列",
-            "删除记录只删除这里的记录，不删除视频文件",
-            "清理模式下可勾选\"同时删除文件\"彻底删除；文件组里的\"删除\"删的是磁盘上那份文件本身",
-        ),
-    )
+    val dirInfo: DownloadDirInfo get() = DesktopStrings.current.let { strings ->
+        DownloadDirInfo(
+            filesLocation = DesktopLmsSaver.publicPathLabel(),
+            notes = listOf(
+                strings.downloadsNoteFiles,
+                strings.downloadsNoteList,
+                strings.downloadsNoteReplay,
+                strings.downloadsNoteDeleteRecord,
+                strings.downloadsNoteCleanup,
+            ),
+        )
+    }
     /** 用系统默认程序打开一个已下载到本地的文件。 */
     fun openDownloadedFile(path: String): Boolean {
         if (path.isBlank() || !java.io.File(path).exists()) return false

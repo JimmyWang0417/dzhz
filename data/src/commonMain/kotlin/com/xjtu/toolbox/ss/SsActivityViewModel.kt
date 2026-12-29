@@ -14,6 +14,8 @@ import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.cache.SavedPages
+import com.xjtu.toolbox.data.l10n.DataStrings
+import com.xjtu.toolbox.l10n.UiText
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,29 +36,36 @@ internal class SsActivityViewModel(site: SiteSession, private val pages: SavedPa
     var activities by mutableStateOf<List<SsActivity>>(emptyList()); private set
     var loading by mutableStateOf(true); private set
     var refreshing by mutableStateOf(false); private set
-    var error by mutableStateOf<String?>(null); private set
+    private var errorText by mutableStateOf<UiText?>(null)
+    val error: String? get() = errorText?.resolve()
     var endReached by mutableStateOf(false); private set
     private var page = 1
     private var loadJob: Job? = null
 
     var mine by mutableStateOf<List<SsMyApply>?>(null); private set
-    var mineError by mutableStateOf<String?>(null); private set
+    private var mineErrorText by mutableStateOf<UiText?>(null)
+    val mineError: String? get() = mineErrorText?.resolve()
 
     /** 打开着的详情；[detailLoading] 时详情还在拉。 */
     var detailId by mutableStateOf<String?>(null); private set
     var detail by mutableStateOf<SsActivityDetail?>(null); private set
-    var detailError by mutableStateOf<String?>(null); private set
+    private var detailErrorText by mutableStateOf<UiText?>(null)
+    val detailError: String? get() = detailErrorText?.resolve()
     var busy by mutableStateOf(false); private set
-    var toast by mutableStateOf<String?>(null)
+    private var toastText by mutableStateOf<UiText?>(null)
+    var toast: String?
+        get() = toastText?.resolve()
+        set(value) { toastText = value?.let(UiText::raw) }
 
     private val expired = Channel<Unit>(Channel.CONFLATED)
     val authExpired = expired.receiveAsFlow()
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 
-    private fun message(e: Throwable): String {
+    private fun message(e: Throwable): UiText {
         if (e is AuthExpiredException) expired.trySend(Unit)
-        return e.message?.takeIf { it.isNotBlank() } ?: "加载失败"
+        val msg = e.message?.takeIf { it.isNotBlank() }
+        return if (msg != null) UiText.raw(msg) else UiText.dynamic { DataStrings.of(it).ssLoadFailed }
     }
 
     /** 「集体活动」：按讲座类关键词合并搜出未结束的活动（#465 的本意），一次给全、不分页。 */
@@ -72,7 +81,7 @@ internal class SsActivityViewModel(site: SiteSession, private val pages: SavedPa
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             if (silent) refreshing = true else loading = true
-            error = null
+            errorText = null
             // 只存默认的那种排法，搜索和别的排法每次现查
             // 读上次那份要等一会儿，期间还能接着输入：这一轮查什么先定下来
             val groupProof = groupProof
@@ -90,7 +99,7 @@ internal class SsActivityViewModel(site: SiteSession, private val pages: SavedPa
                     savedAt = null
                     if (plain) pages?.write(LIST_PAGE, activities)
                 }
-                .onFailure { error = message(it) }
+                .onFailure { errorText = message(it) }
             loading = false; refreshing = false
         }
     }
@@ -105,7 +114,7 @@ internal class SsActivityViewModel(site: SiteSession, private val pages: SavedPa
                     val seen = activities.mapTo(HashSet()) { it.id }
                     activities = activities + more.filter { seen.add(it.id) }
                 }
-                .onFailure { toast = message(it) }
+                .onFailure { toastText = message(it) }
         }
     }
 
@@ -115,14 +124,14 @@ internal class SsActivityViewModel(site: SiteSession, private val pages: SavedPa
     fun loadMine(refresh: Boolean = false) {
         viewModelScope.launch {
             if (refresh) mineRefreshing = true
-            mineError = null
+            mineErrorText = null
             if (mine == null) pages?.read<List<SsMyApply>>(MINE_PAGE)?.takeIf { it.value.isNotEmpty() }?.let {
                 mine = it.value
                 mineSavedAt = it.at
             }
             runCatching { io { api.myApplies() } }
                 .onSuccess { mine = it; mineSavedAt = null; pages?.write(MINE_PAGE, it) }
-                .onFailure { mineError = message(it) }
+                .onFailure { mineErrorText = message(it) }
             mineRefreshing = false
         }
     }
@@ -144,40 +153,43 @@ internal class SsActivityViewModel(site: SiteSession, private val pages: SavedPa
     }
 
     fun open(id: String) {
-        detailId = id; detail = null; detailError = null
+        detailId = id; detail = null; detailErrorText = null
         viewModelScope.launch {
             runCatching { io { api.detail(id) } }
                 .onSuccess { record(it); if (detailId == id) detail = it }
-                .onFailure { if (detailId == id) detailError = message(it) }
+                .onFailure { if (detailId == id) detailErrorText = message(it) }
         }
     }
 
     fun close() { detailId = null; detail = null }
 
-    private fun act(done: String, block: suspend (String) -> Unit) {
+    private fun act(done: UiText, block: suspend (String) -> Unit) {
         val id = detailId ?: return
         viewModelScope.launch {
             busy = true
             runCatching { io { block(id) } }
                 .onSuccess {
-                    toast = done
+                    toastText = done
                     runCatching { io { api.detail(id) } }.onSuccess { if (detailId == id) detail = it }
                     loadMine()
                 }
-                .onFailure { toast = message(it) }
+                .onFailure { toastText = message(it) }
             busy = false
         }
     }
 
     fun apply() {
         val d = detail ?: return
-        d.applyBlocker(nowOnCampus())?.let { toast = it; return }
-        act("报名成功${if (d.needReview) "，等待审核" else ""}") { api.apply(it) }
+        d.applyBlocker(nowOnCampus())?.let { toastText = UiText.raw(it); return }
+        act(UiText.dynamic { lang ->
+            val s = DataStrings.of(lang)
+            if (d.needReview) s.ssApplySuccessReview else s.ssApplySuccess
+        }) { api.apply(it) }
     }
 
-    fun cancel() = act("已取消报名") { api.cancel(it) }
+    fun cancel() = act(UiText.dynamic { DataStrings.of(it).ssCancelSuccess }) { api.cancel(it) }
 
-    fun signIn(code: String) = act("签到 / 签退成功") { api.signIn(it, code) }
+    fun signIn(code: String) = act(UiText.dynamic { DataStrings.of(it).ssSignSuccess }) { api.signIn(it, code) }
 
     /** 封面缩略图：按地址缓存解码结果（含取不到的 null），最多留 120 张。 */
     private val covers = object : LinkedHashMap<String, ImageBitmap?>(64, 0.75f, true) {

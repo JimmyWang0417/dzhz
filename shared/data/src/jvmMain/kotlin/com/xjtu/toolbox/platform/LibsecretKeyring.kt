@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.NativeLibrary
@@ -19,29 +20,29 @@ internal class LibsecretKeyring(
 
     override fun lookup(): KeyLookup {
         // 没有会话总线时 GLib 会去自动拉起一个，提前挡住
-        if (!hasSessionBus()) return KeyLookup.NoService("没有 D-Bus 会话")
+        if (!hasSessionBus()) return KeyLookup.NoService(SharedDataStrings.current.platformLibsecretNoDbus)
         val api = try {
             libsecret
         } catch (e: LinkageError) {
-            return KeyLookup.NoService("没有 libsecret（${e.message?.lineSequence()?.first()}）")
+            return KeyLookup.NoService(SharedDataStrings.current.platformLibsecretMissingDetail(e.message?.lineSequence()?.first().orEmpty()))
         }
         return try {
             call(api) { it.lookup() }
         } catch (e: GlibException) {
             if (e.meansNoService) KeyLookup.NoService(e.message!!) else KeyLookup.Unavailable(e.message!!)
         } catch (_: TimeoutException) {
-            KeyLookup.Unavailable("$timeoutSeconds 秒没有响应")
+            KeyLookup.Unavailable(SharedDataStrings.current.platformKeyringTimeoutSeconds(timeoutSeconds))
         }
     }
 
     override fun store(value: String) = try {
         call(libsecret) { it.store(value) }
     } catch (e: LinkageError) {
-        throw SecretProtectionException("没有 libsecret", e)
+        throw SecretProtectionException(SharedDataStrings.current.platformLibsecretMissing, e)
     } catch (e: GlibException) {
         throw SecretProtectionException(e.message!!, e)
     } catch (e: TimeoutException) {
-        throw SecretProtectionException("$timeoutSeconds 秒没有响应", e)
+        throw SecretProtectionException(SharedDataStrings.current.platformKeyringTimeoutSeconds(timeoutSeconds), e)
     }
 
     private fun hasSessionBus(): Boolean =
@@ -61,7 +62,7 @@ internal class LibsecretKeyring(
         } catch (_: InterruptedException) {
             session.cancel()
             Thread.currentThread().interrupt()
-            throw TimeoutException("等待被中断")
+            throw TimeoutException(SharedDataStrings.current.commonWaitInterrupted)
         } catch (e: ExecutionException) {
             throw e.cause ?: e
         }
@@ -116,7 +117,7 @@ private class Libsecret {
     private val applicationValue = cString("xjtu-dzhz")
     private val purposeKey = cString("purpose")
     private val purposeValue = cString("credentials-v1")
-    private val label = cString("岱宗盒子 凭据密钥")
+    private val label = cString("岱宗盒子 凭据密钥") // l10n-ignore // l10n-ignore
 
     /** SecretSchema：名字、标志、最多 32 个「名字 + 类型」，其余为保留字段，全 0。 */
     private val schema = Memory(SCHEMA_BYTES).apply {
@@ -147,10 +148,10 @@ private class Libsecret {
         fun lookup(): KeyLookup {
             password()?.let { return KeyLookup.Found(it) }
             // 取消解锁时 lookup 返回空而不报错，与「没有」分不开，所以再看条目在不在
-            if (itemExists()) return KeyLookup.Unavailable("钥匙环没有解锁")
-            if (!unlockDefault()) return KeyLookup.Unavailable("钥匙环没有解锁")
+            if (itemExists()) return KeyLookup.Unavailable(SharedDataStrings.current.platformKeyringLocked)
+            if (!unlockDefault()) return KeyLookup.Unavailable(SharedDataStrings.current.platformKeyringLocked)
             password()?.let { return KeyLookup.Found(it) }
-            return if (itemExists()) KeyLookup.Unavailable("条目读不出来") else KeyLookup.Absent
+            return if (itemExists()) KeyLookup.Unavailable(SharedDataStrings.current.platformKeyringEntryUnreadable) else KeyLookup.Absent
         }
 
         fun store(value: String) {
@@ -159,7 +160,7 @@ private class Libsecret {
                 val stored = checked { error ->
                     secret.int("secret_password_storev_sync", schema, attributes, null, label, password, cancellable, error)
                 }
-                if (stored == 0) throw GlibException("", 0, "钥匙环没有接受")
+                if (stored == 0) throw GlibException("", 0, SharedDataStrings.current.platformKeyringRejected)
             } finally {
                 password.clear()
             }

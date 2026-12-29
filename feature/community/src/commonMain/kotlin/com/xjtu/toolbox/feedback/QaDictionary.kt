@@ -66,7 +66,7 @@ internal val lexicon = Json.decodeFromString<QaLexicon>(QA_DICTIONARY_JSON)
 private val aliases = lexicon.synonyms
 private val byAlias = buildMap {
     for (group in aliases) for (term in group) {
-        check(put(term, group) == null) { "问答同义词重复：$term" }
+        check(put(term, group) == null) { "问答同义词重复：$term" } // l10n-ignore
     }
 }
 // 按字面值匹配，长词优先。中文和拉丁字母混写的别名在切词前独立出来。
@@ -79,7 +79,7 @@ private val filler = lexicon.filters.stopWords.takeIf { it.isNotEmpty() }?.let {
 private val mixedWords = byAlias.keys.filter { word ->
     word.any { it.isLatinWord() } && word.any { it in '一'..'鿿' }
 }.takeIf { it.isNotEmpty() }?.let { Regex("(?:${literals(it)})(?![a-z0-9])") }
-private val words = Regex("[a-z0-9]+|[一-鿿]+")
+private val words = Regex("[a-z0-9]+|[一-鿿]+") // l10n-ignore
 private val campusWord = byAlias.keys.filter { word -> word.all { it in '一'..'鿿' } }
     .takeIf { it.isNotEmpty() }?.let { Regex(literals(it)) }
 

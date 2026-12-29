@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.runtime.*
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.webvpn.l10n.WebVpnStrings
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.platform.Log
 import androidx.compose.ui.Alignment
@@ -68,25 +70,26 @@ fun WebVpnConverterScreen(
     onBack: () -> Unit,
     onOpenApply: (() -> Unit)? = null,
 ) {
+    val strings = WebVpnStrings.current
     val scope = rememberCoroutineScope()
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     var inputUrl by remember { mutableStateOf("") }
     var convertedUrl by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<UiText?>(null) }
     var isReversed by remember { mutableStateOf(false) } // false=原始→VPN, true=VPN→原始
 
     /** 转换输入框里的网址；[open] = 转好直接用 WebVPN 打开（常用站点那一排）。 */
     fun convert(open: Boolean = false) {
         val raw = inputUrl.trim()
         if (raw.isBlank()) {
-            error = "请先输入网址"
+            errorText = UiText.dynamic { lang -> WebVpnStrings.of(lang).inputUrlRequired }
             return
         }
         val reversed = isReversed
         val normalized = if (!reversed && !raw.startsWith("http://") && !raw.startsWith("https://")) "https://$raw" else raw
         // 转换可能是一次 HTTP 往返（`:web` 走服务端），一律走协程；本端同步实现照样立刻拿到结果
         scope.launch {
-            error = null
+            errorText = null
             val result = runCatching {
                 if (!reversed) codec.toVpnUrl(normalized) else codec.fromVpnUrl(normalized)
             }
@@ -94,9 +97,12 @@ fun WebVpnConverterScreen(
             if (converted.isNullOrBlank()) {
                 convertedUrl = ""
                 // 实现自己抛的错（401 闸门 / 网络）用它那句话；from_vpn 解不出来是如实返回 null
-                error = result.exceptionOrNull()?.let { FriendlyError.of(it, "转换") }
-                    ?: if (reversed) "无法解析此 WebVPN 网址，请确认格式正确"
-                    else "转换失败，请稍后重试"
+                errorText = result.exceptionOrNull()?.let { err ->
+                    FriendlyError.uiText(err) { WebVpnStrings.of(it).actionConvert }
+                } ?: UiText.dynamic { lang ->
+                    val localized = WebVpnStrings.of(lang)
+                    if (reversed) localized.reverseConvertFailed else localized.convertFailed
+                }
             } else {
                 convertedUrl = converted
                 if (open && !reversed && converted.startsWith("http")) onOpenWithWebVpn(converted)
@@ -108,7 +114,7 @@ fun WebVpnConverterScreen(
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
     PageScaffold(
-        title = "WebVPN",
+        title = strings.title,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
@@ -124,20 +130,20 @@ fun WebVpnConverterScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "什么是 WebVPN",
+                            strings.whatIsWebvpn,
                             style = DzhzTheme.type.small.strong,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "WebVPN 用于在非校园网下访问校园内网。使用前需申请权限。",
+                        strings.introDescription,
                         style = DzhzTheme.type.small,
                         color = DzhzTheme.colors.muted
                     )
                     if (onOpenApply != null) {
                         Spacer(Modifier.height(12.dp))
-                        PillButton("申请 WebVPN 权限", onClick = onOpenApply, modifier = Modifier.fillMaxWidth())
+                        PillButton(strings.applyPermission, onClick = onOpenApply, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -170,19 +176,19 @@ fun WebVpnConverterScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "网址转换",
+                            strings.urlConverter,
                             style = DzhzTheme.type.small.strong,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Spacer(Modifier.height(12.dp))
                     AppSegmentedTabs(
-                        tabs = listOf("原始 → WebVPN", "WebVPN → 原始"),
+                        tabs = listOf(strings.modeOriginalToVpn, strings.modeVpnToOriginal),
                         selectedTabIndex = if (isReversed) 1 else 0,
                         onTabSelected = { tab ->
                             isReversed = tab == 1
                             convertedUrl = ""
-                            error = null
+                            errorText = null
                         },
                         compact = true,
                     )
@@ -192,15 +198,15 @@ fun WebVpnConverterScreen(
                         onValueChange = {
                             inputUrl = it
                             convertedUrl = ""
-                            error = null
+                            errorText = null
                         },
-                        label = if (!isReversed) "校内网址（如 kq.xjtu.edu.cn/）" else "WebVPN 网址",
+                        label = if (!isReversed) strings.inputCampusUrlLabel else strings.inputVpnUrlLabel,
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true, error = error,
+                        singleLine = true, error = errorText?.resolve(),
                     )
                     Spacer(Modifier.height(12.dp))
                     PillButton(
-                        text = "转换",
+                        text = strings.convertAction,
                         onClick = { convert() },
                         // 出结果以后，主按钮让给「打开」
                         primary = convertedUrl.isBlank(),
@@ -209,7 +215,7 @@ fun WebVpnConverterScreen(
 
                     if (convertedUrl.isNotBlank()) {
                         Spacer(Modifier.height(12.dp))
-                        Text("转换结果", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+                        Text(strings.conversionResult, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                         Spacer(Modifier.height(4.dp))
                         SelectionContainer {
                             Text(
@@ -222,7 +228,7 @@ fun WebVpnConverterScreen(
                             Spacer(Modifier.height(12.dp))
                             // 没连上会自动登录再打开，用户不用先去别处登录
                             PillButton(
-                                "用 WebVPN 打开",
+                                strings.openWithWebvpn,
                                 onClick = { onOpenWithWebVpn(convertedUrl) },
                                 modifier = Modifier.fillMaxWidth(),
                                 primary = true,
@@ -253,10 +259,14 @@ fun WebVpnConverterScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SitesCard(onOpen: (WebVpnSite) -> Unit) {
+    val strings = WebVpnStrings.current
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("常用站点", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
-            listOf("校内" to WebVpnSites.campus, "学术数据库" to WebVpnSites.academic).forEach { (title, sites) ->
+            Text(strings.commonSites, style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
+            listOf(
+                strings.categoryCampus to WebVpnSites.campus(strings),
+                strings.categoryAcademic to WebVpnSites.academic(strings),
+            ).forEach { (title, sites) ->
                 Text(title, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     sites.forEach { site -> PillButton(onClick = { onOpen(site) }, text = site.name, small = true) }

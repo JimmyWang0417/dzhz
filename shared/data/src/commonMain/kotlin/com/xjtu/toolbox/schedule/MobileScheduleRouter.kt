@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.schedule
 
 import kotlinx.serialization.json.decodeFromJsonElement

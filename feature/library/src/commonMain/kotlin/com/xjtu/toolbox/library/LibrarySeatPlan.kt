@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.library
 
+import com.xjtu.toolbox.library.l10n.LibraryStrings
+import com.xjtu.toolbox.library.l10n.LibraryStringsTable
 import io.github.dzhz.ui.controls.SeatColors
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.controls.FloatingTool
@@ -548,13 +550,13 @@ private fun fallbackColor(status: Int): Color = when (status) {
     else -> Color(0xFF9AA0A6)
 }
 
-internal fun planStatusLabel(status: Int): String = when (status) {
-    PlanSeat.FREE -> "空闲"
-    PlanSeat.BOOKED -> "已被预约"
-    PlanSeat.INSIDE -> "使用中"
-    PlanSeat.LEAVE -> "暂离"
-    PlanSeat.CANCELLED -> "不可用"
-    else -> "不可预约"
+internal fun planStatusLabel(status: Int, strings: LibraryStringsTable = LibraryStrings.current): String = when (status) {
+    PlanSeat.FREE -> strings.planStatusFree
+    PlanSeat.BOOKED -> strings.planStatusBooked
+    PlanSeat.INSIDE -> strings.planStatusInside
+    PlanSeat.LEAVE -> strings.planStatusLeave
+    PlanSeat.CANCELLED -> strings.planStatusCancelled
+    else -> strings.planStatusOther
 }
 
 /**
@@ -688,16 +690,17 @@ fun SeatPlanPanel(
     )
     // 宽屏：卡在右侧一栏，地图底下不用让
     LaunchedEffect(dockAside) { if (dockAside) applyInsets(bottom = 0) }
+    val strings = LibraryStrings.current
     Row(modifier) {
     androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().background(palette.outside)) {
         when {
             error != null -> ErrorState(
                 error, onRetry, Modifier.align(Alignment.Center),
-                secondaryAction = { TextLink("看列表", onClick = onShowList) },
+                secondaryAction = { TextLink(strings.viewListLink, onClick = onShowList) },
             )
             // 有标注的区域只等座位位置（缓存里有就不等）；没有标注的才要学校底图
             layout == null || (scene == null && images == null) -> io.github.dzhz.ui.feedback.LoadingState(
-                message = "正在加载平面图…",
+                message = strings.loadingPlan,
                 modifier = Modifier.fillMaxSize(),
             )
             else -> {
@@ -749,8 +752,8 @@ fun SeatPlanPanel(
                 val upToDate = rememberUpToDate(statusChanges)
                 FloatingTools(
                     listOfNotNull(
-                        FloatingTool(Icons.Default.Whatshot, "热力图：看哪片空、哪里好坐", on = heatOn, tint = HEAT_GOOD) { heatOn = !heatOn },
-                        onRefresh?.let { FloatingTool(if (upToDate) Icons.Default.Check else Icons.Default.Refresh, "刷新座位状态", busy = loading && layout != null, onClick = it) },
+                        FloatingTool(Icons.Default.Whatshot, strings.heatmapToolDesc, on = heatOn, tint = HEAT_GOOD) { heatOn = !heatOn },
+                        onRefresh?.let { FloatingTool(if (upToDate) Icons.Default.Check else Icons.Default.Refresh, strings.refreshSeatsDesc, busy = loading && layout != null, onClick = it) },
                     ),
                     Modifier.align(Alignment.TopEnd).padding(10.dp), vertical = true,
                 )
@@ -794,12 +797,13 @@ private fun PlanMinimap(
     val width = 120.dp
     val height = (width * ratio).coerceIn(64.dp, 150.dp)
     LaunchedEffect(planKey, scene, turns) { mini.bind(planKey to turns, w, h, home, turns, clipToHome = true) }
+    val strings = LibraryStrings.current
     val primary = DzhzTheme.colors.accent
     val dim = rememberPlanDim()
     val shape = RoundedCornerShape(10.dp)
     Canvas(
         modifier.size(width, height).shadow(3.dp, shape).clip(shape).background(palette.outside)
-            .clickable(onClickLabel = "复位视野", onClick = onClick)
+            .clickable(onClickLabel = strings.resetViewDesc, onClick = onClick)
             .onSizeChanged { mini.updateViewport(it) },
     ) {
         if (scene != null) drawPlanOverview(scene, mini, palette)

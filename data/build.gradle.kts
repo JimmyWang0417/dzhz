@@ -7,6 +7,7 @@ plugins {
     // 场馆滑块验证码是 @Composable，需要 Compose；⚠️ `:data` 只能有 jvm + android 两个目标。
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose)
+    id("toolbox.kmp.l10n")
 }
 
 kotlin {

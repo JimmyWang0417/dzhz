@@ -54,18 +54,19 @@ import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.theme.SemanticColors
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.feedback.overScrollVertical
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 「自动识别剪贴板」卡片的主说明：效果 + 不阻塞启动。 */
-internal const val CLIPBOARD_LINK_EFFECT =
-    "切回盒子时检查剪贴板里有没有校园链接，发现后提示打开，带着统一认证登录态。通过系统「默认打开」交给盒子的链接不再提醒。"
+internal val CLIPBOARD_LINK_EFFECT: String
+    get() = AppStrings.current.schoolLinksClipboardDescOn
 
 /** 开关打开时的状态说明。 */
-internal const val CLIPBOARD_LINK_EFFECT_ON =
-    "只在前台读取，每次复制提醒一次，内容不上传"
+internal val CLIPBOARD_LINK_EFFECT_ON: String
+    get() = AppStrings.current.schoolLinksClipboardNoteOn
 
 /** 开关关闭时的状态说明（默认关）。 */
-internal const val CLIPBOARD_LINK_EFFECT_OFF =
-    "打开后才会读取剪贴板"
+internal val CLIPBOARD_LINK_EFFECT_OFF: String
+    get() = AppStrings.current.schoolLinksClipboardNoteOff
 
 /**
  * 「校园链接」（#1056）独立功能页：不是设置页里的一行。
@@ -113,7 +114,7 @@ fun SchoolLinksScreen(
                 val fresh = stateReader(context)
                 summary = fresh
                 if (fresh.status != SchoolLinksStatus.ACTIVE) {
-                    showBriefMessage("已用内置浏览器打开。想让校园链接以后默认进这里：在本页点「去系统设置开启」")
+                    showBriefMessage(AppStrings.current.schoolLinksOpenedToast)
                 }
                 onOpen(parsed.url)
             }
@@ -121,7 +122,7 @@ fun SchoolLinksScreen(
     }
 
     PageScaffold(
-        title = "校园链接",
+        title = AppStrings.current.schoolLinksTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
@@ -192,7 +193,7 @@ private fun DefaultOpenCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "默认打开校园链接",
+                    AppStrings.current.schoolLinksDefaultOpen,
                     style = DzhzTheme.type.small.strong,
                     fontWeight = FontWeight.Bold,
                     color = DzhzTheme.colors.ink,
@@ -233,26 +234,26 @@ private fun DefaultOpenCard(
                 onClick = onOpenSettings,
                 modifier = Modifier.fillMaxWidth(),
             )
-            CollapsedSection(title = "怎么开启", expanded = stepsOpen, onToggle = { stepsOpen = !stepsOpen }) {
-                StepLine("1", "点上面的按钮进入系统设置。")
-                StepLine("2", "打开「打开支持的链接」（有的系统叫「默认打开」）。")
-                StepLine("3", "把 xjtu.edu.cn 和 *.xjtu.edu.cn 都交给岱宗盒子；只开总开关不够。")
-                StepLine("4", "返回本页，状态会自动刷新。")
+            CollapsedSection(title = AppStrings.current.schoolLinksHowToEnable, expanded = stepsOpen, onToggle = { stepsOpen = !stepsOpen }) {
+                StepLine("1", AppStrings.current.schoolLinksStep1)
+                StepLine("2", AppStrings.current.schoolLinksStep2)
+                StepLine("3", AppStrings.current.schoolLinksStep3)
+                StepLine("4", AppStrings.current.schoolLinksStep4)
                 Text(
-                    "找不到入口：设置 → 应用 → 岱宗盒子 → 默认打开。",
+                    AppStrings.current.schoolLinksFallbackPath,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                 )
             }
             SectionDivider(0.dp, 0.dp)
-            CollapsedSection(title = "不同手机的入口和叫法", expanded = vendorsOpen, onToggle = { vendorsOpen = !vendorsOpen }) {
-                VendorRow("三星（One UI）", "部分 Android 12 机型「默认打开」页会闪退，本应用改跳到「按域名管理链接」：找到 xjtu.edu.cn，选中岱宗盒子。")
-                VendorRow("小米 / 红米", "应用信息 → 默认打开 → 打开支持的链接；部分版本在「应用管理 → 默认应用」里。")
-                VendorRow("华为", "应用信息 → 默认打开 → 打开支持的链接；部分 HarmonyOS / EMUI 只在「默认应用」里给总开关。")
-                VendorRow("OPPO / 一加 / realme", "应用信息 → 默认打开 → 打开支持的链接；部分 ColorOS 只在「默认应用」里给总开关。")
-                VendorRow("vivo / iQOO", "应用信息 → 默认打开 → 打开支持的链接；部分 OriginOS 叫「关联启动」或只给总开关。")
+            CollapsedSection(title = AppStrings.current.schoolLinksVendorsTitle, expanded = vendorsOpen, onToggle = { vendorsOpen = !vendorsOpen }) {
+                VendorRow(AppStrings.current.schoolLinksVendorSamsung, AppStrings.current.schoolLinksVendorSamsungDesc)
+                VendorRow(AppStrings.current.schoolLinksVendorXiaomi, AppStrings.current.schoolLinksVendorXiaomiDesc)
+                VendorRow(AppStrings.current.schoolLinksVendorHuawei, AppStrings.current.schoolLinksVendorHuaweiDesc)
+                VendorRow(AppStrings.current.schoolLinksVendorOppo, AppStrings.current.schoolLinksVendorOppoDesc)
+                VendorRow(AppStrings.current.schoolLinksVendorVivo, AppStrings.current.schoolLinksVendorVivoDesc)
                 Text(
-                    "多数系统要在列表里逐条选中 xjtu.edu.cn 和 *.xjtu.edu.cn，只开总开关不生效；只有总开关、没有域名列表的系统，打开它即可。",
+                    AppStrings.current.schoolLinksVendorNote,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                 )
@@ -284,7 +285,7 @@ private fun ClipboardCard(
 ) {
     SolidCard(Modifier.fillMaxWidth()) {
         SwitchPreference(
-            "自动识别剪贴板", enabled, onEnabledChange, Modifier.semantics { contentDescription = "自动识别剪贴板" },
+            AppStrings.current.schoolLinksAutoClipboard, enabled, onEnabledChange, Modifier.semantics { contentDescription = AppStrings.current.schoolLinksAutoClipboard },
             summary = if (enabled) CLIPBOARD_LINK_EFFECT_ON else CLIPBOARD_LINK_EFFECT_OFF,
         )
         Text(CLIPBOARD_LINK_EFFECT, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), DzhzTheme.colors.muted, style = DzhzTheme.type.note)
@@ -302,11 +303,11 @@ private fun OpenLinkCard(
 ) {
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
-            Text("粘贴链接，直接打开", Modifier.padding(bottom = 12.dp), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+            Text(AppStrings.current.schoolLinksPasteTitle, Modifier.padding(bottom = 12.dp), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
             TextField(
                 value = input,
                 onValueChange = onInputChange,
-                label = "校园链接（如 jwxt.xjtu.edu.cn）",
+                label = AppStrings.current.schoolLinksPasteLabel,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
@@ -314,7 +315,7 @@ private fun OpenLinkCard(
                 trailingIcon = if (input.isNotEmpty()) {
                     {
                         AppIconButton(onClick = onClear, modifier = Modifier.padding(end = 8.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "清空输入")
+                            Icon(Icons.Default.Close, contentDescription = AppStrings.current.schoolLinksClearInput)
                         }
                     }
                 } else null,
@@ -322,7 +323,7 @@ private fun OpenLinkCard(
             )
             Spacer(Modifier.height(12.dp))
             PillButton(
-                text = "打开链接",
+                text = AppStrings.current.schoolLinksOpenLink,
                 onClick = onSubmit,
                 primary = true,
                 modifier = Modifier.fillMaxWidth(),

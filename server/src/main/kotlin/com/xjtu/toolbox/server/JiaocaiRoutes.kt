@@ -3,6 +3,7 @@ package com.xjtu.toolbox.server
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.jiaocai.AppJiaocaiSource
 import com.xjtu.toolbox.jiaocai.JiaocaiBook
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -18,7 +19,7 @@ internal fun Route.jiaocaiRoutes(session: ServeSession) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             val keyword = call.request.queryParameters[JIAOCAI_PARAM_KEYWORD]?.trim().orEmpty()
             if (keyword.isEmpty()) {
-                return@get call.respondBadRequestMessage("keyword 必填（教材检索词）")
+                return@get call.respondBadRequestMessage(ServerStrings.current.jiaocaiKeywordRequired)
             }
             try {
                 val books = session.jiaocaiSource().search(keyword)
@@ -26,7 +27,7 @@ internal fun Route.jiaocaiRoutes(session: ServeSession) {
                     ApiEnvelope.ok(JiaocaiSearchData(keyword = keyword, count = books.size, books = books.map { it.toDto() })),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "检索教材")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionSearchTextbooks)
             }
         }
 
@@ -35,13 +36,13 @@ internal fun Route.jiaocaiRoutes(session: ServeSession) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             val id = call.request.queryParameters[JIAOCAI_PARAM_ID]?.trim().orEmpty()
             if (id.isEmpty()) {
-                return@get call.respondBadRequestMessage("id 必填（取自 /api/jiaocai/search 的 id）")
+                return@get call.respondBadRequestMessage(ServerStrings.current.jiaocaiIdRequired)
             }
-            val appId = call.requireIntParam(JIAOCAI_PARAM_APP_ID, "取自 /api/jiaocai/search 的 appId", min = 0)
+            val appId = call.requireIntParam(JIAOCAI_PARAM_APP_ID, ServerStrings.current.jiaocaiHintAppId, min = 0)
                 ?: return@get
             val engineInstanceId = call.requireIntParam(
                 JIAOCAI_PARAM_ENGINE_INSTANCE_ID,
-                "取自 /api/jiaocai/search 的 engineInstanceId",
+                ServerStrings.current.jiaocaiHintEngineInstanceId,
                 min = 0,
             ) ?: return@get
             try {
@@ -50,7 +51,7 @@ internal fun Route.jiaocaiRoutes(session: ServeSession) {
                 val book = JiaocaiBook(id = id, appId = appId, engineInstanceId = engineInstanceId)
                 call.respond(ApiEnvelope.ok(JiaocaiSsnoData(id = id, ssno = session.jiaocaiSource().fetchSsno(book))))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "取教材全文号")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionFetchTextbookSsno)
             }
         }
     }

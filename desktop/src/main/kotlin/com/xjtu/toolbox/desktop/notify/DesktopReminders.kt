@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.desktop.notify
 
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
+
 /**
  * 桌面的提醒**送达**层：只做「把已经判出来的那句话送到系统通知」，自己不判任何东西。
  *
@@ -33,5 +35,5 @@ internal object DesktopReminders {
 
     /** 课表有变更（[message] 是共享层 `ScheduleDiff.summarize` 那句人话）。 */
     fun scheduleChanged(message: String): Boolean =
-        DesktopSystemTray.notify("课表有变动", message)
+        DesktopSystemTray.notify(DesktopStrings.current.reminderScheduleChangedTitle, message)
 }

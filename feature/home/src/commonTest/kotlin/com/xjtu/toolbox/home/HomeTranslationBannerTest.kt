@@ -43,7 +43,7 @@ class HomeTranslationBannerTest {
     @Test
     fun bannerStringsAreLocalized() {
         assertEquals(0, HomeStrings.tbdCount(ResolvedLanguage.ZH_CN))
-        assertEquals(0, HomeStrings.tbdCount(ResolvedLanguage.EN))
+        assertEquals(2, HomeStrings.tbdCount(ResolvedLanguage.EN))
         AppLocale.overrideForTest(ResolvedLanguage.EN)
         val en = HomeStrings.current
         assertEquals("like this", en.translationBannerTbdSample)

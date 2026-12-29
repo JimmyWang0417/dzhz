@@ -8,6 +8,7 @@ import com.xjtu.toolbox.card.CampusCardApi
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.community.CommunityRepo
 import com.xjtu.toolbox.community.SecureGithubSession
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.inbox.SelfTodoStore
@@ -262,7 +263,7 @@ class ReminderChecks(
     fun notice(watch: NoticeWatchState = NoticeWatchState()) {
         if (!watch.enabled) return
         val selected = watch.sources().takeIf { it.isNotEmpty() } ?: return
-        val poll = watch.poll(NotificationApi(), selected, todayOnCampus()) { source, e -> Log.w(TAG, "通知来源 ${source.displayName}：${e.message}") } ?: return
+        val poll = watch.poll(NotificationApi(), selected, todayOnCampus()) { source, e -> Log.w(TAG, "Notice source ${source.displayName} failed: ${e.message}") } ?: return
         InboxStore.post(poll.fresh.map(OwnInbox::notice))
         // 收件箱写完再推游标：中途被取消时这批公告还算新的
         watch.commit(poll)
@@ -271,7 +272,7 @@ class ReminderChecks(
         host.deliver(
             ReminderMessage(
                 ReminderMessage.NOTICE,
-                if (poll.toPush.size == 1) "教务通知" else "${poll.toPush.size} 条新通知",
+                DataStrings.current.reminderNoticeTitle(poll.toPush.size),
                 lines.first(), AppRoute.Notification, lines = lines,
             ),
         )

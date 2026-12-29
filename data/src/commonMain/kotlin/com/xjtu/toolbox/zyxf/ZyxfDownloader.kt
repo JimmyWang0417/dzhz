@@ -144,7 +144,7 @@ object ZyxfDownloader {
             response.close()
             target = next
         }
-        throw java.io.IOException("跳转次数太多")
+        throw java.io.IOException("Too many redirects")
     }
 }
 

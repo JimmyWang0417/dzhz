@@ -1,3 +1,4 @@
+// l10n-ignore-file: LLM tool schema and protocol definitions for get_venue_slots
 package com.xjtu.toolbox.venue
 
 import com.xjtu.toolbox.agent.AgentTools

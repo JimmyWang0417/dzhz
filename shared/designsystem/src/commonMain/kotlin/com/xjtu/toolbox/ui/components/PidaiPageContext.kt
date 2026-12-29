@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /**
  * 一个窗口（Activity）里的小岱宿主：没登记快照的页靠它报页名、读界面文字，点球时的截图也存在它那儿。
@@ -97,11 +98,12 @@ object PidaiPageContext {
 
     /** 给小岱的「这一页」：登记过的给快照，没登记的给页名和读到的界面文字；什么都不知道返回 null。 */
     fun describe(): Pair<String, String>? {
-        current()?.let { return it.title to (it.snapshot() ?: "（这页此刻没有可读的数据）") }
+        val strings = CommonStrings.current
+        current()?.let { return it.title to (it.snapshot() ?: strings.pidaiPageNoReadableData) }
         val host = activeHost() ?: return null
         return host.fallbackTitle()?.let { title ->
             val text = runCatching { host.fallbackText() }.getOrNull()
-            title to (text?.let { t -> "页面上看得见的文字：\n$t" } ?: "（这页没有登记数据，只知道页名）")
+            title to (text?.let { t -> strings.pidaiPageVisibleText(t) } ?: strings.pidaiPageTitleOnly)
         }
     }
 
@@ -169,9 +171,10 @@ class PidaiSnapshotBuilder internal constructor() {
 
     /** 一段列表，按页面上的顺序；超过 [max] 条只列前面的并写明总数。 */
     fun <T> section(title: String, items: List<T>, max: Int = 25, line: (T) -> String) {
-        body.append("【").append(title).append("】").append(items.size).append(" 条")
-        if (items.size > max) body.append("，列前 ").append(max)
-        body.append('\n')
+        val strings = CommonStrings.current
+        body.append("【").append(title).append("】")
+            .append(if (items.size > max) strings.pidaiSnapshotSectionTruncated(items.size, max) else strings.pidaiSnapshotSectionCount(items.size))
+            .append('\n')
         items.take(max).forEach { body.append("- ").append(line(it)).append('\n') }
     }
 
@@ -181,7 +184,7 @@ class PidaiSnapshotBuilder internal constructor() {
     }
 
     internal fun build(): String = buildString {
-        if (filters.isNotEmpty()) append("筛选：").append(filters.joinToString("｜")).append('\n')
+        if (filters.isNotEmpty()) append(CommonStrings.current.pidaiSnapshotFiltersPrefix).append(filters.joinToString("｜")).append('\n')
         append(body)
     }
 }
@@ -196,7 +199,10 @@ class PidaiPanelScope(val close: () -> Unit, val trailing: @Composable () -> Uni
  * 一页的专属面板：点小岱球先出来它，不是对话。[content] 画在大半屏里，读页面数据要经 rememberUpdatedState。
  * [ask] 是面板有了结果之后，底部输入框上方给的一句推荐问法，点一下就问。
  */
-class PidaiPanel(val title: String, val ask: String = "帮我看看这些", val content: @Composable (PidaiPanelScope) -> Unit)
+class PidaiPanel(val title: String, ask: String? = null, val content: @Composable (PidaiPanelScope) -> Unit) {
+    private val customAsk: String? = ask
+    val ask: String get() = customAsk ?: CommonStrings.current.pidaiPanelDefaultAsk
+}
 
 /** 这一页看得见时登记 [panel]；这一端没有小岱时不登记。 */
 @Composable

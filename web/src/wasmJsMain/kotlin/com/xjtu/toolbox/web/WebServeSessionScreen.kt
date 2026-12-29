@@ -29,6 +29,7 @@ import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.fields.TextField
+import com.xjtu.toolbox.web.l10n.WebStrings
 
 /** serve 模式的会话屏：登录 / 登出。 */
 @Composable
@@ -40,6 +41,7 @@ fun WebServeSessionScreen(
     onBack: () -> Unit,
 ) {
     val colors = DzhzTheme.colors
+    val strings = WebStrings.current
     val scope = rememberCoroutineScope()
 
     /** `null` = 还没问过 `:server`。 */
@@ -120,31 +122,31 @@ fun WebServeSessionScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row {
-            Text("登录", color = colors.ink, fontSize = TextSizes.Title, modifier = Modifier.weight(1f))
-            TextLink(text = "返回", onClick = onBack, chevron = true, enabled = !busy)
+            Text(strings.serveSessionTitle, color = colors.ink, fontSize = TextSizes.Title, modifier = Modifier.weight(1f))
+            TextLink(text = strings.serveSessionBack, onClick = onBack, chevron = true, enabled = !busy)
             if (!busy) {
-                TextLink(text = "设置", onClick = onOpenSettings)
-                TextLink(text = "账号管理", onClick = onOpenAccounts)
+                TextLink(text = strings.serveSessionSettings, onClick = onOpenSettings)
+                TextLink(text = strings.serveSessionAccounts, onClick = onOpenAccounts)
             }
         }
 
         // 访问令牌是 `:server` 启动横幅里打印的那一行；只存页面内存，不写 localStorage
         if (authenticated != true && (!session.hasToken || sessionFailed)) {
             Text(
-                if (session.hasToken) "访问令牌可能不对，请重新输入服务器启动时打印的令牌" else "请输入服务器的访问令牌",
+                if (session.hasToken) strings.serveSessionTokenRetry else strings.serveSessionTokenPrompt,
                 color = colors.muted,
                 fontSize = TextSizes.Note,
             )
             TextField(
                 value = tokenInput,
                 onValueChange = { tokenInput = it },
-                label = "访问令牌",
+                label = strings.serveSessionTokenLabel,
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
             )
             PillButton(
-                text = "确定",
+                text = strings.serveSessionConfirm,
                 onClick = {
                     busy = true
                     session.setToken(tokenInput)
@@ -157,11 +159,11 @@ fun WebServeSessionScreen(
         }
 
         when (authenticated) {
-            null -> Text("正在检查登录状态…", color = colors.ink, fontSize = TextSizes.Note)
+            null -> Text(strings.serveSessionChecking, color = colors.ink, fontSize = TextSizes.Note)
             true -> SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("已登录", color = colors.ink, fontSize = TextSizes.Small)
-                    TextLink(text = "退出登录", onClick = { doLogout() }, enabled = !busy, color = colors.danger)
+                    Text(strings.serveSessionLoggedIn, color = colors.ink, fontSize = TextSizes.Small)
+                    TextLink(text = strings.serveSessionLogout, onClick = { doLogout() }, enabled = !busy, color = colors.danger)
                 }
             }
             false -> SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
@@ -169,20 +171,20 @@ fun WebServeSessionScreen(
                     TextField(
                         value = username,
                         onValueChange = { username = it },
-                        label = "学号",
+                        label = strings.serveSessionUsernameLabel,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     TextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = "密码",
+                        label = strings.serveSessionPasswordLabel,
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     PillButton(
-                        text = if (busy) "正在登录…" else "登录",
+                        text = if (busy) strings.serveSessionLoggingIn else strings.serveSessionLoginAction,
                         onClick = { doLogin() },
                         enabled = !busy && username.isNotBlank() && password.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),

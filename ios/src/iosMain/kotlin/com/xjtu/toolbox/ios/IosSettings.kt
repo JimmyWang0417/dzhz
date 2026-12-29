@@ -37,6 +37,7 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 internal const val IOS_RELEASES_URL = "https://github.com/xjtu-dzhz/dzhz/releases/latest"
 
@@ -88,11 +89,11 @@ private class IosSettingsHost(
 
     /** iOS 不允许应用自己更新自己。 */
     override val updateSection: (@Composable () -> Unit)? = {
-        SmallTitle("更新")
+        SmallTitle(IosStrings.current.settingsSectionUpdate)
         SettingsCard {
             ArrowPreference(
-                title = "前往发布页",
-                summary = "当前 v$IOS_VERSION",
+                title = IosStrings.current.settingsOpenReleases,
+                summary = IosStrings.current.settingsCurrentVersion(IOS_VERSION),
                 startAction = { SettingsIcon(Icons.Default.OpenInNew, SettingsColors.Blue) },
                 onClick = { openInSafari(IOS_RELEASES_URL) },
             )
@@ -115,7 +116,7 @@ internal fun applyNetworkMode(accounts: IosAccounts) {
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (e: Exception) {
-            showFailure(FriendlyError.of(e, "切换连接方式"))
+            showFailure(FriendlyError.of(e, IosStrings.current.settingsSwitchConnection))
         }
     }
 }

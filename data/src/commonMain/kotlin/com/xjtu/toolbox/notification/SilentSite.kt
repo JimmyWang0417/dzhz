@@ -15,9 +15,9 @@ import com.xjtu.toolbox.platform.Log
 suspend fun SessionManager.silentSite(type: LoginType): SiteSession? = try {
     ensureSite(type, silent = true)
 } catch (e: MfaRequiredException) {
-    Log.d("SilentSite", "${type.name} 需要短信验证，本轮放弃")
+    Log.d("SilentSite", "${type.name} requires SMS verification; skipping round")
     null
 } catch (e: PasswordInvalidatedException) {
-    Log.d("SilentSite", "${type.name} 密码已失效，本轮放弃")
+    Log.d("SilentSite", "${type.name} password invalidated; skipping round")
     null
 }

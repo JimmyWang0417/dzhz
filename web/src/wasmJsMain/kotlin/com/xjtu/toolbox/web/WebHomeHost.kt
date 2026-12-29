@@ -37,6 +37,7 @@ import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.shell.ShellPageInsets
 import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.web.l10n.WebStrings
 import io.ktor.client.HttpClient
 import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
@@ -205,7 +206,7 @@ internal class WebHomeHost(
      *
      * 不列 QUICK_ACTIONS（常用功能）：那是丁批要做的事，做完这句自然过时——与其手改文案，不如不说。
      */
-    override val gapNote: String = "网页版首页暂不显示公告和速览，可在手机 App 查看。"
+    override val gapNote: String get() = WebStrings.current.homeGapNote
 
     /** 目录按本科生那一份筛。 */
     override val audience: AccountType = AccountType.UNDERGRADUATE

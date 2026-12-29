@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.emptyroom
 
 import androidx.compose.ui.text.style.TextAlign
+import com.xjtu.toolbox.campus.l10n.CampusStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.lists.StatItem
 import io.github.dzhz.ui.lists.StatTiles
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -44,8 +46,9 @@ internal fun PeriodFreeBars(
     modifier: Modifier = Modifier,
 ) {
     val primary = DzhzTheme.colors.accent
+    val strings = CampusStrings.current
     MiniBars(
-        counts.mapIndexed { i, n -> MiniBar(listOf(n.toFloat() to primary), label = "$n", note = "第 ${i + 1} 节${if (i == current) "，现在" else ""}，空 $n 间") },
+        counts.mapIndexed { i, n -> MiniBar(listOf(n.toFloat() to primary), label = "$n", note = strings.emptyRoomPeriodBarNote(i + 1, if (i == current) strings.emptyRoomPeriodBarNow else "", n)) },
         max = (counts.maxOrNull() ?: 0).coerceAtLeast(1).toFloat(),
         modifier = modifier.fillMaxWidth(), height = 36.dp, isPicked = { it in selected }, onPick = onPick,
     )
@@ -60,10 +63,11 @@ internal fun BuildingHeatmap(
     onPick: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = CampusStrings.current
     var open by rememberSaveable { mutableStateOf(false) }
     val periods = buildings.firstOrNull()?.free?.size ?: 0
     SolidCard(modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        ExpandRow("各楼空闲分布", open, { open = !open }, summary = if (open) "越深空教室越多" else null) {
+        ExpandRow(strings.emptyRoomHeatmapTitle, open, { open = !open }, summary = if (open) strings.emptyRoomHeatmapSummary else null) {
             HeatGrid(
                 buildings.map { it.name }, List(periods) { "${it + 1}" },
                 value = { r, c -> buildings[r].let { b -> if (b.total > 0) b.free[c].toFloat() / b.total else 0f } },
@@ -87,10 +91,15 @@ internal fun LiveStatusBar(
     selected: String,
     onSelect: (String) -> Unit,
 ) {
-    val kinds = listOf(Triple("空闲", free, DzhzTheme.colors.accent), Triple("其它使用", inUse, IN_USE_COLOR), Triple("上课中", inClass, DzhzTheme.colors.danger))
+    val strings = CampusStrings.current
+    val kinds = listOf(
+        Triple("空闲", free, DzhzTheme.colors.accent) to strings.emptyRoomFilterFree, // l10n-ignore
+        Triple("其它使用", inUse, IN_USE_COLOR) to strings.emptyRoomFilterInUse, // l10n-ignore
+        Triple("上课中", inClass, DzhzTheme.colors.danger) to strings.emptyRoomFilterInClass, // l10n-ignore
+    )
     Column(Modifier.fillMaxWidth()) {
-        StatTiles(kinds.map { (name, n, color) -> StatItem(name, "$n", color) }, selected = kinds.indexOfFirst { it.first == selected }, plain = true) { onSelect(if (it < 0) "全部" else kinds[it].first) }
-        Text("共 $total 间", Modifier.fillMaxWidth(), DzhzTheme.colors.muted, style = DzhzTheme.type.note, textAlign = TextAlign.Center)
+        StatTiles(kinds.map { (item, label) -> StatItem(label, "${item.second}", item.third) }, selected = kinds.indexOfFirst { it.first.first == selected }, plain = true) { onSelect(if (it < 0) "全部" else kinds[it].first.first) } // l10n-ignore
+        Text(strings.emptyRoomLiveTotal(total), Modifier.fillMaxWidth(), DzhzTheme.colors.muted, style = DzhzTheme.type.note, textAlign = TextAlign.Center)
     }
 }
 

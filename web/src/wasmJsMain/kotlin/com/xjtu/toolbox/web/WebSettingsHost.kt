@@ -38,6 +38,7 @@ import com.xjtu.toolbox.settings.SettingsHost
 import com.xjtu.toolbox.settings.SettingsRow
 import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.lists.ArrowPreference
+import com.xjtu.toolbox.web.l10n.WebStrings
 
 /** Web 设置页宿主。 */
 internal class WebSettingsHost(
@@ -48,7 +49,7 @@ internal class WebSettingsHost(
     private val apiClient: HttpClient? = null,
 ) : SettingsHost {
 
-    override val versionText: String = "Web 构建（wasm）"
+    override val versionText: String get() = WebStrings.current.archiveAppVersion
 
     /** Web 端支持的设置项。 */
     override val honoredRows: Set<SettingsRow> = buildSet {
@@ -85,8 +86,8 @@ internal class WebSettingsHost(
     override val updateSection: (@Composable () -> Unit)? = null
 
     /** Web 端暂不支持的设置说明。 */
-    override val gapNote: String =
-        "常用功能、连接模式、课表来源和提醒设置请在手机上调整；网页版随服务器一起更新，刷新页面即是最新版。"
+    override val gapNote: String
+        get() = WebStrings.current.settingsGapNote
     override val onNetworkModeChanged: (() -> Unit)? = null
 
     override fun onAppearanceChanged() = notifyAppearanceChanged()
@@ -105,6 +106,7 @@ internal fun WebDataPrivacySection(
     allowCredentials: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
+    val strings = WebStrings.current
     val remoteHost = remember(serveMode, apiClient, scope, allowCredentials) {
         if (serveMode && apiClient != null) {
             createServeRemoteBackupHost(apiClient, scope = scope, allowCredentials = allowCredentials)
@@ -119,7 +121,7 @@ internal fun WebDataPrivacySection(
             refreshError = null
             failedRevision = null
             remoteHost.refreshConfig().onFailure { err ->
-                refreshError = "读取服务端同步配置失败：${err.message?.takeIf { it.isNotBlank() } ?: "请检查 serve 连接"}"
+                refreshError = WebStrings.current.settingsSyncConfigLoadFailed(err.message?.takeIf { it.isNotBlank() } ?: WebStrings.current.settingsSyncCheckConnection)
                 failedRevision = remoteHost.configRevision
             }
         }
@@ -129,17 +131,17 @@ internal fun WebDataPrivacySection(
     } else {
         null
     }
-    SmallTitle("数据与隐私")
+    SmallTitle(strings.settingsDataPrivacyTitle)
     WebSettingsCard {
         ArrowPreference(
-            title = "导出数据存档",
-            summary = "不含密码",
+            title = strings.settingsExportTitle,
+            summary = strings.settingsExportSummary,
             startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
             onClick = { archive.export() },
         )
         ArrowPreference(
-            title = "导入数据存档",
-            summary = "默认与现有数据合并",
+            title = strings.settingsImportTitle,
+            summary = strings.settingsImportSummary,
             startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
             onClick = {
                 archive.mode = ArchiveImportMode.MERGE

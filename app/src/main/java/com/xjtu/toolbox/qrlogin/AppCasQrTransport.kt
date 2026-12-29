@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * [CasQrLogin] 在安卓上怎么发请求：走一网通办会话的客户端，校外自动经 WebVPN，`x-id-token` 由会话附上。
@@ -18,7 +19,7 @@ internal class AppCasQrTransport(private val sessions: SessionManager) : CasQrLo
     private val epoch = AccountContext.switchEpoch
 
     private fun checkAccount() {
-        check(AccountContext.switchEpoch == epoch) { "账号已切换，请重新扫码" }
+        check(AccountContext.switchEpoch == epoch) { AppStrings.current.qrAccountSwitched }
     }
 
     override suspend fun execute(request: CasQrLogin.Request): CasQrLogin.Response = withContext(Dispatchers.IO) {

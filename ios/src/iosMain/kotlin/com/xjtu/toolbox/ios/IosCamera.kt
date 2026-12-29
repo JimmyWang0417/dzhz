@@ -60,6 +60,7 @@ import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import platform.darwin.dispatch_queue_create
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 internal object IosCameraAccess {
     private val status get() = AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo)
@@ -82,12 +83,12 @@ internal object IosCameraAccess {
 
     fun explainDenied() {
         val alert = UIAlertController.alertControllerWithTitle(
-            title = "无法使用相机",
-            message = "请在「设置」中允许岱宗盒子使用相机。",
+            title = IosStrings.current.cameraUnavailableTitle,
+            message = IosStrings.current.cameraPermissionSettings,
             preferredStyle = UIAlertControllerStyleAlert,
         )
-        alert.addAction(UIAlertAction.actionWithTitle("取消", UIAlertActionStyleCancel, null))
-        alert.addAction(UIAlertAction.actionWithTitle("去设置", UIAlertActionStyleDefault) { openSettings() })
+        alert.addAction(UIAlertAction.actionWithTitle(IosStrings.current.commonCancel, UIAlertActionStyleCancel, null))
+        alert.addAction(UIAlertAction.actionWithTitle(IosStrings.current.commonOpenSettings, UIAlertActionStyleDefault) { openSettings() })
         presentIos(alert)
     }
 }

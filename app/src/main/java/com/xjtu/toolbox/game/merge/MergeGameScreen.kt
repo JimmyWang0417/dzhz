@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xjtu.toolbox.util.recoverFromRendererGone
 import com.xjtu.toolbox.util.releaseSafely
 import java.io.InputStream
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 页面顶部渐变的起始色，与 index.html 的 --bg-top 一致。 */
 private const val MERGE_BG_TOP_LIGHT = 0xFFEAF1FFL
@@ -114,7 +115,7 @@ fun MergeGameScreen(onBack: () -> Unit) {
                         override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean =
                             view.recoverFromRendererGone {
                                 webViewRef.value = null
-                                com.xjtu.toolbox.platform.showBriefMessage("游戏页面崩溃了，再进一次试试")
+                                com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.gameMergeCrashed)
                                 onBack()
                             }
                     }

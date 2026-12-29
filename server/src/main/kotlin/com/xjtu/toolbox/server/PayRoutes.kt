@@ -3,6 +3,7 @@ package com.xjtu.toolbox.server
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.pay.PaymentCodeApi
 import com.xjtu.toolbox.pay.PaymentVoucher
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -23,7 +24,7 @@ internal fun Route.payRoutes(session: ServeSession) {
                 source.authenticate()
                 call.respond(ApiEnvelope.ok(PayCodeData(barCode = source.getBarCode())))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "获取付款码")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionGetPayCode)
             }
         }
 
@@ -38,7 +39,7 @@ internal fun Route.payRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "获取加餐券")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionGetPayVouchers)
             }
         }
 
@@ -52,7 +53,7 @@ internal fun Route.payRoutes(session: ServeSession) {
             try {
                 session.readyPaySource().updateVoucherStatus(ids)
             } catch (e: Exception) {
-                return@post call.respondUpstreamFailure(e, "同步加餐券勾选")
+                return@post call.respondUpstreamFailure(e, ServerStrings.current.actionSyncPayVouchers)
             }
             call.respond(ApiEnvelope.ok(PayActionResult(ok = true, message = PAY_VOUCHERS_SELECTED_MESSAGE)))
         }
@@ -122,10 +123,9 @@ internal data class PayVoucherSelectRequest(
 internal data class PayActionResult(val ok: Boolean, val message: String)
 
 /** 勾选同步成功的提示（给用户看的中文短句）。 */
-internal const val PAY_VOUCHERS_SELECTED_MESSAGE = "✓ 已同步加餐券勾选"
+internal val PAY_VOUCHERS_SELECTED_MESSAGE: String get() = ServerStrings.current.payVouchersSelected
 
-internal const val PAY_VOUCHER_SELECT_BODY_MESSAGE =
-    "请求体需要 JSON：{\"showCardIds\":[\"…\"]}（取自 /api/pay/vouchers 的 showCardId）"
+internal val PAY_VOUCHER_SELECT_BODY_MESSAGE: String get() = ServerStrings.current.payVoucherSelectBody
 
 internal const val PAY_SEGMENT = "pay"
 internal const val PAY_CODE = "code"

@@ -1,3 +1,4 @@
+// l10n-ignore-file: CLI TLS and keytool stderr messages
 package com.xjtu.toolbox.server
 
 import java.io.File

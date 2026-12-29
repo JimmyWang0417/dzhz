@@ -32,6 +32,7 @@ import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.UserFacingFailure
 import com.xjtu.toolbox.platform.JvmCredentialStore
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -146,7 +147,7 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
                 runCatching { restore(credentials.load() ?: return) }
                     .onSuccess { loggedIn = true }
                     .onFailure {
-                        sessionManager.recordDiagnostic("WARN", "session", "冷启动恢复失败，按未登录处理：${it.message}")
+                        sessionManager.recordDiagnostic("WARN", "session", "冷启动恢复失败，按未登录处理：${it.message}") // l10n-ignore
                     }
             } finally {
                 restoring = false
@@ -164,7 +165,7 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
         try {
             val user = username.trim()
             if (user.isEmpty() || password.isEmpty()) {
-                return LoginOutcome.Failed("请输入学号与密码", retryable = false)
+                return LoginOutcome.Failed(ServerStrings.current.loginMissingCredentials, retryable = false)
             }
             val suffix = AccountContext.suffixFor(user)
             val accountType = credentials.accountType
@@ -192,7 +193,7 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
                 SESSION_SITE_KEYS.filter { it !in VERIFY_SITE_KEYS }.forEach { key ->
                     runCatching { sessionManager.ensureSite(key, userInitiated = true) }
                         .onFailure {
-                            sessionManager.recordDiagnostic("WARN", key, "登录时预热失败（不阻塞登录）：${it.message}")
+                            sessionManager.recordDiagnostic("WARN", key, "登录时预热失败（不阻塞登录）：${it.message}") // l10n-ignore
                         }
                 }
 
@@ -217,7 +218,7 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
                 LoginOutcome.Failed(
                     // 认证异常的消息本身就是给用户看的中文（「账号或密码无效」）；其余落到 FriendlyError 的
                     // 网络/兜底分类。两种都不含学号。
-                    message = FriendlyError.of(e, "登录"),
+                    message = FriendlyError.of(e, ServerStrings.current.actionLogin),
                     retryable = e !is UserFacingFailure,
                 )
             }
@@ -264,7 +265,7 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
             mfaReadyFor = request
             runCatching { withContext(Dispatchers.IO) { request.mfaContext.getPhoneNumber() } }
                 .onFailure {
-                    sessionManager.recordDiagnostic("WARN", request.siteKey, "取验证手机号失败，弹窗里的验证码可能提不上去：${it.message}")
+                    sessionManager.recordDiagnostic("WARN", request.siteKey, "取验证手机号失败，弹窗里的验证码可能提不上去：${it.message}") // l10n-ignore
                 }
         }
     }
@@ -354,7 +355,7 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
         /** 学生评教（`qms`）。`/api/jwxt/evaluations*` 进门时用它。 */
         const val QMS_SITE_KEY = QmsSession.SITE_KEY
 
-        private const val REPLACED_MESSAGE = "登录过程中切换了账号，这次登录已取消"
+        private val REPLACED_MESSAGE: String get() = ServerStrings.current.loginAccountSwitched
 
         /** 登录时用来验证账号的站点，必须成功。 */
         private val VERIFY_SITE_KEYS = listOf(JWXT_SITE_KEY, YWTB_SITE_KEY)

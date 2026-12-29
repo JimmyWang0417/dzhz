@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+
 import com.xjtu.toolbox.agent.agentToolLabel
 import com.xjtu.toolbox.web.testsources.WebSourceSnapshot
 import kotlin.test.Test
@@ -9,6 +14,12 @@ import kotlin.test.assertTrue
 
 /** 「页面说明与白名单同源」的机器可验版本。 */
 class WebAgentNoteTest {
+
+    @BeforeTest
+    fun pinZhLocale() = AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
+
+    @AfterTest
+    fun clearLocale() = AppLocale.overrideForTest(null)
 
     /** `:server` 的真白名单。 */
     private val serveWhitelist: List<String> = run {

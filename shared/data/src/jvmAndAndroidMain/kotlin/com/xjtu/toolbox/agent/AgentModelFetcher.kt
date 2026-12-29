@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.arr
@@ -27,7 +28,7 @@ object AgentModelFetcher {
     /** 成功返回模型 id 列表（已排序）；失败抛出带可读信息的异常。 */
     suspend fun fetch(config: AgentConfig): List<String> = withContext(Dispatchers.IO) {
         com.xjtu.toolbox.auth.checkSessionGuard()
-        if (config.apiKey.isBlank()) throw IllegalStateException("请先填写 API Key")
+        if (config.apiKey.isBlank()) throw IllegalStateException(SharedDataStrings.current.commonPleaseFillApiKey)
 
         val response = client.newCall(
             Request.Builder()
@@ -48,11 +49,11 @@ object AgentModelFetcher {
 
         val data = runCatching {
             AppJson.parseToJsonElement(body).jsonObject.arr("data")
-        }.getOrNull() ?: throw RuntimeException("响应格式无法解析")
+        }.getOrNull() ?: throw RuntimeException(SharedDataStrings.current.agentResponseUnparseable)
 
         data.mapNotNull { it.jsonObject.get("id")?.stringValue }
             .distinct()
             .sorted()
-            .ifEmpty { throw RuntimeException("服务商未返回任何模型") }
+            .ifEmpty { throw RuntimeException(SharedDataStrings.current.agentNoModelsReturned) }
     }
 }

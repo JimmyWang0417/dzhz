@@ -16,7 +16,9 @@ import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.motion.sharedPage
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
+import com.xjtu.toolbox.community.l10n.CommunityStrings
 import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.ui.markdown.LocalIssueRefs
 
 /**
@@ -44,6 +46,7 @@ private fun CommunityContent(
     discussionNumber: Int?,
 ) {
     val login by session.login.collectAsStateWithLifecycle()
+    val strings = CommunityStrings.current
     // 登录 / 退出时两套界面淡入淡出地换
     Crossfade(targetState = login, animationSpec = tween(300), label = "communityLogin") { signedIn ->
         if (signedIn == null) {
@@ -51,9 +54,9 @@ private fun CommunityContent(
                 account = session,
                 auth = deviceAuth,
                 onBack = onBack,
-                title = "社区",
-                heading = "岱宗盒子社区",
-                intro = "提建议、报问题、交流心得。社区搭在 GitHub 上，看帖发帖需登录 GitHub。",
+                title = strings.communityTitle,
+                heading = strings.communityHeading,
+                intro = strings.communityIntro,
                 root = true,
             )
         } else {
@@ -111,7 +114,7 @@ private fun CommunityForum(
         val number = discussionNumber ?: return@LaunchedEffect
         repo.detail(CommunityRepo.OWNER, CommunityRepo.NAME, number)
             .onSuccess { open = it }
-            .onFailure { showFailure("帖子加载失败，已打开社区列表") }
+            .onFailure { showFailure(CommunityStrings.current.postLoadFailedFallback) }
     }
     val closeDetail: () -> Unit = {
         // 关掉的帖子不留状态，下次打开从头看
@@ -212,8 +215,10 @@ private fun CommunityForum(
     }
 
     if (accountDialog) {
-        RoundDialog(show = true, title = "退出 GitHub 账号？", summary = "@$signedIn", onDismissRequest = { accountDialog = false }) {
-            DialogButtons("退出登录", { accountDialog = false; session.signOut() }, cancel = "取消", onCancel = { accountDialog = false }, danger = true)
+        val strings = CommunityStrings.current
+        val common = CommonStrings.current
+        RoundDialog(show = true, title = strings.signOutGithubTitle, summary = "@$signedIn", onDismissRequest = { accountDialog = false }) {
+            DialogButtons(strings.signOutGithubAction, { accountDialog = false; session.signOut() }, cancel = common.cancel, onCancel = { accountDialog = false }, danger = true)
         }
     }
 }

@@ -5,6 +5,8 @@ import com.xjtu.toolbox.core.net.ServeActionOutcome
 import com.xjtu.toolbox.core.net.serveData
 import com.xjtu.toolbox.core.net.serveOnly
 import com.xjtu.toolbox.core.net.serveWrite
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.lms.l10n.LmsStrings
 import com.xjtu.toolbox.util.safeString
 import io.ktor.client.HttpClient
 import io.ktor.http.HttpMethod
@@ -33,7 +35,7 @@ class ServeDownloadsApi(
     /** `GET /api/downloads`：任务全表 + 三个计数 + 目录那一格。 */
     suspend fun list(): ServeDownloadsList {
         requireServe()
-        val data = client.serveData("列下载任务", baseUrl, LIST_PATH)
+        val data = client.serveData(LmsStrings.of(AppLocale.current).serveListTasks, baseUrl, LIST_PATH)
         val tasks = (data["tasks"] as? JsonArray)?.mapNotNull { element -> (element as? JsonObject)?.toTask() }.orEmpty()
         val dir = data["dir"] as? JsonObject
         return ServeDownloadsList(
@@ -71,7 +73,7 @@ class ServeDownloadsApi(
             activityId?.let { put("activityId", it) }
         }.toString()
         val outcome = client.serveWrite(baseUrl, LIST_PATH, HttpMethod.Post, body)
-        if (!outcome.ok) error("新建下载：${outcome.message}")
+        if (!outcome.ok) error(LmsStrings.of(AppLocale.current).serveCreateDownloadFailed(outcome.message))
         return (outcome.data?.get("ids") as? JsonArray)
             ?.mapNotNull { it.safeString().toLongOrNull() }
             .orEmpty()
@@ -111,7 +113,7 @@ class ServeDownloadsApi(
 
     private fun requireServe() {
         if (mode != ApiMode.SERVE) {
-            serveOnly("下载管理", "GET/POST /api/downloads{,/progress,/{id}} 与 /{id}/{pause,resume,cancel}")
+            serveOnly(LmsStrings.of(AppLocale.current).serveOnlyDownloads, "GET/POST /api/downloads{,/progress,/{id}} 与 /{id}/{pause,resume,cancel}") // l10n-ignore
         }
     }
 

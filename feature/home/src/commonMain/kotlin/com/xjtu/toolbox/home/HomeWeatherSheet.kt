@@ -16,6 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.home.l10n.HomeStrings
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.L10nFormat
 import com.xjtu.toolbox.ui.rememberCampusNow
 import com.xjtu.toolbox.weather.CampusWeather
 import io.github.dzhz.ui.controls.Text
@@ -27,18 +30,19 @@ import kotlin.time.Clock
 
 @Composable
 internal fun HomeWeatherSheet(weather: CampusWeather, day: HomeWeatherDay?, close: () -> Unit) {
+    val strings = HomeStrings.current
     val now = rememberCampusNow()
-    val rows = remember(weather, day, now.date) {
+    val rows = remember(weather, day, now.date, AppLocale.current) {
         weatherTimeline(weather, day, Clock.System.now())
     }
     BackHandler(enabled = true) { close() }
-    RoundSheet(show = true, title = "逐时天气 · 兴庆校区附近", onDismissRequest = close) {
+    RoundSheet(show = true, title = strings.weatherSheetTitle, onDismissRequest = close) {
         if (rows.isEmpty()) {
-            EmptyState(title = "暂无逐时预报", modifier = Modifier.fillMaxWidth())
+            EmptyState(title = strings.weatherSheetEmpty, modifier = Modifier.fillMaxWidth())
         } else {
             if (rows.coursesWithoutForecast()) {
                 Text(
-                    "逐时预报暂不可用，无法判断出行时是否有雨",
+                    strings.weatherNoForecastHint,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
@@ -57,7 +61,7 @@ internal fun HomeWeatherSheet(weather: CampusWeather, day: HomeWeatherDay?, clos
                     val row = rows[index]
                     if (index == 0 || row.date != rows[index - 1].date) {
                         Text(
-                            "${HomeHero.dateLabel(row.date, now.date)} · ${row.date.month.ordinal + 1}月${row.date.day}日",
+                            "${HomeHero.dateLabel(row.date, now.date)} · ${L10nFormat.monthDay(row.date)}",
                             style = DzhzTheme.type.note,
                             color = DzhzTheme.colors.muted,
                             modifier = Modifier.padding(vertical = 12.dp),
@@ -72,6 +76,7 @@ internal fun HomeWeatherSheet(weather: CampusWeather, day: HomeWeatherDay?, clos
 
 @Composable
 private fun WeatherLine(row: WeatherMoment) {
+    val strings = HomeStrings.current
     val colors = DzhzTheme.colors
     val forecast = row.kind == WeatherMoment.Kind.FORECAST
     val marker = when {
@@ -96,7 +101,7 @@ private fun WeatherLine(row: WeatherMoment) {
         ) {
             Text(row.title, style = if (forecast) DzhzTheme.type.note else DzhzTheme.type.body)
             if (row.detail.isNotBlank()) Text(row.detail, style = DzhzTheme.type.note, color = colors.muted)
-            if (row.rain) Text("这段时间可能有雨，记得带伞", style = DzhzTheme.type.note, color = colors.danger)
+            if (row.rain) Text(strings.weatherRainWarning, style = DzhzTheme.type.note, color = colors.danger)
         }
     }
 }

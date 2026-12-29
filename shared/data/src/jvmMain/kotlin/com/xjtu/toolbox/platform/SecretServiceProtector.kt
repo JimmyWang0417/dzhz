@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import java.io.File
 import java.io.IOException
 import java.nio.channels.FileChannel
@@ -72,30 +73,30 @@ internal class SecretServiceProtector(
     }
 
     override fun unprotect(sealed: ByteArray): ByteArray {
-        if (sealed.size < NONCE_BYTES + TAG_BITS / 8) throw SecretProtectionException("密文长度不对")
+        if (sealed.size < NONCE_BYTES + TAG_BITS / 8) throw SecretProtectionException(SharedDataStrings.current.platformCiphertextBadLength)
         val cipher = cipher(Cipher.DECRYPT_MODE, sealed.copyOf(NONCE_BYTES))
         return try {
             cipher.doFinal(sealed, NONCE_BYTES, sealed.size - NONCE_BYTES)
         } catch (e: GeneralSecurityException) {
-            throw SecretProtectionException("密文被改过，或钥匙环里的密钥已换", e)
+            throw SecretProtectionException(SharedDataStrings.current.platformCiphertextTampered, e)
         }
     }
 
     private fun cipher(mode: Int, nonce: ByteArray): Cipher {
-        val secret = key ?: throw SecretProtectionException("系统钥匙环不可用，请解锁后重启应用")
+        val secret = key ?: throw SecretProtectionException(SharedDataStrings.current.platformKeyringUnavailableRestart)
         return Cipher.getInstance("AES/GCM/NoPadding").apply { init(mode, secret, GCMParameterSpec(TAG_BITS, nonce)) }
     }
 
     private fun describe(result: KeyLookup): String = when (result) {
-        is KeyLookup.NoService -> "没有可用的 $keyringName：${result.reason}"
-        is KeyLookup.Unavailable -> "$keyringName 暂时不可用：${result.reason}"
-        else -> "没有取到主密钥"
+        is KeyLookup.NoService -> SharedDataStrings.current.platformKeyringNoService(keyringName, result.reason)
+        is KeyLookup.Unavailable -> SharedDataStrings.current.platformKeyringTempUnavailable(keyringName, result.reason)
+        else -> SharedDataStrings.current.platformKeyringNoMasterKey
     }
 
     private fun obtain(): KeyLookup {
         val first = validated(keyring.lookup())
         if (first !is KeyLookup.Absent) return first
-        if (!allowsWrites()) return KeyLookup.Unavailable("只读模式，不新建密钥")
+        if (!allowsWrites()) return KeyLookup.Unavailable(SharedDataStrings.current.platformKeyringReadonlyNoCreate)
         return try {
             // desktop 与 server 可能同时首启：拿到锁后再查一次，只建一把
             val channel = lockFile()
@@ -106,7 +107,7 @@ internal class SecretServiceProtector(
                 if (unsettledStore !== channel) channel.close()
             }
         } catch (e: IOException) {
-            KeyLookup.Unavailable("拿不到建密钥的锁（${e.message}）")
+            KeyLookup.Unavailable(SharedDataStrings.current.platformKeyringLockFailed(e.message.orEmpty()))
         }
     }
 
@@ -119,18 +120,18 @@ internal class SecretServiceProtector(
         try {
             keyring.store(value)
         } catch (e: SecretProtectionException) {
-            return KeyLookup.Unavailable("密钥没有存进去（${e.message}）")
+            return KeyLookup.Unavailable(SharedDataStrings.current.platformKeyringStoreFailed(e.message.orEmpty()))
         }
         unsettledStore = null
         val back = keyring.lookup()
-        return if (back == KeyLookup.Found(value)) back else KeyLookup.Unavailable("密钥存进去后读不回来")
+        return if (back == KeyLookup.Found(value)) back else KeyLookup.Unavailable(SharedDataStrings.current.platformKeyringReadbackFailed)
     }
 
     /** 读到的不是一把合法密钥时不能当作没有，否则会把它换掉。 */
     private fun validated(result: KeyLookup): KeyLookup {
         if (result !is KeyLookup.Found) return result
         val size = runCatching { Base64.getDecoder().decode(result.value).size }.getOrDefault(0)
-        return if (size == KEY_BYTES) result else KeyLookup.Unavailable("钥匙环里的密钥格式不对")
+        return if (size == KEY_BYTES) result else KeyLookup.Unavailable(SharedDataStrings.current.platformKeyringBadKeyFormat)
     }
 
     /** 拿到锁的通道；关掉它就放锁。 */
@@ -147,13 +148,13 @@ internal class SecretServiceProtector(
                     null
                 }
                 if (lock != null) return channel
-                if (System.nanoTime() > deadline) throw IOException("等待超时")
+                if (System.nanoTime() > deadline) throw IOException(SharedDataStrings.current.commonWaitTimeout)
                 Thread.sleep(50)
             }
         } catch (_: InterruptedException) {
             channel.close()
             Thread.currentThread().interrupt()
-            throw IOException("等待被中断")
+            throw IOException(SharedDataStrings.current.commonWaitInterrupted)
         } catch (e: Exception) {
             channel.close()
             throw e

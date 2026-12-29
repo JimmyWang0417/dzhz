@@ -24,7 +24,7 @@ class HelloApi(private val site: SiteSession) {
         val token = site.localToken["access_token"].orEmpty()
         if (token.isBlank()) {
             Log.w(TAG, "no access_token; site=${site.siteKey}@${System.identityHashCode(site)} keys=${site.localToken.keys} hasLogin=${site.hasLogin}")
-            throw AuthExpiredException(site.siteName, "缺少访问令牌")
+            throw AuthExpiredException(site.siteName, "缺少访问令牌") // l10n-ignore
         }
         return Request.Builder()
             .url("${HelloLogin.BASE_URL}$path?synAccessSource=pc")
@@ -43,11 +43,11 @@ class HelloApi(private val site: SiteSession) {
         val json = body.safeParseJsonObject()
         val state = json.get("state")?.intValue
         if (state != 200) {
-            val message = json.get("message")?.stringValue ?: "个人信息接口返回 state=$state"
+            val message = json.get("message")?.stringValue ?: "个人信息接口返回 state=$state" // l10n-ignore
             throw AuthExpiredException(site.siteName, message)
         }
-        val data = json.obj("data") ?: throw RuntimeException("个人信息接口缺少 data")
-        val stu = data.obj("studentBean") ?: throw RuntimeException("个人信息接口缺少 studentBean")
+        val data = json.obj("data") ?: throw RuntimeException("个人信息接口缺少 data") // l10n-ignore
+        val stu = data.obj("studentBean") ?: throw RuntimeException("个人信息接口缺少 studentBean") // l10n-ignore
         val teacher = stu.obj("teacherBean")
 
         val profile = HelloProfile(

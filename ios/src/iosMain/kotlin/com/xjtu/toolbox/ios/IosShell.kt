@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /**
  * iOS 真能打开的页（与 [IosPage] 的分支一一对应）。其余入口首页不画，从别处跳进来落到「暂不支持」。
@@ -70,7 +71,7 @@ internal class IosPageHost(private val workspace: IosWorkspace) : MobilePageHost
     /** 这一端不预热会话。 */
     override fun recordSiteUse(type: LoginType) = Unit
 
-    override fun onUnknownRoute(id: String) = showFailure("无法识别该链接")
+    override fun onUnknownRoute(id: String) = showFailure(IosStrings.current.commonUnrecognizedLink)
 }
 
 private class IosSiteLogins(private val workspace: IosWorkspace) : SiteLoginHost {
@@ -81,7 +82,7 @@ private class IosSiteLogins(private val workspace: IosWorkspace) : SiteLoginHost
     override val awaitingMfaInput: StateFlow<Boolean>? = workspace.accounts.awaitingMfaInput
     override fun hasLogin(type: LoginType): Boolean = session?.isSiteReady(type) == true
     override fun siteLogin(type: LoginType): Deferred<SiteLoginGateResult> =
-        session?.siteLogin(type) ?: CompletableDeferred(SiteLoginGateResult("请先登录校园账号"))
+        session?.siteLogin(type) ?: CompletableDeferred(SiteLoginGateResult(IosStrings.current.commonSignInCampusFirst))
 }
 
 /**

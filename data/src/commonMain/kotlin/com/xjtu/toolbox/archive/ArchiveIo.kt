@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -28,7 +29,7 @@ object ArchiveIo {
     fun tooBigToImport(entries: Int, bytes: Long): Boolean = entries > MAX_ZIP_ENTRIES || bytes > MAX_ZIP_TOTAL_BYTES
 
     /** 导出成功但 [tooBigToImport] 时接在提示后面的一句。 */
-    const val TOO_BIG_NOTE = "。存档超过导入上限，之后导不回来，请先清理小岱对话再导出"
+    val TOO_BIG_NOTE: String get() = DataStrings.current.archiveTooBigNote
 
     /** zip 条目的固定时间戳：`ZipEntry` 不设时间会写「现在」，两次导出的字节就不一样了。 */
     private const val FIXED_ZIP_TIME_MS = 0L
@@ -45,7 +46,7 @@ object ArchiveIo {
         ZipOutputStream(bos).use { zos ->
             zos.setLevel(Deflater.NO_COMPRESSION)
             archive.forEach { (rel, content) ->
-                require(ArchivePaths.isSafeRelativePath(rel)) { "档案包含非法相对路径：$rel" }
+                require(ArchivePaths.isSafeRelativePath(rel)) { DataStrings.current.archiveInvalidRelPath(rel) }
                 val entry = ZipEntry(rel)
                 entry.time = FIXED_ZIP_TIME_MS
                 zos.putNextEntry(entry)
@@ -82,11 +83,11 @@ object ArchiveIo {
             while (true) {
                 val entry = zis.nextEntry ?: break
                 entryCount++
-                require(entryCount <= maxEntries) { "压缩包条目数超过上限：$maxEntries" }
+                require(entryCount <= maxEntries) { DataStrings.current.archiveZipTooManyEntries(maxEntries) }
                 val entryOut = if (entry.isDirectory) {
                     null
                 } else {
-                    require(ArchivePaths.isSafeRelativePath(entry.name)) { "压缩包包含非法路径：${entry.name}" }
+                    require(ArchivePaths.isSafeRelativePath(entry.name)) { DataStrings.current.archiveZipInvalidPath(entry.name) }
                     ByteArrayOutputStream()
                 }
                 // 所有条目（含目录条目）都在总字节预算内读取，防止恶意目录条目携带大体积压缩数据在 closeEntry() 绕过上限。
@@ -94,7 +95,7 @@ object ArchiveIo {
                     val n = zis.read(buffer)
                     if (n <= 0) break
                     totalBytes += n
-                    require(totalBytes <= maxTotalBytes) { "压缩包解压总大小超过上限：$maxTotalBytes 字节" }
+                    require(totalBytes <= maxTotalBytes) { DataStrings.current.archiveZipTooLarge(maxTotalBytes) }
                     entryOut?.write(buffer, 0, n)
                 }
                 if (entryOut != null) {
@@ -118,10 +119,10 @@ object ArchiveIo {
         val rootCanonical = dir.canonicalFile
         val rootPath = rootCanonical.toPath()
         archive.forEach { (rel, content) ->
-            require(ArchivePaths.isSafeRelativePath(rel)) { "档案包含非法相对路径：$rel" }
+            require(ArchivePaths.isSafeRelativePath(rel)) { DataStrings.current.archiveInvalidRelPath(rel) }
             val target = File(rootCanonical, rel).canonicalFile
             val targetPath = target.toPath()
-            require(targetPath != rootPath && targetPath.startsWith(rootPath)) { "档案路径超出目标目录：$rel" }
+            require(targetPath != rootPath && targetPath.startsWith(rootPath)) { DataStrings.current.archivePathOutsideDir(rel) }
             writeFile(target, content)
         }
     }

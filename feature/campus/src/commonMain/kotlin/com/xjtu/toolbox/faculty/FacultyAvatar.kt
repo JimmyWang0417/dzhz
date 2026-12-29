@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.faculty
 
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
@@ -20,7 +21,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun InitialsFacultyPhoto(member: FacultyMember, modifier: Modifier) {
     val accent = DzhzTheme.colors.accent
-    val initial = member.name.trim().firstOrNull()?.toString() ?: "师"
+    val initial = member.name.trim().firstOrNull()?.toString() ?: CampusStrings.current.facultyFallbackInitial
     BoxWithConstraints(
         modifier
             .background(

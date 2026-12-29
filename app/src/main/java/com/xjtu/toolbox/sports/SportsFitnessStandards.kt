@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
 import io.github.dzhz.ui.fields.TextField
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 internal fun LazyListScope.sportsFitnessStandards(
     sex: FitnessStandardSex,
@@ -26,33 +27,33 @@ internal fun LazyListScope.sportsFitnessStandards(
     onSex: (FitnessStandardSex) -> Unit,
     onYear: (FitnessStandardYear) -> Unit,
 ) {
-        item { SportsHero("体测分数构成", "100 + 20", "标准分 100 分 · 附加分最多 20 分") }
+        item { SportsHero(AppStrings.current.sportsStdHeroTitle, "100 + 20", AppStrings.current.sportsStdHeroSub) }
         item { SportsCard {
             val primary = DzhzTheme.colors.accent
             val summary = DzhzTheme.colors.muted
-            Text("各项目权重", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+            Text(AppStrings.current.sportsStdWeightsTitle, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
             FITNESS_STANDARD_WEIGHTS.forEach { (name, weight) ->
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(name, Modifier.weight(1f), style = DzhzTheme.type.small)
                         Text("$weight%", style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold)
                     }
-                    Canvas(Modifier.fillMaxWidth().height(7.dp).semantics { contentDescription = "$name，权重百分之$weight" }) {
+                    Canvas(Modifier.fillMaxWidth().height(7.dp).semantics { contentDescription = AppStrings.current.sportsStdWeightCd(name, weight) }) {
                         drawRoundRect(primary.copy(alpha = .10f), cornerRadius = CornerRadius(size.height / 2))
                         drawRoundRect(primary, size = size.copy(width = size.width * weight / 20f), cornerRadius = CornerRadius(size.height / 2))
                     }
                 }
             }
-            Text("标准分为各单项得分乘以权重后的总和。全部项目均为必测项。", style = DzhzTheme.type.note, color = summary)
+            Text(AppStrings.current.sportsStdWeightsNote, style = DzhzTheme.type.note, color = summary)
         } }
         item { SportsCard {
             val primary = DzhzTheme.colors.accent
             val summary = DzhzTheme.colors.muted
-            Text("体测等级", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+            Text(AppStrings.current.sportsStdGradeTitle, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
             val tones = SemanticColors.current
             listOf(
-                Triple("优秀", "90 分及以上", tones.success.foreground), Triple("良好", "80–89.9 分", primary),
-                Triple("及格", "60–79.9 分", tones.warning.foreground), Triple("不及格", "低于 60 分", DzhzTheme.colors.danger),
+                Triple(AppStrings.current.sportsStdGradeExc, AppStrings.current.sportsStdGradeExcRange, tones.success.foreground), Triple(AppStrings.current.sportsStdGradeGood, AppStrings.current.sportsStdGradeGoodRange, primary),
+                Triple(AppStrings.current.sportsStdGradePass, AppStrings.current.sportsStdGradePassRange, tones.warning.foreground), Triple(AppStrings.current.sportsStdGradeFail, AppStrings.current.sportsStdGradeFailRange, DzhzTheme.colors.danger),
             ).forEach { (label, range, color) ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Dot(color)
@@ -60,20 +61,20 @@ internal fun LazyListScope.sportsFitnessStandards(
                     Text(range, style = DzhzTheme.type.small)
                 }
             }
-            Text("达到良好及以上可参与评优评奖；不及格者本学年可补测一次。", style = DzhzTheme.type.note, color = summary)
+            Text(AppStrings.current.sportsStdGradeNote, style = DzhzTheme.type.note, color = summary)
         } }
-        item { SportsSectionTitle("大学生加分指标") }
-        item { SportsFilters(listOf("男生", "女生"), sex.ordinal) { onSex(FitnessStandardSex.entries[it]) } }
-        item { SportsFilters(listOf("大一 / 大二", "大三 / 大四"), year.ordinal) { onYear(FitnessStandardYear.entries[it]) } }
-        val strength = if (sex == FitnessStandardSex.MALE) "引体向上" else "1 分钟仰卧起坐"
-        val run = if (sex == FitnessStandardSex.MALE) "1000 米跑" else "800 米跑"
+        item { SportsSectionTitle(AppStrings.current.sportsStdBonusTitle) }
+        item { SportsFilters(listOf(AppStrings.current.sportsStdMale, AppStrings.current.sportsStdFemale), sex.ordinal) { onSex(FitnessStandardSex.entries[it]) } }
+        item { SportsFilters(listOf(AppStrings.current.sportsStdLowerYears, AppStrings.current.sportsStdUpperYears), year.ordinal) { onYear(FitnessStandardYear.entries[it]) } }
+        val strength = if (sex == FitnessStandardSex.MALE) AppStrings.current.sportsStdPullup else AppStrings.current.sportsStdSitup
+        val run = if (sex == FitnessStandardSex.MALE) AppStrings.current.sportsStd1000m else AppStrings.current.sportsStd800m
         item { SportsCard {
             val primary = DzhzTheme.colors.accent
-            Text("达到门槛即可获得对应附加分", style = DzhzTheme.type.small)
+            Text(AppStrings.current.sportsStdBonusHint, style = DzhzTheme.type.small)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("加分", Modifier.width(42.dp), style = DzhzTheme.type.note)
-                Text("$strength（次）", Modifier.weight(1f), style = DzhzTheme.type.note)
-                Text("$run（分:秒）", Modifier.weight(1f), style = DzhzTheme.type.note)
+                Text(AppStrings.current.sportsStdBonusCol, Modifier.width(42.dp), style = DzhzTheme.type.note)
+                Text(AppStrings.current.sportsStdStrengthCol(strength), Modifier.weight(1f), style = DzhzTheme.type.note)
+                Text(AppStrings.current.sportsStdRunCol(run), Modifier.weight(1f), style = DzhzTheme.type.note)
             }
             fitnessBonusThresholds(sex, year).asReversed().forEach { row ->
                 SectionDivider(0.dp, 0.dp)
@@ -86,9 +87,9 @@ internal fun LazyListScope.sportsFitnessStandards(
         } }
         item { FitnessBonusCalculator(sex, year, strength, run) }
         item { SportsCard {
-            Text("毕业成绩", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
-            Text("前三学年平均分 × 50% + 大四分数 × 50%", style = DzhzTheme.type.small)
-            Text("毕业体测成绩低于 50 分者按结业或肄业处理。实际毕业分数可在「毕业分数」中查看学校返回的结果。",
+            Text(AppStrings.current.sportsStdGradTitle, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+            Text(AppStrings.current.sportsStdGradFormula, style = DzhzTheme.type.small)
+            Text(AppStrings.current.sportsStdGradNote,
                 style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         } }
 }
@@ -104,20 +105,20 @@ private fun FitnessBonusCalculator(sex: FitnessStandardSex, year: FitnessStandar
     val valid = (base.isBlank() || baseValue != null) && (repetitions.isBlank() || repValue != null) && (time.isBlank() || seconds != null)
     val bonus = fitnessExtraPoints(sex, year, repValue, seconds)
     SportsCard {
-        Text("附加分试算", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
-        TextField(base, { base = it }, label = "标准分（0–100，可选）", singleLine = true, modifier = Modifier.fillMaxWidth())
-        TextField(repetitions, { repetitions = it }, label = "$strength 次数", singleLine = true, modifier = Modifier.fillMaxWidth())
-        TextField(time, { time = it }, label = "$run 用时，如 3:13", singleLine = true, modifier = Modifier.fillMaxWidth())
-        if (!valid) Text("请检查分数、次数及分:秒格式；秒数须小于 60。", color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
+        Text(AppStrings.current.sportsStdCalcTitle, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+        TextField(base, { base = it }, label = AppStrings.current.sportsStdCalcBase, singleLine = true, modifier = Modifier.fillMaxWidth())
+        TextField(repetitions, { repetitions = it }, label = AppStrings.current.sportsStdCalcReps(strength), singleLine = true, modifier = Modifier.fillMaxWidth())
+        TextField(time, { time = it }, label = AppStrings.current.sportsStdCalcTime(run), singleLine = true, modifier = Modifier.fillMaxWidth())
+        if (!valid) Text(AppStrings.current.sportsStdCalcInvalid, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
         else if (repetitions.isNotBlank() || time.isNotBlank()) {
-            Text("力量 +${bonus.first} · 耐力 +${bonus.second} · 附加分合计 ${bonus.first + bonus.second}",
+            Text(AppStrings.current.sportsStdCalcBonusLine(bonus.first, bonus.second, bonus.first + bonus.second),
                 style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold)
             baseValue?.let {
                 val total = it + bonus.first + bonus.second
-                Text("试算总分 ${sportsPoints(total)} · ${fitnessStandardGrade(total)}", color = DzhzTheme.colors.accent)
+                Text(AppStrings.current.sportsStdCalcTotalLine(sportsPoints(total), fitnessStandardGrade(total)), color = DzhzTheme.colors.accent)
             }
         }
-        Text("标准分需按各单项成绩与权重计算后填写；上方表格为附加分标准。",
+        Text(AppStrings.current.sportsStdCalcNote,
             style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
     }
 }

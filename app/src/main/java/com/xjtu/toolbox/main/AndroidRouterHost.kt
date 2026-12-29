@@ -24,7 +24,7 @@ internal class AndroidRouterHost(
     override fun recordOpenUsage(route: AppRoute) = com.xjtu.toolbox.main.recordOpenUsage(route)
     override fun recordSiteUse(type: LoginType) = recordSiteUse(credentialStore, type)
     override fun onUnknownRoute(id: String) {
-        Log.w("AppRouter", "未知路由，忽略：$id")
+        Log.w("AppRouter", "未知路由，忽略：$id") // l10n-ignore
     }
 }
 

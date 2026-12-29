@@ -7,6 +7,7 @@ import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -63,7 +64,7 @@ class UnifiedSyncEngine(
 
     suspend fun syncNow(trigger: SyncTrigger, force: Boolean = false): SyncOutcome = mutex.withLock {
         val config = loadConfig()
-        if (config.serverUrl.isBlank()) return@withLock emit(SyncOutcome.Skipped("未配置 WebDAV 服务器"))
+        if (config.serverUrl.isBlank()) return@withLock emit(SyncOutcome.Skipped(SettingsStrings.current.syncErrNotConfigured))
         val options = loadOptions()
         checkAutoGate(trigger, options)?.let { return@withLock emit(it) }
         val outcome = runSyncLoop(config, options, destinationKey(config), force)
@@ -116,12 +117,12 @@ class UnifiedSyncEngine(
             val baseline = reconcileBaseline ?: baselineStorage.load(destKey)
             val remoteVersion = fetched.state?.schemaVersion ?: 1
             if (baseline != null && remoteVersion < baseline.minimumSchemaVersion) {
-                return failWithBackoff("远端同步版本已回退，请先恢复支持分钟预约的同步目录或改用新目录")
+                return failWithBackoff(SettingsStrings.current.syncErrVersionDowngrade)
             }
             val local = runCatching { SyncBundleBuilder.buildLocalBundle(provider, options) }
                 .getOrElse {
                     if (it is CancellationException) throw it
-                    return failWithBackoff(it.message ?: "读取本地同步快照失败", it)
+                    return failWithBackoff(it.message ?: SettingsStrings.current.syncErrReadLocalFailed, it)
                 }
             // 账号分区在本轮取快照时记下，发布前再核对（partition 为 null 的端不分区，不校验）
             val startPartition = runCatching { provider.importTarget().rowAccountPartition() }.getOrNull()
@@ -140,7 +141,7 @@ class UnifiedSyncEngine(
                     )
             }.getOrElse {
                 if (it is CancellationException) throw it
-                return failWithBackoff(it.message ?: "校验本地同步快照失败", it)
+                return failWithBackoff(it.message ?: SettingsStrings.current.syncErrVerifyLocalFailed, it)
             }
             if (fastUpToDate) {
                 // 基线已与远端/本地一致：若上次在写基线后、标记完成前中断，这里补齐日志完成态。
@@ -175,7 +176,7 @@ class UnifiedSyncEngine(
                 )
             }.getOrElse {
                 if (it is CancellationException) throw it
-                return failWithBackoff(it.message ?: "合并同步数据失败", it)
+                return failWithBackoff(it.message ?: SettingsStrings.current.syncErrMergeFailed, it)
             }
             if (merge is MergeOutcome.NeedsConfirmation) {
                 return SyncOutcome.NeedsConfirmation(
@@ -219,7 +220,7 @@ class UnifiedSyncEngine(
                 .onSuccess { journaled = it }
                 .onFailure { err ->
                     if (err is CancellationException) throw err
-                    return failWithBackoff(err.message ?: "记录同步日志失败", err)
+                    return failWithBackoff(err.message ?: SettingsStrings.current.syncErrRecordJournalFailed, err)
                 }
             fun discardJournalIfUnpublished() {
                 if (journaled && !hadPendingBefore) rollbackStore.discardPending()
@@ -228,7 +229,7 @@ class UnifiedSyncEngine(
                 val nowPartition = runCatching { provider.importTarget().rowAccountPartition() }.getOrNull()
                 if (nowPartition != startPartition) {
                     discardJournalIfUnpublished()
-                    return failWithBackoff("同步期间账号已变更，已中止本次同步（未发布、未应用）")
+                    return failWithBackoff(SettingsStrings.current.syncErrAccountChangedAborted)
                 }
             }
             when (
@@ -239,7 +240,7 @@ class UnifiedSyncEngine(
             ) {
                 is PushResult.Conflict -> {
                     discardJournalIfUnpublished()
-                    if (attempt >= MAX_LOCK_RETRIES) return failWithBackoff("远端同步冲突重试已用尽")
+                    if (attempt >= MAX_LOCK_RETRIES) return failWithBackoff(SettingsStrings.current.syncErrLockRetriesExhausted)
                     return@repeat
                 }
                 is PushResult.Error -> {
@@ -270,23 +271,24 @@ class UnifiedSyncEngine(
                 }
             }
         }
-        return failWithBackoff("远端同步冲突重试已用尽")
+        return failWithBackoff(SettingsStrings.current.syncErrLockRetriesExhausted)
     }
 
     private fun checkDigestUnchanged(options: SyncOptions, localDigest: String, attempt: Int, startPartition: String?): DigestCheck {
+        val strings = SettingsStrings.current
         val currentDigest = runCatching {
             val bundle = SyncBundleBuilder.buildLocalBundle(provider, options)
             // 两个账号的快照内容可能完全相同。重新采集后仍须核对本轮的账号分区。
             check(startPartition == null || provider.importTarget().rowAccountPartition() == startPartition) {
-                "同步期间账号已变更，已中止本次同步"
+                strings.syncErrAccountChanged
             }
             SyncBundleBuilder.bundleDigest(bundle)
         }.getOrElse {
             if (it is CancellationException) throw it
-            return DigestCheck.Error(failWithBackoff(it.message ?: "重新校验本地数据失败", it))
+            return DigestCheck.Error(failWithBackoff(it.message ?: strings.syncErrReverifyLocalFailed, it))
         }
         if (currentDigest != localDigest) {
-            return if (attempt >= MAX_LOCK_RETRIES) DigestCheck.Error(failWithBackoff("同步期间本地数据发生变化，请重试"))
+            return if (attempt >= MAX_LOCK_RETRIES) DigestCheck.Error(failWithBackoff(strings.syncErrLocalChangedRetry))
             else DigestCheck.Changed
         }
         return DigestCheck.Unchanged
@@ -308,7 +310,7 @@ class UnifiedSyncEngine(
     ): SyncOutcome.Failed? {
         SyncLocalApply.applyLocalChanges(rollbackStore, provider, ok, rev, ts, journaled).onFailure { err ->
             if (err is CancellationException) throw err
-            return failWithBackoff(err.message ?: "本地应用同步变更失败", err)
+            return failWithBackoff(err.message ?: SettingsStrings.current.syncErrApplyLocalFailed, err)
         }
         baselineStorage.save(
             destKey,
@@ -393,10 +395,11 @@ class UnifiedSyncEngine(
     }
 
     private fun checkAutoGate(trigger: SyncTrigger, options: SyncOptions): SyncOutcome? {
+        val strings = SettingsStrings.current
         if (trigger == SyncTrigger.MANUAL_SYNC || trigger == SyncTrigger.MANUAL_UPLOAD) return null
-        if (!options.enabled) return SyncOutcome.Skipped("自动同步未开启")
-        if (options.wifiOnly && !provider.isNetworkAllowed(true)) return SyncOutcome.Skipped("当前非 Wi-Fi 网络")
-        if (nowMs() < nextRetryAtMs) return SyncOutcome.Skipped("退避冷却中")
+        if (!options.enabled) return SyncOutcome.Skipped(strings.syncSkipDisabled)
+        if (options.wifiOnly && !provider.isNetworkAllowed(true)) return SyncOutcome.Skipped(strings.syncSkipNotWifi)
+        if (nowMs() < nextRetryAtMs) return SyncOutcome.Skipped(strings.syncSkipBackoff)
         return null
     }
 
@@ -411,7 +414,7 @@ class UnifiedSyncEngine(
         val appliedKeys = ok.localKeyMutations.count { it.value != null }
         val deletedKeys = ok.deletedKeysCount
         val appliedFiles = ok.localFileMutations.size + ok.localBinaryMutations.size + ok.localRowMutations.size
-        val summary = "rev $rev · 更新 $appliedKeys 项 · 删除 $deletedKeys 项 · 文件 $appliedFiles 项"
+        val summary = SettingsStrings.current.syncSummary(rev, appliedKeys, deletedKeys, appliedFiles)
         return SyncOutcome.Synced(rev, uploaded, appliedKeys, deletedKeys, appliedFiles, blobsUploaded, migrated, summary)
     }
 

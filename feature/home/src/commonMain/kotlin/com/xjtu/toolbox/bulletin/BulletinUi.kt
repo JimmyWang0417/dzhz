@@ -29,8 +29,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.home.l10n.HomeStrings
+import com.xjtu.toolbox.home.l10n.HomeStringsTable
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.controls.ChoiceList
 import io.github.dzhz.ui.controls.rememberChoiceState
@@ -47,12 +50,15 @@ internal fun bulletinAccent(level: BulletinLevel): Color {
     }
 }
 
-internal fun bulletinLevelLabel(level: BulletinLevel) = when (level) {
-    BulletinLevel.FORCE_UPDATE -> "必须更新"
-    BulletinLevel.UPDATE -> "可更新"
-    BulletinLevel.CRITICAL -> "重要"
-    BulletinLevel.WARN -> "提醒"
-    BulletinLevel.INFO -> "通知"
+internal fun bulletinLevelLabel(
+    level: BulletinLevel,
+    strings: HomeStringsTable = HomeStrings.current,
+) = when (level) {
+    BulletinLevel.FORCE_UPDATE -> strings.bulletinLevelForceUpdate
+    BulletinLevel.UPDATE -> strings.bulletinLevelUpdate
+    BulletinLevel.CRITICAL -> strings.bulletinLevelCritical
+    BulletinLevel.WARN -> strings.bulletinLevelWarn
+    BulletinLevel.INFO -> strings.bulletinLevelInfo
 }
 
 /** 公告堆叠条：一张卡里逐条列，默认展开第一条。 */
@@ -64,6 +70,8 @@ fun BulletinNoticePanel(
     onDismiss: (Bulletin) -> Unit,
 ) {
     if (bulletins.isEmpty()) return
+    val strings = HomeStrings.current
+    val common = CommonStrings.current
     var expandedId by remember { mutableStateOf<String?>(bulletins.first().id) }
     val mutedColor = DzhzTheme.colors.muted
     LaunchedEffect(bulletins.map { it.id }) {
@@ -98,7 +106,7 @@ fun BulletinNoticePanel(
                             AppIconButton(onClick = { onDismiss(bulletin) }) {
                                 Icon(
                                     Icons.Default.Close,
-                                    contentDescription = "关闭",
+                                    contentDescription = common.close,
                                     tint = mutedColor,
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -120,22 +128,22 @@ fun BulletinNoticePanel(
                             Spacer(Modifier.height(12.dp))
                         }
                         if (bulletin.isPoll) {
-                            TextLink("去答题", { onTap(bulletin) }, color = accent)
+                            TextLink(strings.bulletinActionAnswerPoll, { onTap(bulletin) }, color = accent)
                             return@ExpandRow
                         }
                         when (bulletin.level) {
                             BulletinLevel.FORCE_UPDATE -> {
-                                TextLink("立即更新", { onTap(bulletin) }, color = accent)
+                                TextLink(strings.bulletinActionUpdateNow, { onTap(bulletin) }, color = accent)
                             }
                             BulletinLevel.UPDATE -> {
-                                TextLink("去更新", { onTap(bulletin) }, color = accent)
+                                TextLink(strings.bulletinActionGoUpdate, { onTap(bulletin) }, color = accent)
                             }
                             BulletinLevel.CRITICAL -> {
-                                TextLink("知道了", { onDismiss(bulletin) }, color = accent)
+                                TextLink(strings.bulletinActionGotIt, { onDismiss(bulletin) }, color = accent)
                             }
                             BulletinLevel.INFO, BulletinLevel.WARN -> {
                                 if (!bulletin.url.isNullOrBlank() || bulletin.body.isNotBlank()) {
-                                    TextLink("查看详情", {
+                                    TextLink(strings.bulletinActionViewDetail, {
                                         origin.open(AppRoute.NoticeDetail.of(bulletin).id, face = snapshot) { onDetail(bulletin, origin.cardSource()) }
                                     }, color = accent)
                                 }
@@ -158,11 +166,12 @@ private fun NoticePanelSnapshot(bulletin: Bulletin, modifier: Modifier) = SolidC
 /** 一条公告的标题行：级别的色点、级别、标题。 */
 @Composable
 private fun RowScope.NoticeHead(bulletin: Bulletin) {
+    val strings = HomeStrings.current
     val accent = bulletinAccent(bulletin.level)
     Dot(accent, size = 8.dp)
     Column(Modifier.weight(1f)) {
         Text(
-            if (bulletin.isPoll) "调查" else bulletinLevelLabel(bulletin.level),
+            if (bulletin.isPoll) strings.bulletinKindPoll else bulletinLevelLabel(bulletin.level, strings),
             style = DzhzTheme.type.note,
             color = accent,
             fontWeight = FontWeight.Bold,
@@ -181,9 +190,10 @@ private fun RowScope.NoticeHead(bulletin: Bulletin) {
 /** 投票标题下的一行：单选 / 可多选，以及截止倒计时。 */
 @Composable
 private fun PollMeta(bulletin: Bulletin) {
+    val strings = HomeStrings.current
     val colors = DzhzTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Tag(if (bulletin.allowMultiple) "可多选" else "单选")
+        Tag(if (bulletin.allowMultiple) strings.bulletinPollMultiple else strings.bulletinPollSingle)
         bulletin.remainingText(Clock.System.now())?.let {
             Spacer(Modifier.width(8.dp))
             Text(it, style = DzhzTheme.type.note, color = colors.muted)
@@ -208,12 +218,13 @@ fun BulletinLaunchDialog(
     fun closeThen(action: () -> Unit) {
         if (pending == null) pending = action
     }
+    val strings = HomeStrings.current
     val isForceUpdate = bulletin.level == BulletinLevel.FORCE_UPDATE
     val kind = when {
-        bulletin.isPoll -> "小调查"
-        bulletin.level == BulletinLevel.UPDATE -> "发现新版本"
-        bulletin.level == BulletinLevel.CRITICAL -> "重要通知"
-        else -> bulletinLevelLabel(bulletin.level)
+        bulletin.isPoll -> strings.bulletinDialogKindPoll
+        bulletin.level == BulletinLevel.UPDATE -> strings.bulletinDialogKindUpdate
+        bulletin.level == BulletinLevel.CRITICAL -> strings.bulletinDialogKindCritical
+        else -> bulletinLevelLabel(bulletin.level, strings)
     }
     val choice = rememberChoiceState(bulletin.id, bulletin.options, bulletin.allowMultiple)
     // 画在主窗口根部的同窗口覆盖层里（ElementSheet）：启动时弹，没有触发它的元素，从底边滑上来。
@@ -250,9 +261,9 @@ fun BulletinLaunchDialog(
                 Spacer(Modifier.height(20.dp))
                 PillButton(
                     text = when {
-                            choice.otherMissing -> "请填写「其他」"
-                            answers.isEmpty() -> "请选择一项"
-                            else -> "提交"
+                            choice.otherMissing -> strings.bulletinPollOtherRequired
+                            answers.isEmpty() -> strings.bulletinPollSelectOne
+                            else -> strings.bulletinPollSubmit
                         },
                     onClick = { closeThen { onSubmitPoll(answers) } },
                     enabled = answers.isNotEmpty() && !choice.otherMissing,
@@ -261,21 +272,21 @@ fun BulletinLaunchDialog(
                 )
             } else if (isForceUpdate) {
                 PillButton(
-                    text = "立即更新",
+                    text = strings.bulletinActionUpdateNow,
                     onClick = { closeThen(onPrimary) },
                     primary = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
                 PillButton(
-                    text = "稍后",
+                    text = strings.bulletinActionLater,
                     onClick = { closeThen(onDismiss) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
                 // 「知道了」是确认（记账后不再弹）；划走、点外面才是「稍后」
                 PillButton(
-                    text = "知道了",
+                    text = strings.bulletinActionGotIt,
                     onClick = { closeThen(onPrimary) },
                     modifier = Modifier.fillMaxWidth(),
                     primary = true,

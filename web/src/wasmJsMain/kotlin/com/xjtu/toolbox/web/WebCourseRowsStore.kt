@@ -2,6 +2,7 @@ package com.xjtu.toolbox.web
 
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
+import com.xjtu.toolbox.web.l10n.WebStrings
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -28,7 +29,7 @@ internal class WebCourseRowsStore(private val backing: KeyValueStore) : KeyValue
             if (failure is CancellationException || failure is Error || backing.getString(CURRENT) != rows) throw failure
         }
         if (original != null) {
-            check(backing.getString(CURRENT) == rows) { "新版日程写入未确认，已保留旧表" }
+            check(backing.getString(CURRENT) == rows) { WebStrings.current.courseRowsWriteUnconfirmed }
             try {
                 if (backing.getString(LEGACY) == original) backing.remove(LEGACY)
             } catch (failure: Throwable) {

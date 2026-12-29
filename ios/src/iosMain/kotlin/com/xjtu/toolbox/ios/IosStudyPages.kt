@@ -66,6 +66,7 @@ import io.github.dzhz.ui.glass.live.SearchBar
 import io.github.dzhz.ui.glass.live.rememberGlassSearchBarState
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.zyxf.ZyxfTopBarSortChips
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 演示账号没有数据的页，给一句说明和返回。 */
 @Composable
@@ -192,7 +193,7 @@ private fun IosDemoTextbooks(context: IosPageContext, demo: DemoScheduleHost) {
 @Composable
 internal fun IosTextbookReaderPage(context: IosPageContext, route: AppRoute.Jiaocai1Reader) {
     if (context.demo != null) {
-        IosStudyUnavailable(route.title.ifBlank { "教材全文" }, context.back)
+        IosStudyUnavailable(route.title.ifBlank { IosStrings.current.studyTextbookFallback }, context.back)
         return
     }
     MobileTextbookReader(
@@ -241,9 +242,9 @@ internal fun rememberIosStudyTab(context: IosPageContext): StudyTab {
                     onExpandedChange = {},
                     showCancel = false,
                     requestFocusOnExpand = false,
-                    placeholder = "搜课件、历年卷、笔记…",
-                    cancelText = "取消",
-                    clearDescription = "清空搜索",
+                    placeholder = IosStrings.current.studySearchPlaceholder,
+                    cancelText = IosStrings.current.commonCancel,
+                    clearDescription = IosStrings.current.studyClearSearch,
                     dark = LocalIsDarkTheme.current,
                     onSearch = {
                         vm.runSearch()
@@ -309,7 +310,7 @@ internal fun IosDownloadsPage(context: IosPageContext, route: AppRoute.DownloadM
     val study = remember(workspace) { workspace.study }
     val replays = study.replays
     if (replays == null) {
-        IosStudyUnavailable("下载管理", context.back)
+        IosStudyUnavailable(IosStrings.current.studyDownloadsTitle, context.back)
         return
     }
     var playing by remember(replays) { mutableStateOf<VideoPlayRequest?>(null) }
@@ -321,7 +322,7 @@ internal fun IosDownloadsPage(context: IosPageContext, route: AppRoute.DownloadM
         files = study.files,
         onPlayTask = { task ->
             val request = replays.playback(task)
-            if (request == null) showBriefMessage("文件已不在本机") else playing = request
+            if (request == null) showBriefMessage(IosStrings.current.commonFileMissingLocal) else playing = request
         },
         focusFileUri = route.focusFileUri,
     )

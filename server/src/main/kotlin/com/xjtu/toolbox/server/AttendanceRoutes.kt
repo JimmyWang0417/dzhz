@@ -6,6 +6,7 @@ import com.xjtu.toolbox.attendance.AttendanceWaterRecord
 import com.xjtu.toolbox.attendance.CourseAttendanceStat
 import com.xjtu.toolbox.attendance.TermInfo
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -23,7 +24,7 @@ internal fun Route.attendanceRoutes(session: ServeSession) {
                 val terms = AppAttendanceSource(session.attendanceSite()).getTermList()
                 call.respond(ApiEnvelope.ok(AttendanceTermsData(terms.map { it.toDto() })))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载考勤学期")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadAttendanceTerms)
             }
         }
 
@@ -39,7 +40,7 @@ internal fun Route.attendanceRoutes(session: ServeSession) {
             val to = params[ATTENDANCE_PARAM_TO]?.trim().orEmpty()
             for ((name, value) in listOf(ATTENDANCE_PARAM_FROM to from, ATTENDANCE_PARAM_TO to to)) {
                 if (value.isNotEmpty() && !isIsoDate(value)) {
-                    return@get call.respondBadRequestMessage("$name 需要形如 2026-09-14")
+                    return@get call.respondBadRequestMessage(ServerStrings.current.paramDateFormat20260914(name))
                 }
             }
             try {
@@ -54,7 +55,7 @@ internal fun Route.attendanceRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载考勤流水")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadAttendanceRecords)
             }
         }
 
@@ -85,7 +86,7 @@ internal fun Route.attendanceRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "统计考勤")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionComputeAttendanceStats)
             }
         }
 
@@ -112,7 +113,7 @@ internal fun Route.attendanceRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载打卡流水")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadAttendanceStreams)
             }
         }
     }
@@ -273,8 +274,7 @@ internal const val ATTENDANCE_PARAM_FROM = "from"
 internal const val ATTENDANCE_PARAM_TO = "to"
 
 /** `?term=` 的形状（学期号 = `bh`，形如 `646`；不是就 400）。 */
-private const val ATTENDANCE_TERM_SHAPE_MESSAGE = "term 需要是学期号，形如 646（取自 /api/attendance/terms 的 bh）"
+private val ATTENDANCE_TERM_SHAPE_MESSAGE: String get() = ServerStrings.current.attendanceTermShape
 
 /** `streams` 那一格要一对日期，而学期列表里查不到这个学期 ⇒ 400（不是默默用空日期）。 */
-private const val ATTENDANCE_STREAM_TERM_MESSAGE =
-    "term 不在学期列表里：请传 /api/attendance/terms 里的 bh（打卡流水要按该学期的起止日期取）"
+private val ATTENDANCE_STREAM_TERM_MESSAGE: String get() = ServerStrings.current.attendanceStreamTerm

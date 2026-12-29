@@ -22,6 +22,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 private const val TAG = "AppDownloads"
 
@@ -131,10 +132,10 @@ class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
 fun appDownloadDirInfo(): DownloadDirInfo = DownloadDirInfo(
     filesLocation = LmsDownloadStore.publicDisplayPath(),
     notes = listOf(
-        "成绩单、思源课件、资料站文件统一保存到公共下载目录，系统文件管理器可见，卸载 App 不会丢",
-        "课堂回放视频保存在应用专属目录（无需存储权限），支持外部播放器播放；卸载 App 会一并清除",
-        "删除记录仅删除数据库记录，不删除视频文件",
-        "清理模式下可勾选\"同时删除文件\"彻底删除",
+        AppStrings.current.mediaDownloadsPublicNote,
+        AppStrings.current.mediaDownloadsVideoNote,
+        AppStrings.current.mediaDownloadsDeleteRecordNote,
+        AppStrings.current.mediaDownloadsCleanupNote,
     ),
 )
 
@@ -148,10 +149,10 @@ private fun openDownloadedFile(context: Context, uri: android.net.Uri, mimeType:
             )
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "打开文件").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent.createChooser(intent, AppStrings.current.mediaOpenFile).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }.onFailure {
         Log.w(TAG, "open $uri failed", it)
-        com.xjtu.toolbox.platform.showBriefMessage("文件已被移动或删除")
+        com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.mediaFileMissing)
     }.isSuccess
 
 /** 播放一个已下载完的回放文件。 */
@@ -159,7 +160,7 @@ fun openReplayFile(context: Context, task: DownloadTask) {
     try {
         val file = File(task.filePath)
         if (!file.exists()) {
-            com.xjtu.toolbox.platform.showBriefMessage("视频文件不存在")
+            com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.mediaVideoMissing)
             return
         }
         val mime = MimeTypeMap.getSingleton()
@@ -174,7 +175,7 @@ fun openReplayFile(context: Context, task: DownloadTask) {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     },
-                    "选择播放器",
+                    AppStrings.current.mediaChoosePlayer,
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         } catch (_: Exception) {
@@ -191,15 +192,15 @@ fun openReplayFile(context: Context, task: DownloadTask) {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         },
-                        "打开文件",
+                        AppStrings.current.mediaOpenFile,
                     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             } catch (_: Exception) {
-                com.xjtu.toolbox.platform.showFailure("无法启动播放器，请使用系统文件管理器查看")
+                com.xjtu.toolbox.platform.showFailure(AppStrings.current.mediaCannotStartPlayer)
             }
         }
     } catch (e: Exception) {
         Log.e(TAG, "Play video error", e)
-        com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(e, "播放视频"))
+        com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(e, AppStrings.current.mediaPlayVideo))
     }
 }

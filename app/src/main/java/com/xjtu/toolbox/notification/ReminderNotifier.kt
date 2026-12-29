@@ -9,6 +9,7 @@ import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.RequestCodes
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 三类后台提醒的系统通知。
@@ -60,10 +61,10 @@ internal object ReminderNotifier {
         requestCode = RequestCodes.REMINDER_LIBRARY,
         channel = AppNotificationChannels.CHANNEL_REMINDER,
         icon = R.drawable.ic_notification_seat,
-        title = if (isLibrarySign(action)) "图书馆座位要$action" else "图书馆座位 · $action",
+        title = if (isLibrarySign(action)) AppStrings.current.notifLibSeatTitleSign(action) else AppStrings.current.notifLibSeatTitleOther(action),
         text = status ?: buildString {
-            seat?.takeIf { it.isNotBlank() }?.let { append("座位 $it · ") }
-            append(if (action == "入馆签到") "超时没签到今天就不能再线上预约了" else "还没返座，记得回去签一下")
+            seat?.takeIf { it.isNotBlank() }?.let { append(AppStrings.current.notifLibSeatPrefix(it)) }
+            append(if (action == "入馆签到") AppStrings.current.notifLibCheckinWarning else AppStrings.current.notifLibReturnWarning) // l10n-ignore
         },
         route = AppRoute.Library,
         // 离座、取消预约（来自桌面卡片）没办成时不给按钮：点通知进图书馆页再操作
@@ -198,7 +199,7 @@ internal object ReminderNotifier {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val label = if (action == LibraryReminderWorker.ACTION_RETURN) "返座签到" else "签到"
+        val label = if (action == LibraryReminderWorker.ACTION_RETURN) AppStrings.current.notifLibBtnReturnSign else AppStrings.current.notifLibVerbCheckIn
         return NotificationCompat.Action.Builder(0, label, pending).build()
     }
 
@@ -208,7 +209,7 @@ internal object ReminderNotifier {
         requestCode = RequestCodes.REMINDER_SCHEDULE,
         channel = AppNotificationChannels.CHANNEL_APP,
         icon = R.drawable.ic_notification_app,
-        title = "课表有变动",
+        title = AppStrings.current.notifScheduleChanged,
         text = summary,
         route = AppRoute.Schedule,
         demoScript = demoScript,
@@ -265,7 +266,7 @@ internal object ReminderNotifier {
             requestCode = RequestCodes.REMINDER_EXAM_CHANGE,
             channel = AppNotificationChannels.CHANNEL_APP,
             icon = R.drawable.ic_notification_app,
-            title = "考试安排有变",
+            title = AppStrings.current.notifExamChanged,
             text = changes.first(),
             route = AppRoute.Schedule,
             style = inbox,
@@ -282,7 +283,7 @@ internal object ReminderNotifier {
             requestCode = RequestCodes.REMINDER_LMS,
             channel = AppNotificationChannels.CHANNEL_APP,
             icon = R.drawable.ic_notification_app,
-            title = if (items.size == 1) "作业快截止了" else "${items.size} 份作业快截止了",
+            title = if (items.size == 1) AppStrings.current.notifHomeworkDueOne else AppStrings.current.notifHomeworkDueMany(items.size),
             text = items.first(),
             route = AppRoute.Lms(),
             style = inbox,
@@ -339,7 +340,7 @@ internal object ReminderNotifier {
         requestCode = RequestCodes.REMINDER_GRADE,
         channel = AppNotificationChannels.CHANNEL_APP,
         icon = R.drawable.ic_notification_app,
-        title = "出新成绩了",
+        title = AppStrings.current.notifNewGrades,
         text = summary,
         route = AppRoute.JwappScore,
         demoScript = demoScript,

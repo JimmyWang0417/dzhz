@@ -6,6 +6,7 @@ import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import kotlinx.coroutines.CancellationException
 
 /** WebDAV 连接配置与最近同步元数据；[toString] 会隐藏密码。 */
@@ -226,11 +227,12 @@ internal fun validateDraftConfig(
     serverUrl: String,
     remoteDir: String,
 ): Result<Pair<String, String>> {
+    val strings = SettingsStrings.current
     val cleanUrl = serverUrl.trim()
-    if (cleanUrl.isEmpty()) return Result.failure(IllegalArgumentException("请填写 WebDAV 服务器地址"))
+    if (cleanUrl.isEmpty()) return Result.failure(IllegalArgumentException(strings.webdavUrlFill))
     val validated = WebDavUrlPolicy.validateServerUrl(cleanUrl).getOrElse { return Result.failure(it) }
     if (validated.policy == UrlTransportPolicy.INSECURE_PUBLIC_HTTP) {
-        return Result.failure(IllegalArgumentException("非局域网地址必须使用 HTTPS，已禁止明文上传/下载"))
+        return Result.failure(IllegalArgumentException(strings.webdavUrlPublicHttpInput))
     }
     val rawDir = remoteDir.trim().ifEmpty { WebDavSyncRecord.DEFAULT_REMOTE_DIR }
     val cleanDir = WebDavUrlPolicy.normalizeRemoteDir(rawDir).getOrElse { return Result.failure(it) }

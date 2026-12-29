@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.glass.PageScaffold
@@ -22,10 +23,11 @@ fun PluginWebStatusPage(title: String, error: String?, onBack: () -> Unit) {
         scrollBehavior = scrollBehavior,
     ) { page ->
         Box(Modifier.fillMaxSize().padding(page.toPaddingValues()), contentAlignment = Alignment.Center) {
+            val strings = CoreStrings.current
             if (error != null) {
-                ErrorState(title = "打不开这个网页", message = error)
+                ErrorState(title = strings.pluginWebErrorTitle, message = error)
             } else {
-                LoadingState(message = "正在打开网页…")
+                LoadingState(message = strings.pluginWebLoading)
             }
         }
     }

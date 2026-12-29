@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
@@ -106,11 +107,11 @@ object CasGate {
      * 每个等满间隔、最后全部失败，不如开跑前先问一句，被挡就整轮不跑。
      */
     fun blockedReason(credential: Pair<String, String>?): String? {
-        if (isRejected(credential)) return "密码已失效，自动登录已暂停"
+        if (isRejected(credential)) return SharedDataStrings.current.authPasswordInvalidPaused
         lock.lock()
         try {
             val remain = backoffUntil - elapsedRealtimeMs()
-            if (remain > 0) return "登录退避中，还需 ${(remain + 999) / 1000} 秒"
+            if (remain > 0) return SharedDataStrings.current.authLoginBackoff((remain + 999) / 1000)
         } finally {
             lock.unlock()
         }
@@ -128,12 +129,12 @@ object CasGate {
 
     private fun checkAllowedLocked(credential: Pair<String, String>?) {
         if (isRejected(credential)) {
-            throw ThrottledException("密码已失效，已暂停自动登录以保护账号")
+            throw ThrottledException(SharedDataStrings.current.authPasswordInvalidProtect)
         }
         val now = elapsedRealtimeMs()
         if (now < backoffUntil) {
             val remainingSeconds = ((backoffUntil - now) + 999L) / 1000L
-            throw ThrottledException("登录尝试过于频繁，已暂停 $remainingSeconds 秒以保护账号")
+            throw ThrottledException(SharedDataStrings.current.authLoginTooFrequent(remainingSeconds))
         }
     }
 

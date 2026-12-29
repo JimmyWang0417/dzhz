@@ -3,6 +3,7 @@ package com.xjtu.toolbox.archive.sync
 import com.xjtu.toolbox.agent.AgentSession
 import com.xjtu.toolbox.agent.StoredConversation
 import com.xjtu.toolbox.archive.ArchiveFile
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.AppJson
 
 /** `agent_sessions` 按 `convo_<id>.json` 三方合并并重建 `index.json`。 */
@@ -140,7 +141,7 @@ internal object SyncSessionMerger {
                 l == null && r != null -> r
                 r == null && l != null -> l
                 l != null && r != null -> if (r.updatedAt > l.updatedAt) r else l
-                else -> AgentSession(id = id, title = "新对话")
+                else -> AgentSession(id = id, title = SettingsStrings.current.syncNewChatTitle)
             }
             baseMeta.copy(empty = deriveEmpty(winningConvos[id], baseMeta.empty))
         }.sortedWith(compareByDescending<AgentSession> { it.updatedAt }.thenBy { it.id })

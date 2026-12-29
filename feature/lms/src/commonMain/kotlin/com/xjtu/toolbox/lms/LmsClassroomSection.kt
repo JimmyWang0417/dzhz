@@ -12,6 +12,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.lms.l10n.LmsStrings
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.TextLinkDefaults
@@ -31,6 +34,8 @@ internal fun LmsClassroomSection(
     val attendance = outcomes != null
     val classroom = source.classroom ?: return
     if (courseId <= 0) return
+    val strings = LmsStrings.current
+    val common = CommonStrings.current
     key(source, courseId, attendance) {
         var revision by remember { mutableStateOf(0) }
         val sending = remember { mutableStateOf(false) }
@@ -54,12 +59,12 @@ internal fun LmsClassroomSection(
                 if (action != null) key(action) {
                     when {
                         action.type == "classroom" || action.type == "classroom_exam" -> {
-                            RecordSection("测试详情", { classroom.classroomQuizDetail(courseId, action.id) }) {
+                            RecordSection(strings.classroomQuizDetail, { classroom.classroomQuizDetail(courseId, action.id) }) {
                                 ClassroomQuizInfo(it, classroom, courseId, action.id, onOpenTask)
                             }
                         }
                         action.type == "number_rollcall" && onAttendance != null ->
-                            TextLink("输入签到码", onAttendance, contentPadding = TextLinkDefaults.TouchPadding)
+                            TextLink(strings.classroomEnterRollcallCode, onAttendance, contentPadding = TextLinkDefaults.TouchPadding)
                         onOpenTask != null -> classroomTask(courseId, action)?.let { task ->
                             TextLink(task.title, { onOpenTask(task) }, contentPadding = TextLinkDefaults.TouchPadding)
                         }
@@ -69,9 +74,9 @@ internal fun LmsClassroomSection(
             LearningRecordCard {
                 success?.let { RecordLine(it, DzhzTheme.colors.accent) }
                 ClassroomResult(
-                    label = "当前状态",
+                    label = strings.classroomCurrentStatus,
                     rows = active,
-                    empty = if (attendance) "暂无进行中的签到" else "暂无进行中的互动",
+                    empty = if (attendance) strings.classroomRollcallNone else strings.classroomInteractionNone,
                     action = { item ->
                         openItem(item)
                         if (outcomes != null) item.numberRollcall?.let { target ->
@@ -79,7 +84,7 @@ internal fun LmsClassroomSection(
                             if (submit == null) {
                                 val task = classroomTask(courseId, LmsClassroomAction("number_rollcall", target.id))
                                 if (onOpenTask != null && task != null) {
-                                    PillButton("输入签到码", { onOpenTask(task) }, Modifier.fillMaxWidth(), primary = true)
+                                    PillButton(strings.classroomEnterRollcallCode, { onOpenTask(task) }, Modifier.fillMaxWidth(), primary = true)
                                 }
                             } else key(target) {
                                 NumberRollcallForm(sending.value, outcomes[target]) { digits ->
@@ -90,7 +95,7 @@ internal fun LmsClassroomSection(
                                             val result = submit(target, digits)
                                             outcomes[target] = result
                                             if (result == LmsRollcallResult.SUCCESS || result == LmsRollcallResult.ALREADY_ANSWERED) {
-                                                success = if (result == LmsRollcallResult.SUCCESS) "签到成功" else "你已签到"
+                                                success = if (result == LmsRollcallResult.SUCCESS) strings.classroomRollcallSuccess else strings.classroomRollcallAlready
                                                 revision++
                                             }
                                         } catch (cancel: CancellationException) {
@@ -111,16 +116,16 @@ internal fun LmsClassroomSection(
             }
             LearningRecordCard {
                 ClassroomResult(
-                    if (attendance) "我的签到记录" else "本课互动",
+                    if (attendance) strings.classroomMyRollcalls else strings.classroomInteractions,
                     history?.map { rows -> rows.filter { it.numberRollcall == null } },
                     action = openItem,
                 )
             }
             if (!attendance) LearningRecordCard {
-                ClassroomResult("随堂测试", classroomRows { classroom.classroomQuizzes(courseId) }, action = openItem)
+                ClassroomResult(strings.classroomQuizzesTitle, classroomRows { classroom.classroomQuizzes(courseId) }, action = openItem)
             }
         }
-        PillButton("刷新", {
+        PillButton(common.refresh, {
             if (!sending.value) {
                 outcomes?.keys?.filter { it.courseId == courseId }?.forEach { outcomes.remove(it) }
                 success = null
@@ -147,14 +152,15 @@ class LmsClassroomTask internal constructor(val title: String, val url: String) 
 
 internal fun classroomTask(courseId: Int, action: LmsClassroomAction): LmsClassroomTask? {
     if (courseId <= 0 || action.id <= 0) return null
+    val s = LmsStrings.of(AppLocale.current)
     val (title, path) = when (action.type) {
-        "classroom", "classroom_exam" -> "随堂测试" to "quiz/${action.id}/info"
-        "vote" -> "课堂投票" to "vote/${action.id}"
-        "race_answer" -> "参与抢答" to "student-race-answer/${action.id}"
-        "feedback" -> "教学反馈" to "feedback-activity/${action.id}"
-        "danmu" -> "课堂弹幕" to "danmu/${action.id}/list"
-        "rollcall_history" -> "签到详情" to "rollcall/student-history"
-        "number_rollcall" -> "数字签到" to "number-rollcall/${action.id}/answer"
+        "classroom", "classroom_exam" -> s.classroomQuizzesTitle to "quiz/${action.id}/info"
+        "vote" -> s.classroomTaskVote to "vote/${action.id}"
+        "race_answer" -> s.classroomTaskRaceAnswer to "student-race-answer/${action.id}"
+        "feedback" -> s.classroomTaskFeedback to "feedback-activity/${action.id}"
+        "danmu" -> s.classroomTaskDanmu to "danmu/${action.id}/list"
+        "rollcall_history" -> s.classroomTaskRollcallHistory to "rollcall/student-history"
+        "number_rollcall" -> s.classroomTaskNumberRollcall to "number-rollcall/${action.id}/answer"
         else -> return null
     }
     return LmsClassroomTask(title, "$LMS_H5_BASE_URL/course/$courseId/$path")
@@ -168,11 +174,12 @@ private fun NumberRollcallForm(
     result: LmsRollcallResult?,
     onConfirm: (String) -> Unit,
 ) {
+    val strings = LmsStrings.current
     var input by remember { mutableStateOf(TextFieldValue()) }
     val code = input.text
     val canEdit = !sending && result.canSubmit()
     val codeError = if (canEdit && result == LmsRollcallResult.WRONG_CODE && code.isEmpty()) {
-        "签到码有误，请重新输入。"
+        strings.rollcallWrongCode
     } else null
     LmsRollcallCodeField(
         value = input,
@@ -182,15 +189,15 @@ private fun NumberRollcallForm(
     )
     RecordLine(
         codeError ?: when (result) {
-            LmsRollcallResult.DEVICE_IN_USE -> "此设备已用于本次签到，请联系老师。"
-            LmsRollcallResult.EXPIRED -> "签到已结束，请刷新记录。"
-            LmsRollcallResult.UNKNOWN -> "暂时无法确认签到结果，请先刷新记录。"
-            else -> "确认后将向学堂发送签到码和本次安装的随机设备标识。"
+            LmsRollcallResult.DEVICE_IN_USE -> strings.rollcallDeviceInUse
+            LmsRollcallResult.EXPIRED -> strings.rollcallExpired
+            LmsRollcallResult.UNKNOWN -> strings.rollcallUnknown
+            else -> strings.rollcallDeviceHint
         },
         if (codeError != null) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
     )
     PillButton(
-        text = if (sending) "正在签到…" else "确认签到",
+        text = if (sending) strings.rollcallSubmitting else strings.rollcallConfirm,
         modifier = Modifier.fillMaxWidth(),
         primary = true,
         enabled = canEdit && code.length == ROLLCALL_CODE_LENGTH,
@@ -220,16 +227,17 @@ private fun classroomRows(load: suspend () -> List<LmsClassroomItem>): Result<Li
 private fun ClassroomResult(
     label: String,
     rows: Result<List<LmsClassroomItem>>?,
-    empty: String = "暂无记录",
+    empty: String = LmsStrings.current.emptyRecords,
     action: @Composable (LmsClassroomItem) -> Unit = {},
 ) {
+    val strings = LmsStrings.current
     var limit by remember { mutableStateOf(5) }
     val items = rows?.getOrNull()
     val summary = DzhzTheme.colors.muted
     RecordTitle(label)
     when {
-        rows?.isFailure == true -> RecordLine("暂时无法读取，请刷新重试。", summary)
-        items == null -> RecordLine("正在加载…", summary)
+        rows?.isFailure == true -> RecordLine(strings.classroomLoadFailedRetry, summary)
+        items == null -> RecordLine(strings.loadingDots, summary)
         items.isEmpty() -> RecordLine(empty, summary)
         else -> {
             items.take(limit).forEach { item ->
@@ -237,7 +245,7 @@ private fun ClassroomResult(
                 action(item)
             }
             if (items.size > limit) TextLink(
-                text = "显示更多",
+                text = strings.showMore,
                 onClick = { limit += 10 },
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = TextLinkDefaults.TouchPadding,

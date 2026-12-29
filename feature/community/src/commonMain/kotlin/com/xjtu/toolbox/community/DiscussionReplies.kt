@@ -3,6 +3,7 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionReplies.kt。
 // 改成论坛的「楼中楼」：默认露出前两条，点「查看全部」再拉完整列表；回复框统一走详情页的编辑页。
 
+import com.xjtu.toolbox.community.l10n.CommunityStrings
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.TextLink
@@ -70,6 +71,7 @@ fun DiscussionReplies(
     if (shown.isEmpty() && !full && total == 0) return
 
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
     SolidCard(Modifier.fillMaxWidth().animateContentSize().padding(bottom = 12.dp), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(start = 2.dp, top = 5.dp, bottom = 3.dp)) {
         shown.forEach { reply ->
             key(reply.id) {
@@ -90,13 +92,13 @@ fun DiscussionReplies(
         }
         when {
             !full && total > shown.size -> ReplyExpansionAction(
-                text = "展开 ${total - shown.size} 条回复",
+                text = strings.expandReplies(total - shown.size),
                 onClick = state::expand,
             )
-            full && connection.loading -> ReplyExpansionAction("正在加载", loading = true, onClick = {})
-            full && connection.failed -> ReplyExpansionAction("加载失败，点此重试", retry = true, onClick = { loader.fetch(!connection.loaded) })
-            full && connection.cursor != null -> ReplyExpansionAction("继续展开", onClick = { loader.fetch(false) })
-            full && total > preview.size -> ReplyExpansionAction("收起", collapse = true, onClick = { state.full = false })
+            full && connection.loading -> ReplyExpansionAction(strings.loadingReplies, loading = true, onClick = {})
+            full && connection.failed -> ReplyExpansionAction(strings.repliesLoadFailedRetry, retry = true, onClick = { loader.fetch(!connection.loaded) })
+            full && connection.cursor != null -> ReplyExpansionAction(strings.loadMoreReplies, onClick = { loader.fetch(false) })
+            full && total > preview.size -> ReplyExpansionAction(strings.collapseAction, collapse = true, onClick = { state.full = false })
         }
     }
 }

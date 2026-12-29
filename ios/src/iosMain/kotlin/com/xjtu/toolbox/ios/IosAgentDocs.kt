@@ -29,6 +29,7 @@ import platform.zlib.inflate
 import platform.zlib.inflateEnd
 import platform.zlib.inflateInit2_
 import platform.zlib.z_stream
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 读一份文档的结果：[text] 进工具结果；[images] 是要给模型看的页面图（data uri）。 */
 internal class IosAgentDoc(val text: String, val images: List<String> = emptyList())
@@ -65,16 +66,16 @@ internal object IosAgentDocs {
             "xlsx" -> chunk(name, xlsx(bytes), options.pages)
             in IMAGES -> image(name, bytes)
             in PLAIN -> chunk(name, decodeCampusText(bytes), options.pages)
-            else -> IosAgentDoc("result: unsupported_type; file: $name; 暂不支持该格式；supported: pdf, docx, pptx, xlsx, 图片, 纯文本")
+            else -> IosAgentDoc("result: unsupported_type; file: $name; 暂不支持该格式；supported: pdf, docx, pptx, xlsx, 图片, 纯文本") // l10n-ignore
         }
     } catch (e: Exception) {
         // 页码、模式写错时的说明就在消息里，原样交给模型改
-        IosAgentDoc(ToolReply.failed("read_file", e.message ?: "文件无法解析"))
+        IosAgentDoc(ToolReply.failed("read_file", e.message ?: "文件无法解析")) // l10n-ignore
     }
 
     private fun image(name: String, bytes: ByteArray): IosAgentDoc {
         val jpeg = iosJpeg(bytes, PAGE_EDGE) ?: return IosAgentDoc(ToolReply.failed("read_image", "decode"))
-        return IosAgentDoc("「$name」是图片，在下一条消息里", listOf(jpegDataUri(jpeg)))
+        return IosAgentDoc("「$name」是图片，在下一条消息里", listOf(jpegDataUri(jpeg))) // l10n-ignore
     }
 
     private fun chunk(name: String, text: String, pages: String?): IosAgentDoc {
@@ -82,28 +83,28 @@ internal object IosAgentDocs {
         val total = (text.length + TEXT_CHARS - 1) / TEXT_CHARS
         val part = (Regex("""\d+""").find(pages.orEmpty())?.value?.toIntOrNull() ?: 1).coerceIn(1, total)
         val body = text.substring((part - 1) * TEXT_CHARS, minOf(text.length, part * TEXT_CHARS))
-        val title = if (total > 1) "（第 $part/$total 段）" else ""
-        val more = if (part < total) "\n…（共 $total 段，这是第 $part 段；要看下一段带 pages=${part + 1}）" else ""
-        return IosAgentDoc("「$name」内容$title：\n$body$more\n${ToolReply.EXTERNAL_DATA}")
+        val title = if (total > 1) "（第 $part/$total 段）" else "" // l10n-ignore
+        val more = if (part < total) "\n…（共 $total 段，这是第 $part 段；要看下一段带 pages=${part + 1}）" else "" // l10n-ignore
+        return IosAgentDoc("「$name」内容$title：\n$body$more\n${ToolReply.EXTERNAL_DATA}") // l10n-ignore
     }
 
     private fun slides(name: String, slides: List<String>, pages: String?): IosAgentDoc {
         if (slides.none { it.isNotBlank() }) return IosAgentDoc(ToolReply.empty("slides: $name"))
         val selected = AgentDocumentPages.select(pages, slides.size, 20)
-        val body = selected.joinToString("\n") { "【第 $it 页】${slides[it - 1]}" }
+        val body = selected.joinToString("\n") { "【第 $it 页】${slides[it - 1]}" } // l10n-ignore
         return IosAgentDoc(
-            "「$name」幻灯片文字：\n$body\n共 ${slides.size} 页；本次页码：${selected.joinToString(",")}\n${ToolReply.EXTERNAL_DATA}",
+            "「$name」幻灯片文字：\n$body\n共 ${slides.size} 页；本次页码：${selected.joinToString(",")}\n${ToolReply.EXTERNAL_DATA}", // l10n-ignore
         )
     }
 
     // ── PDF ──
 
     private fun pdf(name: String, bytes: ByteArray, options: IosDocOptions): IosAgentDoc {
-        require(options.textOffset >= 0) { "text_offset 不能为负数" }
+        require(options.textOffset >= 0) { "text_offset 不能为负数" } // l10n-ignore
         // 打不开的文件，构造会直接抛空指针
         val document = runCatching { PDFDocument(data = bytes.toNSData()) }.getOrNull()
         val count = document?.pageCount?.toInt() ?: 0
-        if (document == null || count == 0) return IosAgentDoc(ToolReply.failed("read_pdf", "文件损坏、已加密或没有页面"))
+        if (document == null || count == 0) return IosAgentDoc(ToolReply.failed("read_pdf", "文件损坏、已加密或没有页面")) // l10n-ignore
         val header = "file: $name; format: pdf; bytes: ${bytes.size}; pages: $count; page_numbering: physical_1_based"
         return when (options.mode) {
             "info" -> IosAgentDoc("$header\n${heads(document, count)}\n${ToolReply.EXTERNAL_DATA}")
@@ -114,7 +115,7 @@ internal object IosAgentDocs {
                 when {
                     empty.isEmpty() -> IosAgentDoc("$header\n$body\n${ToolReply.EXTERNAL_DATA}")
                     options.mode == "text" -> IosAgentDoc(
-                        "$header\n$body\nimage_pages: ${empty.joinToString(",")}; 可用 mode=images 读取\n${ToolReply.EXTERNAL_DATA}",
+                        "$header\n$body\nimage_pages: ${empty.joinToString(",")}; 可用 mode=images 读取\n${ToolReply.EXTERNAL_DATA}", // l10n-ignore
                     )
                     else -> {
                         val rest = empty.drop(PDF_IMAGE_PAGES)
@@ -123,7 +124,7 @@ internal object IosAgentDocs {
                     }
                 }
             }
-            else -> error("mode 应为 auto、info、search、text 或 images")
+            else -> error("mode 应为 auto、info、search、text 或 images") // l10n-ignore
         }
     }
 
@@ -133,8 +134,8 @@ internal object IosAgentDocs {
 
     private fun withImages(text: String, document: PDFDocument, pages: List<Int>): IosAgentDoc {
         val rendered = pages.mapNotNull { number -> page(document, number)?.let(::render)?.let { number to it } }
-        val note = if (rendered.isEmpty()) "\n页面图生成失败" else
-            "\n页面图（第 ${rendered.joinToString(",") { it.first.toString() }} 页）在下一条消息中。"
+        val note = if (rendered.isEmpty()) "\n页面图生成失败" else // l10n-ignore
+            "\n页面图（第 ${rendered.joinToString(",") { it.first.toString() }} 页）在下一条消息中。" // l10n-ignore
         return IosAgentDoc("$text$note\n${ToolReply.EXTERNAL_DATA}", rendered.map { jpegDataUri(it.second) })
     }
 
@@ -148,14 +149,14 @@ internal object IosAgentDocs {
     /** 正文，以及其中没有文字的页（扫描件）。 */
     private fun pdfText(document: PDFDocument, count: Int, options: IosDocOptions): Pair<String, List<Int>> {
         val selected = AgentDocumentPages.select(options.pages, count, PDF_TEXT_PAGES)
-        require(options.textOffset == 0 || selected.size == 1) { "text_offset 只用于单页续读" }
+        require(options.textOffset == 0 || selected.size == 1) { "text_offset 只用于单页续读" } // l10n-ignore
         val empty = mutableListOf<Int>()
         val body = StringBuilder()
         var read = 0
         for (number in selected) {
             val text = pageText(document, number)
             read++
-            body.append("\n【PDF 第 $number 页】\n")
+            body.append("\n【PDF 第 $number 页】\n") // l10n-ignore
             if (text.isEmpty()) {
                 empty += number
                 body.append("text: empty\n")
@@ -178,13 +179,13 @@ internal object IosAgentDocs {
     private fun heads(document: PDFDocument, count: Int): String = buildString {
         val total = minOf(count, PDF_HEADS)
         val blank = mutableListOf<Int>()
-        append("page_heads（每页首行，可据此定位）:\n")
+        append("page_heads（每页首行，可据此定位）:\n") // l10n-ignore
         for (number in 1..total) {
             val head = pageText(document, number).lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
             if (head == null) blank += number else append("$number: ${head.take(40)}\n")
         }
-        if (count > total) append("heads_truncated: 只列前 $total 页，后面用 mode=search 找\n")
-        if (blank.isNotEmpty()) append("image_only_pages: ${blank.joinToString(",")}（扫描或纯图）\n")
+        if (count > total) append("heads_truncated: 只列前 $total 页，后面用 mode=search 找\n") // l10n-ignore
+        if (blank.isNotEmpty()) append("image_only_pages: ${blank.joinToString(",")}（扫描或纯图）\n") // l10n-ignore
     }.trimEnd()
 
     private fun search(document: PDFDocument, count: Int, query: String): String {
@@ -203,7 +204,7 @@ internal object IosAgentDocs {
                 hits += "$number: ${snippet.collapseWhitespace()}"
             }
         }
-        val scanned = if (blank > 0) "\nimage_only_pages: $blank 页没有文字，检索不到" else ""
+        val scanned = if (blank > 0) "\nimage_only_pages: $blank 页没有文字，检索不到" else "" // l10n-ignore
         if (hits.isEmpty()) return ToolReply.empty("query: $query") + scanned
         return "hit_pages: $hitPages\n${hits.joinToString("\n")}$scanned"
     }
@@ -265,7 +266,7 @@ internal object IosAgentDocs {
     private fun zipText(bytes: ByteArray, want: (String) -> Boolean): List<Pair<String, String>> {
         val zip = BoundedZip(bytes, maxEntries = 10_000, maxEntryBytes = Int.MAX_VALUE.toLong(), codec = ZlibCodec)
         return zip.names.filter(want).map { name ->
-            require(zip.size(name) <= ZIP_ENTRY_BYTES) { "文件内容过大" }
+            require(zip.size(name) <= ZIP_ENTRY_BYTES) { IosStrings.current.commonFileTooLarge }
             val content = ByteArray(zip.size(name))
             var offset = 0
             zip.read(name) { chunk, count ->
@@ -291,7 +292,7 @@ private object ZlibCodec : BoundedZip.Codec {
             stream.opaque = null
             stream.next_in = null
             stream.avail_in = 0u
-            check(inflateInit2_(stream.ptr, -MAX_WBITS, ZLIB_VERSION, sizeOf<z_stream>().toInt()) == Z_OK) { "解压初始化失败" }
+            check(inflateInit2_(stream.ptr, -MAX_WBITS, ZLIB_VERSION, sizeOf<z_stream>().toInt()) == Z_OK) { IosStrings.current.agentInflateInitFailed }
             try {
                 input.usePinned { source ->
                     output.usePinned { target ->
@@ -304,7 +305,7 @@ private object ZlibCodec : BoundedZip.Codec {
                             val produced = CHUNK - stream.avail_out.toInt()
                             if (produced > 0) emit(output, produced)
                             if (status == Z_STREAM_END) break
-                            check(status == Z_OK || (status == Z_BUF_ERROR && produced > 0)) { "压缩包已损坏" }
+                            check(status == Z_OK || (status == Z_BUF_ERROR && produced > 0)) { IosStrings.current.agentZipCorrupted }
                         }
                     }
                 }

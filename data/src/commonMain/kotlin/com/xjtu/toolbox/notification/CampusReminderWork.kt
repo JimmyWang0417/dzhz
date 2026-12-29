@@ -247,6 +247,6 @@ internal suspend fun <T> optionalReminderRead(label: String? = null, read: suspe
         failure is CampusAuthenticationBlocked || failure is SiteAuthenticationDeferred ||
         failure is SessionExpiredFailure) throw failure
     currentCoroutineContext().ensureActive()
-    if (label != null) com.xjtu.toolbox.platform.Log.w("ScheduleReminder", "$label 拉取失败")
+    if (label != null) com.xjtu.toolbox.platform.Log.w("ScheduleReminder", "$label fetch failed")
     null
 }

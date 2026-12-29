@@ -43,6 +43,7 @@ import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
 import platform.WebKit.WKWebsiteDataStore
 import platform.darwin.NSObject
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 与页面顶部渐变的起始色一致，标题栏和游戏连成一片。 */
 private val TOP_LIGHT = Color(0xFFEAF1FF)
@@ -89,7 +90,7 @@ private class IosMergeGameView(session: MergeGameSession, dark: Boolean) {
     private val navigation = MergeGameNavigation(
         loaded = { pause(paused) },
         crashed = {
-            showBriefMessage("游戏已停止运行，请重新进入")
+            showBriefMessage(IosStrings.current.gameStopped)
             onCrash()
         },
     )

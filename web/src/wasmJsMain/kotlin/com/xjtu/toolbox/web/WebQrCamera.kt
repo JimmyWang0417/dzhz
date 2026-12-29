@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.web.l10n.WebStrings
 import kotlin.js.JsAny
 
 /** 浏览器这一端的取景 / 选图那一桥：把「一帧图像」变成 ARGB 像素交给 `:core` 的解码器。 */
@@ -15,8 +16,8 @@ internal object WebQrCamera {
 
     /** 「这一份部署里浏览器根本不给相机」的原因；给得了就返回 null（纯判断，一个请求都不发）。 */
     fun cameraUnavailableReason(): String? = when {
-        !secureContext() -> "这一份部署不是安全上下文（要 HTTPS 或 localhost），浏览器不给相机。"
-        !hasGetUserMedia() -> "这个浏览器没有给相机这一档（navigator.mediaDevices.getUserMedia 不在）。"
+        !secureContext() -> WebStrings.current.qrUnavailableInsecure
+        !hasGetUserMedia() -> WebStrings.current.qrUnavailableNoMedia
         else -> null
     }
 
@@ -60,11 +61,9 @@ internal object WebQrCamera {
 
     /** `getUserMedia` 失败那几种 `error.name` → 一句人话（纯函数，`WebMatchScanTest` 有用例）。 */
     fun cameraFailureReason(name: String, message: String): String = when (name) {
-        "NotAllowedError", "SecurityError" ->
-            "得先允许用一下相机（地址栏那把锁里能改），改完再点一次。"
-        "NotFoundError", "OverconstrainedError", "NotReadableError" ->
-            "没找到能用的相机（或它被别的程序占着）。用「从相册选图」也一样。"
-        else -> "打不开相机：${message.ifBlank { name }}"
+        "NotAllowedError", "SecurityError" -> WebStrings.current.qrErrorDenied
+        "NotFoundError", "OverconstrainedError", "NotReadableError" -> WebStrings.current.qrErrorNotFound
+        else -> WebStrings.current.qrErrorGeneric(message.ifBlank { name })
     }
 
     /** 选一张图时先按长边缩到这个像素数以内（与 `:app` 的 `QrBitmap.MAX_DECODE_EDGE` 同一个数）。 */
@@ -88,7 +87,7 @@ private fun JsPixelFrame.copyInto(target: IntArray): Int {
 
 /** 见 [WebQrCamera] 的 KDoc（两面共用的一段换算，装一次）。 */
 @JsFun(
-    """
+    """ // l10n-ignore
 () => {
   if (globalThis.__xjtuToolboxArgbFromCanvas) { return; }
   // 把一块 canvas 读成 ARGB（0xAARRGGBB 的 Int32Array，行优先）—— 取景与选图共用这一段。
@@ -116,7 +115,7 @@ internal external fun installArgbHelper()
 
 /** 开一路取景（JS 那一半）。 */
 @JsFun(
-    """
+    """ // l10n-ignore
 (key, reuseStreamKey, maxEdge, onCancelled, onError) => {
   const cameras = globalThis.__xjtuToolboxCameras || (globalThis.__xjtuToolboxCameras = {});
   const streams = globalThis.__xjtuToolboxCameraStreams || (globalThis.__xjtuToolboxCameraStreams = {});
@@ -248,7 +247,7 @@ private external fun cameraClose(key: String)
 
 /** `<input type=file>` 选一张图→ 长边缩到 [maxEdge] → 那一帧存在一个全局里，等 Kotlin 用 [pickFrame] 取走（`IntArray` 过不了互操作那道门，见 [WebQrCamera] 的 KDoc）。 */
 @JsFun(
-    """
+    """ // l10n-ignore
 (maxEdge, onDone) => {
   const input = document.createElement('input');
   input.type = 'file';

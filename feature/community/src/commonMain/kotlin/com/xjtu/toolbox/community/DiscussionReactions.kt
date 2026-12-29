@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import com.xjtu.toolbox.community.l10n.CommunityStrings
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.ReactionChip
 import io.github.dzhz.ui.controls.LikeButton
@@ -95,7 +96,7 @@ fun SideLike(
 /** 加表情的小胶囊：点开同一块表情面板。 */
 @Composable
 fun AddReactionPill(enabled: Boolean, onClick: () -> Unit) =
-    AppIconButton(onClick, enabled = enabled) { Icon(Icons.Outlined.AddReaction, contentDescription = "加表情", modifier = Modifier.size(20.dp)) }
+    AppIconButton(onClick, enabled = enabled) { Icon(Icons.Outlined.AddReaction, contentDescription = CommunityStrings.current.addReaction, modifier = Modifier.size(20.dp)) }
 
 /** 全部 8 种表情排成一行；自己点过的带底色，再点就撤回。 */
 @Composable

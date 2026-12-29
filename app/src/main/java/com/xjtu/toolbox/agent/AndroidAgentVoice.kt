@@ -28,6 +28,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 识别只发一次：不跟重定向，免得把 Key 带去别处。 */
 private val speechClient: HttpClient by lazy {
@@ -44,7 +45,7 @@ internal fun rememberAndroidAgentVoiceInput(): AgentVoiceInput {
     val scope = rememberCoroutineScope()
     val voice = remember { AndroidAgentVoice(context.applicationContext, scope) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) voice.resumePending() else voice.dropPending("没有麦克风权限，无法语音输入")
+        if (granted) voice.resumePending() else voice.dropPending(AppStrings.current.agentVoiceNoMicPerm)
     }
     voice.requestPermission = { permission.launch(Manifest.permission.RECORD_AUDIO) }
     return voice
@@ -99,7 +100,7 @@ private class AndroidAgentVoice(private val context: Context, private val scope:
     fun resumePending() {
         if (holdAsked) {
             holdAsked = false
-            toast("可以了，按住小岱说话")
+            toast(AppStrings.current.agentVoiceReady)
             return
         }
         pending?.let { (key, onText) -> start(key, onText) }
@@ -123,7 +124,7 @@ private class AndroidAgentVoice(private val context: Context, private val scope:
             level = 0f
             if (pcm == null) {
                 phase = VoicePhase.IDLE
-                toast("麦克风被占用或不可用")
+                toast(AppStrings.current.agentVoiceMicBusy)
                 return@launch
             }
             if (cancelRequested) {
@@ -133,13 +134,13 @@ private class AndroidAgentVoice(private val context: Context, private val scope:
             // 不到半秒多半是误触
             if (pcm.size < SpeechPcm.SAMPLE_RATE) {
                 phase = VoicePhase.IDLE
-                toast("说话时间太短")
+                toast(AppStrings.current.agentVoiceTooShort)
                 return@launch
             }
             phase = VoicePhase.TRANSCRIBING
             speechClient.requestSpeechTranscript(apiKey, SpeechPcm.wav(pcm))
-                .onSuccess { text -> if (text.isBlank()) toast("没听清，再说一次") else onText(text) }
-                .onFailure { toast(it.message ?: "识别失败") }
+                .onSuccess { text -> if (text.isBlank()) toast(AppStrings.current.agentVoiceUnclear) else onText(text) }
+                .onFailure { toast(it.message ?: AppStrings.current.agentVoiceFailed) }
             phase = VoicePhase.IDLE
         }
     }

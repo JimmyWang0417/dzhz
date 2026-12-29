@@ -77,8 +77,8 @@ class AndroidTermReportEnv(context: Context) : SiteTermReportEnv() {
             ?.parts?.flatMap { p -> p.rows.flatten() }.orEmpty()
         fun num(caption: String) = fields.firstOrNull { caption in it.caption }?.value
             ?.let { Regex("""\d+""").find(it)?.value?.toIntOrNull() }
-        val grade = num("年级")?.takeIf { it in 1990..2100 } ?: return null
-        val len = num("学制")?.takeIf { it in 1..10 } ?: return null
+        val grade = num("年级")?.takeIf { it in 1990..2100 } ?: return null // l10n-ignore
+        val len = num("学制")?.takeIf { it in 1..10 } ?: return null // l10n-ignore
         return StudentYears(grade, len)
     }
 

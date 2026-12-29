@@ -7,6 +7,7 @@ import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.lists.LegendItem
 import io.github.dzhz.ui.lists.Legend
+import com.xjtu.toolbox.library.l10n.LibraryStrings
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.theme.AppFontFamily
 import androidx.compose.foundation.layout.padding
@@ -471,7 +472,7 @@ private fun DrawScope.drawPoi(poi: PlanPoi, t: PlanTransform, pal: PlanPalette, 
         val dir = turnDir(poi.dir, t.quarterTurns)
         val arrow = when (dir) { "left" -> "←"; "right" -> "→"; "up" -> "↑"; "down" -> "↓"; else -> "" }
         val m = measurer.measure(arrow, TextStyle(fontFamily = AppFontFamily, color = pal.primary, fontSize = TextSizes.Note, fontWeight = FontWeight.SemiBold))
-        val kinds = listOfNotNull(poi.k, "water".takeIf { poi.k != "water" && poi.label?.let { "开水" in it || "饮水" in it } == true })
+        val kinds = listOfNotNull(poi.k, "water".takeIf { poi.k != "water" && poi.label?.let { "开水" in it || "饮水" in it } == true }) // l10n-ignore
         val iconSize = 15f * k
         val gap = 3f * k
         val w = m.size.width + kinds.size * (iconSize + gap) + 18f * k
@@ -511,19 +512,20 @@ private fun DrawScope.drawPoi(poi: PlanPoi, t: PlanTransform, pal: PlanPalette, 
 /** 图例：重绘后没有学校底图上那排图例了，在地图角上补一行。 */
 @Composable
 internal fun PlanLegend(pal: PlanPalette, modifier: Modifier = Modifier, showMine: Boolean = false) {
+    val strings = LibraryStrings.current
     // 图例和图上的座位是同一笔画的
     fun item(label: String, status: Int, isMine: Boolean = false) = LegendItem(label, pal.free, mark = {
         val k = density
         drawSeatMark(status, Offset(k, k), Size(size.width - 2 * k, size.height - 2 * k), CornerRadius(3f * k), k, pal, cross = true, isMine = isMine)
     })
-    val items = remember(pal, showMine) {
+    val items = remember(pal, showMine, strings) {
         listOfNotNull(
-            item("空闲", PlanSeat.FREE),
-            item("在用", PlanSeat.INSIDE),
-            item("预约", PlanSeat.BOOKED),
-            item("暂离", PlanSeat.LEAVE),
-            if (showMine) item("我的", PlanSeat.INSIDE, isMine = true) else null,
-            item("不可用", PlanSeat.CANCELLED),
+            item(strings.legendFree, PlanSeat.FREE),
+            item(strings.legendInUse, PlanSeat.INSIDE),
+            item(strings.legendBooked, PlanSeat.BOOKED),
+            item(strings.legendLeave, PlanSeat.LEAVE),
+            if (showMine) item(strings.legendMine, PlanSeat.INSIDE, isMine = true) else null,
+            item(strings.legendUnavailable, PlanSeat.CANCELLED),
         )
     }
     SolidCard(

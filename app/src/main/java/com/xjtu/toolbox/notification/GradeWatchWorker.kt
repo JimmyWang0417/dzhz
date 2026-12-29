@@ -35,7 +35,7 @@ class GradeWatchWorker(context: Context, params: WorkerParameters) : CoroutineWo
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w("GradeWatch", "本轮检查失败：${e.message}")
+        Log.w("GradeWatch", "本轮检查失败：${e.message}") // l10n-ignore
         Result.retry()
     }
 }

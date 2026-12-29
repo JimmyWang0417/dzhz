@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+
 import com.xjtu.toolbox.agent.AgentConfig
 import com.xjtu.toolbox.agent.StoredWidget
 import com.xjtu.toolbox.util.AppJson
@@ -12,6 +17,12 @@ import kotlinx.serialization.json.JsonObject
 
 /** 「SSE 帧 → 屏状态」的逐条用例。 */
 class WebAgentSessionTest {
+
+    @BeforeTest
+    fun pinZhLocale() = AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
+
+    @AfterTest
+    fun clearLocale() = AppLocale.overrideForTest(null)
 
     private fun json(text: String): JsonObject = AppJson.parseToJsonElement(text) as JsonObject
 

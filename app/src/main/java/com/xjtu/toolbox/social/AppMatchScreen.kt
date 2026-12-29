@@ -38,6 +38,8 @@ import com.xjtu.toolbox.util.QrBitmap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /** 匹配交友在 Android 上的装配：给 `:feature:community` 的 [MatchScreen] 交三件端上的东西。 */
 @Composable
@@ -82,7 +84,7 @@ fun AppMatchScreen(onBack: () -> Unit) {
                     runCatching { readCodeFromImage(context, uri) }.getOrNull()
                 }
                 return if (scanned == null) {
-                    MatchScanOutcome(reason = "图里没找到二维码。换一张完整点、清楚点的截图试试。")
+                    MatchScanOutcome(reason = AppStrings.current.socialNoQrFound)
                 } else {
                     MatchScanOutcome(code = scanned)
                 }
@@ -142,7 +144,7 @@ private fun ScannerOverlay(onResult: (String) -> Unit, onClose: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                if (granted) "对准对方屏幕上的二维码" else "得先允许用一下相机",
+                if (granted) AppStrings.current.socialScanHint else AppStrings.current.socialNeedCamera,
                 style = DzhzTheme.type.small,
                 color = Color.White,
                 textAlign = TextAlign.Center,
@@ -150,14 +152,14 @@ private fun ScannerOverlay(onResult: (String) -> Unit, onClose: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             if (!granted) {
                 PillButton(
-                    text = "允许使用相机",
+                    text = AppStrings.current.socialAllowCamera,
                     onClick = { launcher.launch(Manifest.permission.CAMERA) },
                     modifier = Modifier.fillMaxWidth(),
                     primary = true,
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            PillButton(text = "取消", onClick = onClose, modifier = Modifier.fillMaxWidth())
+            PillButton(text = CommonStrings.current.cancel, onClick = onClose, modifier = Modifier.fillMaxWidth())
         }
     }
 }

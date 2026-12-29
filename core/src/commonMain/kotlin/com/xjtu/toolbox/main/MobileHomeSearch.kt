@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.core.l10n.CoreStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.ServiceSearchContent
 import com.xjtu.toolbox.inbox.InboxBell
@@ -153,12 +155,12 @@ internal fun MainHomeSearchBar(
         query = query,
         onQueryChange = setQuery,
         onSearch = onSearch,
-        placeholder = "搜索功能",
+        placeholder = CoreStrings.current.searchFeaturesPlaceholder,
         focusPending = expanded,
         onFocused = {},
         action = {
             Text(
-                "取消",
+                CommonStrings.current.cancel,
                 color = LocalGlassContentColor.current,
                 fontSize = TextSizes.Small,
                 fontWeight = FontWeight.Medium,
@@ -206,7 +208,7 @@ internal fun HomeTopActions(
                     state = searchState,
                     style = searchStyle,
                     onClick = { if (!searching) onSearchExpand() },
-                    contentDescription = "搜索",
+                    contentDescription = CommonStrings.current.search,
                 )
             }
         }

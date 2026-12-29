@@ -51,6 +51,7 @@ import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.dateWithTimeIntervalSince1970
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /**
  * 后台刷新的登记与排期。什么时候真的叫醒由系统按用户的使用习惯决定，
@@ -97,7 +98,7 @@ internal object IosBackground {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                Log.w(TAG, "这一轮后台检查没做完", failure)
+                Log.w(TAG, "这一轮后台检查没做完", failure) // l10n-ignore
             }
         }
         // 做完、超时、被系统叫停都从这里收尾，只报一次
@@ -132,10 +133,10 @@ internal object IosRefreshRound {
         iosAccounts.restore()
         val session = iosAccounts.session()
         coroutineScope {
-            launch { step("学校通知") { schoolNotices(session) } }
+            launch { step("学校通知") { schoolNotices(session) } } // l10n-ignore
             if (session != null) {
-                launch { step("社区") { community(session) } }
-                step("教务与校园卡") { campus(session, this) }
+                launch { step("社区") { community(session) } } // l10n-ignore
+                step("教务与校园卡") { campus(session, this) } // l10n-ignore
             }
         }
     }
@@ -145,7 +146,7 @@ internal object IosRefreshRound {
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (failure: Exception) {
-        Log.w(TAG, "$name 本轮跳过：${failure.message}")
+        Log.w(TAG, "$name 本轮跳过：${failure.message}") // l10n-ignore
     }
 
     // ── 要登录的几项 ──
@@ -212,7 +213,7 @@ internal object IosRefreshRound {
         } catch (failure: Exception) {
             if (failure is AccountSwitchedFailure || failure is CampusAuthenticationBlocked ||
                 failure is SiteAuthenticationDeferred || failure is SessionExpiredFailure) throw failure
-            Log.w(TAG, "一项检查失败：${failure.message}")
+            Log.w(TAG, "一项检查失败：${failure.message}") // l10n-ignore
             false
         }
 
@@ -245,7 +246,7 @@ internal object IosRefreshRound {
                 if (message.tag == ReminderMessage.EXAM || send(message)) reminder.delivered(message)
                 else reminder.undelivered(message, owner)
             }
-            check(reading.schedule != null || reading.exams != null) { "课表和考试表都没取到" }
+            check(reading.schedule != null || reading.exams != null) { IosStrings.current.bgScheduleExamsMissing }
         }
 
         private suspend fun grades(reader: IosReminderReader) {
@@ -265,8 +266,8 @@ internal object IosRefreshRound {
                 state.lmsCurrent(kind, dueGeneration, messageGeneration)
             val wantDue = current(ReminderKind.LMS)
             val wantMessages = current(ReminderKind.LMS_MESSAGE)
-            val todos = if (wantDue) optionalReminderRead("作业") { reader.lmsTodos() } else null
-            val inbox = if (!wantMessages) null else optionalReminderRead("学堂消息") {
+            val todos = if (wantDue) optionalReminderRead("作业") { reader.lmsTodos() } else null // l10n-ignore
+            val inbox = if (!wantMessages) null else optionalReminderRead("学堂消息") { // l10n-ignore
                 val enabled = { fresh(ReminderKind.LMS_MESSAGE) }
                 reminders.recentNotifications(enabled) { offset -> reader.lmsNotifications(offset, enabled) }
             }
@@ -289,7 +290,7 @@ internal object IosRefreshRound {
                 }
                 reminders.onDelivery(message, delivered)
             }
-            check(todos != null || inbox != null) { "学堂没有响应" }
+            check(todos != null || inbox != null) { IosStrings.current.bgLmsNoResponse }
         }
 
         private suspend fun balance(reader: IosReminderReader) {

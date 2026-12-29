@@ -62,6 +62,7 @@ import io.github.dzhz.ui.motion.sharedText
 import io.github.dzhz.ui.overlay.PreviewMenu
 import io.github.dzhz.ui.overlay.previewMenuAnchor
 import io.github.dzhz.ui.overlay.rememberPreviewMenu
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -91,40 +92,48 @@ internal class ZyxfEntryActions(
  */
 @Composable
 internal fun Modifier.entryClicks(entry: ZyxfApi.Entry, actions: ZyxfEntryActions, onClick: () -> Unit): Modifier {
+    val s = DataStrings.current
     val menu = rememberPreviewMenu()
     PreviewMenu(menu, preview = { ZyxfEntryPreview(entry, actions.location()) }) {
-        option("加入待办", icon = Icons.AutoMirrored.Filled.EventNote) { actions.onTodo(entry) }
+        option(s.zyxfActionAddTodo, icon = Icons.AutoMirrored.Filled.EventNote) { actions.onTodo(entry) }
         if (!entry.isFolder) {
             val state = actions.stateOf(entry)
             val downloading = state == DOWNLOADING
             val locate = actions.locate(entry)
-            if (locate != null && !downloading) option("在下载管理中定位", icon = Icons.Filled.Folder, onClick = locate)
+            if (locate != null && !downloading) option(s.zyxfActionLocateDownload, icon = Icons.Filled.Folder, onClick = locate)
             else {
                 val retry = state == ZYXF_DOWNLOAD_FAILED
-                option(if (retry) "重新下载" else state ?: "下载", enabled = state == null || retry, icon = Icons.Filled.Download) {
+                val label = when (state) {
+                    DOWNLOADING -> s.zyxfDownloading
+                    ZYXF_DOWNLOAD_FAILED -> s.zyxfActionRedownload
+                    ZYXF_DOWNLOADED -> s.zyxfDownloaded
+                    else -> s.zyxfActionDownload
+                }
+                option(label, enabled = state == null || retry, icon = Icons.Filled.Download) {
                     actions.onDownload(entry)
                 }
             }
-            actions.onShare?.let { share -> option("分享", enabled = !downloading, icon = Icons.Filled.Share) { share(entry) } }
+            actions.onShare?.let { share -> option(s.zyxfActionShare, enabled = !downloading, icon = Icons.Filled.Share) { share(entry) } }
         }
-        option("小岱解读", icon = Icons.AutoMirrored.Filled.Chat) { actions.onAsk(entry) }
+        option(s.zyxfActionAskPidai, icon = Icons.AutoMirrored.Filled.Chat) { actions.onAsk(entry) }
     }
     return previewMenuAnchor(menu).appCombinedClickable(onClick = onClick, onLongClick = menu::open)
 }
 
 @Composable
 private fun ZyxfEntryPreview(entry: ZyxfApi.Entry, location: String) {
+    val s = DataStrings.current
     Column(Modifier.widthIn(min = 240.dp).padding(horizontal = 18.dp, vertical = 16.dp)) {
         Text(entry.name, style = DzhzTheme.type.title, color = DzhzTheme.colors.ink)
         Spacer(Modifier.height(8.dp))
         val facts = listOfNotNull(
-            if (entry.isFolder) "文件夹" else extTone(entry.ext).second.ifBlank { "文件" },
+            if (entry.isFolder) s.zyxfKindFolder else extTone(entry.ext).second.ifBlank { s.zyxfKindFile },
             entry.sizeText.takeIf { it.isNotBlank() },
-            entry.createdAt.takeIf { it > 0 }?.let { zyxfUploadedAt(it) + " 上传" },
+            entry.createdAt.takeIf { it > 0 }?.let { s.zyxfUploadedAt(zyxfUploadedAt(it)) },
         ).joinToString(" · ")
         Text(facts, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         entry.path.ifBlank { location }.takeIf { it.isNotBlank() }?.let {
-            Text("位置：$it", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+            Text(s.zyxfLocationPrefix(it), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         }
     }
 }
@@ -166,9 +175,10 @@ internal fun FolderHero(crumb: Crumb, entries: List<ZyxfApi.Entry>) {
     val shape = RoundedCornerShape(io.github.dzhz.ui.theme.Corners.Card)
     val folders = entries.count { it.isFolder }
     val files = entries.size - folders
+    val s = DataStrings.current
     val facts = listOfNotNull(
-        folders.takeIf { it > 0 }?.let { "$it 个文件夹" },
-        files.takeIf { it > 0 }?.let { "$it 份资料" },
+        folders.takeIf { it > 0 }?.let { s.zyxfHeroFoldersCount(it) },
+        files.takeIf { it > 0 }?.let { s.zyxfHeroFilesCount(it) },
     ).joinToString(" · ")
     Box(
         Modifier
@@ -288,9 +298,10 @@ private fun FileKindBadge(entry: ZyxfApi.Entry, size: Dp) {
 @Composable
 private fun FileMeta(entry: ZyxfApi.Entry, state: String?) {
     val cs = DzhzTheme.colors
+    val s = DataStrings.current
     val lead = when {
-        state == ZYXF_DOWNLOAD_FAILED -> "下载失败" to cs.danger
-        entry.isFresh -> "新" to cs.accent
+        state == ZYXF_DOWNLOAD_FAILED -> s.zyxfDownloadFailed to cs.danger
+        entry.isFresh -> s.zyxfBadgeNew to cs.accent
         else -> null
     }
     val facts = listOfNotNull(
@@ -323,12 +334,13 @@ private fun FileMeta(entry: ZyxfApi.Entry, state: String?) {
  */
 @Composable
 private fun FileAction(state: String?, onClick: () -> Unit) {
+    val s = DataStrings.current
     val scheme = DzhzTheme.colors
     when (state) {
         DOWNLOADING -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { LoadingArc(size = 18.dp, strokeWidth = 2.dp, color = scheme.accent) }
-        ZYXF_DOWNLOADED -> PillButton("打开", onClick, small = true, tonal = true, icon = Icons.Filled.Check)
-        ZYXF_DOWNLOAD_FAILED -> AppIconButton(onClick) { Icon(Icons.Filled.Refresh, "下载失败，重试", Modifier.size(22.dp), tint = scheme.danger) }
-        else -> AppIconButton(onClick) { Icon(Icons.Filled.Download, "下载", Modifier.size(22.dp), tint = scheme.accent) }
+        ZYXF_DOWNLOADED -> PillButton(s.zyxfActionOpen, onClick, small = true, tonal = true, icon = Icons.Filled.Check)
+        ZYXF_DOWNLOAD_FAILED -> AppIconButton(onClick) { Icon(Icons.Filled.Refresh, s.zyxfActionRetryDownload, Modifier.size(22.dp), tint = scheme.danger) }
+        else -> AppIconButton(onClick) { Icon(Icons.Filled.Download, s.zyxfActionDownload, Modifier.size(22.dp), tint = scheme.accent) }
     }
 }
 

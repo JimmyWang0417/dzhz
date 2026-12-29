@@ -31,7 +31,7 @@ internal class DesktopReminderHost(
 
     override suspend fun site(type: LoginType): SiteSession? = runCatching {
         auth.sessionManager.ensureSite(type.siteKey(), silent = true)
-    }.onFailure { Log.i(TAG, "${type.label} 本轮跳过：${it.javaClass.simpleName} ${it.message}") }.getOrNull()
+    }.onFailure { Log.i(TAG, "${type.label} 本轮跳过：${it.javaClass.simpleName} ${it.message}") }.getOrNull() // l10n-ignore
 
     override suspend fun manager(): SessionManager = auth.sessionManager
 

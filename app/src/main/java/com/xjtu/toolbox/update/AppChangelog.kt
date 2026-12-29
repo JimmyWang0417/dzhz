@@ -39,7 +39,7 @@ object AppChangelog {
 
     private fun loadEntries(): List<Pair<String, VersionChangelog>> {
         val stream = AppChangelog::class.java.classLoader?.getResourceAsStream(CHANGELOG_RESOURCE)
-            ?: throw IllegalStateException("安装包里没有 $CHANGELOG_RESOURCE（期望来自 shared/model/src/commonMain/resources/$CHANGELOG_RESOURCE）")
+            ?: throw IllegalStateException("安装包里没有 $CHANGELOG_RESOURCE（期望来自 shared/model/src/commonMain/resources/$CHANGELOG_RESOURCE）") // l10n-ignore
         val raw = stream.use { it.readBytes().decodeToString() }
         return ChangelogSource.parseVersions(raw).map { entry ->
             entry.version to VersionChangelog(items = entry.items, issues = entry.issues)
@@ -75,7 +75,7 @@ object AppChangelog {
     /** 启动校验：当前 versionName 必须有条目（预览版匹配核心版本号）。 */
     init {
         require(current != null) {
-            "⚠️ 版本 ${BuildConfig.VERSION_NAME} 没有对应的更新日志！请在 shared/model/src/commonMain/resources/content/changelog.json 顶部追加条目。"
+            "⚠️ 版本 ${BuildConfig.VERSION_NAME} 没有对应的更新日志！请在 shared/model/src/commonMain/resources/content/changelog.json 顶部追加条目。" // l10n-ignore
         }
     }
 }

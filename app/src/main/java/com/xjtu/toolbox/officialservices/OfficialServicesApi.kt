@@ -18,6 +18,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.Base64
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 官方服务的一项服务。[url] 为空的是「专区」，点开看 [children]。
@@ -59,11 +60,11 @@ internal fun officialOpenIssue(
 ): String? {
     val u = url.trim().toHttpUrlOrNull() ?: return null
     if ((u.host == "ywtb.xjtu.edu.cn" && u.encodedPath.startsWith("/dataService/H5/wechart")) || u.host.endsWith("servicewechat.com")) {
-        return "这是微信小程序入口，内置浏览器打不开，请在微信里使用。"
+        return AppStrings.current.officialWechatMiniUnsupported
     }
     val landing = (u.queryParameter("redirectUri") ?: u.queryParameter("redirect_uri"))?.trim()?.toHttpUrlOrNull() ?: u
     if (landing.scheme == "http" && !cleartextAllowed(landing.host)) {
-        return "这个服务最后会跳到不受信任的明文（http）地址，内置浏览器出于安全不会打开，请改用学校官方 App。"
+        return AppStrings.current.officialInsecureHttpBlocked
     }
     return null
 }
@@ -101,7 +102,7 @@ class OfficialServicesApi(private val site: SiteSession) {
         return withContext(Dispatchers.IO) {
             response.use {
                 val body = it.body?.string().orEmpty()
-                if (!it.isSuccessful) throw IOException("服务列表加载失败（HTTP ${it.code}）")
+                if (!it.isSuccessful) throw IOException(AppStrings.current.officialLoadFailedHttp(it.code))
                 body
             }
         }
@@ -124,7 +125,7 @@ class OfficialServicesApi(private val site: SiteSession) {
         /** `{code, message, data: [{label, services: [...]}]}`；`code` 非 0 抛出服务端那句话。 */
         fun parse(raw: String): List<OfficialCategory> {
             val root = AppJson.parseToJsonElement(raw).jsonObject
-            if (root.int("code") != 0) throw IOException(root.str("message").ifBlank { "服务列表加载失败" })
+            if (root.int("code") != 0) throw IOException(root.str("message").ifBlank { AppStrings.current.officialLoadFailed })
             val groups = root["data"] as? JsonArray ?: return emptyList()
             return groups.mapNotNull { g ->
                 val group = g as? JsonObject ?: return@mapNotNull null

@@ -38,6 +38,7 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import com.xjtu.toolbox.webvpn.WebVpnConverterScreen
 import com.xjtu.toolbox.webvpn.WebVpnDenied
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 官方服务目录的缓存，按账号分。 */
 internal const val IOS_OFFICIAL_SERVICES_STORE = "official_services_cache"
@@ -75,7 +76,7 @@ internal fun IosOfficialServicesPage(context: IosPageContext) {
             resolveOffCampus = { session.isOffCampus(iosSettings.networkMode) { IosNetwork.online.value } },
             topBarActions = {
                 GlassToolbarActionButton(onClick = { open(SUPERAPP_HOME) }) {
-                    Icon(superAppGearIcon, contentDescription = "在浏览器打开移动交大", modifier = Modifier.size(22.dp))
+                    Icon(superAppGearIcon, contentDescription = IosStrings.current.webOpenSuperappDesc, modifier = Modifier.size(22.dp))
                 }
             },
         )

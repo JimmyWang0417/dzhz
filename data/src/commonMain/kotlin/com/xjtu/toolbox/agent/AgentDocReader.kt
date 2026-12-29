@@ -1,3 +1,4 @@
+// l10n-ignore-file: LLM agent tool output protocol text
 package com.xjtu.toolbox.agent
 
 import java.util.zip.ZipInputStream

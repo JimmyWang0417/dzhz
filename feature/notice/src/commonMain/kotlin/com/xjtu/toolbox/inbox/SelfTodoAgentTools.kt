@@ -1,3 +1,4 @@
+// l10n-ignore-file — LLM function-calling tool schema and protocol responses
 package com.xjtu.toolbox.inbox
 
 import androidx.compose.ui.graphics.toArgb

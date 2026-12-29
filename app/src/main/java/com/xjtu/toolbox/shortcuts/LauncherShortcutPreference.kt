@@ -34,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.dzhz.ui.overlay.RoundSheet
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 @Composable
 internal fun LauncherShortcutPreference() {
@@ -55,7 +56,7 @@ internal fun LauncherShortcutPreference() {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    ArrowPreference(title = "桌面快捷方式", summary = "长按桌面图标展开快捷方式",
+    ArrowPreference(title = AppStrings.current.shortcutsTitle, summary = AppStrings.current.shortcutsSummary,
         startAction = { SettingsIcon(Icons.Default.Apps, SettingsColors.Blue) },
         onClick = { show = true })
     fun pick(id: String, on: Boolean) {
@@ -65,32 +66,32 @@ internal fun LauncherShortcutPreference() {
         saving = true
         scope.launch {
             try {
-                if (!withContext(Dispatchers.IO) { LauncherShortcuts.sync(context) }) showBriefMessage("系统暂未更新快捷方式，下次打开应用时会重试")
+                if (!withContext(Dispatchers.IO) { LauncherShortcuts.sync(context) }) showBriefMessage(AppStrings.current.shortcutsSyncRetry)
             } finally { saving = false }
         }
     }
     fun pin(service: AppService) = when (LauncherShortcuts.pin(context, service)) {
         LauncherShortcuts.PinResult.Requested -> Unit
-        LauncherShortcuts.PinResult.Unsupported -> showBriefMessage("当前桌面暂不支持添加快捷方式")
+        LauncherShortcuts.PinResult.Unsupported -> showBriefMessage(AppStrings.current.shortcutsPinUnsupported)
         LauncherShortcuts.PinResult.NeedPermission -> {
             pinDenied = true
-            showBriefMessage("请先开启「桌面快捷方式」权限")
+            showBriefMessage(AppStrings.current.shortcutsPinDeniedToast)
             LauncherShortcuts.openPermissionSettings(context)
         }
     }
     RoundSheet(
-        show = show, title = "桌面快捷方式", summary = "最多选 $limit 项，按勾选顺序排列。长按某一项可单独放到桌面。",
+        show = show, title = AppStrings.current.shortcutsTitle, summary = AppStrings.current.shortcutsSheetSummary(limit),
         onDismissRequest = { show = false }, sideMargin = 8.dp,
     ) {
         Column {
-            NoticeBar("需要开启「桌面快捷方式」权限", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), visible = pinDenied, tone = NoticeTone.Warning,
-                trailing = { PillButton("去开启", { LauncherShortcuts.openPermissionSettings(context) }, small = true) })
+            NoticeBar(AppStrings.current.shortcutsPinDeniedBanner, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), visible = pinDenied, tone = NoticeTone.Warning,
+                trailing = { PillButton(AppStrings.current.shortcutsGoEnable, { LauncherShortcuts.openPermissionSettings(context) }, small = true) })
             LazyColumn(Modifier.fillMaxWidth()) {
                 items(candidates, key = { it.route.id }) { service ->
                     val on = service.route.id in selected
                     val canSelect = !saving && (on || selected.size < limit)
                     val menu = rememberPreviewMenu()
-                    PreviewMenu(menu, containerColor = LayerColors.sheet) { option("放到桌面", icon = Icons.Default.PushPin) { pin(service) } }
+                    PreviewMenu(menu, containerColor = LayerColors.sheet) { option(AppStrings.current.shortcutsPinToHome, icon = Icons.Default.PushPin) { pin(service) } }
                     ListRow(
                         service.title, Modifier.previewMenuAnchor(menu), leading = { IconTile(HomeIcons.of(service.route), DzhzTheme.colors.accent, size = 36.dp) },
                         trailing = { AppCheckbox(on, null, enabled = canSelect) }, onClick = { if (canSelect) pick(service.route.id, !on) }, onLongClick = menu::open,

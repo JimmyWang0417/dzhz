@@ -13,6 +13,7 @@ import com.xjtu.toolbox.R
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.RequestCodes
 import java.time.LocalDate
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 教务通知桌面 Widget。
@@ -36,8 +37,8 @@ object NoticeWidgetUpdater {
     private fun dayLabel(day: Long?, today: LocalDate): String {
         val date = day?.let(LocalDate::ofEpochDay) ?: return ""
         return when (date) {
-            today -> "今天"
-            today.minusDays(1) -> "昨天"
+            today -> AppStrings.current.widgetNoticeToday
+            today.minusDays(1) -> AppStrings.current.widgetNoticeYesterday
             else -> "${date.monthValue}/${date.dayOfMonth}"
         }
     }
@@ -65,7 +66,7 @@ object NoticeWidgetUpdater {
 
         val (entries, updatedAt) = NoticeWidgetStore.read(context)
         val timeText = if (updatedAt == 0L) "" else {
-            "更新 " + com.xjtu.toolbox.util.campusClockText(updatedAt)
+            AppStrings.current.widgetNoticeUpdated(com.xjtu.toolbox.util.campusClockText(updatedAt))
         }
         val today = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)
         // 「今天 / 昨天」按日期算，过零点要重画（#1011）
@@ -105,8 +106,8 @@ object NoticeWidgetUpdater {
                     views.setViewVisibility(R.id.widget_notice_list, if (empty) View.GONE else View.VISIBLE)
                     views.setViewVisibility(R.id.widget_notice_empty, if (empty) View.VISIBLE else View.GONE)
                     if (empty) {
-                        views.setTextViewText(R.id.widget_notice_empty_title, if (noSource) "还没选要看的栏目" else "暂时没有通知")
-                        views.setTextViewText(R.id.widget_notice_empty_detail, if (noSource) "点这里去通知页选择" else "点这里打开通知页")
+                        views.setTextViewText(R.id.widget_notice_empty_title, if (noSource) AppStrings.current.widgetNoticeNoSourceTitle else AppStrings.current.widgetNoticeEmptyTitle)
+                        views.setTextViewText(R.id.widget_notice_empty_detail, if (noSource) AppStrings.current.widgetNoticeNoSourceDetail else AppStrings.current.widgetNoticeEmptyDetail)
                     }
                     views.setOnClickPendingIntent(R.id.widget_notice_root, pendingIntent)
                     views

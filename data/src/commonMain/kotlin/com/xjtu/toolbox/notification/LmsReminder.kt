@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.inbox.InboxStore
@@ -52,7 +53,7 @@ class LmsReminder(
             if (all.size == before || page.size < LMS_MESSAGE_PAGE_SIZE || page.last().timestamp < since)
                 return all.values.toList()
         }
-        Log.w("ReminderChecks", "学堂消息翻了 $MAX_MESSAGE_PAGES 页还没到两周前，先报这些")
+        Log.w("ReminderChecks", "LMS messages reached $MAX_MESSAGE_PAGES pages before 2-week cutoff; reporting collected items")
         return all.values.toList()
     }
 
@@ -97,7 +98,7 @@ class LmsReminder(
         val lines = fresh.map { it.second }
         return Batch(ReminderMessage(
             tag = ReminderMessage.LMS,
-            title = if (lines.size == 1) "作业快截止了" else "${lines.size} 份作业快截止了",
+            title = DataStrings.current.lmsReminderDueTitle(lines.size),
             text = lines.first(), route = AppRoute.Lms(), lines = lines,
         ), fresh.map { it.first })
     }
@@ -120,7 +121,7 @@ class LmsReminder(
                 }
                 Batch(ReminderMessage(
                     tag = ReminderMessage.LMS_MESSAGE,
-                    title = if (items.size == 1) "学堂${group.title}" else "学堂${group.title} · ${items.size} 条",
+                    title = DataStrings.current.lmsReminderMessageTitle(items.size, group.title),
                     text = lines.first(), route = ReminderRules.lmsMessageRoute(items), lines = lines, key = group.key,
                     inboxIds = items.map { "lms:ntf:${it.id}" }, recipient = owner,
                 ), items.map { "ntf:${it.id}" })
@@ -197,8 +198,8 @@ class LmsReminder(
                 batch.ids.mapIndexed { index, id ->
                     val notification = items.getValue(id)
                     InboxItem(
-                        id = "lms:$id", category = InboxCategories.school("思源学堂"), source = "思源学堂",
-                        title = "学堂" + LmsNotificationGroups.of(notification.type).title,
+                        id = "lms:$id", category = InboxCategories.school(DataStrings.current.lmsReminderInboxSource), source = DataStrings.current.lmsReminderInboxSource,
+                        title = DataStrings.current.lmsReminderInboxTitle(LmsNotificationGroups.of(notification.type).title),
                         body = batch.message.lines[index], time = notification.timestamp,
                         route = ReminderRules.lmsMessageRoute(listOf(notification)).id,
                     )

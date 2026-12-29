@@ -40,6 +40,7 @@ import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.web.l10n.WebStrings
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
@@ -50,7 +51,7 @@ internal object WebArchiveHost {
     const val CREATED_BY = "web"
 
     /** `appVersion`：与 `WebSettingsHost.versionText` 同一个字面。 */
-    const val APP_VERSION = "Web 构建（wasm）"
+    val APP_VERSION: String get() = WebStrings.current.archiveAppVersion
 
     /** 读端内 store 投影（`localStorage` 的 `xjtu-toolbox.` 前缀）。 */
     fun readStores(backend: ArchiveStoreBackend = archiveStoreBackend()): List<StoreSnapshot> =
@@ -112,7 +113,7 @@ internal object WebArchiveHost {
         allowCredentials: Boolean = true,
     ): ArchivePlanOutcome {
         val entries = WebArchiveIo.unzipBytes(zipBytes).getOrElse {
-            return ArchivePlanOutcome.Failed("压缩包读不出来：${it.message ?: it::class.simpleName}")
+            return ArchivePlanOutcome.Failed(WebStrings.current.archiveZipReadFailed(it.message ?: it::class.simpleName.orEmpty()))
         }
         val source = UnlandedSkippingSource(archiveSourceOfBytes(entries))
         val validated = StoreArchive.inspect(source)
@@ -162,8 +163,8 @@ internal object WebArchiveHost {
             override val formFactor: DeviceFormFactor = DeviceFormFactor.DESKTOP_WEB
             override val supportsWifiOnlyConstraint: Boolean = false
             override val supportsSessionSyncToggle: Boolean = false
-            override val platformNotice: String =
-                "网页版直连 WebDAV 受浏览器 CORS、HTTPS/localhost 与 Mixed Content 限制（需服务端放行跨域头），密码仅本次会话有效；小岱对话记录保存在 serve 后端，不随网页版本地存档导出。"
+            override val platformNotice: String
+                get() = WebStrings.current.archiveWebdavNotice
             override val persistCredentialsSupported: Boolean = false
 
             override suspend fun exportArchiveZip(): Result<ByteArray> = try {
@@ -183,7 +184,7 @@ internal object WebArchiveHost {
 
     internal object WebSyncSnapshotProvider : SyncSnapshotProvider {
         override val createdBy: String = CREATED_BY
-        override val appVersion: String = APP_VERSION
+        override val appVersion: String get() = APP_VERSION
         override val supportsBinaryFiles: Boolean = false
         override val supportsSessions: Boolean = false
         override fun accounts() = emptyList<com.xjtu.toolbox.archive.ArchiveAccount>()
@@ -260,8 +261,7 @@ internal object WebArchiveHost {
     fun exportToDownload(now: () -> Long = { Clock.System.now().toEpochMilliseconds() }): String {
         val archive = exportArchive(now)
         WebArchiveIo.download(archive)
-        return "已导出 ${archive.size} 个条目（${archive.keys.count { it.contains("/stores/") }} 个 store），" +
-            "浏览器把它存到默认下载位置"
+        return WebStrings.current.archiveExported(archive.size, archive.keys.count { it.contains("/stores/") })
     }
 
     /** 自校验一份已解出来的档案（纯读） */
@@ -279,7 +279,7 @@ internal object WebArchiveHost {
 
     /** 导入那一行的结论文本（纯函数，供屏与「手工点一次」共用同一份措辞）。 */
     fun importStatusText(picked: PickedArchive): String = when (picked) {
-        is PickedArchive.Failed -> "导入失败：${picked.reason}"
+        is PickedArchive.Failed -> WebStrings.current.archiveImportFailed(picked.reason)
         is PickedArchive.Entries -> importAndReport(picked)
     }
 
@@ -323,11 +323,12 @@ internal object WebArchiveHost {
 
     private fun importAndReport(picked: PickedArchive.Entries): String {
         val unlandedFiles = unlandedFilesCount(picked.entries)
+        val strings = WebStrings.current
         return when (val result = importArchive(picked.entries)) {
-            is ImportResult.Failed -> "「${picked.fileName}」无法导入，数据未改动：${result.reason}"
+            is ImportResult.Failed -> strings.archiveCannotImport(picked.fileName, result.reason)
             // 浏览器没有文件系统，其余 files/ 条目没有落点：如实报个数
-            is ImportResult.Ok -> "「${picked.fileName}」" + ArchiveImportPrompt.resultMessage(result) +
-                if (unlandedFiles > 0) "；$unlandedFiles 项网页版用不上" else ""
+            is ImportResult.Ok -> strings.archiveImportedPrefix(picked.fileName, ArchiveImportPrompt.resultMessage(result)) +
+                if (unlandedFiles > 0) strings.archiveUnlandedSuffix(unlandedFiles) else ""
         }
     }
 }
@@ -468,7 +469,7 @@ internal class WebArchiveActions {
     /** 导出：组装（`localStorage` 投影 → 档案）→ 浏览器下载（同步，落在手势里）。 */
     fun export() {
         status = runCatching { WebArchiveHost.exportToDownload() }
-            .getOrElse { "导出失败：${it.message ?: it::class.simpleName}" }
+            .getOrElse { WebStrings.current.archiveExportFailed(it.message ?: it::class.simpleName.orEmpty()) }
     }
 
     /** 导入：选 zip → 内存里解 → 自校验 → `StoreArchive.import` → 结论文本。 */
@@ -486,7 +487,7 @@ internal class WebArchiveActions {
             mergePlan = null
             mirrorPlan = null
             when (picked) {
-                is PickedArchive.Failed -> status = "导入失败：${picked.reason}"
+                is PickedArchive.Failed -> status = WebStrings.current.archiveImportFailed(picked.reason)
                 is PickedArchive.Entries -> {
                     mergePlan = WebArchiveHost.planImport(
                         picked.entries,
@@ -510,7 +511,7 @@ internal class WebArchiveActions {
         mergePlan = null
         mirrorPlan = null
         status = when (val result = WebArchiveHost.applyImport(planned)) {
-            is ImportResult.Failed -> "导入失败，数据未改动：${result.reason}"
+            is ImportResult.Failed -> WebStrings.current.archiveImportFailedUnchanged(result.reason)
             is ImportResult.Ok -> ArchiveImportPrompt.resultMessage(result)
         }
     }
@@ -527,7 +528,7 @@ internal class WebArchiveActions {
         when (this) {
             is WebArchivePlanOutcome.Planned -> this
             is WebArchivePlanOutcome.Failed -> {
-                status = "「$fileName」无法导入，数据未改动：$reason"
+                status = WebStrings.current.archiveCannotImport(fileName, reason)
                 null
             }
         }

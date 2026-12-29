@@ -16,6 +16,7 @@ import com.xjtu.toolbox.library.LibrarySeatStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.RequestCodes
 import com.xjtu.toolbox.util.campusClockText
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 图书馆座位待签到 / 暂离的原生倒计时通知（Chronometer）。
@@ -94,7 +95,7 @@ internal object LibraryCountdownNotifier {
         if (deadline <= nowMs) return null
         val detail = listOfNotNull(
             current.area?.takeIf { it.isNotBlank() },
-            "最晚 ${campusClockText(deadline)} 前",
+            AppStrings.current.notifLibDeadlineBefore(campusClockText(deadline)),
         ).joinToString(" · ")
         val launch = MainActivity.internalLaunchIntent(context, AppRoute.Library.id)
         val pending = PendingIntent.getActivity(
@@ -107,7 +108,7 @@ internal object LibraryCountdownNotifier {
             .setSmallIcon(R.drawable.ic_notification_app)
             .setContentTitle("${current.kind.label} · ${current.seatId}")
             .setContentText(detail)
-            .setSubText(if (current.kind == LibraryCountdownKind.CHECK_IN) "距签到截止" else "距回馆截止")
+            .setSubText(if (current.kind == LibraryCountdownKind.CHECK_IN) AppStrings.current.notifLibCountdownCheckin else AppStrings.current.notifLibCountdownReturn)
             .setWhen(deadline)
             .setUsesChronometer(true)
             .setChronometerCountDown(true)

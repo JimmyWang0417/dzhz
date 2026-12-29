@@ -1,3 +1,4 @@
+// l10n-ignore-file: CLI startup banner and stderr messages
 package com.xjtu.toolbox.server
 
 import com.xjtu.toolbox.archive.sync.SyncTrigger

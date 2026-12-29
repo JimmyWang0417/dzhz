@@ -8,6 +8,7 @@ import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import com.xjtu.toolbox.archive.sync.SyncTrigger
 import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -87,7 +88,7 @@ internal fun Route.syncRoutes(host: ServeSyncHost) {
         post("test") {
             host.testConnection().fold(
                 onSuccess = { m -> call.respond(ApiEnvelope.ok(SyncMetaDto(m.exists, m.fileName, m.sizeBytes, m.lastModified, m.etag, m.dirExists))) },
-                onFailure = { call.respondSyncError(it, "测试 WebDAV 连接") },
+                onFailure = { call.respondSyncError(it, ServerStrings.current.actionTestWebdav) },
             )
         }
         post("run") {
@@ -100,61 +101,61 @@ internal fun Route.syncRoutes(host: ServeSyncHost) {
         post("undo") {
             host.undoLastAutoSync().fold(
                 onSuccess = { call.respond(ApiEnvelope.ok(SyncMessageDto(it))) },
-                onFailure = { call.respondSyncError(it, "撤销上次自动同步") },
+                onFailure = { call.respondSyncError(it, ServerStrings.current.actionUndoAutoSync) },
             )
         }
         get("profiles") {
             host.listRemoteProfiles().fold(
                 onSuccess = { call.respond(ApiEnvelope.ok(SyncProfilesDto(it))) },
-                onFailure = { call.respondSyncError(it, "读取远端布局") },
+                onFailure = { call.respondSyncError(it, ServerStrings.current.actionListRemoteProfiles) },
             )
         }
         post("copy-profile") {
             val body = call.receiveOrNull<CopyProfileBody>()
-                ?: return@post call.respondBadRequestMessage("请求体需要 JSON：{\"slotId\":\"mobile-compact\"}")
+                ?: return@post call.respondBadRequestMessage(ServerStrings.current.syncCopyProfileBody)
             val slot = DeviceFormFactor.entries.firstOrNull { it.slotId == body.slotId?.trim() }
-                ?: return@post call.respondBadRequestMessage("未知的布局槽位：${body.slotId.orEmpty()}")
+                ?: return@post call.respondBadRequestMessage(ServerStrings.current.syncUnknownProfileSlot(body.slotId.orEmpty()))
             host.copyProfileLayoutFrom(slot).fold(
                 onSuccess = { call.respond(ApiEnvelope.ok(SyncMessageDto(it))) },
-                onFailure = { call.respondSyncError(it, "复制远端布局") },
+                onFailure = { call.respondSyncError(it, ServerStrings.current.actionCopyRemoteProfile) },
             )
         }
     }
 }
 
 private suspend fun handleSaveConfig(call: ApplicationCall, host: ServeSyncHost) {
-    val body = call.receiveOrNull<SyncConfigUpdateBody>() ?: return call.respondBadRequestMessage("请求体必须是合法 JSON")
-    if (body.serverUrl == null && body.options == null) return call.respondBadRequestMessage("请求体需至少包含 serverUrl 或 options")
-    if (body.options != null && body.options.intervalMinutes < 0) return call.respondBadRequestMessage("intervalMinutes 不能为负数")
+    val body = call.receiveOrNull<SyncConfigUpdateBody>() ?: return call.respondBadRequestMessage(ServerStrings.current.syncInvalidJson)
+    if (body.serverUrl == null && body.options == null) return call.respondBadRequestMessage(ServerStrings.current.syncConfigEmptyBody)
+    if (body.options != null && body.options.intervalMinutes < 0) return call.respondBadRequestMessage(ServerStrings.current.syncNegativeInterval)
     val cleanUrl = body.serverUrl?.let { raw ->
-        val v = WebDavUrlPolicy.validateServerUrl(raw.trim()).getOrElse { return call.respondBadRequestMessage(it.message ?: "服务器地址无效") }
-        if (v.policy == UrlTransportPolicy.INSECURE_PUBLIC_HTTP) return call.respondBadRequestMessage("非局域网地址必须使用 HTTPS，已禁止明文传输")
+        val v = WebDavUrlPolicy.validateServerUrl(raw.trim()).getOrElse { return call.respondBadRequestMessage(it.message ?: ServerStrings.current.syncInvalidServerUrl) }
+        if (v.policy == UrlTransportPolicy.INSECURE_PUBLIC_HTTP) return call.respondBadRequestMessage(ServerStrings.current.syncHttpsRequiredNonLan)
         v.baseUrl
     }
     val cleanDir = body.remoteDir?.let { raw ->
         WebDavUrlPolicy.normalizeRemoteDir(raw.trim().ifEmpty { WebDavSyncRecord.DEFAULT_REMOTE_DIR })
-            .getOrElse { return call.respondBadRequestMessage(it.message ?: "远端目录不合法") }
+            .getOrElse { return call.respondBadRequestMessage(it.message ?: ServerStrings.current.syncInvalidRemoteDir) }
     }
     call.runWrite { ApiEnvelope.ok(host.saveConfig(cleanUrl, cleanDir, body.username?.trim(), body.password, body.keepPassword, body.options?.toOptions())) }
 }
 
 private suspend inline fun ApplicationCall.runWrite(block: () -> ApiEnvelope<SyncConfigDto>) {
     try { respond(block()) }
-    catch (e: SyncReadOnlyException) { respondActionRejected(e.message ?: "当前实例为只读模式") }
-    catch (e: SyncPrerequisiteException) { respondActionRejected(e.message ?: "请先测试连接") }
-    catch (e: IllegalArgumentException) { respondBadRequestMessage(e.message ?: "参数不合法") }
+    catch (e: SyncReadOnlyException) { respondActionRejected(e.message ?: ServerStrings.current.syncReadOnly) }
+    catch (e: SyncPrerequisiteException) { respondActionRejected(e.message ?: ServerStrings.current.syncTestFirst) }
+    catch (e: IllegalArgumentException) { respondBadRequestMessage(e.message ?: ServerStrings.current.syncInvalidParams) }
 }
 
 private suspend fun ApplicationCall.respondSyncError(err: Throwable, what: String) = when (err) {
     is CancellationException -> throw err
-    is SyncReadOnlyException -> respondActionRejected(err.message ?: "当前实例为只读模式")
-    is IllegalArgumentException -> respondBadRequestMessage(err.message ?: "参数不合法")
+    is SyncReadOnlyException -> respondActionRejected(err.message ?: ServerStrings.current.syncReadOnly)
+    is IllegalArgumentException -> respondBadRequestMessage(err.message ?: ServerStrings.current.syncInvalidParams)
     else -> respondUpstreamFailure(err, what)
 }
 
 private fun SyncOutcome.toDto(): SyncRunResultDto = when (this) {
     is SyncOutcome.Synced -> SyncRunResultDto("SYNCED", rev, uploaded, appliedKeys, deletedKeys, appliedFiles, blobsUploaded, migratedLegacy, summary)
-    is SyncOutcome.UpToDate -> SyncRunResultDto("UP_TO_DATE", rev, message = "已是最新（rev $rev）")
+    is SyncOutcome.UpToDate -> SyncRunResultDto("UP_TO_DATE", rev, message = ServerStrings.current.syncUpToDate(rev))
     is SyncOutcome.NeedsConfirmation -> SyncRunResultDto("NEEDS_CONFIRMATION", deletedKeys = deletedKeysCount, message = reason, localAccounts = localAccounts.map(::maskedAccountId), remoteAccounts = remoteAccounts.map(::maskedAccountId))
     is SyncOutcome.PausedAuthError -> SyncRunResultDto("PAUSED_AUTH_ERROR", message = message, statusCode = statusCode)
     is SyncOutcome.Skipped -> SyncRunResultDto("SKIPPED", message = reason)

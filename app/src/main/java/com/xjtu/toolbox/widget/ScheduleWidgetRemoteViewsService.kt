@@ -9,6 +9,7 @@ import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.util.minuteOfDayText
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 class ScheduleWidgetRemoteViewsService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
@@ -100,9 +101,9 @@ internal fun buildScheduleWidgetRow(
     val timeRange = course.timeText.ifBlank {
         "${minuteOfDayText(course.startMinute)}-${minuteOfDayText(course.endMinute)}"
     }
-    val displayName = if (course.isExam) "[考试] ${course.name}" else course.name
+    val displayName = if (course.isExam) AppStrings.current.widgetScheduleExamPrefix(course.name) else course.name
     val place = course.location.ifBlank {
-        if (course.isExam) "考场待定" else if (course.isCalendar) "日历" else "地点待定"
+        if (course.isExam) AppStrings.current.widgetScheduleRoomTbd else if (course.isCalendar) AppStrings.current.widgetScheduleCalendar else AppStrings.current.widgetScheduleLocationTbd
     }
     // 2x2 着整块浅底，4x2 着左侧色条
     val colorTarget = when (widgetSize) {

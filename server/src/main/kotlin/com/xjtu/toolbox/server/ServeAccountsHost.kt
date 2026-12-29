@@ -5,6 +5,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.SessionBackend
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -82,7 +83,7 @@ internal class ServeAccountsHost(
             is AccountRef.Found -> ref.account
             is AccountRef.Missing -> return@withLock AccountsWriteOutcome.Failed(
                 ApiErrors.NOT_FOUND,
-                "账号表里没有 ${maskedAccountId(rawId)}：新增用 POST $ACCOUNT_PATH/add",
+                ServerStrings.current.accountNotFoundAddHint(maskedAccountId(rawId), ACCOUNT_PATH),
             )
             is AccountRef.Ambiguous -> return@withLock ambiguous(ref.id)
         }
@@ -96,9 +97,9 @@ internal class ServeAccountsHost(
         AccountsWriteOutcome.Done(
             changed = !already,
             message = if (already) {
-                "已经是当前账号（只刷新了上次使用时间）"
+                ServerStrings.current.accountAlreadyActive
             } else {
-                "已切换到 ${maskedAccountId(account.accountId)}"
+                ServerStrings.current.accountSwitched(maskedAccountId(account.accountId))
             },
         )
     }
@@ -120,20 +121,20 @@ internal class ServeAccountsHost(
     ): AccountsWriteOutcome = mutex.withLock {
         listCurrentAccount()
         val id = username.trim()
-        if (id.isEmpty()) return@withLock AccountsWriteOutcome.Failed(ApiErrors.BAD_REQUEST, "学号/手机号不能为空")
+        if (id.isEmpty()) return@withLock AccountsWriteOutcome.Failed(ApiErrors.BAD_REQUEST, ServerStrings.current.accountUsernameEmpty)
         // 与 App、桌面同一判据：全是空白的密码也算空
-        if (password.isBlank()) return@withLock AccountsWriteOutcome.Failed(ApiErrors.BAD_REQUEST, "密码不能为空")
+        if (password.isBlank()) return@withLock AccountsWriteOutcome.Failed(ApiErrors.BAD_REQUEST, ServerStrings.current.accountPasswordEmpty)
         val masked = maskedAccountId(id)
 
         val existing = store.get(id)
         if (existing != null) {
             return@withLock if (existing.password == password) {
                 // 幂等：同一条再提交一次就是「它已经在表里」，不写第二行、也不改 lastUsedAt
-                AccountsWriteOutcome.Done(false, "$masked 已经在账号表里了（这次没有产生第二行）")
+                AccountsWriteOutcome.Done(false, ServerStrings.current.accountAlreadyExists(masked))
             } else {
                 AccountsWriteOutcome.Failed(
                     ApiErrors.ACTION_REJECTED,
-                    "$masked 已经在账号表里，但密码不同：改密请用 POST $ACCOUNT_PATH/password",
+                    ServerStrings.current.accountExistsPasswordMismatch(masked, ACCOUNT_PATH),
                 )
             }
         }
@@ -147,7 +148,7 @@ internal class ServeAccountsHost(
         }
         AccountsWriteOutcome.Done(
             changed = true,
-            message = if (activate) "已新增 $masked 并切换过去" else "已新增 $masked（未切换；要切用 POST $ACCOUNT_PATH/switch）",
+            message = if (activate) ServerStrings.current.accountAddedAndSwitched(masked) else ServerStrings.current.accountAdded(masked, ACCOUNT_PATH),
         )
     }
 
@@ -166,7 +167,7 @@ internal class ServeAccountsHost(
         val account = when (val ref = resolve(rawId)) {
             is AccountRef.Found -> ref.account
             is AccountRef.Missing ->
-                return@withLock AccountsWriteOutcome.Done(false, "${maskedAccountId(rawId)} 本来就不在账号表里（没有可删的）")
+                return@withLock AccountsWriteOutcome.Done(false, ServerStrings.current.accountRemoveNotFound(maskedAccountId(rawId)))
             is AccountRef.Ambiguous -> return@withLock ambiguous(ref.id)
         }
         val masked = maskedAccountId(account.accountId)
@@ -181,9 +182,9 @@ internal class ServeAccountsHost(
         AccountsWriteOutcome.Done(
             changed = true,
             message = if (wasActive) {
-                "已删除 $masked，serve 现在没有登录（要换账号请 POST $ACCOUNT_PATH/switch）"
+                ServerStrings.current.accountRemovedActive(masked, ACCOUNT_PATH)
             } else {
-                "已删除 $masked 及其会话缓存"
+                ServerStrings.current.accountRemoved(masked)
             },
         )
     }
@@ -200,21 +201,25 @@ internal class ServeAccountsHost(
             is AccountRef.Found -> ref.account
             is AccountRef.Missing -> return@withLock AccountsWriteOutcome.Failed(
                 ApiErrors.NOT_FOUND,
-                "账号表里没有 ${maskedAccountId(rawId)}：改密只改已记下的账号，新增请用 POST $ACCOUNT_PATH/add",
+                ServerStrings.current.accountPasswordNotFound(maskedAccountId(rawId), ACCOUNT_PATH),
             )
             is AccountRef.Ambiguous -> return@withLock ambiguous(ref.id)
         }
-        if (newPassword.isEmpty()) return@withLock AccountsWriteOutcome.Failed(ApiErrors.BAD_REQUEST, "新密码不能为空")
+        if (newPassword.isEmpty()) return@withLock AccountsWriteOutcome.Failed(ApiErrors.BAD_REQUEST, ServerStrings.current.accountNewPasswordEmpty)
         val masked = maskedAccountId(account.accountId)
         if (account.password == newPassword) {
-            return@withLock AccountsWriteOutcome.Done(false, "$masked 的密码本来就是这个（没有改动）")
+            return@withLock AccountsWriteOutcome.Done(false, ServerStrings.current.accountPasswordUnchanged(masked))
         }
 
         store.update(account.accountId) { it.copy(password = newPassword) }
         if (AccountContext.activeAccountId == account.accountId) session.rekeyAccount(account.accountId, newPassword)
         AccountsWriteOutcome.Done(
             changed = true,
-            message = "已更新 $masked 的密码" + if (AccountContext.activeAccountId == account.accountId) "（当前会话已换用新密码）" else "",
+            message = if (AccountContext.activeAccountId == account.accountId) {
+                ServerStrings.current.accountPasswordUpdatedActive(masked)
+            } else {
+                ServerStrings.current.accountPasswordUpdated(masked)
+            },
         )
     }
 
@@ -234,7 +239,7 @@ internal class ServeAccountsHost(
     /** 打码 id 撞车（`2023****0001` 同时指向两条）⇒ 409，让调用方改用完整学号，而不是猜一条。 */
     private fun ambiguous(id: String) = AccountsWriteOutcome.Failed(
         ApiErrors.ACTION_REJECTED,
-        "$id 是打码后的形式、对上了不止一个账号：请改用完整学号/手机号",
+        ServerStrings.current.accountAmbiguousMaskedId(id),
     )
 }
 

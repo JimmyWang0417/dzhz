@@ -15,6 +15,7 @@ import com.xjtu.toolbox.account.AccountContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.io.File
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 @Composable
 internal fun rememberAgentDropTarget(): Modifier {
@@ -43,7 +44,7 @@ internal fun rememberAgentDropTarget(): Modifier {
                             receiveAgentShare(material.text, material.images)
                             saved = true
                         }
-                        if (material.unsupported) com.xjtu.toolbox.platform.showBriefMessage("部分内容暂不支持，请分享文字、链接或图片")
+                        if (material.unsupported) com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.agentDropPartialUnsupported)
                     } finally {
                         permission?.release()
                         if (!saved) imported?.images?.forEach { File(it).delete() }

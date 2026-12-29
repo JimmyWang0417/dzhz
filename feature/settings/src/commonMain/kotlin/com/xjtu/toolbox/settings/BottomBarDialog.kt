@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.overlay.RoundSheet
 
 private val ROW_HEIGHT = 48.dp
@@ -49,6 +51,8 @@ internal fun BottomBarDialog(
     onDismiss: () -> Unit,
     onConfirm: (List<AppRoute>) -> Unit,
 ) {
+    val strings = SettingsStrings.current
+    val common = CommonStrings.current
     val chosen = remember { mutableStateListOf(*initial.toTypedArray()) }
     val rows = chosen + candidates.map { it.route }.filterNot { it in chosen }
     fun canToggle(route: AppRoute) =
@@ -57,14 +61,17 @@ internal fun BottomBarDialog(
     RoundSheet(
         halfFirst = false,
         show = true,
-        title = "底栏",
-        summary = "首页、我的固定在两端，中间选 ${BottomBarTabs.MIN_MIDDLE}–${BottomBarTabs.MAX_MIDDLE} 个，拖动排序；" +
-            if (agentTab) "小岱固定占一格" else "小岱在底栏右边的球上",
+        title = strings.bottomBarTitle,
+        summary = strings.bottomBarSummary(
+            BottomBarTabs.MIN_MIDDLE,
+            BottomBarTabs.MAX_MIDDLE,
+            if (agentTab) strings.bottomBarAgentFixed else strings.bottomBarAgentBubble,
+        ),
         onDismissRequest = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                (listOf("首页") + chosen.map(BottomBarTabs::label) + "我的").joinToString(" · "),
+                (listOf(strings.tabHome) + chosen.map(BottomBarTabs::label) + strings.tabProfile).joinToString(" · "),
                 color = DzhzTheme.colors.accent,
                 style = DzhzTheme.type.small,
                 modifier = Modifier.padding(bottom = 8.dp),
@@ -98,7 +105,7 @@ internal fun BottomBarDialog(
                     }
                 }
             }
-            DialogButtons("保存", { onConfirm(chosen.toList()) }, cancel = "取消", onCancel = onDismiss, modifier = Modifier.padding(top = 12.dp))
+            DialogButtons(common.save, { onConfirm(chosen.toList()) }, cancel = common.cancel, onCancel = onDismiss, modifier = Modifier.padding(top = 12.dp))
         }
     }
 }

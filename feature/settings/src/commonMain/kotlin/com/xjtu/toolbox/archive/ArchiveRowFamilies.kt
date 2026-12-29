@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.archive
 
 import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -29,9 +30,9 @@ object ArchiveRowFamilies {
         /** 主键是本机自增的（换设备不通用，落地时重新分配）。 */
         val autoId: Boolean,
         /** 弹窗里数这一族的行用的量词 + 名词（「新增 3 条日程」）。 */
-        val label: String,
+        private val labelProvider: () -> String,
         /** 这一族整体叫什么（「日程没写进去」）。 */
-        val title: String,
+        private val titleProvider: () -> String,
     ) {
         CUSTOM_COURSES(
             CUSTOM_COURSES_REL,
@@ -39,11 +40,31 @@ object ArchiveRowFamilies {
             "id",
             listOf("courseName", "weekBits", "dayOfWeek", "startSection", "endSection", "termCode"),
             autoId = true,
-            label = "条日程",
-            title = "日程",
+            labelProvider = { SettingsStrings.current.archiveRowLabelCourses },
+            titleProvider = { SettingsStrings.current.archiveRowTitleCourses },
         ),
-        DOWNLOAD_TASKS(DOWNLOAD_TASKS_REL, "rows", "id", emptyList(), autoId = true, label = "个下载任务", title = "下载任务"),
-        JIAOCAI_SHELF(JIAOCAI_SHELF_REL, "rows", "ssno", emptyList(), autoId = false, label = "本书", title = "书架"),
+        DOWNLOAD_TASKS(
+            DOWNLOAD_TASKS_REL,
+            "rows",
+            "id",
+            emptyList(),
+            autoId = true,
+            labelProvider = { SettingsStrings.current.archiveRowLabelDownloads },
+            titleProvider = { SettingsStrings.current.archiveRowTitleDownloads },
+        ),
+        JIAOCAI_SHELF(
+            JIAOCAI_SHELF_REL,
+            "rows",
+            "ssno",
+            emptyList(),
+            autoId = false,
+            labelProvider = { SettingsStrings.current.archiveRowLabelShelf },
+            titleProvider = { SettingsStrings.current.archiveRowTitleShelf },
+        ),
+        ;
+
+        val label: String get() = labelProvider()
+        val title: String get() = titleProvider()
     }
 
     fun of(relPath: String): Family? = Family.entries.firstOrNull { it.relPath == relPath }
@@ -142,9 +163,9 @@ object ArchiveRowFamilies {
         val matches = matchingRows(Family.CUSTOM_COURSES, local, replace)
         return replace.associateBy { row ->
             val key = checkNotNull(customCourseKey(row))
-            val index = checkNotNull(matches[key]?.singleOrNull()) { "本机日程已变更，请重新预览" }
+            val index = checkNotNull(matches[key]?.singleOrNull()) { SettingsStrings.current.archiveLocalScheduleChanged }
             // 预览后本机补了精确时间，原本的节次替换不能再覆盖它。
-            check(customCourseKey(local[index]) == key || local[index].sectionOnly()) { "本机日程已变更，请重新预览" }
+            check(customCourseKey(local[index]) == key || local[index].sectionOnly()) { SettingsStrings.current.archiveLocalScheduleChanged }
             index
         }
     }

@@ -43,6 +43,7 @@ import platform.Foundation.NSFileCreationDate
 import platform.Foundation.NSFileManager
 import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.writeToFile
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 学期手账、年度手账。演示账号由跳转那一步拦下。 */
 @Composable
@@ -57,7 +58,7 @@ private fun reportsPath(accountId: String?): String = "${keyValueStoreRootPath()
 internal fun deleteIosReports(accountId: String) {
     val path = reportsPath(accountId)
     val files = NSFileManager.defaultManager
-    check(!files.fileExistsAtPath(path) || files.removeItemAtPath(path, null)) { "手账未能删除" }
+    check(!files.fileExistsAtPath(path) || files.removeItemAtPath(path, null)) { IosStrings.current.termReportDeleteFailed }
 }
 
 private class IosReportFiles(private val path: String) : ReportFiles {
@@ -67,7 +68,7 @@ private class IosReportFiles(private val path: String) : ReportFiles {
 
     override fun write(name: String, text: String) {
         files.createDirectoryAtPath(path, withIntermediateDirectories = true, attributes = null, error = null)
-        check(text.encodeToByteArray().toNSData().writeToFile("$path/$name", atomically = true)) { "手账未能保存" }
+        check(text.encodeToByteArray().toNSData().writeToFile("$path/$name", atomically = true)) { IosStrings.current.termReportSaveFailed }
     }
 
     override fun delete(name: String) {

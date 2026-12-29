@@ -62,7 +62,7 @@ float ign(float2 px) {
 }
 
 half4 main(float2 fragCoord) {
-    // 站点用左下角原点；翻一下 y，渐变和像素格方向才一致。
+    // Web uses bottom-left origin; flip y so gradient and pixel grid match.
     float2 gl = float2(fragCoord.x, size.y - fragCoord.y);
     float2 ci = floor(gl / cell);
     float2 uv = ((ci + 0.5) * cell) / size;
@@ -83,7 +83,7 @@ half4 main(float2 fragCoord) {
 @Composable
 internal fun rememberPixelShader(): RuntimeShader? = remember {
     runCatching { RuntimeShader(PIXEL_AGSL) }
-        .onFailure { Log.w("HeroPixel", "像素头图着色器编译失败，退回静止画面", it) }
+        .onFailure { Log.w("HeroPixel", "Pixel hero shader failed to compile; falling back to static image", it) }
         .getOrNull()
 }
 

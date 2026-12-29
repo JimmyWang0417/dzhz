@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -86,7 +87,7 @@ private fun ExamEndedGroup(
     now: LocalDateTime,
 ) {
     SolidCard(Modifier.fillMaxWidth()) {
-        EndedToggleRow("已考完的考试 · ${exams.size} 场", expanded = expanded, onToggle = onToggle) {
+        EndedToggleRow(ScheduleStrings.current.examEndedGroup(exams.size), expanded = expanded, onToggle = onToggle) {
             exams.forEach { exam ->
                 ExamCard(exam, now, inGroup = true)
             }

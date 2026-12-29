@@ -3,6 +3,7 @@ package com.xjtu.toolbox.archive.sync
 import com.xjtu.toolbox.archive.ArchiveImportTarget
 import com.xjtu.toolbox.archive.ArchiveRedLines
 import com.xjtu.toolbox.archive.ArchiveRowFamilies
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.Serializable
 
@@ -104,7 +105,7 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
     fun popLatest(target: ArchiveImportTarget): Result<String> {
         val entries = loadEntries()
         val latest = entries.firstOrNull()
-            ?: return Result.failure(IllegalStateException("没有可撤销的同步记录"))
+            ?: return Result.failure(IllegalStateException(SettingsStrings.current.rollbackErrEmpty))
         val restored = restore(latest, target)
         if (restored.isSuccess) {
             storage.saveAll(AppJson.encodeToString(entries.drop(1)))
@@ -182,12 +183,13 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
     }
 
     private fun restore(entry: RollbackEntry, target: ArchiveImportTarget): Result<String> = runCatching {
+        val strings = SettingsStrings.current
         // 先验账号分区再动手：行族不能还原进另一个账号的库（任何写入之前就拒绝，不留半截）
         val journaledAccount = entry.rowAccountId
         if (journaledAccount != null && entry.rows.any { ArchiveRowFamilies.of(it.relPath) != null }) {
             val current = target.rowAccountPartition()
             if (current != null && current != journaledAccount) {
-                error("撤销已拒绝：这条同步记录属于另一个账号，请切回原账号后再撤销")
+                error(strings.rollbackErrWrongAccount)
             }
         }
         entry.keys.forEach { k ->
@@ -196,12 +198,12 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
                 if (!ArchiveRedLines.isProtected(k.rawName)) {
                     val removed = target.removeKey(k.rawName, k.key)
                     if (!removed && target.readStore(k.rawName)?.keys?.containsKey(k.key) == true) {
-                        error("恢复删键失败：${k.rawName}/${k.key}")
+                        error(strings.rollbackErrRestoreRemoveKey(k.rawName, k.key))
                     }
                 }
             } else {
                 val decoded = k.encodedValue?.let(SyncValueCodec::decodeValueJson)?.first
-                    ?: error("恢复设置解码失败：${k.rawName}/${k.key}")
+                    ?: error(strings.rollbackErrRestoreDecodeKey(k.rawName, k.key))
                 target.putKey(k.rawName, k.key, decoded, k.at)
             }
         }
@@ -209,10 +211,10 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
             if (!f.existed) {
                 val removed = target.removeFile(f.suffix, f.relPath)
                 if (!removed && target.readFile(f.suffix, f.relPath) != null) {
-                    error("恢复删文件失败：${f.relPath}")
+                    error(strings.rollbackErrRestoreRemoveFile(f.relPath))
                 }
             } else {
-                val content = f.content ?: error("恢复文件缺少内容：${f.relPath}")
+                val content = f.content ?: error(strings.rollbackErrRestoreMissingFile(f.relPath))
                 target.putFile(f.suffix, f.relPath, content)
             }
         }
@@ -220,11 +222,11 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
             if (!b.existed) {
                 val removed = target.removeFile(b.suffix, b.relPath)
                 if (!removed && target.readBinaryFile(b.suffix, b.relPath) != null) {
-                    error("恢复删二进制文件失败：${b.relPath}")
+                    error(strings.rollbackErrRestoreRemoveBinary(b.relPath))
                 }
             } else {
                 val bytes = b.base64?.let(SyncValueCodec::decodeBase64)
-                    ?: error("恢复二进制文件解码失败：${b.relPath}")
+                    ?: error(strings.rollbackErrRestoreDecodeBinary(b.relPath))
                 target.putBinaryFile(b.suffix, b.relPath, bytes)
             }
         }
@@ -235,10 +237,10 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
                 } else {
                     target.applyRowFile("", r.relPath, r.beforeJson)
                 }
-                if (!ok) error("恢复数据表失败：${r.relPath}")
+                if (!ok) error(strings.rollbackErrRestoreRows(r.relPath))
             }
         }
-        "已撤销同步（还原 ${entry.keys.size} 项设置、${entry.files.size + entry.binaries.size} 个文件、${entry.rows.size} 张表）"
+        strings.rollbackDoneSummary(entry.keys.size, entry.files.size + entry.binaries.size, entry.rows.size)
     }
 
     private fun loadEntries(): List<RollbackEntry> {

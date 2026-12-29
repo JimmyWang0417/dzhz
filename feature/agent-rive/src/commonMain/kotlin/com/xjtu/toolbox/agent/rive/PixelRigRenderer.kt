@@ -22,6 +22,7 @@ import com.xjtu.toolbox.agent.PidaiRigDriver
 import com.xjtu.toolbox.agent.PidaiRigInputs
 import com.xjtu.toolbox.agent.PidaiRigRenderer
 import com.xjtu.toolbox.agent.PidaiRigSink
+import com.xjtu.toolbox.agent.rive.l10n.AgentRiveStrings
 import io.github.dzhz.ui.page.LocalPageSettling
 import io.github.dzhz.ui.page.LocalPageVisible
 import kotlinx.coroutines.CancellationException
@@ -84,7 +85,7 @@ internal class PixelRigRenderer(
                 throw e
             } catch (e: Throwable) {
                 // 缺原生库是 Error，不是 Exception
-                println("小岱的骨骼角色画不出来，改用静态图：$e")
+                println(AgentRiveStrings.current.rigRenderFallback(e))
                 fail()
             } finally {
                 player?.close()
@@ -143,6 +144,6 @@ internal class PixelRigRenderer(
 /** 素材缺属性就抛出来，按加载失败处理。[has] 回答有没有这个名字、这个类型的属性。返回有没有可选的 `side`。 */
 internal fun checkRig(has: (name: String, kind: PidaiRigContract.Kind) -> Boolean): Boolean {
     val missing = PidaiRigContract.properties.filterNot { (name, kind) -> has(name, kind) }.keys
-    check(missing.isEmpty()) { "素材缺少属性：$missing" }
+    check(missing.isEmpty()) { AgentRiveStrings.current.rigMissingProperties(missing) }
     return has(PidaiRigContract.SIDE, PidaiRigContract.Kind.NUMBER)
 }

@@ -25,6 +25,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.html.HtmlContent
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.lms.l10n.LmsStrings
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
@@ -47,6 +50,7 @@ internal fun LmsBulletinCard(
     bulletin: LmsBulletin,
     onClick: () -> Unit,
 ) {
+    val strings = LmsStrings.current
     SolidCard(
         onClick = onClick,
         modifier = Modifier
@@ -57,10 +61,10 @@ internal fun LmsBulletinCard(
         color = io.github.dzhz.ui.surface.AppCardColor,
     ) {
         ListRow(
-            bulletin.title.ifBlank { "未命名公告" },
+            bulletin.title.ifBlank { strings.untitledBulletin },
             note = listOfNotNull(
-                "公告", bulletin.createdBy.name.takeIf { it.isNotBlank() }, bulletin.createdAt.takeIf { it.isNotBlank() }?.let { formatLmsTime(it) },
-                "${bulletin.uploads.size} 个附件".takeIf { bulletin.uploads.isNotEmpty() },
+                strings.tabBulletin, bulletin.createdBy.name.takeIf { it.isNotBlank() }, bulletin.createdAt.takeIf { it.isNotBlank() }?.let { formatLmsTime(it) },
+                strings.bulletinAttachmentCount(bulletin.uploads.size).takeIf { bulletin.uploads.isNotEmpty() },
             ).joinToString(" · "),
             leading = { IconTile(Icons.Default.Campaign, LmsBulletinColor, size = 40.dp) },
         )
@@ -80,10 +84,11 @@ internal fun BulletinDetailPage(
 ) {
     val scope = rememberCoroutineScope()
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
+    val strings = LmsStrings.current
 
 
     PageScaffold(
-        title = "公告详情",
+        title = strings.bulletinDetailTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
@@ -110,7 +115,7 @@ internal fun BulletinDetailPage(
                 // 正文卡片
                 item(key = "body") {
                     Spacer(Modifier.height(8.dp))
-                    SectionHeader("公告正文")
+                    SectionHeader(strings.bulletinBodyHeader)
                     SolidCard(modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)) {
@@ -124,7 +129,7 @@ internal fun BulletinDetailPage(
                                 )
                             } else {
                                 Text(
-                                    text = "（无正文描述）",
+                                    text = strings.bulletinNoBody,
                                     style = DzhzTheme.type.small,
                                     color = DzhzTheme.colors.muted
                                 )
@@ -137,7 +142,7 @@ internal fun BulletinDetailPage(
                 if (bulletin.uploads.isNotEmpty()) {
                     item(key = "uploads_header") {
                         Spacer(Modifier.height(8.dp))
-                        SectionHeader("附件 (${bulletin.uploads.size})")
+                        SectionHeader(strings.attachmentsCount(bulletin.uploads.size))
                     }
                     item(key = "uploads") { UploadList(bulletin.uploads) { UploadRow(it, source) } }
                 }
@@ -148,11 +153,13 @@ internal fun BulletinDetailPage(
 
 @Composable
 private fun BulletinInfoCard(course: LmsCourseSummary, bulletin: LmsBulletin) {
+    val strings = LmsStrings.current
+    val sep = if (AppLocale.current == ResolvedLanguage.EN) ", " else "、"
     SolidCard(modifier = Modifier.fillMaxWidth()
             .lmsShared(bulletinCardKey(bulletin), RoundedCornerShape(Corners.Card))) {
         Column(Modifier.padding(16.dp)) {
             Text(
-                text = bulletin.title.ifBlank { "未命名公告" },
+                text = bulletin.title.ifBlank { strings.untitledBulletin },
                 style = DzhzTheme.type.title,
                 fontWeight = FontWeight.Bold,
                 color = DzhzTheme.colors.ink
@@ -160,26 +167,26 @@ private fun BulletinInfoCard(course: LmsCourseSummary, bulletin: LmsBulletin) {
             Spacer(Modifier.height(10.dp))
             MetaRow(
                 icon = Icons.Default.Person,
-                label = "发布人",
-                value = bulletin.createdBy.name.ifBlank { "任课教师" }
+                label = strings.bulletinAuthorLabel,
+                value = bulletin.createdBy.name.ifBlank { strings.bulletinAuthorFallback }
             )
             if (bulletin.createdAt.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 MetaRow(
                     icon = Icons.Default.Schedule,
-                    label = "发布时间",
+                    label = strings.bulletinTimeLabel,
                     value = formatLmsTime(bulletin.createdAt)
                 )
             }
             bulletin.classificationName?.let { name ->
                 Spacer(Modifier.height(6.dp))
-                MetaRow(icon = Icons.Default.Campaign, label = "公告分类", value = name)
+                MetaRow(icon = Icons.Default.Campaign, label = strings.bulletinCategoryLabel, value = name)
             }
-            val targets = if (bulletin.targetsName.isNotEmpty()) bulletin.targetsName.joinToString("、") else "所有人"
+            val targets = if (bulletin.targetsName.isNotEmpty()) bulletin.targetsName.joinToString(sep) else strings.bulletinTargetsAll
             Spacer(Modifier.height(6.dp))
             MetaRow(
                 icon = Icons.Default.Group,
-                label = "接收范围",
+                label = strings.bulletinTargetsLabel,
                 value = targets
             )
         }

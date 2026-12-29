@@ -40,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.dzhz.ui.overlay.ElementSheet
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 「日程里显示系统日历」（#462）及它的细项。默认关；打开时才申请「读取日历」权限，拒绝了就不打开。
@@ -71,7 +72,7 @@ internal fun SystemCalendarPreference() {
             ok -> commit(true)
             // 拒绝后系统不再弹窗：带去应用设置，回来时 ON_RESUME 会重读权限
             context.findActivity()?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.READ_CALENDAR) } == false -> {
-                com.xjtu.toolbox.platform.showBriefMessage("请在应用权限里允许读取日历")
+                com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.settingsSyscalAllowRead)
                 runCatching {
                     context.startActivity(
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
@@ -79,15 +80,15 @@ internal fun SystemCalendarPreference() {
                     )
                 }
             }
-            else -> com.xjtu.toolbox.platform.showFailure("没有日历权限，读不到系统日程")
+            else -> com.xjtu.toolbox.platform.showFailure(AppStrings.current.settingsSyscalNoPerm)
         }
     }
-    SmallTitle("系统日历")
+    SmallTitle(AppStrings.current.settingsSyscalTitle)
     SettingsCard {
         SwitchPreference(
-            title = "在日程里显示系统日历",
-            summary = if (enabled && !granted) "日历权限被收回了，打开开关重新授权"
-                else "只读取，不会改动系统日历",
+            title = AppStrings.current.settingsSyscalShowTitle,
+            summary = if (enabled && !granted) AppStrings.current.settingsSyscalRevoked
+                else AppStrings.current.settingsSyscalReadonly,
             checked = enabled && granted,
             startAction = { SettingsIcon(Icons.Default.Event, SettingsColors.Teal) },
             onCheckedChange = { on ->
@@ -96,15 +97,15 @@ internal fun SystemCalendarPreference() {
         )
         if (enabled && granted) {
             SwitchPreference(
-                title = "桌面课表小组件也显示",
-                summary = "在桌面小组件中显示系统日程",
+                title = AppStrings.current.settingsSyscalWidgetTitle,
+                summary = AppStrings.current.settingsSyscalWidgetDesc,
                 checked = widget,
                 startAction = { SettingsIcon(Icons.Default.Widgets, SettingsColors.Blue) },
                 onCheckedChange = { widget = it; SystemCalendar.setShowInWidget(context, it) },
             )
             SwitchPreference(
-                title = "让小岱读系统日历",
-                summary = "问小岱课表时，当天或本周的系统日程会一起发给你配置的模型服务",
+                title = AppStrings.current.settingsSyscalAgentTitle,
+                summary = AppStrings.current.settingsSyscalAgentDesc,
                 checked = agent,
                 startAction = { SettingsIcon(Icons.Default.SmartToy, SettingsColors.Blue) },
                 onCheckedChange = { agent = it; SystemCalendar.setShareWithAgent(context, it) },
@@ -112,7 +113,7 @@ internal fun SystemCalendarPreference() {
         }
     }
     if (calendars.size > 1) {
-        SmallTitle("要显示的日历")
+        SmallTitle(AppStrings.current.settingsSyscalPickGroup)
         SettingsCard {
             calendars.forEach { calendar ->
                 SwitchPreference(
@@ -143,24 +144,24 @@ internal fun SystemCalendarAndroidExtras(onIcs: (String) -> Unit, onExport: (() 
                         // readNBytes 仅 API 33 可用；API 31–32 用循环读取，避免 NoSuchMethodError（#750）。
                         val bytes = readLimitedBytes(input, MAX_ICS_BYTES)
                         bytes.toString(Charsets.UTF_8)
-                    } ?: error("无法读取所选文件")
+                    } ?: error(AppStrings.current.settingsSyscalReadIcsFailed)
                 }
                 onDismiss()
                 onIcs(text)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                com.xjtu.toolbox.platform.showFailure(FriendlyError.of(e, "读取日历文件"))
+                com.xjtu.toolbox.platform.showFailure(FriendlyError.of(e, AppStrings.current.settingsSyscalReadIcsAction))
             }
         }
     }
     Column(Modifier.fillMaxWidth()) {
         SystemCalendarPreference()
-        SmallTitle("导入和导出")
+        SmallTitle(AppStrings.current.settingsSyscalIoGroup)
         SettingsCard {
             ArrowPreference(
-                title = "导入日历文件 (ICS)",
-                summary = "存成本学期可编辑的自建日程；全天和跨天的跳过",
+                title = AppStrings.current.settingsSyscalImportIcsTitle,
+                summary = AppStrings.current.settingsSyscalImportIcsDesc,
                 startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
                 onClick = { picker.launch(arrayOf("text/calendar", "application/ics", "application/octet-stream", "text/plain")) },
             )
@@ -180,7 +181,7 @@ internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit)
         onDismissRequest = { visible = false },
         onDismissed = onDismiss,
         anchor = null,
-        title = "系统日历",
+        title = AppStrings.current.settingsSyscalTitle,
     ) {
         SystemCalendarAndroidExtras(onIcs = onIcs, onExport = null, onDismiss = { visible = false })
     }

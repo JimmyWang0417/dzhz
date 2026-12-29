@@ -19,9 +19,9 @@ class ExportedFileHistory(
 
     /** 仅在系统保存成功后登记。存储失败时由调用方获知。 */
     suspend fun record(file: DownloadedFile, isCurrent: () -> Boolean = { true }) {
-        val local = requireNotNull(file.localRecordOrNull()) { "另存记录需要本地文件 URI 和有效文件名" }
+        val local = requireNotNull(file.localRecordOrNull()) { "另存记录需要本地文件 URI 和有效文件名" } // l10n-ignore
         update { rows ->
-            check(isCurrent()) { "账号状态已变化" }
+            check(isCurrent()) { "账号状态已变化" } // l10n-ignore
             (listOf(local) + rows.filterNot { it.uri == local.uri }).latest()
         }
     }

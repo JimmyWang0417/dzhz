@@ -21,6 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * BLE 兜底通道，加入方(中心设备)侧：按服务 UUID 过滤扫描 → 连接 → 发现服务 → 协商 MTU →
@@ -156,7 +157,7 @@ class BleGattClientCentral(private val context: Context) {
         }
 
         return object : OnlineTransport {
-            override val channelLabel: String = "蓝牙"
+            override val channelLabel: String = AppStrings.current.gameBleLabel
             override val incoming: Flow<String> = incomingChannel.receiveAsFlow()
 
             override suspend fun send(line: String) = writeLock.withLock {

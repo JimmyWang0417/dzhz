@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.schedule.ExamCountdown.ExamPhase
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
+import com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable
 import com.xjtu.toolbox.ui.components.ExpiredStyle
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.nowOnCampus
@@ -28,16 +30,21 @@ import io.github.dzhz.ui.surface.WallpaperCard
 import androidx.compose.foundation.layout.ColumnScope
 
 /** 这场考试离现在多久：「今天 08:30」「明天」「还有 3 天」「12 天后」「已结束」「日期待定」。卡片角标和详情色块共用。 */
-internal fun examCountdownLabel(exam: ExamItem, now: LocalDateTime): String {
+internal fun examCountdownLabel(
+    exam: ExamItem,
+    now: LocalDateTime,
+    strings: ScheduleStringsTable = ScheduleStrings.current,
+): String {
     val daysLeft = ExamCountdown.parseDate(exam.examDate)
         ?.let { (it.toEpochDays() - now.date.toEpochDays()).toInt() }
     return when (ExamCountdown.phaseOf(exam, now)) {
         ExamPhase.TODAY -> ExamCountdown.startTimeOf(exam)
-            ?.let { "今天 ${formatTwoDigits(it.hour)}:${formatTwoDigits(it.minute)}" } ?: "今天"
-        ExamPhase.SOON -> if (daysLeft == 1) "明天" else "还有 ${daysLeft ?: 0} 天"
-        ExamPhase.LATER -> "${daysLeft ?: 0} 天后"
-        ExamPhase.ENDED -> "已结束"
-        ExamPhase.UNDATED -> "日期待定"
+            ?.let { strings.examCountdownTodayTime("${formatTwoDigits(it.hour)}:${formatTwoDigits(it.minute)}") }
+            ?: strings.examCountdownToday
+        ExamPhase.SOON -> if (daysLeft == 1) strings.examCountdownTomorrow else strings.examCountdownSoon(daysLeft ?: 0)
+        ExamPhase.LATER -> strings.examCountdownLater(daysLeft ?: 0)
+        ExamPhase.ENDED -> strings.examCountdownEnded
+        ExamPhase.UNDATED -> strings.examCountdownUndated
     }
 }
 
@@ -63,6 +70,7 @@ internal fun ExamCard(
 ) {
     val phase = ExamCountdown.phaseOf(exam, now)
     val scheme = DzhzTheme.colors
+    val strings = ScheduleStrings.current
     val ended = phase == ExamPhase.ENDED
 
     val accent = when (phase) {
@@ -71,14 +79,14 @@ internal fun ExamCard(
         ExamPhase.ENDED -> scheme.muted
         ExamPhase.UNDATED -> scheme.muted
     }
-    val label = examCountdownLabel(exam, now)
+    val label = examCountdownLabel(exam, now, strings)
     val shape = modifier.fillMaxWidth().alpha(if (ended) ExpiredStyle.CONTENT_ALPHA else 1f)
     val body: @Composable ColumnScope.() -> Unit = {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        exam.courseName.ifEmpty { "未知课程" },
+                        exam.courseName.ifEmpty { strings.examUnknownCourse },
                         style = DzhzTheme.type.body,
                         fontWeight = FontWeight.Bold,
                         color = scheme.ink,
@@ -101,7 +109,7 @@ internal fun ExamCard(
                 }
                 if (exam.location.isNotBlank()) {
                     Spacer(Modifier.height(5.dp))
-                    Text("考场 · ${exam.location}", style = DzhzTheme.type.note,
+                    Text(strings.examLocation(exam.location), style = DzhzTheme.type.note,
                         color = scheme.ink, softWrap = true)
                 }
             }
@@ -109,7 +117,7 @@ internal fun ExamCard(
             if (!ended && exam.seatNumber.isNotBlank()) {
                 Spacer(Modifier.width(10.dp))
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("座位", style = DzhzTheme.type.note, color = scheme.muted)
+                    Text(strings.examSeat, style = DzhzTheme.type.note, color = scheme.muted)
                     Text(exam.seatNumber, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                 }
             }

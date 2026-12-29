@@ -66,6 +66,8 @@ import com.xjtu.toolbox.ywtb.YwtbApi
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.BuildNotice
 import com.xjtu.toolbox.ui.components.LocalBuildNotices
+import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 // ══════════════════════════════════════════
 //  Tab 4 — 我的（含统一登录）
@@ -208,7 +210,7 @@ internal fun ProfileTab(
         loginProgress = 0f
 
         scope.launch {
-            loginStage = "认证中…"
+            loginStage = AppStrings.current.profileAuthInProgress
             loginProgress = 0.1f
             try {
                 refreshAfterLogin = accountManager.loginFromProfile(loginState, user, pwd)
@@ -216,8 +218,8 @@ internal fun ProfileTab(
                 isLoggingIn = false
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 // 熔断已上＝CAS 明确判了密码错（包括原样重试被熔断拦下），直接说人话
-                loginError = if (loginState.passwordInvalidatedLatch) "学号或密码错误，请检查后再试"
-                else FriendlyError.of(e, "登录")
+                loginError = if (loginState.passwordInvalidatedLatch) AppStrings.current.profileWrongCredentials
+                else FriendlyError.of(e, AppStrings.current.profileLoginAction)
                 return@launch
             }
 
@@ -255,14 +257,14 @@ internal fun ProfileTab(
         BackHandler { if (!avatarSaving) showAvatarSheet = false }
         RoundDialog(
             show = true,
-            title = "更换头像",
-            summary = if (hasCustomAvatar) "只保存在本机，不会修改学校系统里的照片。可重新选择，或恢复为证件照。"
-                      else "默认使用学工系统证件照。换成自己的图片只在本机生效，不会修改学校系统里的照片。",
+            title = AppStrings.current.profileChangeAvatar,
+            summary = if (hasCustomAvatar) AppStrings.current.profileAvatarCustomDesc
+                      else AppStrings.current.profileAvatarDefaultDesc,
             onDismissRequest = { if (!avatarSaving) showAvatarSheet = false }
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton(
-                    text = if (avatarSaving) "处理中…" else "从相册选择",
+                    text = if (avatarSaving) AppStrings.current.profileProcessing else AppStrings.current.profilePickFromAlbum,
                     onClick = {
                         if (!avatarSaving) {
                             avatarPicker.launch(
@@ -275,7 +277,7 @@ internal fun ProfileTab(
                 )
                 if (hasCustomAvatar) {
                     PillButton(
-                        text = "恢复默认头像",
+                        text = AppStrings.current.profileRestoreDefaultAvatar,
                         danger = true, tonal = true,
                         onClick = {
                             if (!avatarSaving) {
@@ -292,7 +294,7 @@ internal fun ProfileTab(
                     )
                 }
                 PillButton(
-                    text = "取消",
+                    text = CommonStrings.current.cancel,
                     onClick = { if (!avatarSaving) showAvatarSheet = false },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -311,16 +313,16 @@ internal fun ProfileTab(
                 val stats = com.xjtu.toolbox.media.AppDownloadManager.getInstance(ctx).getDownloadStats()
                 val lms = com.xjtu.toolbox.lms.LmsDownloadStore.getAll(ctx).size
                 buildString {
-                    if (stats.downloadingCount > 0) append("${stats.downloadingCount} 个下载中")
+                    if (stats.downloadingCount > 0) append(AppStrings.current.profileDownloadsRunning(stats.downloadingCount))
                     if (stats.completedCount > 0) {
                         if (isNotEmpty()) append(" · ")
-                        append("${stats.completedCount} 个已完成")
+                        append(AppStrings.current.profileDownloadsDone(stats.completedCount))
                     }
                     if (lms > 0) {
                         if (isNotEmpty()) append(" · ")
-                        append("$lms 个课件")
+                        append(AppStrings.current.profileDownloadsLms(lms))
                     }
-                    if (isEmpty()) append("暂无下载")
+                    if (isEmpty()) append(AppStrings.current.profileDownloadsNone)
                 }
             }.getOrNull()
         }
@@ -329,12 +331,12 @@ internal fun ProfileTab(
     val displayName = helloProfile?.name?.takeIf { it.isNotBlank() }
         ?: loginState.ywtbUserInfo?.userName ?: loginState.cachedNickname ?: loginState.activeUsername
     com.xjtu.toolbox.ui.components.ReportToPidai(
-        title = "我的",
+        title = AppStrings.current.profileTabTitle,
         screenshotAllowed = { loginState.isLoggedIn },
     ) {
-        if (!loginState.isLoggedIn) return@ReportToPidai "未登录统一身份认证，页面上有账号密码输入框。"
+        if (!loginState.isLoggedIn) return@ReportToPidai "未登录统一身份认证，页面上有账号密码输入框。" // l10n-ignore
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            note("已登录：$displayName（${loginState.activeUsername}，${loginState.accountType.displayName}）")
+            note("已登录：$displayName（${loginState.activeUsername}，${loginState.accountType.displayName}）") // l10n-ignore
             helloProfile?.let { p ->
                 val parts = listOfNotNull(
                     p.departmentName.takeIf { it.isNotBlank() },
@@ -343,10 +345,10 @@ internal fun ProfileTab(
                     p.className.takeIf { it.isNotBlank() },
                     p.campusName.takeIf { it.isNotBlank() },
                 )
-                if (parts.isNotEmpty()) note("学籍：" + parts.joinToString("｜"))
+                if (parts.isNotEmpty()) note("学籍：" + parts.joinToString("｜")) // l10n-ignore
             }
-            downloadSummary?.let { note("下载：$it") }
-            if (accountCount > 0) note("已保存账号：$accountCount 个")
+            downloadSummary?.let { note("下载：$it") } // l10n-ignore
+            if (accountCount > 0) note("已保存账号：$accountCount 个") // l10n-ignore
         }
     }
 
@@ -398,9 +400,9 @@ internal fun ProfileTab(
             if (!isLoggedIn) {
                 // ━━ 未登录 → 登录表单 ━━
                 SolidCard(Modifier.enterOnce().fillMaxWidth(), padding = PaddingValues(20.dp)) {
-                    Text("统一身份认证", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
+                    Text(AppStrings.current.profileLoginTitle, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
                     Text(
-                        "用学号（或手机号）和统一认证密码登录",
+                        AppStrings.current.profileLoginSubtitle,
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted
                     )
@@ -409,7 +411,7 @@ internal fun ProfileTab(
                     TextField(
                         value = username,
                         onValueChange = { username = it; loginError = null },
-                        label = "学号 / 手机号",
+                        label = AppStrings.current.profileUsernameLabel,
                         singleLine = true,
                         enabled = !isLoggingIn,
                         modifier = Modifier.fillMaxWidth(),
@@ -420,7 +422,7 @@ internal fun ProfileTab(
                     TextField(
                         value = password,
                         onValueChange = { password = it; loginError = null },
-                        label = "密码",
+                        label = AppStrings.current.profilePasswordLabel,
                         singleLine = true,
                         enabled = !isLoggingIn,
                         modifier = Modifier.fillMaxWidth().sensitive(),
@@ -430,7 +432,7 @@ internal fun ProfileTab(
                             AppIconButton(onClick = { passwordVisible = !passwordVisible }, modifier = Modifier.padding(end = 8.dp)) {
                                 Icon(
                                     if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                    contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
+                                    contentDescription = if (passwordVisible) AppStrings.current.profileHidePassword else AppStrings.current.profileShowPassword
                                 )
                             }
                         }
@@ -441,9 +443,9 @@ internal fun ProfileTab(
                     }
                     Spacer(Modifier.height(18.dp))
                     PillButton(
-                        "登录",
+                        AppStrings.current.profileLoginBtn,
                         {
-                            if (username.isBlank() || password.isBlank()) loginError = "请输入学号和密码"
+                            if (username.isBlank() || password.isBlank()) loginError = AppStrings.current.profileCredentialsRequired
                             else loginAllSystems(username, password)
                         },
                         Modifier.fillMaxWidth(), primary = true,
@@ -454,7 +456,7 @@ internal fun ProfileTab(
                         Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = DzhzTheme.colors.muted.copy(alpha = 0.6f))
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            "密码加密保存在本机，只发往学校统一认证",
+                            AppStrings.current.profilePasswordLocalHint,
                             style = DzhzTheme.type.note,
                             color = DzhzTheme.colors.muted.copy(alpha = 0.6f),
                             textAlign = TextAlign.Center,
@@ -474,9 +476,9 @@ internal fun ProfileTab(
                 // #857：个人档案是独立功能页，这里只留入口
                 ProfileMenuGroup(Modifier.enterOnce()) {
                     ProfileMenuRow(
-                        Icons.Default.School, TINT_BLUE, "个人档案",
+                        Icons.Default.School, TINT_BLUE, AppStrings.current.profileStudentInfoTitle,
                         onClick = { onNavigate(AppRoute.StudentInfo) },
-                        subtitle = "学籍、老师与联系方式",
+                        subtitle = AppStrings.current.profileStudentInfoSubtitle,
                         route = AppRoute.StudentInfo,
                     )
                 }
@@ -488,9 +490,9 @@ internal fun ProfileTab(
                     ProfileAccountsRow(TINT_INDIGO, accountCount, onNavigate)
                     ProfileDownloadsRow(TINT_ORANGE, downloadSummary, onNavigate)
                     ProfileMenuRow(
-                        Icons.Default.Extension, TINT_TEAL, "插件",
+                        Icons.Default.Extension, TINT_TEAL, AppStrings.current.profilePluginsTitle,
                         onClick = { onNavigate(AppRoute.Plugins) },
-                        subtitle = "安装与管理功能扩展",
+                        subtitle = AppStrings.current.profilePluginsSubtitle,
                         route = AppRoute.Plugins,
                     )
                     ProfileTipsRow(TINT_ORANGE, onNavigate)
@@ -505,25 +507,25 @@ internal fun ProfileTab(
                 // 退出登录单独一张：危险操作不和日常入口挤在一组里
                 val showLogoutDialog = remember { mutableStateOf(false) }
                 ProfileMenuGroup(Modifier.enterOnce()) {
-                    PreferenceItem("退出登录", icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) }, danger = true, onClick = { showLogoutDialog.value = true })
+                    PreferenceItem(AppStrings.current.profileLogout, icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) }, danger = true, onClick = { showLogoutDialog.value = true })
                 }
 
                 if (showLogoutDialog.value) {
                     BackHandler { showLogoutDialog.value = false }
                     RoundDialog(
                         show = showLogoutDialog.value,
-                        title = "确认退出",
-                        summary = "账号和缓存会保留，之后可在「账号管理」一键切回。",
+                        title = AppStrings.current.profileLogoutConfirmTitle,
+                        summary = AppStrings.current.profileLogoutConfirmBody,
                         onDismissRequest = { showLogoutDialog.value = false }
                     ) {
                         DialogButtons(
-                            "退出登录",
+                            AppStrings.current.profileLogout,
                             {
                                 showLogoutDialog.value = false
                                 if (demo == null) scope.launch { accountManager.logoutCurrent() }
-                                else if (!DemoOptions.exit(ctx)) showFailure("保存失败，请重试")
+                                else if (!DemoOptions.exit(ctx)) showFailure(AppStrings.current.profileSaveFailedRetry)
                             },
-                            cancel = "取消",
+                            cancel = CommonStrings.current.cancel,
                             onCancel = { showLogoutDialog.value = false },
                             danger = true,
                         )

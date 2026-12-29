@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -29,9 +30,9 @@ class ServeWebDavDestinationGuard(
 
     companion object {
         const val ENV_ALLOW_PRIVATE = "DZHZ_SERVE_ALLOW_PRIVATE_WEBDAV"
-        const val MSG_PRIVATE = "Serve 默认禁止连接回环、链路本地、私网或元数据地址；如确需使用，请由操作者设置 $ENV_ALLOW_PRIVATE 后重启"
-        const val MSG_UNRESOLVED = "无法解析 WebDAV 服务器地址"
-        const val MSG_INVALID = "WebDAV 服务器地址无效"
+        val MSG_PRIVATE: String get() = ServerStrings.current.webdavPrivateAddressBlocked(ENV_ALLOW_PRIVATE)
+        val MSG_UNRESOLVED: String get() = ServerStrings.current.webdavUnresolvedAddress
+        val MSG_INVALID: String get() = ServerStrings.current.webdavInvalidAddress
 
         fun allowPrivateFromEnvironment(): Boolean {
             val v = System.getProperty(ENV_ALLOW_PRIVATE) ?: System.getenv(ENV_ALLOW_PRIVATE)

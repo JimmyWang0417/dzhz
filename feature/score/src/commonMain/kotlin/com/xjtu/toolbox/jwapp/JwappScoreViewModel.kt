@@ -7,8 +7,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.l10n.UiText
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.score.ReportedGrade
+import com.xjtu.toolbox.score.l10n.ScoreStrings
 import com.xjtu.toolbox.util.LatestRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -42,7 +44,8 @@ class JwappScoreViewModel(
     var isLoading by mutableStateOf(true); private set
     /** 缓存已显示，后台刷新中。 */
     var isRefreshing by mutableStateOf(false); private set
-    var errorMessage by mutableStateOf<String?>(null); private set
+    var errorText by mutableStateOf<UiText?>(null); private set
+    val errorMessage: String? get() = errorText?.resolve()
     var allTermScores by mutableStateOf<List<TermScore>>(emptyList()); private set
     val termList: List<Pair<String, String>> get() = allTermScores.map { it.termCode to it.termName }
     var courseDetails by mutableStateOf<Map<String, ScoreDetail>>(emptyMap()); private set
@@ -57,23 +60,38 @@ class JwappScoreViewModel(
     var reportGrades by mutableStateOf<List<ReportedGrade>?>(null); private set
     var reportLoading by mutableStateOf(false); private set
     /** 报表没拉到的原因；null = 没失败。 */
-    var reportError by mutableStateOf<String?>(null); private set
+    var reportErrorText by mutableStateOf<UiText?>(null); private set
+    val reportError: String? get() = reportErrorText?.resolve()
     /** 补全了哪几行：成绩行 id → 报表那门。 */
     var reportFilled by mutableStateOf<Map<String, ReportedGrade>>(emptyMap()); private set
     /** 最新学期看不到成绩、正在补或补了几门的提示。 */
-    val reportHint: String? get() {
+    val reportHintText: UiText? get() {
         val rows = allTermScores.firstOrNull { it.termCode == reportTerm }?.scoreList.orEmpty().filter(ScoreReportFill::needsReport)
         if (rows.isEmpty()) return null
         val filled = rows.count { it.source == ScoreSource.REPORT }
-        val head = "最新学期有 ${rows.size} 门看不到成绩"
+        val loading = reportLoading
+        val err = reportErrorText
+        val grades = reportGrades
         return when {
-            reportLoading -> "$head，正在从成绩报表补全…"
-            reportError != null -> head + (if (filled > 0) "，其中 $filled 门显示此前补全的成绩" else "") + "。$reportError"
-            reportGrades == null -> null
-            else -> head + (if (filled > 0) "，已从成绩报表补上 $filled 门" else "") +
-                (if (filled < rows.size) "；其余可点学期右侧「报表」查看" else "")
+            loading -> UiText.dynamic { ScoreStrings.of(it).scoreReportHintLoading(rows.size) }
+            err != null -> UiText.dynamic { lang ->
+                val s = ScoreStrings.of(lang)
+                val resolvedErr = err.resolve(lang)
+                if (filled > 0) s.scoreReportHintErrorFilled(rows.size, filled, resolvedErr)
+                else s.scoreReportHintError(rows.size, resolvedErr)
+            }
+            grades == null -> null
+            else -> UiText.dynamic { lang ->
+                val s = ScoreStrings.of(lang)
+                when {
+                    filled > 0 && filled < rows.size -> s.scoreReportHintFilledPartial(rows.size, filled)
+                    filled > 0 -> s.scoreReportHintFilledAll(rows.size, filled)
+                    else -> s.scoreReportHintUnfilled(rows.size)
+                }
+            }
         }
     }
+    val reportHint: String? get() = reportHintText?.resolve()
     private val loads = LatestRequest(viewModelScope)
     private val reports = LatestRequest(viewModelScope)
     /** 刷新和补报表都要改成绩、写缓存，排队做，免得旧的一份后写进去。 */
@@ -88,7 +106,7 @@ class JwappScoreViewModel(
 
     fun load(silent: Boolean = false) {
         if (silent) isRefreshing = true else { isLoading = true; isRefreshing = false }
-        errorMessage = null
+        errorText = null
         loads.restart {
             // 先用缓存秒显，再联网刷新。缓存不按 TTL 丢：成绩一学期才变几次，过了 7 天断网时
             // 宁可显示本机已有的（失败会提示「显示的可能不是最新」），也不整页报错（#1026）
@@ -106,7 +124,7 @@ class JwappScoreViewModel(
             }
             val source = source
             if (source == null) {
-                if (allTermScores.isEmpty()) errorMessage = "暂无成绩缓存"
+                if (allTermScores.isEmpty()) errorText = UiText.dynamic { ScoreStrings.of(it).scoreNoCache }
                 isLoading = false
                 isRefreshing = false
                 return@restart
@@ -124,8 +142,8 @@ class JwappScoreViewModel(
                 val freshCount = grades.sumOf { it.scoreList.size }
                 when {
                     cachedCount < 0 -> Unit
-                    freshCount > cachedCount -> messageChannel.send(ScoreMessage("有 ${freshCount - cachedCount} 门新成绩"))
-                    freshCount != cachedCount -> messageChannel.send(ScoreMessage("成绩数据已更新"))
+                    freshCount > cachedCount -> messageChannel.send(ScoreMessage(ScoreStrings.current.scoreNewGrades(freshCount - cachedCount)))
+                    freshCount != cachedCount -> messageChannel.send(ScoreMessage(ScoreStrings.current.scoreUpdated))
                 }
                 fillLatestTerm()
             } catch (e: CancellationException) {
@@ -134,11 +152,14 @@ class JwappScoreViewModel(
                 if (!isCurrent) return@restart
                 if (e is SessionExpiredFailure) {
                     // 不弹回主页：jwapp 拒绝 token 时和自动重登会形成「进-退-进」死循环；停在这页给提示
-                    if (allTermScores.isNotEmpty()) messageChannel.send(ScoreMessage("成绩同步暂不可用，显示缓存数据。下拉刷新可重试", long = true))
-                    else errorMessage = "成绩查询服务暂不可用：${FriendlyError.of(e, "查询成绩")}"
+                    if (allTermScores.isNotEmpty()) messageChannel.send(ScoreMessage(ScoreStrings.current.scoreSyncUnavailableCached, long = true))
+                    else errorText = UiText.dynamic { lang ->
+                        val s = ScoreStrings.of(lang)
+                        s.scoreServiceUnavailable(FriendlyError.of(e, s.actionQueryScore, lang))
+                    }
                 } else {
-                    if (allTermScores.isNotEmpty()) messageChannel.send(ScoreMessage("网络异常，显示的可能不是最新数据", long = true))
-                    else errorMessage = FriendlyError.of(e, "加载成绩")
+                    if (allTermScores.isNotEmpty()) messageChannel.send(ScoreMessage(ScoreStrings.current.scoreNetworkErrorCached, long = true))
+                    else errorText = FriendlyError.uiText(e) { ScoreStrings.of(it).actionLoadScore }
                 }
             } finally {
                 if (isCurrent) {
@@ -152,7 +173,7 @@ class JwappScoreViewModel(
     /** 错误页重试：先强制重新认证一次。 */
     fun retry() {
         isLoading = true
-        errorMessage = null
+        errorText = null
         viewModelScope.launch {
             runCatching {
                 source?.reAuthenticate()
@@ -173,7 +194,7 @@ class JwappScoreViewModel(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w(TAG, "xscjcx 失败，用 jwapp 的数: ${e.message}")
+        Log.w(TAG, "xscjcx failed, falling back to jwapp scores: ${e.message}")
         null
     }
 
@@ -197,14 +218,14 @@ class JwappScoreViewModel(
         reports.cancel()
         reportLoading = false
         reportGrades = null
-        reportError = null
+        reportErrorText = null
         reportFilled = emptyMap()
     }
 
     /** 拉报表并补进当前成绩；失败留下原因，已显示的成绩不动。期间最新学期变了，结果不落地。 */
     private fun requestReport(term: String) {
         val jwxt = jwxt ?: return
-        reportError = null
+        reportErrorText = null
         reportLoading = true
         reports.restart {
             try {
@@ -222,8 +243,8 @@ class JwappScoreViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "报表加载失败: ${e.message}")
-                if (isCurrent) reportError = FriendlyError.of(e, "加载成绩报表")
+                Log.w(TAG, "report load failed: ${e.message}")
+                if (isCurrent) reportErrorText = FriendlyError.uiText(e) { ScoreStrings.of(it).actionLoadScoreReport }
             } finally {
                 if (isCurrent) reportLoading = false
             }
@@ -259,7 +280,7 @@ class JwappScoreViewModel(
             } catch (e: Exception) {
                 Log.w(TAG, "getDetail ${item.courseName}: ${e.message}")
                 if (isNoScoreDetailMessage(e.message)) courseDetails = courseDetails + (item.id to item.asEmptyDetail())
-                else messageChannel.send(ScoreMessage("加载分项成绩失败，请重试"))
+                else messageChannel.send(ScoreMessage(ScoreStrings.current.scoreLoadDetailFailed))
             } finally {
                 detailLoading = detailLoading - item.id
             }

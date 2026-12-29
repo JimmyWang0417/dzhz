@@ -54,6 +54,7 @@ import platform.WebKit.WKUserScript
 import platform.WebKit.WKUserScriptInjectionTime
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 网页打不开时盖在上面的提示。[safari]、[webVpn] 不为 null 时给对应的按钮。 */
 internal class IosBrowserFailure(
@@ -72,7 +73,7 @@ private val REFUSED_SCHEMES = setOf("itms-services", "file", "javascript", "xjtu
 
 private val SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
-private const val BLOCKED_LINK = "已阻止跳转到未允许的网址"
+private val BLOCKED_LINK: String get() = IosStrings.current.browserBlockedLink
 
 /**
  * 一个打开着的网页。跟着页面栈走，不跟着界面走：从网页打开别的页再回来，网页还是原来的样子。
@@ -184,7 +185,7 @@ internal class IosBrowserModel(
         failure = null
         if (browserHost(raw).isEmpty()) {
             progress = null
-            failure = IosBrowserFailure("网址无效")
+            failure = IosBrowserFailure(IosStrings.current.browserInvalidUrl)
             return
         }
         val session = workspace.session
@@ -226,7 +227,7 @@ internal class IosBrowserModel(
         val target = browserUrl(address)
         if (target == null) {
             progress = null
-            failure = IosBrowserFailure("网址无效")
+            failure = IosBrowserFailure(IosStrings.current.browserInvalidUrl)
             return
         }
         requested = address
@@ -266,7 +267,7 @@ internal class IosBrowserModel(
             if (action.targetFrame?.mainFrame != false) {
                 stopFaceCamera()
                 progress = null
-                failure = IosBrowserFailure("仅支持学校考勤与统一认证页面")
+                failure = IosBrowserFailure(IosStrings.current.browserFaceOnlyCampus)
             }
             return cancel
         }
@@ -280,7 +281,7 @@ internal class IosBrowserModel(
             pageFilter?.invoke(target) == false) {
             if (action.targetFrame?.mainFrame == true && !shown) {
                 progress = null
-                failure = IosBrowserFailure("课堂仅支持校内教学页面，请重试")
+                failure = IosBrowserFailure(IosStrings.current.browserClassroomOnlyCampus)
             } else if (tapped) {
                 showBriefMessage(BLOCKED_LINK)
             }
@@ -323,7 +324,7 @@ internal class IosBrowserModel(
         if (closed || !faceCheckIn) return
         stopFaceCamera()
         progress = null
-        failure = IosBrowserFailure("无法显示学校考勤内容，请重试")
+        failure = IosBrowserFailure(IosStrings.current.browserFaceContentBlocked)
     }
 
     fun markFaceCameraRequest() {
@@ -389,15 +390,15 @@ internal class IosBrowserModel(
             plain != null -> cleartextFailure(plain)
             error.code == NSURLErrorAppTransportSecurityRequiresSecureConnection -> cleartextFailure(requested)
             error.code in NSURLErrorClientCertificateRequired..NSURLErrorSecureConnectionFailed ->
-                IosBrowserFailure("网站的证书验证未通过，已停止加载")
-            error.code == NSURLErrorNotConnectedToInternet -> IosBrowserFailure("当前没有网络，请检查后重试")
-            else -> IosBrowserFailure("网页加载失败，请重试", webVpn = webVpnFor(requested))
+                IosBrowserFailure(IosStrings.current.browserCertFailed)
+            error.code == NSURLErrorNotConnectedToInternet -> IosBrowserFailure(IosStrings.current.browserNoNetwork)
+            else -> IosBrowserFailure(IosStrings.current.browserLoadFailed, webVpn = webVpnFor(requested))
         }
     }
 
     fun crashed() {
         progress = null
-        failure = IosBrowserFailure("网页已停止运行，请重试")
+        failure = IosBrowserFailure(IosStrings.current.browserCrashed)
     }
 
     fun downloadStarted() {
@@ -410,7 +411,7 @@ internal class IosBrowserModel(
         downloading = false
         if (closed) return
         viewModelScope.launch {
-            if (path != null && !shareIosFile(path)) showFailure("无法打开系统分享面板")
+            if (path != null && !shareIosFile(path)) showFailure(IosStrings.current.commonSystemSharePanelFailed)
             if (!shown) onClose()
         }
     }
@@ -464,18 +465,18 @@ internal class IosBrowserModel(
             return
         }
         dialogs.show(
-            title = "无法打开该网页",
+            title = IosStrings.current.browserCannotOpenTitle,
             message = problem.message,
             choices = listOfNotNull(
-                IosWebChoice("取消", cancel = true),
-                problem.webVpn?.let { address -> IosWebChoice("通过 WebVPN 打开") { openInWebVpn(address) } },
-                problem.safari?.let { address -> IosWebChoice("在 Safari 打开") { openInSafari(address) } },
+                IosWebChoice(IosStrings.current.commonCancel, cancel = true),
+                problem.webVpn?.let { address -> IosWebChoice(IosStrings.current.browserOpenInWebvpn) { openInWebVpn(address) } },
+                problem.safari?.let { address -> IosWebChoice(IosStrings.current.browserOpenInSafari) { openInSafari(address) } },
             ),
         )
     }
 
     private fun cleartextFailure(target: String) = IosBrowserFailure(
-        message = "该网页未使用加密连接（HTTP），无法在应用内打开",
+        message = IosStrings.current.browserHttpBlocked,
         safari = publicLink(target),
         webVpn = webVpnFor(target),
     )
@@ -505,9 +506,9 @@ internal class IosBrowserModel(
             scheme in REFUSED_SCHEMES -> if (tapped) showBriefMessage(BLOCKED_LINK)
             // 不认识的只在用户点了链接时问一句，脚本自己跳的不理
             tapped -> dialogs.show(
-                title = "打开其他应用",
-                message = "网页请求打开其他应用，是否继续？",
-                choices = listOf(IosWebChoice("取消", cancel = true), IosWebChoice("打开") { openExternal(target) }),
+                title = IosStrings.current.browserOpenExternalTitle,
+                message = IosStrings.current.browserOpenExternalMessage,
+                choices = listOf(IosWebChoice(IosStrings.current.commonCancel, cancel = true), IosWebChoice(IosStrings.current.commonOpen) { openExternal(target) }),
             )
         }
     }
@@ -515,7 +516,7 @@ internal class IosBrowserModel(
     private fun openExternal(address: String) {
         val target = browserUrl(address) ?: return
         UIApplication.sharedApplication.openURL(target, emptyMap<Any?, Any?>()) { opened ->
-            if (!opened) showBriefMessage("没有可以打开此链接的应用")
+            if (!opened) showBriefMessage(IosStrings.current.browserNoHandlerApp)
         }
     }
 
@@ -640,7 +641,7 @@ internal class IosBrowserModel(
     fun revoke() {
         release()
         progress = null
-        failure = IosBrowserFailure("账号已切换，请重新打开网页", retryable = false)
+        failure = IosBrowserFailure(IosStrings.current.browserAccountSwitched, retryable = false)
     }
 
     /** 页面还在栈里但不显示了：别让视频、音频接着放。 */

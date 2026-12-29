@@ -5,6 +5,7 @@ import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.ArchiveRegistry.SyncClass
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.core.net.webdav.WebDavNotFoundException
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.Sha256
 import kotlinx.coroutines.CancellationException
 
@@ -19,7 +20,8 @@ internal object SyncPreviewOps {
         provider: SyncSnapshotProvider,
         nowMs: Long,
     ): Result<ByteArray> = runCatching {
-        require(config.serverUrl.isNotBlank()) { "未配置 WebDAV 服务器" }
+        val strings = SettingsStrings.current
+        require(config.serverUrl.isNotBlank()) { strings.syncErrNotConfigured }
         val stateObj = transport.getObject(config, SyncPaths.STATE_FILE).getOrElse { err ->
             if (err is CancellationException) throw err
             if (err is WebDavNotFoundException) {
@@ -27,11 +29,11 @@ internal object SyncPreviewOps {
             }
             throw err
         }
-        val state = SyncLegacyMigration.decodeState(stateObj.bytes) ?: error("远端 state.json 格式无效")
+        val state = SyncLegacyMigration.decodeState(stateObj.bytes) ?: error(strings.syncErrInvalidStateJson)
         val sharedEntries = if (state.sharedPath.isNotBlank()) {
             val bytes = transport.getObject(config, state.sharedPath).getOrThrow().bytes
             if (state.sharedSha256.isNotBlank() && Sha256.hex(bytes) != state.sharedSha256) {
-                error("远端快照校验失败")
+                error(strings.syncErrSnapshotChecksum)
             }
             zipCodec.decode(bytes)
         } else emptyMap()
@@ -45,7 +47,7 @@ internal object SyncPreviewOps {
         val blobs = linkedMapOf<String, ByteArray>()
         shas.forEach { sha ->
             val bytes = transport.getObject(config, SyncPaths.blobPath(sha)).getOrThrow().bytes
-            if (Sha256.hex(bytes) != sha) error("远端媒体校验失败：$sha")
+            if (Sha256.hex(bytes) != sha) error(strings.syncErrMediaChecksum(sha))
             blobs[sha] = bytes
         }
         zipCodec.encode(
@@ -63,9 +65,10 @@ internal object SyncPreviewOps {
         rollbackStore: SyncRollbackStore,
         nowMs: Long,
     ): Result<String> = runCatching {
+        val strings = SettingsStrings.current
         val stateObj = transport.getObject(config, SyncPaths.STATE_FILE).getOrThrow()
-        val state = SyncLegacyMigration.decodeState(stateObj.bytes) ?: error("远端 state.json 格式无效")
-        val profileRef = state.profiles[slot.slotId] ?: error("远端尚无 ${slot.slotId} 的布局配置")
+        val state = SyncLegacyMigration.decodeState(stateObj.bytes) ?: error(strings.syncErrInvalidStateJson)
+        val profileRef = state.profiles[slot.slotId] ?: error(strings.syncErrMissingProfile(slot.slotId))
         val payload = SyncRemoteOps.fetchProfile(transport, config, slot.slotId, profileRef).getOrThrow()
         val mutations = SyncLegacyMigration.decodeProfilePayload(payload)
             .map { (k, pair) -> KeyMutation("app_settings", k, pair.first, pair.second) }
@@ -84,6 +87,6 @@ internal object SyncPreviewOps {
                 }
             }
         }
-        "已从 ${slot.slotId} 复制 ${mutations.size} 项布局设置"
+        strings.syncCopyProfileResult(slot.slotId, mutations.size)
     }.onFailure { if (it is CancellationException) throw it }
 }

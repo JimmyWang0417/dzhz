@@ -30,10 +30,13 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.overlay.ElementSheet
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
+import com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
-import com.xjtu.toolbox.util.weekdayZh
 import com.xjtu.toolbox.venue.isVenueBooking
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
@@ -57,11 +60,12 @@ internal fun ExamDetailSheet(
     onOpenExamList: () -> Unit,
 ) {
     val exam = entry.item
-    val name = exam.courseName.ifBlank { "考试" }
+    val strings = ScheduleStrings.current
+    val name = exam.courseName.ifBlank { strings.examDefaultTitle }
     // 和周视图里考试格同一种颜色：格子长成色块，颜色不跳
     val color = DzhzTheme.colors.danger
     val glyph = remember(name) { courseHeaderGlyph(name, agenda = false) }
-    val countdown = examCountdownLabel(exam, nowOnCampus())
+    val countdown = examCountdownLabel(exam, nowOnCampus(), strings)
     val ended = ExamCountdown.phaseOf(exam, nowOnCampus()) == ExamCountdown.ExamPhase.ENDED
     ElementSheet(
         visible = entry.show.value,
@@ -69,17 +73,17 @@ internal fun ExamDetailSheet(
         onDismissed = onDismiss,
         anchor = entry.anchor,
         headerBackground = { CourseDetailHeaderBackground(name, color, glyph) },
-        header = { DetailHeader(name, "考试 · $countdown", color, glyph) },
+        header = { DetailHeader(name, strings.examHeaderSubtitle(countdown), color, glyph) },
     ) {
         DetailFacts {
-            FactRow(Icons.Default.CalendarMonth, examWhenText(exam))
+            FactRow(Icons.Default.CalendarMonth, examWhenText(exam, strings, AppLocale.current))
             if (exam.location.isNotBlank()) FactRow(Icons.Default.Place, exam.location, selectable = true)
             // 考完了就不用再找座位
             if (!ended && exam.seatNumber.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FactIcon(Icons.Default.EventSeat)
                     Spacer(Modifier.width(8.dp))
-                    Text("座位", style = DzhzTheme.type.small)
+                    Text(strings.examSeat, style = DzhzTheme.type.small)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         exam.seatNumber,
@@ -94,7 +98,7 @@ internal fun ExamDetailSheet(
             Spacer(Modifier.height(10.dp))
             // 一行轻链接：别比考试本身还抢眼。跳去列表时不演收起，当场移出
             TextLink(
-                text = "查看全部考试",
+                text = strings.examViewAll,
                 chevron = true,
                 onClick = { onDismiss(); onOpenExamList() },
                 modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -112,6 +116,7 @@ internal fun SystemCalendarEventSheet(
     onDismiss: () -> Unit,
 ) {
     val event = entry.item
+    val strings = ScheduleStrings.current
     ElementSheet(
         visible = entry.show.value,
         onDismissRequest = { entry.show.value = false },
@@ -121,15 +126,15 @@ internal fun SystemCalendarEventSheet(
         title = stripDatePrefix(event.title),
     ) {
         DetailFacts {
-            FactRow(Icons.Default.CalendarMonth, calendarEventWhenText(event))
+            FactRow(Icons.Default.CalendarMonth, calendarEventWhenText(event, strings))
             if (event.location.isNotBlank()) FactRow(Icons.Default.Place, event.location, selectable = true)
-            if (event.isVenueBooking) FactRow(Icons.Default.Event, "体育场馆预约")
-            else if (event.calendarName.isNotBlank()) FactRow(Icons.Default.Event, "来自系统日历「${event.calendarName}」")
+            if (event.isVenueBooking) FactRow(Icons.Default.Event, strings.calendarVenueBooking)
+            else if (event.calendarName.isNotBlank()) FactRow(Icons.Default.Event, strings.calendarFromSystem(event.calendarName))
         }
         Spacer(Modifier.height(14.dp))
         // 去系统日历：页面马上要换走，不演收起
         PillButton(
-            text = if (event.isVenueBooking) "查看场馆预约" else "在系统日历中打开",
+            text = if (event.isVenueBooking) strings.calendarActionOpenVenue else strings.calendarActionOpenSystem,
             onClick = { onDismiss(); onOpen() },
             modifier = Modifier.fillMaxWidth(),
             primary = true,
@@ -137,7 +142,7 @@ internal fun SystemCalendarEventSheet(
         if (onSave != null) {
             Spacer(Modifier.height(8.dp))
             PillButton(
-                text = "存为自建日程",
+                text = strings.calendarActionSaveCustom,
                 onClick = onSave,
                 modifier = Modifier.fillMaxWidth(),
                 primary = true, tonal = true,
@@ -174,36 +179,45 @@ private fun FactRow(icon: ImageVector, text: String, selectable: Boolean = false
     }
 }
 
-private fun dayText(d: LocalDate) = "${d.monthNumber} 月 ${d.dayOfMonth} 日"
+private fun dayText(d: LocalDate, strings: ScheduleStringsTable) =
+    strings.dateMonthDaySpaced(d.monthNumber.toString(), d.dayOfMonth.toString())
 
 /** 「12 月 16 日 周三 · 08:30–10:30」；日期、时间解析不出就原样给出教务的文字，都没有时「日期待定」。 */
-internal fun examWhenText(exam: ExamItem): String {
+internal fun examWhenText(
+    exam: ExamItem,
+    strings: ScheduleStringsTable = ScheduleStrings.current,
+    language: ResolvedLanguage = AppLocale.current,
+): String {
     val date = ExamCountdown.parseDate(exam.examDate)
     val start = ExamCountdown.startTimeOf(exam)
     val end = ExamCountdown.endTimeOf(exam)
-    val day = date?.let { "${dayText(it)} ${weekdayZh(it.dayOfWeek.ordinal + 1)}" } ?: exam.examDate.trim()
+    val day = date?.let { "${dayText(it, strings)} ${localizedWeekdayShort(it.dayOfWeek.ordinal + 1, language)}" } ?: exam.examDate.trim()
     val time = when {
         start != null && end != null -> "${minuteOfDayText(start.hour * 60 + start.minute)}–${minuteOfDayText(end.hour * 60 + end.minute)}"
         start != null -> minuteOfDayText(start.hour * 60 + start.minute)
         else -> exam.examTime.trim()
     }
-    return listOf(day, time).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "日期待定" }
+    return listOf(day, time).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { strings.examCountdownUndated }
 }
 
 /** 系统日历日程的时间：全天、跨天、同一天几点到几点。 */
-internal fun calendarEventWhenText(event: SystemCalendarEvent): String {
+internal fun calendarEventWhenText(
+    event: SystemCalendarEvent,
+    strings: ScheduleStringsTable = ScheduleStrings.current,
+): String {
     val from = event.begin.toLocalDateTime(CampusTimeZone)
     val to = event.end.toLocalDateTime(CampusTimeZone)
     return when {
         // 全天的结束是最后一天的次日 0 点
         event.allDay -> {
             val last = (event.end - 1.milliseconds).toLocalDateTime(CampusTimeZone).date
-            if (last > from.date) "${dayText(from.date)}–${dayText(last)} 全天" else "${dayText(from.date)} 全天"
+            if (last > from.date) strings.calendarAllDayRange(dayText(from.date, strings), dayText(last, strings))
+            else strings.calendarAllDaySingle(dayText(from.date, strings))
         }
-        else -> "${dayText(from.date)} ${minuteOfDayText(from.hour * 60 + from.minute)}" + when {
+        else -> "${dayText(from.date, strings)} ${minuteOfDayText(from.hour * 60 + from.minute)}" + when {
             event.end <= event.begin -> ""
             to.date == from.date -> "–" + minuteOfDayText(to.hour * 60 + to.minute)
-            else -> " 至 ${dayText(to.date)} ${minuteOfDayText(to.hour * 60 + to.minute)}"
+            else -> strings.calendarCrossDayEnd(dayText(to.date, strings), minuteOfDayText(to.hour * 60 + to.minute))
         }
     }
 }

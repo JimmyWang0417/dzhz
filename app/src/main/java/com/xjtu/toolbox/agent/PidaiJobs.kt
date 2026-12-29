@@ -1,3 +1,4 @@
+// l10n-ignore-file (LLM background job prompts & instructions)
 package com.xjtu.toolbox.agent
 
 import android.content.Context
@@ -78,7 +79,7 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "本轮失败：${e.message}")
+            Log.w(TAG, "本轮失败：${e.message}") // l10n-ignore
             Result.success()
         }
     }

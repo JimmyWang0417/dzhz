@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.home.EXAM_KEY
@@ -207,12 +208,13 @@ internal class DesktopHomeHost(
 
     override val glances: List<HomeGlanceItem>
         get() = buildList {
+            val strings = DesktopStrings.current
             add(
                 HomeGlanceItem(
                     icon = HomeIcons.of(AppRoute.Community),
-                    label = "社区",
-                    value = "聊两句",
-                    caption = "提建议 · 报问题",
+                    label = strings.glanceCommunityLabel,
+                    value = strings.glanceCommunityValue,
+                    caption = strings.glanceCommunityCaption,
                     route = AppRoute.Community,
                 )
             )
@@ -221,7 +223,7 @@ internal class DesktopHomeHost(
                 add(
                     HomeGlanceItem(
                         icon = HomeHero.EXAM_ICON,
-                        label = exam.detail?.substringBefore(" · ")?.ifBlank { null } ?: "下一场考试",
+                        label = exam.detail?.substringBefore(" · ")?.ifBlank { null } ?: strings.glanceNextExam,
                         value = exam.value,
                         caption = exam.detail?.substringAfter(" · ", "")?.ifBlank { null },
                         tone = HomeTone.ACCENT,

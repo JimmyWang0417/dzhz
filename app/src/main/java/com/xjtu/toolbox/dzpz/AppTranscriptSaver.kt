@@ -9,15 +9,16 @@ import com.xjtu.toolbox.lms.LmsDownloadStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 成绩单 PDF 的落盘实现（本端宿主能力）—— `:feature:score` 的 [TranscriptSaveSink] 在 Android 侧的填法。 */
 class AppTranscriptSaver(context: Context) : TranscriptSaveSink {
 
     private val appContext = context.applicationContext
 
-    override val actionLabel: String = "保存到下载"
+    override val actionLabel: String get() = AppStrings.current.dzpzSaveToDownloads
 
-    override val hint: String = "保存在「我的 · 下载管理」，可用文件管理器或 PDF 阅读器打开。"
+    override val hint: String get() = AppStrings.current.dzpzSaveHint
 
     override val locationLabel: String get() = LmsDownloadStore.publicDisplayPath()
 
@@ -39,7 +40,7 @@ class AppTranscriptSaver(context: Context) : TranscriptSaveSink {
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
             if (uri != null) {
                 try {
-                    checkNotNull(resolver.openOutputStream(uri)) { "打不开下载目录" }.use { it.write(bytes) }
+                    checkNotNull(resolver.openOutputStream(uri)) { AppStrings.current.dzpzCannotOpenDownloads }.use { it.write(bytes) }
                 } catch (e: Exception) {
                     runCatching { resolver.delete(uri, null, null) } // 没写成的空文件不留
                     throw e
@@ -57,11 +58,11 @@ class AppTranscriptSaver(context: Context) : TranscriptSaveSink {
                         category = LmsDownloadStore.CATEGORY_TRANSCRIPT
                     )
                 )
-                "已保存到下载管理"
+                AppStrings.current.dzpzSavedToDownloads
             } else {
-                "保存失败"
+                AppStrings.current.dzpzSaveFailed
             }
         } catch (e: Exception) {
-            FriendlyError.of(e, "保存")
+            FriendlyError.of(e, AppStrings.current.dzpzSaveAction)
         }
 }

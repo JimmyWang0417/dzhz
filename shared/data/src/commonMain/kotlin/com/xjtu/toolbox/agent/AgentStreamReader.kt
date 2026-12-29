@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.util.*
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -11,14 +12,14 @@ class AgentStreamReader(
     private val onDelta: suspend (String) -> Unit,
     private val onReasoningDelta: suspend (String) -> Unit,
 ) {
-    class Interrupted : Exception("连接中断，回复尚未完成，请重试")
+    class Interrupted : Exception(SharedDataStrings.current.agentStreamInterrupted)
     class ProviderFailure(message: String) : RuntimeException(message)
 
     suspend fun read(format: String): AgentStreamResult = when (format) {
         AgentConfig.API_ANTHROPIC -> readAnthropic()
         AgentConfig.API_RESPONSES -> readResponses()
         AgentConfig.API_CHAT -> readChat()
-        else -> error("未知的模型接口格式")
+        else -> error(SharedDataStrings.current.agentUnknownApiFormat)
     }
 
     /** 流式累积一个 tool_call（OpenAI 把 id/name/arguments 分片下发，按 index 聚合）。 */
@@ -66,7 +67,7 @@ class AgentStreamReader(
                 null // 按原有行为忽略格式异常的服务端事件。
             } ?: continue
             if (frame.done) { completed = true; break }
-            frame.error?.let { throw ProviderFailure("LLM 请求失败：$it") }
+            frame.error?.let { throw ProviderFailure(SharedDataStrings.current.agentLlmRequestFailed(it)) }
             frame.totalTokens?.let { totalTokens = it }
             frame.finishReason?.let { finishReason = it; completed = true }
             frame.reasoning?.let {
@@ -200,8 +201,8 @@ class AgentStreamReader(
         val msg = ev.obj("response")?.obj("error")?.stringField("message")?.takeIf { it.isNotBlank() }
             ?: ev.stringField("message").takeIf { it.isNotBlank() }
             ?: ev.obj("error")?.stringField("message")?.takeIf { it.isNotBlank() }
-            ?: "未知错误"
-        return ProviderFailure("LLM 请求失败：$msg")
+            ?: SharedDataStrings.current.commonUnknownError
+        return ProviderFailure(SharedDataStrings.current.agentLlmRequestFailed(msg))
     }
 
     /** Anthropic Messages 的流式事件（#790），聚合见 [AnthropicStreamParser]。 */

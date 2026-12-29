@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.server.l10n.ServerStrings
+
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import kotlinx.coroutines.CancellationException
 import com.xjtu.toolbox.auth.SessionExpiredException
@@ -43,7 +45,7 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载图书馆校区")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadLibraryCampus)
             }
         }
 
@@ -102,7 +104,7 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载图书馆区域")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadLibraryAreas)
             }
         }
 
@@ -111,7 +113,7 @@ internal fun Route.libraryRoutes(session: ServeSession) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             val area = call.request.queryParameters["area"]?.trim()
             if (area.isNullOrEmpty()) {
-                return@get call.respondBadRequestMessage("area 参数必填")
+                return@get call.respondBadRequestMessage(ServerStrings.current.libraryAreaRequired)
             }
             try {
                 when (val result = session.libraryApi().getSeats(area)) {
@@ -130,10 +132,10 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                     }
                     // 会话失效回 401（与其它路由同一口径），网页据此弹重新登录，而不是当成上游故障报 502
                     is SeatResult.AuthError -> call.respondLoginRequired()
-                    is SeatResult.Error -> call.respondUpstreamFailure(RuntimeException(result.message), "加载座位")
+                    is SeatResult.Error -> call.respondUpstreamFailure(RuntimeException(result.message), ServerStrings.current.actionLoadLibrarySeats)
                 }
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载座位")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadLibrarySeats)
             }
         }
 
@@ -143,8 +145,8 @@ internal fun Route.libraryRoutes(session: ServeSession) {
             try {
                 val outcome = session.libraryApi().fetchMyBooking()
                 if (outcome.isFailure) {
-                    val error = outcome.exceptionOrNull() ?: IllegalStateException("预约页面认不出来")
-                    call.respondUpstreamFailure(error, "加载我的预约")
+                    val error = outcome.exceptionOrNull() ?: IllegalStateException(ServerStrings.current.libraryBookingPageUnrecognized)
+                    call.respondUpstreamFailure(error, ServerStrings.current.actionLoadMyBooking)
                     return@get
                 }
                 val info = outcome.getOrNull()
@@ -163,7 +165,7 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载我的预约")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadMyBooking)
             }
         }
 
@@ -179,10 +181,10 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                     val area = body.area?.trim().orEmpty()
                     if (seatId.isEmpty() || area.isEmpty()) {
                         return@post call.respondBadRequestMessage(
-                            "action=$action 要带 seatId 与 area（座位号与区域码）",
+                            ServerStrings.current.librarySeatAreaRequired(action),
                         )
                     }
-                    call.respondLibraryAction(if (action == LIBRARY_ACTION_SEAT) "预约座位" else "换座") {
+                    call.respondLibraryAction(if (action == LIBRARY_ACTION_SEAT) ServerStrings.current.actionBookSeat else ServerStrings.current.actionSwapSeat) {
                         if (action == LIBRARY_ACTION_SEAT) api.bookSeat(seatId, area, body.autoSwap)
                         else api.swapSeat(seatId, area)
                     }
@@ -197,41 +199,41 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                     val booking = try {
                         api.fetchMyBooking()
                     } catch (e: Exception) {
-                        return@post call.respondUpstreamFailure(e, "读取我的预约")
+                        return@post call.respondUpstreamFailure(e, ServerStrings.current.actionReadMyBooking)
                     }
                     if (booking.isFailure) {
                         return@post call.respondUpstreamFailure(
-                            booking.exceptionOrNull() ?: IllegalStateException("预约页面认不出来"),
-                            "读取我的预约",
+                            booking.exceptionOrNull() ?: IllegalStateException(ServerStrings.current.libraryBookingPageUnrecognized),
+                            ServerStrings.current.actionReadMyBooking,
                         )
                     }
                     val url = booking.getOrNull()?.actionUrls?.get(label)
-                        ?: return@post call.respondActionRejected("当前预约上没有「$label」这个操作")
+                        ?: return@post call.respondActionRejected(ServerStrings.current.libraryActionUnavailableOnBooking(label))
                     call.respondLibraryAction(label) { api.executeAction(url) }
                 }
 
                 LIBRARY_ACTION_SWITCH_CAMPUS -> {
                     val campus = LibraryCampus.byId(body.campus)
                         ?: return@post call.respondBadRequestMessage(
-                            "campus 只认 ${LibraryCampus.entries.joinToString(" / ") { it.id }}",
+                            ServerStrings.current.libraryInvalidCampus(LibraryCampus.entries.joinToString(" / ") { it.id }),
                         )
                     val switched = try {
                         api.switchCampus(campus)
                     } catch (e: Exception) {
-                        return@post call.respondUpstreamFailure(e, "切换校区")
+                        return@post call.respondUpstreamFailure(e, ServerStrings.current.actionSwitchCampus)
                     }
                     if (!switched) {
                         // false 是确定没切（表单没拿到、学校拒绝）⇒ 409；提交那一发出错（结果不明）走上面的 502，
                         // 客户端据此区分「没切」与「不知道切没切」
-                        return@post call.respondActionRejected("图书馆没有接受这次校区切换，请稍后再试")
+                        return@post call.respondActionRejected(ServerStrings.current.librarySwitchCampusRejected)
                     }
                     call.respond(
-                        ApiEnvelope.ok(LibraryActionResult(ok = true, message = "✓ 已切换到${campus.displayName}校区")),
+                        ApiEnvelope.ok(LibraryActionResult(ok = true, message = ServerStrings.current.librarySwitchCampusSuccess(campus.displayName))),
                     )
                 }
 
                 else -> call.respondBadRequestMessage(
-                    "未知的 action：${body.action}（只认 ${LIBRARY_ACTIONS.joinToString(" / ")}）",
+                    ServerStrings.current.libraryUnknownAction(body.action, LIBRARY_ACTIONS.joinToString(" / ")),
                 )
             }
         }
@@ -294,11 +296,11 @@ private suspend fun ApplicationCall.respondLibraryAction(what: String, action: s
 // ── 动作码 ────────────────────────────────────────────────
 
 /** 四个 `/my/` 页面动作 → 「我的预约」页上那个按钮的文案。 */
-private val LIBRARY_PAGE_ACTION_LABELS = mapOf(
-    LIBRARY_ACTION_SIGNIN to "入馆签到",
-    LIBRARY_ACTION_LEAVE to "中途离开",
-    LIBRARY_ACTION_BACK to "中途返回",
-    LIBRARY_ACTION_CANCEL to "取消预约",
+private val LIBRARY_PAGE_ACTION_LABELS: Map<String, String> get() = mapOf(
+    LIBRARY_ACTION_SIGNIN to ServerStrings.current.libraryActionSignin,
+    LIBRARY_ACTION_LEAVE to ServerStrings.current.libraryActionLeave,
+    LIBRARY_ACTION_BACK to ServerStrings.current.libraryActionBack,
+    LIBRARY_ACTION_CANCEL to ServerStrings.current.libraryActionCancel,
 )
 
 private const val LIBRARY_ACTION_SEAT = "seat"
@@ -320,11 +322,10 @@ private val LIBRARY_ACTIONS = listOf(
     LIBRARY_ACTION_SWITCH_CAMPUS,
 )
 
-private const val LIBRARY_ACTION_BODY_MESSAGE =
-    "请求体需要 JSON：{\"action\":\"seat\",\"seatId\":\"A01\",\"area\":\"north2east\"}（动作：seat / change / signin / leave / back / cancel / switch_campus）"
+private val LIBRARY_ACTION_BODY_MESSAGE: String get() = ServerStrings.current.libraryActionBody
 
 /** 会话失效的判据 —— `:data` 把它吞进 `BookResult.message`（见 [respondBookResult]）。 */
-private const val LIBRARY_SESSION_EXPIRED_MARK = "登录"
+private const val LIBRARY_SESSION_EXPIRED_MARK = "登录" // l10n-ignore
 
 // ── 数据模型（客户端形状）──────────────────────────────────────────
 

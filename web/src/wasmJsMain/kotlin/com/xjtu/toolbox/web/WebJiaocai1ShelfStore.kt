@@ -4,6 +4,7 @@ import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfRecord
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfStore
 import com.xjtu.toolbox.jiaocai1.ServeJiaocai1Api
+import com.xjtu.toolbox.web.l10n.WebStrings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -64,15 +65,15 @@ internal class WebJiaocai1ShelfStore(
     }
 
     override suspend fun upsert(row: Jiaocai1ShelfRecord) {
-        write("写书架") { api.upsert(row) }
+        write(WebStrings.current.jiaocaiShelfUpsert) { api.upsert(row) }
     }
 
     override suspend fun updateProgress(ssno: String, index: Int, at: Long, totalPages: Int) {
-        write("写阅读进度") { api.updateProgress(ssno, index, at, totalPages) }
+        write(WebStrings.current.jiaocaiShelfUpdateProgress) { api.updateProgress(ssno, index, at, totalPages) }
     }
 
     override suspend fun delete(ssno: String) {
-        write("移出书架") { api.delete(ssno) }
+        write(WebStrings.current.jiaocaiShelfDelete) { api.delete(ssno) }
     }
 
     override suspend fun refresh() = load()
@@ -87,7 +88,7 @@ internal class WebJiaocai1ShelfStore(
         mutex.withLock {
             runCatching { api.shelf() }
                 .onSuccess { accept(it) }
-                .onFailure { _notices.tryEmit(FriendlyError.of(it, "读书架")) }
+                .onFailure { _notices.tryEmit(FriendlyError.of(it, WebStrings.current.jiaocaiShelfRead)) }
         }
     }
 

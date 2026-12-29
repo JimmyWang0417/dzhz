@@ -24,7 +24,7 @@ actual fun secureKeyValueStore(name: String, legacyFallbackName: String?): KeyVa
     }
     // 加密失败时保留明文，下次打开再试；不因此打不开存储
     runCatching { store.migratePlaintext() }
-        .onFailure { Log.w("SecureStore", "$name 明文转密文失败", it) }
+        .onFailure { Log.w("SecureStore", "$name 明文转密文失败", it) } // l10n-ignore
     return store
 }
 

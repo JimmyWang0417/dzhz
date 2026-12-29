@@ -1,3 +1,4 @@
+// l10n-ignore-file: CLI flag parsing and usage output
 package com.xjtu.toolbox.server
 
 import com.xjtu.toolbox.platform.dataRootDir

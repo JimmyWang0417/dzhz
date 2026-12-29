@@ -55,6 +55,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 private sealed class UiState {
     object NeedPermission : UiState()
@@ -64,7 +66,7 @@ private sealed class UiState {
     data class Confirm(val scan: CasQrLogin.Result.Scanned) : UiState()
     object Authorizing : UiState()
     object Success : UiState()
-    data class Error(val message: String, val canRescan: Boolean, val title: String = "无法登录") : UiState()
+    data class Error(val message: String, val canRescan: Boolean, val title: String = AppStrings.current.qrCannotLogin) : UiState()
 }
 
 /**
@@ -127,18 +129,18 @@ private fun QrLoginContent(
         is CasQrLogin.Result.Invalid -> UiState.Error(r.reason, canRescan = true)
         is CasQrLogin.Result.Expired -> UiState.Error(r.detail, canRescan = true)
         is CasQrLogin.Result.Failed -> UiState.Error(r.detail, canRescan = true)
-        else -> UiState.Error("操作未完成", canRescan = true)
+        else -> UiState.Error(AppStrings.current.qrActionIncomplete, canRescan = true)
     }
 
     fun onDecoded(scanned: String) {
         parseLibrarySeatQr(scanned)?.let { onLibrarySeat(it); return }
         if (!CasQrLogin.isXjtuQrLogin(scanned)) {
-            state = UiState.Error("这不是登录二维码，也不是图书馆座位码", canRescan = true, title = "认不出这个码")
+            state = UiState.Error(AppStrings.current.qrUnrecognized, canRescan = true, title = AppStrings.current.qrUnrecognizedTitle)
             return
         }
         val mgr = sessionManager
         if (mgr == null) {
-            state = UiState.Error("还没登录校园账号", canRescan = false)
+            state = UiState.Error(AppStrings.current.qrNotLoggedIn, canRescan = false)
             return
         }
         state = UiState.Notifying(scanned)
@@ -201,7 +203,7 @@ private fun QrLoginContent(
                 // 取景画面是相机流，录不进 COUI 的页面采样层：顶栏照原版钉死小标题的版式，
                 // 按钮材质采的是这层不透明顶栏底色（没有页面采样源时也不会崩）。
                 GlassPageTopAppBar(
-                    title = "扫一扫",
+                    title = AppStrings.current.qrTitle,
                     color = DzhzTheme.colors.card,
                     titleColor = DzhzTheme.colors.ink,
                     pinned = true,
@@ -209,7 +211,7 @@ private fun QrLoginContent(
                         GlassToolbarActionButton(onClick = onBack) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "返回",
+                                contentDescription = CommonStrings.current.back,
                                 tint = DzhzTheme.colors.ink,
                             )
                         }
@@ -228,20 +230,20 @@ private fun QrLoginContent(
                     is UiState.Notifying -> CenterCard {
                         ThemedLoader()
                         Spacer(Modifier.height(16.dp))
-                        Text("已扫到，正在通知电脑…", color = DzhzTheme.colors.ink)
+                        Text(AppStrings.current.qrNotifyingPc, color = DzhzTheme.colors.ink)
                     }
 
                     is UiState.Confirm -> CenterCard {
                         StatusIcon(Icons.Filled.QrCodeScanner, DzhzTheme.colors.accent)
                         Spacer(Modifier.height(16.dp))
                         Text(
-                            "确认登录",
+                            AppStrings.current.qrConfirmLogin,
                             fontWeight = FontWeight.Bold,
                             color = DzhzTheme.colors.ink,
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "确认后，电脑将以此账号登录",
+                            AppStrings.current.qrConfirmLoginDesc,
                             textAlign = TextAlign.Center,
                             color = DzhzTheme.colors.muted,
                         )
@@ -252,7 +254,7 @@ private fun QrLoginContent(
                             NamePlate(label)
                         }
                         Spacer(Modifier.height(20.dp))
-                        PillButton("确认登录", 
+                        PillButton(AppStrings.current.qrConfirmLogin,
                             onClick = { runAuthorize(s.scan) },
                             modifier = Modifier.fillMaxWidth(),
                             // 默认 buttonColors 是中性灰，配 onPrimary 的白字几乎看不清，
@@ -261,7 +263,7 @@ private fun QrLoginContent(
                         )
                         Spacer(Modifier.height(8.dp))
                         PillButton(
-                            text = "取消",
+                            text = CommonStrings.current.cancel,
                             onClick = { state = UiState.Scanning },
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -270,7 +272,7 @@ private fun QrLoginContent(
                     is UiState.Authorizing -> CenterCard {
                         ThemedLoader()
                         Spacer(Modifier.height(16.dp))
-                        Text("正在授权登录…", color = DzhzTheme.colors.ink)
+                        Text(AppStrings.current.qrAuthorizing, color = DzhzTheme.colors.ink)
                     }
 
                     is UiState.Success -> CenterCard {
@@ -284,20 +286,20 @@ private fun QrLoginContent(
                         io.github.dzhz.ui.motion.DrawCheckmark(size = 72.dp)
                         Spacer(Modifier.height(16.dp))
                         Text(
-                            "登录成功",
+                            AppStrings.current.qrLoginSuccess,
                             fontWeight = FontWeight.Bold,
                             color = DzhzTheme.colors.ink,
                             modifier = Modifier.enterOnce(),
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "电脑端已完成登录。",
+                            AppStrings.current.qrPcLoginDone,
                             color = DzhzTheme.colors.muted,
                             modifier = Modifier.enterOnce(),
                         )
                         Spacer(Modifier.height(20.dp))
                         PillButton(
-                            text = "完成",
+                            text = AppStrings.current.qrDone,
                             onClick = onBack,
                             modifier = Modifier.fillMaxWidth(),
                             primary = true,
@@ -307,15 +309,15 @@ private fun QrLoginContent(
                     is UiState.Error -> CenterCard {
                         ErrorState(s.message, title = s.title, compact = true, secondaryAction = {
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                PillButton("返回", onBack, Modifier.weight(1f))
-                                if (s.canRescan) PillButton("重新扫描", { state = UiState.Scanning }, Modifier.weight(1f), primary = true)
+                                PillButton(CommonStrings.current.back, onBack, Modifier.weight(1f))
+                                if (s.canRescan) PillButton(AppStrings.current.qrRescan, { state = UiState.Scanning }, Modifier.weight(1f), primary = true)
                             }
                         })
                     }
 
                     is UiState.PermissionDenied -> CenterCard {
-                        ErrorState("需要相机权限才能扫码", compact = true, secondaryAction = {
-                            DialogButtons("重新授权", { permissionLauncher.launch(Manifest.permission.CAMERA) }, cancel = "返回", onCancel = onBack)
+                        ErrorState(AppStrings.current.qrNeedCamera, compact = true, secondaryAction = {
+                            DialogButtons(AppStrings.current.qrReauthorize, { permissionLauncher.launch(Manifest.permission.CAMERA) }, cancel = CommonStrings.current.back, onCancel = onBack)
                         })
                     }
 
@@ -385,7 +387,7 @@ private fun ScanningContent(onResult: (String) -> Unit) {
             }
         }
         Text(
-            "对准电脑登录码或图书馆座位码",
+            AppStrings.current.qrScanHint,
             color = Color.White,
             textAlign = TextAlign.Center,
             modifier = Modifier

@@ -11,6 +11,7 @@ import io.github.dzhz.ui.board.BoardLayout
 import com.xjtu.toolbox.home.HomeLayoutDefaults
 import com.xjtu.toolbox.home.HomeLayoutRevision
 import com.xjtu.toolbox.home.HomeLayoutStore
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 插件页 → 首页快捷方式：查询 / 加一格 / 去一格。
@@ -28,7 +29,7 @@ internal object HomeShortcuts {
         var layout = loaded(context)
         if (layout.groups.any { group -> group.tiles.any { it.faceKey == service.route.id } }) return
         val groupId = HomeLayoutDefaults.PLUGIN_GROUP
-        if (layout.group(groupId) == null) layout = layout.addGroup(BoardGroup(id = groupId, title = "插件"))
+        if (layout.group(groupId) == null) layout = layout.addGroup(BoardGroup(id = groupId, title = AppStrings.current.pluginDefaultTitle))
         layout = layout.addTile(groupId, service.route.id, layout.nextTileId(groupId, service.route.id), 2f, 1f)
         store.save(layout)
     }

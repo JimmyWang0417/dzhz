@@ -20,6 +20,7 @@ import com.xjtu.toolbox.util.safeGet
 import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeLong
 import com.xjtu.toolbox.util.safeString
+import com.xjtu.toolbox.web.l10n.WebStrings
 import io.ktor.client.HttpClient
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
@@ -226,7 +227,7 @@ internal class WebAgentSession(
                             startTurn(target, text)
                         }
                     }
-                    .onFailure { if (generation == turnGeneration) state.fail(it.message ?: "停止上一轮失败") }
+                    .onFailure { if (generation == turnGeneration) state.fail(it.message ?: WebStrings.current.agentSessionStopFailed) }
             }
             return
         }
@@ -254,7 +255,7 @@ internal class WebAgentSession(
                     return@launch
                 }
                 created.onSuccess { startTurn(it, queued.joinToString("\n\n")) }
-                    .onFailure { state.fail(it.message ?: "新建会话失败") }
+                    .onFailure { state.fail(it.message ?: WebStrings.current.agentSessionNewFailed) }
             }
         } else {
             startTurn(sessionId, userText)
@@ -396,7 +397,7 @@ internal class WebAgentSession(
             currentSessionId = id
             id
         }.mapCatching { id ->
-            if (id.isBlank()) throw IllegalStateException("serve 新建的会话没有 id") else id
+            if (id.isBlank()) throw IllegalStateException(WebStrings.current.agentSessionNoId) else id
         }
     }
 
@@ -482,11 +483,11 @@ internal class WebAgentSession(
         }
         val text = response.bodyAsText()
         val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error("serve 返回的不是 JSON 对象（HTTP ${response.status.value}）")
+            ?: error(WebStrings.current.agentSessionNotJson(response.status.value))
         if (envelope["code"].safeInt(-1) != 0) {
             error(
                 envelope["message"].safeString().trim()
-                    .ifBlank { "serve 返回 HTTP ${response.status.value}" },
+                    .ifBlank { WebStrings.current.agentSessionHttpStatus(response.status.value) },
             )
         }
         Result.success(envelope["data"] as? JsonObject ?: JsonObject(emptyMap()))
@@ -500,7 +501,7 @@ internal class WebAgentSession(
 /** 桥递回来的失败载荷 → 屏上那句话。 */
 internal fun agentStreamFailureMessage(payload: String): String? {
     val obj = runCatching { AppJson.parseToJsonElement(payload) as? JsonObject }.getOrNull()
-        ?: return "读取回复失败：$payload"
+        ?: return WebStrings.current.agentSessionReadReplyFailed(payload)
     return when (obj["kind"].safeString()) {
         "http" -> {
             val body = obj["body"].safeString()
@@ -511,7 +512,7 @@ internal fun agentStreamFailureMessage(payload: String): String? {
 
         "abort" -> null
 
-        else -> obj["message"].safeString().trim().ifBlank { "读取回复失败：$payload" }
+        else -> obj["message"].safeString().trim().ifBlank { WebStrings.current.agentSessionReadReplyFailed(payload) }
     }
 }
 

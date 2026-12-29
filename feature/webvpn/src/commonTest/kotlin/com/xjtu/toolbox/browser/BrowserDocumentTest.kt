@@ -1,9 +1,22 @@
 package com.xjtu.toolbox.browser
 
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class BrowserDocumentTest {
+    @BeforeTest
+    fun setUp() {
+        AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        AppLocale.overrideForTest(null)
+    }
     private val gateway = "https://webvpn.example/gateway/notice"
     private val link = "https://campus.example/notice"
 

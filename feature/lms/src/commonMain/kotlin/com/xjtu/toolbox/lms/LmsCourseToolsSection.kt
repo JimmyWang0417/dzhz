@@ -5,6 +5,9 @@ import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.lms.l10n.LmsStrings
 
 /** 学堂自己按登录身份选择课程视图，客户端不拼接角色、个人标识或未确认的 AI 子路由。 */
 internal fun courseToolsUrl(siteUrl: String, courseId: Int): String {
@@ -16,19 +19,21 @@ internal fun courseToolsUrl(siteUrl: String, courseId: Int): String {
 @Composable
 internal fun LmsAiAssistantSection(source: LmsSource, courseId: Int, onOpenUrl: ((String) -> Unit)?) {
     val tools = source.courseTools ?: return
+    val strings = LmsStrings.current
+    val sep = if (AppLocale.current == ResolvedLanguage.EN) ", " else "、"
     key(tools, courseId) {
         LearningRecordCard {
-            RecordTitle("本课 AI 功能")
+            RecordTitle(strings.aiFeaturesTitle)
             RecordResult({ tools.aiCapabilities(courseId) }) {
-                RecordLine(it.joinToString("、").ifBlank { "本课暂无已开启的 AI 功能" })
+                RecordLine(it.joinToString(sep).ifBlank { strings.aiFeaturesEmpty })
             }
         }
         LearningRecordCard {
-            RecordTitle("课程助手介绍")
+            RecordTitle(strings.aiAssistantIntro)
             RecordResult({ tools.assistant(courseId) }) { RecordLine(it) }
         }
         if (onOpenUrl != null) Text(
-            "请在学堂课程页使用已开通的 AI 对话和答疑，字幕和章节请在对应视频中查看。",
+            strings.aiAssistantHint,
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted,
         )
@@ -39,10 +44,11 @@ internal fun LmsAiAssistantSection(source: LmsSource, courseId: Int, onOpenUrl: 
 @Composable
 internal fun LmsKnowledgeSection(source: LmsSource, courseId: Int, onOpenUrl: ((String) -> Unit)?) {
     val tools = source.courseTools ?: return
+    val strings = LmsStrings.current
     key(tools, courseId) {
         LearningRecordCard {
             RecordResult({ tools.nodes(courseId) }) { nodes ->
-                if (nodes.isEmpty()) RecordLine("暂无知识点")
+                if (nodes.isEmpty()) RecordLine(strings.knowledgeEmpty)
                 for (node in nodes) key(node.id) {
                     RecordSection(node.title, { tools.nodeDetail(node.id) }) { RecordLine(it) }
                 }
@@ -55,14 +61,15 @@ internal fun LmsKnowledgeSection(source: LmsSource, courseId: Int, onOpenUrl: ((
 @Composable
 internal fun LmsCorrectionsSection(source: LmsSource, courseId: Int, onOpenUrl: ((String) -> Unit)?) {
     val tools = source.courseTools ?: return
+    val strings = LmsStrings.current
     key(tools, courseId) {
         LearningRecordCard {
             RecordResult({ tools.corrections(courseId) }) { entries ->
-                if (entries.isEmpty()) RecordLine("暂无错题")
+                if (entries.isEmpty()) RecordLine(strings.correctionsEmpty)
                 for (entry in entries) key(entry.id) {
                     RecordSection(entry.title, { tools.subject(entry.id) }) { RecordLine(it) }
                     entry.notebookId?.let { id ->
-                        RecordSection("${entry.title} · 关联练习", { tools.notebook(id) }) { RecordLine(it) }
+                        RecordSection(strings.correctionsRelatedPractice(entry.title), { tools.notebook(id) }) { RecordLine(it) }
                     }
                 }
             }
@@ -75,6 +82,7 @@ internal fun LmsCorrectionsSection(source: LmsSource, courseId: Int, onOpenUrl: 
 @Composable
 private fun CourseToolsLinks(source: LmsSource, courseId: Int, onOpenUrl: ((String) -> Unit)?) {
     if (onOpenUrl == null) return
-    ExtraAction("在学堂打开本课程", Modifier.fillMaxWidth()) { onOpenUrl(courseToolsUrl(source.siteUrl, courseId)) }
-    ExtraAction("无法直达？从学堂首页选课", Modifier.fillMaxWidth()) { onOpenUrl("${source.siteUrl.trimEnd('/')}/user/index") }
+    val strings = LmsStrings.current
+    ExtraAction(strings.openCourseInLms, Modifier.fillMaxWidth()) { onOpenUrl(courseToolsUrl(source.siteUrl, courseId)) }
+    ExtraAction(strings.openLmsHomeFallback, Modifier.fillMaxWidth()) { onOpenUrl("${source.siteUrl.trimEnd('/')}/user/index") }
 }

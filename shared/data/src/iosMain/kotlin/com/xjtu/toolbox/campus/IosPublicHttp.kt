@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.campus
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.auth.publicText
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.network.APP_UA
@@ -52,5 +53,5 @@ fun decodeCampusText(bytes: ByteArray): String {
     if ('\uFFFD' !in utf8 || bytes.isEmpty()) return utf8
     val encoding = CFStringConvertEncodingToNSStringEncoding(kCFStringEncodingGB_18030_2000.convert())
     val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.convert()) }
-    return NSString.create(data = data, encoding = encoding)?.toString() ?: throw IOException("无法解码校方响应")
+    return NSString.create(data = data, encoding = encoding)?.toString() ?: throw IOException(SharedDataStrings.current.commonCannotDecodeResponse)
 }

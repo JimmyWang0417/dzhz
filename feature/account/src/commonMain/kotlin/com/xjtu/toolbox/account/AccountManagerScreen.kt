@@ -64,7 +64,12 @@ import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
+import com.xjtu.toolbox.account.l10n.AccountStrings
+import com.xjtu.toolbox.account.l10n.AccountStringsTable
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.l10n.L10nFormat
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import kotlin.time.Clock
 import com.xjtu.toolbox.auth.AccountType
 import kotlinx.coroutines.CancellationException
@@ -80,7 +85,6 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.util.campusDateTimeOf
-import com.xjtu.toolbox.util.formatTwoDigits
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.components.BuildNotice
 import com.xjtu.toolbox.ui.components.LocalBuildNotices
@@ -106,6 +110,8 @@ fun AccountManagerScreen(
     onRetryNotice: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
+    val strings = AccountStrings.current
+    val commonStrings = CommonStrings.current
     val scope = rememberCoroutineScope()
     // 登录失败的错误触感，见下面 onSubmit 的 onFailure/catch。
     val haptics = io.github.dzhz.ui.rememberHaptics()
@@ -121,7 +127,7 @@ fun AccountManagerScreen(
     // 切换/新增/删除时的 busy 账号 id（避免重复点击）
     var busyAccountId by remember { mutableStateOf<String?>(null) }
     var globalBusy by remember { mutableStateOf(false) }
-    var toast by remember { mutableStateOf<String?>(null) }
+    var toastText by remember { mutableStateOf<UiText?>(null) }
 
     // 新增账号弹窗
     var showAddSheet by remember { mutableStateOf(false) }
@@ -143,25 +149,25 @@ fun AccountManagerScreen(
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     PageScaffold(
-        title = "账号管理",
-        largeTitle = "账号管理",
+        title = strings.title,
+        largeTitle = strings.title,
         navigationIcon = {
             GlassToolbarActionButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = commonStrings.back)
             }
         },
         scrollBehavior = scrollBehavior,
         actions = {
             onOpenSettings?.let { open ->
                 GlassToolbarActionButton(onClick = open) {
-                    Icon(Icons.Default.Settings, contentDescription = "设置")
+                    Icon(Icons.Default.Settings, contentDescription = commonStrings.settings)
                 }
             }
             if (canAddAccount) GlassToolbarActionButton(
                 onClick = { showAddSheet = true },
                 enabled = !pageBusy,
             ) {
-                Icon(Icons.Default.Add, contentDescription = "新增账号")
+                Icon(Icons.Default.Add, contentDescription = strings.actionAddAccountDesc)
             }
         },
     ) { page ->
@@ -195,7 +201,7 @@ fun AccountManagerScreen(
                     onAdd = { showAddSheet = true }
                 )
             } else if (accounts.isNotEmpty()) {
-                SmallTitle("已保存的账号（${accounts.size}）")
+                SmallTitle(strings.savedAccountsHeader(accounts.size))
                 AccountListPanel(
                     accounts = accounts,
                     activeId = activeId,
@@ -215,12 +221,12 @@ fun AccountManagerScreen(
                 )
             }
 
-            toast?.let {
-                LaunchedEffect(it) {
+            toastText?.let { currentToast ->
+                LaunchedEffect(currentToast) {
                     kotlinx.coroutines.delay(1800)
-                    toast = null
+                    toastText = null
                 }
-                StatusNotice(text = it)
+                StatusNotice(text = currentToast.resolve())
             }
 
             Spacer(Modifier.height(28.dp))
@@ -237,17 +243,20 @@ fun AccountManagerScreen(
                         result.fold(
                             onSuccess = {
                                 refresh()
-                                toast = "已添加 ${accountTitle(it)}"
+                                toastText = UiText.dynamic { lang ->
+                                    val s = AccountStrings.of(lang)
+                                    s.toastAccountAdded(accountTitle(it, s))
+                                }
                             },
                             onFailure = {
-                                toast = FriendlyError.of(it, "添加账号")
+                                toastText = FriendlyError.uiText(it) { lang -> AccountStrings.of(lang).actionAddAccount }
                                 haptics.error()
                             },
                         )
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        toast = FriendlyError.of(e, "添加账号")
+                        toastText = FriendlyError.uiText(e) { lang -> AccountStrings.of(lang).actionAddAccount }
                         haptics.error()
                     } finally {
                         globalBusy = false
@@ -269,15 +278,18 @@ fun AccountManagerScreen(
                     try {
                         val switched = accountManager.switchTo(target.accountId)
                         refresh()
-                        toast = if (switched != null) {
-                            "已切换到 ${accountTitle(switched)}"
+                        toastText = if (switched != null) {
+                            UiText.dynamic { lang ->
+                                val s = AccountStrings.of(lang)
+                                s.toastAccountSwitched(accountTitle(switched, s))
+                            }
                         } else {
-                            "账号不存在"
+                            UiText.dynamic { lang -> AccountStrings.of(lang).toastAccountNotFound }
                         }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        toast = FriendlyError.of(e, "切换账号")
+                        toastText = FriendlyError.uiText(e) { lang -> AccountStrings.of(lang).actionSwitchAccountOp }
                     } finally {
                         busyAccountId = null
                         refresh()
@@ -300,11 +312,11 @@ fun AccountManagerScreen(
                     try {
                         accountManager.updatePassword(target.accountId, newPwd)
                         refresh()
-                        toast = "已更新 ${target.accountId} 的密码"
+                        toastText = UiText.dynamic { lang -> AccountStrings.of(lang).toastPasswordUpdated(target.accountId) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        toast = FriendlyError.of(e, "更新密码")
+                        toastText = FriendlyError.uiText(e) { lang -> AccountStrings.of(lang).actionUpdatePassword }
                     } finally {
                         busyAccountId = null
                         refresh()
@@ -328,11 +340,18 @@ fun AccountManagerScreen(
                     try {
                         val removed = accountManager.removeAccount(target.accountId, deleteCache)
                         refresh()
-                        toast = if (removed) "已删除账号 ${accountTitle(target)}" else "账号不存在"
+                        toastText = if (removed) {
+                            UiText.dynamic { lang ->
+                                val s = AccountStrings.of(lang)
+                                s.toastAccountDeleted(accountTitle(target, s))
+                            }
+                        } else {
+                            UiText.dynamic { lang -> AccountStrings.of(lang).toastAccountNotFound }
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        toast = FriendlyError.of(e, "删除账号")
+                        toastText = FriendlyError.uiText(e) { lang -> AccountStrings.of(lang).actionDeleteAccountOp }
                     } finally {
                         busyAccountId = null
                         refresh()
@@ -355,6 +374,7 @@ private fun ActiveAccountPanel(
     accountPhoto: AccountPhotoSource?,
     onAdd: (() -> Unit)?,
 ) {
+    val strings = AccountStrings.current
     SolidCard(modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -369,14 +389,14 @@ private fun ActiveAccountPanel(
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "当前账号",
+                        strings.currentAccountLabel,
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.accent,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        account?.let(::accountTitle) ?: "未登录",
+                        account?.let { accountTitle(it, strings) } ?: strings.notLoggedIn,
                         style = DzhzTheme.type.large,
                         color = DzhzTheme.colors.ink,
                         fontWeight = FontWeight.Bold,
@@ -385,7 +405,7 @@ private fun ActiveAccountPanel(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        account?.let(::displayAccountId) ?: "添加账号后可在这里快速切换",
+                        account?.let(::displayAccountId) ?: strings.addAccountHint,
                         style = DzhzTheme.type.small,
                         color = DzhzTheme.colors.muted,
                         maxLines = 1,
@@ -397,7 +417,7 @@ private fun ActiveAccountPanel(
                 } else if (onAdd != null) {
                     AccountIconAction(
                         icon = Icons.Default.Add,
-                        contentDescription = "新增账号",
+                        contentDescription = strings.actionAddAccountDesc,
                         tint = DzhzTheme.colors.accent,
                         enabled = true,
                         onClick = onAdd
@@ -406,10 +426,10 @@ private fun ActiveAccountPanel(
             }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Tag("已保存 $accountCount")
+                Tag(strings.savedCountTag(accountCount))
                 account?.let {
-                    Tag(it.accountType.displayName)
-                    Tag(lastUsedText(it.lastUsedAt))
+                    Tag(it.accountType.localizedName(strings))
+                    Tag(lastUsedText(it.lastUsedAt, strings))
                 }
             }
         }
@@ -422,6 +442,7 @@ private fun EmptyAccountsPanel(
     accountPhoto: AccountPhotoSource?,
     onAdd: () -> Unit,
 ) {
+    val strings = AccountStrings.current
     SolidCard(modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -437,19 +458,19 @@ private fun EmptyAccountsPanel(
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                "还没有保存账号",
+                strings.emptyTitle,
                 style = DzhzTheme.type.small.strong,
                 color = DzhzTheme.colors.ink,
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "登录统一身份认证，课表、成绩、校园卡自动同步",
+                strings.emptySubtitle,
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted
             )
             Spacer(Modifier.height(14.dp))
-            PillButton("添加账号", onClick = onAdd, enabled = enabled, primary = true)
+            PillButton(strings.emptyAddButton, onClick = onAdd, enabled = enabled, primary = true)
         }
     }
 }
@@ -502,27 +523,28 @@ private fun AccountRow(
     accountPhoto: AccountPhotoSource?,
     onDelete: () -> Unit,
 ) {
+    val strings = AccountStrings.current
     val rowEnabled = enabled && !busy
     ListRow(
-        accountTitle(account), note = displayAccountId(account), titleLines = 1, noteLines = 1,
+        accountTitle(account, strings), note = displayAccountId(account), titleLines = 1, noteLines = 1,
         leading = { AccountAvatar(account = account, isActive = isActive, size = 50, accountPhoto = accountPhoto) },
         below = {
             Text(
-                "${account.accountType.displayName} · ${lastUsedText(account.lastUsedAt)}",
+                "${account.accountType.localizedName(strings)} · ${lastUsedText(account.lastUsedAt, strings)}",
                 style = DzhzTheme.type.note, color = DzhzTheme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         },
         trailing = {
-            if (account.isDemoAccount) Tag("演示")
-            if (isActive) Tag("当前", color = DzhzTheme.colors.accent)
+            if (account.isDemoAccount) Tag(strings.tagDemo)
+            if (isActive) Tag(strings.tagCurrent, color = DzhzTheme.colors.accent)
             if (busy) LoadingArc(size = 24.dp, strokeWidth = 2.dp)
             else Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!isActive) AccountIconAction(Icons.Default.SwapHoriz, "切换账号", tint = DzhzTheme.colors.accent, enabled = rowEnabled, onClick = onSwitch)
-                if (canManage && !account.isDemoAccount) AccountIconAction(Icons.Default.Edit, "修改密码", enabled = rowEnabled, onClick = onEditPassword)
-                if (canManage) AccountIconAction(Icons.Default.Delete, "删除账号", danger = true, enabled = rowEnabled, onClick = onDelete)
+                if (!isActive) AccountIconAction(Icons.Default.SwapHoriz, strings.actionSwitchAccount, tint = DzhzTheme.colors.accent, enabled = rowEnabled, onClick = onSwitch)
+                if (canManage && !account.isDemoAccount) AccountIconAction(Icons.Default.Edit, strings.actionEditPassword, enabled = rowEnabled, onClick = onEditPassword)
+                if (canManage) AccountIconAction(Icons.Default.Delete, strings.actionDeleteAccount, danger = true, enabled = rowEnabled, onClick = onDelete)
             }
         },
-        onClickLabel = "切换到这个账号",
+        onClickLabel = strings.switchToThisAccount,
         // 正在用的、正在切换的点不动，样子不变
         onClick = if (rowEnabled && !isActive) onSwitch else null,
     )
@@ -535,10 +557,11 @@ private fun AccountAvatar(
     size: Int,
     accountPhoto: AccountPhotoSource?,
 ) {
+    val strings = AccountStrings.current
     // 证件照走宿主缝 [AccountPhotoSource]；没有就落到字或图标那一档。
     val photo = if (accountPhoto != null && account != null && !account.isDemoAccount) accountPhoto.photo(account.accountId) else null
     Avatar(
-        name = account?.let(::accountTitle).orEmpty(),
+        name = account?.let { accountTitle(it, strings) }.orEmpty(),
         size = size.dp,
         color = account?.let { accountAccent(it, isActive) } ?: DzhzTheme.colors.accent,
         loaded = account == null || photo != null,
@@ -572,11 +595,12 @@ private fun AccountIconAction(
 
 @Composable
 private fun StatusNotice(text: String, onRetry: (() -> Unit)? = null) {
+    val commonStrings = CommonStrings.current
     NoticeBar(
         text,
         Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
         tone = NoticeTone.Info,
-        trailing = onRetry?.let { retry -> { TextLink("重试", retry, contentPadding = TextLinkDefaults.TouchPadding) } },
+        trailing = onRetry?.let { retry -> { TextLink(commonStrings.retry, retry, contentPadding = TextLinkDefaults.TouchPadding) } },
     )
 }
 
@@ -587,16 +611,18 @@ private fun AddAccountDialog(
     // 身份不再让用户选：登录后由一网通办返回的 identityTypeName 自动判定
     // （见 AccountType.fromIdentityName）。这里先按本科生占位，登录成功即被校正。
 ) {
+    val strings = AccountStrings.current
+    val commonStrings = CommonStrings.current
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var pwdVisible by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var missingError by remember { mutableStateOf(false) }
     // PR T：表单校验失败（学号/密码留空）的错误触感。
     val haptics = io.github.dzhz.ui.rememberHaptics()
 
     RoundDialog(
         show = true,
-        title = "添加账号",
+        title = strings.dialogAddTitle,
         onDismissRequest = onDismiss
     ) {
         Column(
@@ -605,14 +631,14 @@ private fun AddAccountDialog(
         ) {
             BuildNotice(LocalBuildNotices.current.login)
             TextField(
-                value = username, onValueChange = { username = it; error = null },
-                label = "学号 / 手机号", singleLine = true,
+                value = username, onValueChange = { username = it; missingError = false },
+                label = strings.fieldUsernameLabel, singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
             )
             TextField(
-                value = password, onValueChange = { password = it; error = null },
-                label = "密码", singleLine = true,
+                value = password, onValueChange = { password = it; missingError = false },
+                label = strings.fieldPasswordLabel, singleLine = true,
                 modifier = Modifier.fillMaxWidth().sensitive(),
                 visualTransformation = if (pwdVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -620,25 +646,25 @@ private fun AddAccountDialog(
                     AppIconButton(onClick = { pwdVisible = !pwdVisible }, modifier = Modifier.padding(end = 8.dp)) {
                         Icon(
                             if (pwdVisible) Icons.Default.Check else Icons.Default.Edit,
-                            contentDescription = if (pwdVisible) "隐藏密码" else "显示密码"
+                            contentDescription = if (pwdVisible) strings.hidePassword else strings.showPassword
                         )
                     }
                 }
             )
-            error?.let {
-                Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
+            if (missingError) {
+                Text(strings.errorMissingCredentials, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
             }
             DialogButtons(
-                "登录并添加",
+                strings.dialogAddConfirm,
                 {
                     if (username.isBlank() || password.isBlank()) {
-                        error = "请输入学号和密码"
+                        missingError = true
                         haptics.error()
                         return@DialogButtons
                     }
                     onSubmit(username.trim(), password, AccountType.UNDERGRADUATE)
                 },
-                cancel = "取消",
+                cancel = commonStrings.cancel,
                 onCancel = onDismiss,
             )
         }
@@ -651,13 +677,15 @@ private fun SwitchConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val strings = AccountStrings.current
+    val commonStrings = CommonStrings.current
     RoundDialog(
         show = true,
-        title = "切换账号",
-        summary = "切换到 ${target.nickname ?: target.accountId}，当前账号的数据会保留",
+        title = strings.dialogSwitchTitle,
+        summary = strings.dialogSwitchSummary(accountTitle(target, strings)),
         onDismissRequest = onDismiss
     ) {
-        DialogButtons("切换", onConfirm, cancel = "取消", onCancel = onDismiss)
+        DialogButtons(strings.dialogSwitchConfirm, onConfirm, cancel = commonStrings.cancel, onCancel = onDismiss)
     }
 }
 
@@ -667,19 +695,21 @@ private fun EditPasswordDialog(
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit,
 ) {
+    val strings = AccountStrings.current
+    val commonStrings = CommonStrings.current
     var pwd by remember { mutableStateOf("") }
     var visible by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var emptyError by remember { mutableStateOf(false) }
     RoundDialog(
         show = true,
-        title = "修改密码",
-        summary = "${target.accountId} 之后用新密码登录。",
+        title = strings.dialogEditPwdTitle,
+        summary = strings.dialogEditPwdSummary(target.accountId),
         onDismissRequest = onDismiss
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TextField(
-                value = pwd, onValueChange = { pwd = it; error = null },
-                label = "新密码", singleLine = true,
+                value = pwd, onValueChange = { pwd = it; emptyError = false },
+                label = strings.fieldNewPasswordLabel, singleLine = true,
                 modifier = Modifier.fillMaxWidth().sensitive(),
                 visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -687,19 +717,19 @@ private fun EditPasswordDialog(
                     AppIconButton(onClick = { visible = !visible }, modifier = Modifier.padding(end = 8.dp)) {
                         Icon(
                             if (visible) Icons.Default.Check else Icons.Default.Edit,
-                            contentDescription = if (visible) "隐藏密码" else "显示密码",
+                            contentDescription = if (visible) strings.hidePassword else strings.showPassword,
                         )
                     }
                 }
             )
-            error?.let { Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note) }
+            if (emptyError) Text(strings.errorEmptyPassword, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
             DialogButtons(
-                "保存",
+                commonStrings.save,
                 {
-                    if (pwd.isBlank()) { error = "密码不能为空"; return@DialogButtons }
+                    if (pwd.isBlank()) { emptyError = true; return@DialogButtons }
                     onSubmit(pwd)
                 },
-                cancel = "取消",
+                cancel = commonStrings.cancel,
                 onCancel = onDismiss,
             )
         }
@@ -714,16 +744,21 @@ private fun DeleteConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val strings = AccountStrings.current
+    val commonStrings = CommonStrings.current
     RoundDialog(
         show = true,
-        title = "删除账号",
-        summary = if (target.isDemoAccount) "将从本机移除小岱。" else "将从本机移除 ${target.accountId} 的账号和登录信息。" +
-            if (deleteCache) "同时清除该账号的课表、成绩等缓存数据。" else "保留其本地缓存。",
+        title = strings.dialogDeleteTitle,
+        summary = when {
+            target.isDemoAccount -> strings.dialogDeleteDemoSummary
+            deleteCache -> strings.dialogDeleteSummaryWithCache(target.accountId)
+            else -> strings.dialogDeleteSummaryKeepCache(target.accountId)
+        },
         onDismissRequest = onDismiss
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!target.isDemoAccount) ChoiceTile("同时删除本地缓存", deleteCache, multiple = true, onClick = { onCacheToggle(!deleteCache) })
-            DialogButtons("删除", onConfirm, cancel = "取消", onCancel = onDismiss, danger = true)
+            if (!target.isDemoAccount) ChoiceTile(strings.deleteCacheOption, deleteCache, multiple = true, onClick = { onCacheToggle(!deleteCache) })
+            DialogButtons(commonStrings.delete, onConfirm, cancel = commonStrings.cancel, onCancel = onDismiss, danger = true)
         }
     }
 }
@@ -731,8 +766,14 @@ private fun DeleteConfirmDialog(
 private fun displayAccountId(account: Account): String =
     if (account.isDemoAccount) com.xjtu.toolbox.demo.DemoScheduleSource.STUDENT_ID else account.accountId
 
-private fun accountTitle(account: Account): String =
-    account.nickname?.takeIf { it.isNotBlank() } ?: account.accountId
+private fun accountTitle(account: Account, strings: AccountStringsTable): String =
+    if (account.isDemoAccount) strings.demoAccountName
+    else account.nickname?.takeIf { it.isNotBlank() } ?: account.accountId
+
+private fun AccountType.localizedName(strings: AccountStringsTable): String = when (this) {
+    AccountType.UNDERGRADUATE -> strings.accountTypeUndergraduate
+    AccountType.POSTGRADUATE -> strings.accountTypePostgraduate
+}
 
 @Composable
 private fun accountAccent(account: Account, isActive: Boolean): Color {
@@ -750,25 +791,15 @@ private fun accountAccent(account: Account, isActive: Boolean): Color {
     return palette[index]
 }
 
-private fun lastUsedText(ts: Long): String {
-    if (ts <= 0L) return "未使用"
+private fun lastUsedText(ts: Long, strings: AccountStringsTable): String {
+    if (ts <= 0L) return strings.lastUsedNever
     // `System.currentTimeMillis()` → `kotlin.time.Clock`（这一屏现在在 `:core` 的 commonMain，
     // 三个目标都要编：JVM 的墙上时钟写法在 wasm 上不存在；与 `calendar`/`inbox` 那几屏同一条口径）。
     val delta = Clock.System.now().toEpochMilliseconds() - ts
     val min = delta / 60_000L
-    return when {
-        min < 1 -> "刚刚"
-        min < 60 -> "${min} 分钟前"
-        min < 60 * 24 -> "${min / 60} 小时前"
-        min < 60 * 24 * 30 -> "${min / (60 * 24)} 天前"
-        // 超过一个月只显示月-日。手写而不是 `SimpleDateFormat`：那是 java.text（JVM/Android 专属），
-        // 与 `score/formatTwoDecimals` / `CourseColors.toHex` 同一条「不引 java.* 到 commonMain」的口径。
-        else -> monthDayText(ts)
+    return if (min < 60 * 24 * 30) {
+        L10nFormat.relativeMinutesAgo(min)
+    } else {
+        L10nFormat.monthDay(campusDateTimeOf(ts).date)
     }
-}
-
-/** 时间戳→ `MM-dd`。 */
-private fun monthDayText(ts: Long): String {
-    val date = campusDateTimeOf(ts).date
-    return "${formatTwoDigits(date.monthNumber)}-${formatTwoDigits(date.dayOfMonth)}"
 }

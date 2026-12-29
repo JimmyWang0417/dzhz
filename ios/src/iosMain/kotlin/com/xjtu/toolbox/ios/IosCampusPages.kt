@@ -93,6 +93,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 没有演示数据的功能。首页不会给入口，从深链进来才会看到。 */
 @Composable
@@ -131,9 +132,9 @@ internal fun IosCampusCardPage(context: IosPageContext) {
 }
 
 /** 海报交给系统分享面板，「存储图像」和发给别人都在里面。 */
-private val mealReportExport = MealReportExport("保存或分享") { image ->
+private val mealReportExport = MealReportExport(IosStrings.current.campusMealReportExport) { image ->
     val png = withContext(Dispatchers.Default) { image.toPngBytes() }
-    if (png == null || !shareIosBytes("干饭人账单.png", png)) showFailure("图片导出失败")
+    if (png == null || !shareIosBytes(IosStrings.current.campusMealReportFilename, png)) showFailure(IosStrings.current.campusImageExportFailed)
 }
 
 /** 付款码：盖在当前页上的一张卡，不进返回栈。演示账号由跳转那一步拦下。 */
@@ -145,7 +146,7 @@ internal fun IosPaymentCodeOverlay(router: AppRouter, context: IosPageContext, l
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         LoginGate(
             type = LoginType.CAMPUS_CARD,
-            title = "付款码",
+            title = IosStrings.current.campusPaymentCodeTitle,
             cached = false,
             loginState = login,
             onBack = close,
@@ -183,7 +184,7 @@ private fun FullBrightness() {
 
 @Composable
 internal fun IosCouponPage(context: IosPageContext) {
-    if (context.demo != null) return IosNoDemoPage("加餐券", context)
+    if (context.demo != null) return IosNoDemoPage(IosStrings.current.campusMealCouponTitle, context)
     IosSiteGate(context, LoginType.COUPON) { session ->
         val summary = remember(session) { iosCouponSummary(context.workspace) }
         CouponScreen(
@@ -198,7 +199,7 @@ internal fun IosCouponPage(context: IosPageContext) {
 
 @Composable
 internal fun IosVenuePage(context: IosPageContext) {
-    if (context.demo != null) return IosNoDemoPage("体育场馆", context)
+    if (context.demo != null) return IosNoDemoPage(IosStrings.current.campusSportsVenueTitle, context)
     IosSiteGate(context, LoginType.VENUE) { session ->
         MobileVenuePage(
             source = remember(session) { session.sportsVenues() },
@@ -242,11 +243,11 @@ internal fun IosBusPage(context: IosPageContext) {
 
 @Composable
 internal fun IosYellowPagePage(context: IosPageContext) {
-    if (context.demo != null) return IosNoDemoPage("校园黄页", context)
+    if (context.demo != null) return IosNoDemoPage(IosStrings.current.campusYellowPagesTitle, context)
     YellowPageScreen(
         api = remember(context.workspace) { iosYellowPages(context.workspace.cache) },
         onBack = context.back,
-        errorText = { FriendlyError.of(it, "加载黄页") },
+        errorText = { FriendlyError.of(it, IosStrings.current.campusLoadYellowPages) },
     )
 }
 
@@ -254,7 +255,7 @@ internal fun IosYellowPagePage(context: IosPageContext) {
 
 @Composable
 internal fun IosFacultyPage(context: IosPageContext) {
-    if (context.demo != null) return IosNoDemoPage("教师主页", context)
+    if (context.demo != null) return IosNoDemoPage(IosStrings.current.campusTeacherHomepageTitle, context)
     FacultyScreen(
         source = IosFaculty.source,
         onBack = context.back,
@@ -339,7 +340,7 @@ private fun IosPageContext.askPidai(forward: AgentForward) {
 
 /** 演示账号不联网，给几条看得出是示例的。 */
 private object DemoNotices : NoticeSource, DemoData {
-    private val titles = listOf("示例：期末考试安排", "示例：下学期选课时间", "示例：假期值班安排")
+    private val titles = listOf("示例：期末考试安排", "示例：下学期选课时间", "示例：假期值班安排") // l10n-ignore
 
     private fun noticesOf(source: NotificationSource): List<Notification> {
         val today = todayOnCampus()
@@ -372,9 +373,9 @@ private object DemoNotices : NoticeSource, DemoData {
 /** 消息收纳。先画本机存的，进页静默拉一次；用户下拉时才可能弹登录。 */
 @Composable
 internal fun IosInboxPage(context: IosPageContext) {
-    if (context.demo != null) return IosNoDemoPage("消息收纳", context)
+    if (context.demo != null) return IosNoDemoPage(IosStrings.current.campusInboxTitle, context)
     val session = context.session ?: return IosPageBox {
-        EmptyState(title = "请先登录", modifier = Modifier.fillMaxSize())
+        EmptyState(title = IosStrings.current.commonSignInRequired, modifier = Modifier.fillMaxSize())
     }
     val workspace = context.workspace
     val source = remember(session) {
@@ -401,8 +402,8 @@ internal fun IosInboxPage(context: IosPageContext) {
         account = session.accountId,
         onAskPidai = { item ->
             AgentPendingPrompt.set(
-                "展开说说「${item.title}」",
-                snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}",
+                "展开说说「${item.title}」", // l10n-ignore
+                snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}", // l10n-ignore
             )
             context.open(AppRoute.Agent)
         },
@@ -413,7 +414,7 @@ internal fun IosInboxPage(context: IosPageContext) {
 
 @Composable
 internal fun IosSsActivityPage(context: IosPageContext) {
-    if (context.demo != null) return IosNoDemoPage("活动报名", context)
+    if (context.demo != null) return IosNoDemoPage(IosStrings.current.campusActivitySignupTitle, context)
     IosSiteGate(context, LoginType.SS) { session ->
         IosSsActivityScreen(
             site = remember(session) { session.activitySite() },

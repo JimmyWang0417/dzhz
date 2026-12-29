@@ -6,6 +6,7 @@ import androidx.compose.ui.draw.clip
 import io.github.dzhz.ui.controls.Tag
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.xjtu.toolbox.home.l10n.HomeStrings
 
 /** 发布版本名决定频道，Android 本地调试包另传 debug。Beta 优先于调试标记。 */
 fun homeChannel(versionName: String, debug: Boolean = false): String? = when {
@@ -42,5 +43,5 @@ internal fun splitChannelVersion(version: String): Pair<String, String?> {
     if (dash < 0) return version to null
     val core = version.substring(0, dash)
     val build = version.substring(dash + 1).substringAfterLast('.', "").ifEmpty { null }
-    return core to if (build == "local") "本地" else build
+    return core to if (build == "local") HomeStrings.current.channelLocal else build
 }

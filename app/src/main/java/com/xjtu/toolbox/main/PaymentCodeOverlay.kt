@@ -7,6 +7,7 @@ import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.AwaitSite
 import com.xjtu.toolbox.pay.PaymentCodeDialog
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 付款码覆盖层。它盖在当前页上、不进返回栈，也就不经过页面注册处的门禁：这里自己套一层，
@@ -19,7 +20,7 @@ internal fun PaymentCodeOverlay(router: AppRouter, loginState: AppLoginState) {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         LoginGate(
             type = requireNotNull(AppRoute.PaymentCode.loginType),
-            title = "付款码",
+            title = AppStrings.current.mainPaymentCodeTitle,
             cached = false,
             loginState = loginState,
             onBack = close,

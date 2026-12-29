@@ -15,15 +15,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.home.l10n.HomeStrings
 
 private const val PICKER_COLUMNS = 4
 
 /** 往一个组里放功能：一格一个，按分类分段。已经放过的也列，允许再放一块。 */
 @Composable
 internal fun TilePickerSheet(show: Boolean, candidates: List<AppService>, onDismiss: () -> Unit, onPick: (AppService) -> Unit) {
-    RoundSheet(show = show, title = "添加卡片", onDismissRequest = onDismiss, sideMargin = 12.dp) {
+    val strings = HomeStrings.current
+    RoundSheet(show = show, title = strings.tilePickerTitle, onDismissRequest = onDismiss, sideMargin = 12.dp) {
         LazyColumn(Modifier.fillMaxWidth()) {
-            if (candidates.isEmpty()) item { EmptyState("没有可添加的功能", compact = true) }
+            if (candidates.isEmpty()) item { EmptyState(strings.tilePickerEmpty, compact = true) }
             // 内置功能按分类分段；插件页一个插件一段，小标题就是插件名
             pickerSections(candidates).forEach { (title, services) ->
                 item(key = title) { SmallTitle(title) }

@@ -3,6 +3,7 @@ package com.xjtu.toolbox.lms
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -31,7 +32,7 @@ class AppLmsSource private constructor(
         val site = siteProvider()
         val api = current?.takeIf { it.first === site && it.second.accountEpoch == epoch }?.second
             ?: LmsApi(site).also { current = site to it }
-        if (AccountContext.switchEpoch != epoch) throw AccountSwitchedException("思源学堂")
+        if (AccountContext.switchEpoch != epoch) throw AccountSwitchedException(SharedDataStrings.current.lmsSiteName)
         return api
     }
 

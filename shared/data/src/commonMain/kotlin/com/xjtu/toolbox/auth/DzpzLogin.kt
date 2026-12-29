@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.dzpz.DzpzDocuments
 import com.xjtu.toolbox.util.isNull
 import com.xjtu.toolbox.util.safeParseJsonObject
@@ -28,7 +29,7 @@ class DzpzLogin(
         } catch (_: Exception) {
             null
         }
-        checkNotNull(userId) { "登录失败：无法获取用户 OA ID (loginidweaver)" }
+        checkNotNull(userId) { SharedDataStrings.current.authOaIdMissing }
     }
 
     private fun findLoginId(response: CasResponse): String? =

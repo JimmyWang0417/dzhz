@@ -2,6 +2,7 @@ package com.xjtu.toolbox.desktop
 
 import com.xjtu.toolbox.auth.toCoreAccountType
 import com.xjtu.toolbox.auth.toXjtuLoginAccountType
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -181,7 +182,7 @@ class DesktopAuth(
         val user = username.trim()
         val pass = password
         if (user.isEmpty() || pass.isEmpty()) {
-            loginState = LoginUiState.Failed("请输入学号与密码")
+            loginState = LoginUiState.Failed(DesktopStrings.current.authEnterCredentials)
             return false
         }
         loginState = LoginUiState.Submitting
@@ -239,7 +240,7 @@ class DesktopAuth(
             loginState = LoginUiState.Failed(
                 // 认证异常都实现了 UserFacingFailure，消息本身就是给用户看的中文（「账号或密码无效」）；
                 // 其余异常落到 FriendlyError 的网络/兜底分类。两种都不含学号。
-                FriendlyError.of(e, "登录")
+                FriendlyError.of(e, DesktopStrings.current.actionLogin)
             )
             false
         }
@@ -262,7 +263,7 @@ class DesktopAuth(
                     runCatching { sessionManager.ensureSite(key, userInitiated = true) }
                         .onFailure {
                             if (it is CancellationException) throw it
-                            sessionManager.recordDiagnostic("WARN", key, "登录后预热失败（不阻塞登录）：${it.message}")
+                            sessionManager.recordDiagnostic("WARN", key, "登录后预热失败（不阻塞登录）：${it.message}") // l10n-ignore
                         }
                 }
             }

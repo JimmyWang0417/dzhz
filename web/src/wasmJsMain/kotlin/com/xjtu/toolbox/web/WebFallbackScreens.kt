@@ -31,6 +31,7 @@ import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.ServiceCategory
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.web.l10n.WebStrings
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.TextLink
@@ -40,6 +41,7 @@ import io.github.dzhz.ui.controls.TextLink
 @Composable
 internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSettings: () -> Unit, onOpenAccounts: () -> Unit) {
     val colors = DzhzTheme.colors
+    val strings = WebStrings.current
     Box(
         modifier = Modifier.fillMaxSize().background(colors.page).padding(24.dp),
         contentAlignment = Alignment.Center,
@@ -51,22 +53,22 @@ internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSet
         ) {
             if (!failed) io.github.dzhz.ui.feedback.ThemedLoader()
             Text(
-                if (failed) "连不上服务器" else "正在连接服务器…",
+                if (failed) strings.connFailed else strings.connConnecting,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color = colors.ink,
                 style = DzhzTheme.type.title,
                 textAlign = TextAlign.Center,
             )
-            PillButton(text = "设置", onClick = onOpenSettings)
-            PillButton(text = "账号管理", onClick = onOpenAccounts)
+            PillButton(text = strings.connSettings, onClick = onOpenSettings)
+            PillButton(text = strings.connAccounts, onClick = onOpenAccounts)
             if (failed) {
                 Text(
-                    "请检查网络，或确认服务器已经启动。",
+                    strings.connCheckNetwork,
                     color = colors.muted,
                     style = DzhzTheme.type.small,
                     textAlign = TextAlign.Center,
                 )
-                PillButton("重试", onClick = onRetry, primary = true)
+                PillButton(strings.connRetry, onClick = onRetry, primary = true)
             }
         }
     }
@@ -99,12 +101,13 @@ internal fun WebUnavailableScreen(
  */
 @Composable
 internal fun WebSupportMismatchScreen(route: AppRoute, onNavigate: (WebTarget) -> Unit) {
+    val strings = WebStrings.current
     WebUnavailableScreen(
-        title = "这个页面暂时打不开",
-        why = "请返回首页。（${route.id}）",
+        title = strings.pageUnavailableTitle,
+        why = strings.pageUnavailableWhy(route.id),
     ) {
         PillButton(
-            text = "回首页",
+            text = strings.pageUnavailableHome,
             onClick = { onNavigate(WebTarget.App(AppRoute.Main)) },
             primary = true,
         )
@@ -119,12 +122,13 @@ internal fun WebServicesScreen(
     visibleRouteIds: Set<String> = WebSupport.usableRouteIds(serveMode),
 ) {
     val cs = DzhzTheme.colors
+    val strings = WebStrings.current
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("学辅", color = cs.ink, fontSize = TextSizes.Title, fontWeight = FontWeight.Bold)
+        Text(strings.servicesTitle, color = cs.ink, fontSize = TextSizes.Title, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
 
         ServiceCategory.entries.forEach { category ->
@@ -138,7 +142,7 @@ internal fun WebServicesScreen(
         val unusable = AppServices.all.filterNot { it.route.id in visibleRouteIds }
         if (unusable.isNotEmpty()) {
             Text(
-                if (serveMode) "网页版暂不支持" else "当前服务器暂不支持",
+                if (serveMode) strings.servicesUnsupportedWeb else strings.servicesUnsupportedServer,
                 color = cs.accent,
                 fontSize = TextSizes.Note,
                 fontWeight = FontWeight.Bold,
@@ -153,9 +157,9 @@ internal fun WebServicesScreen(
 
         // 会话屏只在 serve 模式下有意义；campus-api 形态凭据托管在反代进程里
         if (serveMode) {
-            TextLink(text = "登录管理", onClick = { onNavigate(WebTarget.Serve) }, chevron = true)
+            TextLink(text = strings.servicesLoginManager, onClick = { onNavigate(WebTarget.Serve) }, chevron = true)
         }
-        TextLink(text = "连接检测", onClick = { onNavigate(WebTarget.Probe) }, chevron = true)
+        TextLink(text = strings.servicesConnectionCheck, onClick = { onNavigate(WebTarget.Probe) }, chevron = true)
     }
 }
 
@@ -188,12 +192,12 @@ internal fun WebGapNote(text: String) {
  */
 @Composable
 internal fun WebServeOnlyScreen(title: String) {
-    WebUnavailableScreen(title = title, why = "当前服务器不支持此功能。")
+    WebUnavailableScreen(title = title, why = WebStrings.current.serveOnlyWhy)
 }
 
 /** 日程页顶部那一行缺口说明：只有 campus-api 形态才缺东西（调停补课 / 考试 / 教材那几条端点只认 serve 契约）。 */
 @Composable
 internal fun WebScheduleGapNote(mode: ApiMode) {
     if (mode == ApiMode.SERVE) return
-    WebGapNote("当前服务器不提供调课、考试和教材信息。")
+    WebGapNote(WebStrings.current.scheduleGapNote)
 }

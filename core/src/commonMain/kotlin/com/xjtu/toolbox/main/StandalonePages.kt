@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.glass.PageGlass
 import com.xjtu.toolbox.agent.AgentOverlays
 import com.xjtu.toolbox.agent.LocalAgentPanel
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.controls.BackButton
 import io.github.dzhz.ui.background.pageBackgroundColor
@@ -119,11 +120,12 @@ fun ScheduleRoutePage(onBack: () -> Unit, content: @Composable (PageFrame, Sched
     val tabBottomPadding = LocalTabBottomPadding.current
     val header = remember { SchedulePageHeader() }
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
+    val scheduleTitle = CoreStrings.current.tabCourses
     StandalonePage(
         topBar = { glass ->
             GlassPageTopAppBar(
-                title = "日程",
-                largeTitle = "日程",
+                title = scheduleTitle,
+                largeTitle = scheduleTitle,
                 color = glassBarColor(glass),
                 scrollBehavior = scrollBehavior,
                 pageBackdrop = glass?.source,
@@ -145,11 +147,12 @@ fun ScheduleRoutePage(onBack: () -> Unit, content: @Composable (PageFrame, Sched
 fun ZyxfRoutePage(onBack: () -> Unit, content: @Composable (PageFrame) -> Unit) {
     val tabBottomPadding = LocalTabBottomPadding.current
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
+    val title = zyxfTitle()
     StandalonePage(
         topBar = { glass ->
             GlassPageTopAppBar(
-                title = ZYXF_TITLE,
-                largeTitle = ZYXF_TITLE,
+                title = title,
+                largeTitle = title,
                 color = glassBarColor(glass),
                 scrollBehavior = scrollBehavior,
                 pageBackdrop = glass?.source,
@@ -159,7 +162,7 @@ fun ZyxfRoutePage(onBack: () -> Unit, content: @Composable (PageFrame) -> Unit) 
     ) { topPadding -> content(PageFrame(topPadding, tabBottomPadding, scrollBehavior)) }
 }
 
-internal const val ZYXF_TITLE = "仲英学辅资料站"
+internal fun zyxfTitle(): String = CoreStrings.current.zyxfTitle
 
 /**
  * 压栈页的骨架：玻璃顶栏 + 内容区（玻璃风格铺到顶栏下，顶部留白交给页面自己放进列表）。

@@ -59,13 +59,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.xjtu.toolbox.main.PageFrame
 import com.xjtu.toolbox.main.SchedulePageHeader
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 日程。不等登录：先画本机缓存，教务由宿主自己静默登。按钮和分段条送给外壳的顶栏画。 */
 @Composable
 internal fun IosScheduleContent(context: IosPageContext, frame: PageFrame, header: SchedulePageHeader) {
     val demo = context.demo
     // 会话过期时留在这一页：下次刷新会重新登录教务，退回首页反而看不到已有的课表
-    val expiry = remember { AuthExpiryHandler { _, _ -> showBriefMessage("教务登录已失效，请刷新重试") } }
+    val expiry = remember { AuthExpiryHandler { _, _ -> showBriefMessage(IosStrings.current.academicAuthExpiredRefresh) } }
 
     CompositionLocalProvider(LocalAuthExpiry provides expiry) {
         Box(Modifier.fillMaxSize().nestedScroll(frame.scrollBehavior.nestedScrollConnection)) {
@@ -126,7 +127,7 @@ internal fun IosScorePage(context: IosPageContext) {
 /** 电子成绩单。 */
 @Composable
 internal fun IosTranscriptPage(context: IosPageContext) {
-    if (context.demo != null) return IosNoDemoPage("电子成绩单", context)
+    if (context.demo != null) return IosNoDemoPage(IosStrings.current.academicTranscriptTitle, context)
     IosSiteGate(context, LoginType.DZPZ) { session ->
         TranscriptScreen(
             source = remember(session) { session.transcripts() },
@@ -138,9 +139,9 @@ internal fun IosTranscriptPage(context: IosPageContext) {
 
 /** 存进下载管理，再弹系统分享面板：打印、另存、发给别人都在里面。 */
 private class IosTranscriptSaver(private val files: IosFiles) : TranscriptSaveSink {
-    override val actionLabel = "保存并分享"
-    override val hint = "文件存入下载管理，并打开系统分享面板，可打印或存储到其他位置。"
-    override val locationLabel = "下载管理"
+    override val actionLabel get() = IosStrings.current.academicTranscriptSaveShare
+    override val hint get() = IosStrings.current.academicTranscriptHint
+    override val locationLabel get() = IosStrings.current.academicLocationDownloads
 
     override suspend fun save(filename: String, bytes: ByteArray) {
         val saved = try {
@@ -148,7 +149,7 @@ private class IosTranscriptSaver(private val files: IosFiles) : TranscriptSaveSi
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
-            showFailure("保存失败，请检查剩余空间")
+            showFailure(IosStrings.current.academicSaveCheckSpace)
             return
         }
         files.shareUri(saved.uri)
@@ -187,12 +188,12 @@ internal fun IosSchoolCoursePage(context: IosPageContext) {
 /** 学生评教。研究生评教走教务的旧系统，取数还只有安卓和桌面有。 */
 @Composable
 internal fun IosJudgePage(context: IosPageContext) {
-    if (context.demo != null) return IosNoDemoPage("学生评教", context)
+    if (context.demo != null) return IosNoDemoPage(IosStrings.current.academicJudgeTitle, context)
     if (context.session?.accountType == AccountType.POSTGRADUATE) {
-        PageScaffold(title = "学生评教", onBack = context.back) { page ->
+        PageScaffold(title = IosStrings.current.academicJudgeTitle, onBack = context.back) { page ->
             EmptyState(
-                title = "暂不支持研究生评教",
-                subtitle = "研究生评教请在安卓版使用",
+                title = IosStrings.current.academicJudgePgUnsupportedTitle,
+                subtitle = IosStrings.current.academicJudgePgUnsupportedSubtitle,
                 modifier = Modifier.fillMaxSize().padding(top = page.top),
             )
         }
@@ -202,14 +203,14 @@ internal fun IosJudgePage(context: IosPageContext) {
         val vm: JudgeViewModel<QmsQuestionnaire> = viewModel(key = "judge-qms") {
             JudgeViewModel(session.undergraduateJudge()) { unfinished, _ -> publishJudgeTodo(session, unfinished) }
         }
-        JudgeListScreen("学生评教", vm, context.back)
+        JudgeListScreen(IosStrings.current.academicJudgeTitle, vm, context.back)
     }
 }
 
 /** 每次拉到列表都更新收纳里的「评教未完成」，评完当场撤掉。 */
 private fun publishJudgeTodo(session: IosCampusSession, unfinished: Int) = session.publishIfCurrent {
     val todos = if (unfinished > 0) {
-        listOf(OwnInbox.todo(InboxCategories.JUDGE, "judge", "评教", "还有 $unfinished 门课没评教", AppRoute.Judge.id))
+        listOf(OwnInbox.todo(InboxCategories.JUDGE, "judge", IosStrings.current.academicJudgeInboxTitle, IosStrings.current.academicJudgeInboxTodo(unfinished), AppRoute.Judge.id))
     } else emptyList()
     InboxStore.setTodos(InboxCategories.JUDGE, todos, session.accountId)
 }
@@ -236,7 +237,7 @@ internal fun IosAttendancePage(context: IosPageContext) {
 /** 快速考勤流水。 */
 @Composable
 internal fun IosIclassfacePage(context: IosPageContext) {
-    if (context.demo != null) return IosNoDemoPage("快速考勤流水", context)
+    if (context.demo != null) return IosNoDemoPage(IosStrings.current.academicAttendanceStreamsTitle, context)
     IosSiteGate(context, LoginType.ICLASSFACE) { session ->
         IclassfaceScreen(source = remember(session) { session.faceCheckins() }, onBack = context.back)
     }
@@ -266,7 +267,7 @@ internal fun IosSchoolCalendarPage(context: IosPageContext) {
 /** 体测成绩。 */
 @Composable
 internal fun IosFitnessPage(context: IosPageContext) {
-    if (context.demo != null) return IosNoDemoPage("体测", context)
+    if (context.demo != null) return IosNoDemoPage(IosStrings.current.academicPeTestTitle, context)
     IosSiteGate(context, LoginType.FITNESS) { session ->
         FitnessScreen(source = remember(session) { session.fitnessScores() }, onBack = context.back)
     }
@@ -286,5 +287,5 @@ internal fun IosCertificatesPage(context: IosPageContext) = CertificatesScreen(
 private fun IosAccountPage(context: IosPageContext, content: @Composable (IosCampusSession) -> Unit) {
     val session = context.session
     if (session != null) content(session)
-    else IosPageBox { ErrorState(message = "请先登录", onRetry = null, modifier = Modifier.fillMaxSize()) }
+    else IosPageBox { ErrorState(message = IosStrings.current.commonSignInRequired, onRetry = null, modifier = Modifier.fillMaxSize()) }
 }

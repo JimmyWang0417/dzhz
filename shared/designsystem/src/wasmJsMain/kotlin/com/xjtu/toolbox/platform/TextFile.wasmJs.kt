@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -15,7 +16,10 @@ internal actual suspend fun pickSkikoText(): String? = suspendCancellableCorouti
     pickTextFile(
         { pending.resume(it) },
         { pending.resume(null) },
-        { pending.resumeWithException(IllegalStateException(it.ifEmpty { TEXT_READ_FAILURE })) },
+        {
+            val msg = if (it.isBlank()) textReadFailure() else CommonStrings.current.textFileReadFailedDetail(it)
+            pending.resumeWithException(IllegalStateException(msg))
+        },
     )
 }
 
@@ -56,10 +60,10 @@ external fun downloadText(fileName: String, text: String)
     if (!file) { cleanup(); onCancel(); return; }
     file.text().then((t) => { cleanup(); onText(t); }, (e) => {
       cleanup();
-      onError('读不出这个文件：' + String((e && e.message) || e));
+      onError(String((e && e.message) || e || ''));
     });
   };
-  // 现代浏览器的「取消选择」事件（老浏览器不发，那就什么也不发生，不打扰用户）
+  // Modern browser 'cancel' event (older browsers skip it silently)
   input.addEventListener('cancel', () => {
     if (done) { return; }
     done = true;

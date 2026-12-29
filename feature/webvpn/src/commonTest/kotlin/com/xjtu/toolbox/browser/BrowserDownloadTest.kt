@@ -1,11 +1,24 @@
 package com.xjtu.toolbox.browser
 
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class BrowserDownloadTest {
+    @BeforeTest
+    fun setUp() {
+        AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        AppLocale.overrideForTest(null)
+    }
     private val url = "https://example.org/path/a+b%20c.pdf?next=/private/token#secret"
     private val header = "attachment; filename=backup.pdf; filename*=UTF-8''%E4%B8%AD%E6%96%87+.pdf"
 

@@ -163,7 +163,7 @@ object CrashReporter {
             try {
                 FeedbackApi.submit(
                     ticket = FeedbackStore.newTicket(),
-                    category = "崩溃",
+                    category = "崩溃", // l10n-ignore
                     content = content,
                     contact = "",
                     anonId = FeedbackStore.anonId(),

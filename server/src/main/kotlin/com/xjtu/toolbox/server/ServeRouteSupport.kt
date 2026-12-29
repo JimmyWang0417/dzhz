@@ -2,6 +2,7 @@ package com.xjtu.toolbox.server
 
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receive
@@ -26,7 +27,7 @@ internal suspend fun ApplicationCall.respondUpstreamFailure(error: Throwable, wh
 
 /** 令牌对、但没有会话：401 + 中文短句（与令牌闸门同一个 HTTP 码，message 指路）。 */
 internal suspend fun ApplicationCall.respondLoginRequired() =
-    respond(HttpStatusCode.Unauthorized, ApiEnvelope<Unit>(ApiErrors.UNAUTHORIZED, message = "请先登录：POST /api/session/login"))
+    respond(HttpStatusCode.Unauthorized, ApiEnvelope<Unit>(ApiErrors.UNAUTHORIZED, message = ServerStrings.current.apiLoginRequired))
 /** 请求参数形状不对：400 + 中文短句。 */
 internal suspend fun ApplicationCall.respondBadRequestMessage(message: String) =
     respond(HttpStatusCode.BadRequest, ApiErrors.badRequest(message))
@@ -39,16 +40,16 @@ internal suspend fun ApplicationCall.respondActionRejected(message: String) =
 internal suspend fun ApplicationCall.requireIntParam(name: String, what: String, min: Int = 1): Int? {
     val raw = request.queryParameters[name]?.trim().orEmpty()
     if (raw.isEmpty()) {
-        respondBadRequestMessage("$name 必填（$what）")
+        respondBadRequestMessage(ServerStrings.current.paramRequiredWithHint(name, what))
         return null
     }
     val value = raw.toIntOrNull()
     if (value == null || value < min) {
         respondBadRequestMessage(
             when {
-                min >= 1 -> "$name 需要是正整数（$what）"
-                min == 0 -> "$name 需要是非负整数（$what）"
-                else -> "$name 需要是不小于 $min 的整数（$what）"
+                min >= 1 -> ServerStrings.current.paramPositiveIntHint(name, what)
+                min == 0 -> ServerStrings.current.paramNonNegativeIntHint(name, what)
+                else -> ServerStrings.current.paramMinIntHint(name, min, what)
             },
         )
         return null

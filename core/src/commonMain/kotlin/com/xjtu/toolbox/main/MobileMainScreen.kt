@@ -43,7 +43,9 @@ import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.ProactiveMessage
 import com.xjtu.toolbox.agent.ProactiveRules
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.BottomBarTabs
+import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.ButtonZoom
 import com.xjtu.toolbox.nav.MobilePageHost
@@ -125,7 +127,8 @@ fun MobileMainScreen(
 ) {
     val demo = host.isDemo
     val density = LocalDensity.current
-    val shellTabs = remember(bar) { mobileShellTabs(bar) }
+    val language = AppLocale.current
+    val shellTabs = remember(bar, language) { mobileShellTabs(bar) }
     LaunchedEffect(bar) { tabs.bar = bar }
 
     // 选中格一律在用到它的地方现读（导航状态、回调、气泡与浮层插槽），不在这一层读：
@@ -430,7 +433,7 @@ private fun MainBackHandler(search: HomeSearch, tabs: MainTabState, canExit: Boo
             tabs.back() -> Unit
             canExit -> {
                 prompted = true
-                showBrief(Brief.Countdown("再按一次返回退出", EXIT_PROMPT_MS))
+                showBrief(Brief.Countdown(CoreStrings.current.exitPromptAgain, EXIT_PROMPT_MS))
             }
         }
     }

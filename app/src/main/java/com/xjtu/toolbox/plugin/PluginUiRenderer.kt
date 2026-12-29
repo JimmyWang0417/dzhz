@@ -107,6 +107,7 @@ import com.xjtu.toolbox.plugin.api.UiTextStyle
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.fields.TextField
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 把插件返回的界面树画出来。
@@ -409,7 +410,7 @@ internal fun PluginUiTree(
             },
             modifier = modifier.fillMaxWidth(),
             summary = node.summary.takeIf { it.isNotBlank() }
-                ?: if (node.options.isEmpty()) "暂无可选项" else null,
+                ?: if (node.options.isEmpty()) AppStrings.current.pluginNoOptions else null,
             enabled = node.options.isNotEmpty(),
         )
 

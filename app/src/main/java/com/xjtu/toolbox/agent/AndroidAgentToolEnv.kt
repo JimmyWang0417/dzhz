@@ -1,3 +1,4 @@
+// l10n-ignore-file (LLM agent tool output formatted for model)
 package com.xjtu.toolbox.agent
 
 import android.content.Context

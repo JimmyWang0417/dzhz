@@ -12,6 +12,7 @@ import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
 import io.github.dzhz.ui.lists.SwitchPreference
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 设置里的「一镜到底（实验性）」：本机支不支持直接写在说明里；默认关，支持时可以打开，不支持时开关是灰的。
@@ -25,11 +26,11 @@ internal fun SeamlessPreference() {
     var enabled by remember { mutableStateOf(store.seamlessTransition) }
     val supported = protocol > 0
     SwitchPreference(
-        title = "一镜到底（实验性）",
+        title = AppStrings.current.sharedviewTitle,
         summary = if (supported) {
-            "卡片由系统放大成页面，各家系统效果不一"
+            AppStrings.current.sharedviewSummary
         } else {
-            "本机系统不支持，使用应用自带的转场"
+            AppStrings.current.sharedviewUnsupported
         },
         checked = supported && enabled,
         enabled = supported,

@@ -8,6 +8,7 @@ import com.xjtu.toolbox.media.DownloadTask
 import com.xjtu.toolbox.media.HttpDownloadEngine
 import com.xjtu.toolbox.media.JvmDownloadFileSystem
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLProtocol
 import io.ktor.server.application.ApplicationCall
@@ -134,10 +135,10 @@ internal object ServeDownloads {
         DownloadDirData(location = manager.videoDirPath, notes = DIR_NOTES)
 
     /** 目录那一格的说明（三条）。与桌面同一套措辞。 */
-    private val DIR_NOTES = listOf(
-        "下载落在**运行 serve 的那台机器**上（不是浏览器所在的设备）",
-        "浏览器只是界面：队列、进度、删除都是 serve 在真的做",
-        "只支持可直接 GET 的直链；HLS（m3u8）不支持",
+    private val DIR_NOTES: List<String> get() = listOf(
+        ServerStrings.current.downloadNoteMachine,
+        ServerStrings.current.downloadNoteBrowserUi,
+        ServerStrings.current.downloadNoteDirectOnly,
     )
 }
 
@@ -173,7 +174,7 @@ internal fun Route.downloadRoutes(
                     tasks = tasks.map { it.toDto() },
                 )
             }.onSuccess { call.respond(ApiEnvelope.ok(it)) }
-                .onFailure { call.respondUpstreamFailure(it, "列下载任务") }
+                .onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionListDownloads) }
         }
 
         post {
@@ -195,7 +196,7 @@ internal fun Route.downloadRoutes(
                 )
                 DownloadEnqueueData(ids = ids)
             }.onSuccess { call.respond(ApiEnvelope.ok(it)) }
-                .onFailure { call.respondUpstreamFailure(it, "新建下载") }
+                .onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionCreateDownload) }
         }
 
         get(DOWNLOAD_PROGRESS) {
@@ -221,7 +222,7 @@ internal fun Route.downloadRoutes(
                     },
                 )
             }.onSuccess { call.respond(ApiEnvelope.ok(it)) }
-                .onFailure { call.respondUpstreamFailure(it, "读下载进度") }
+                .onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionReadDownloadProgress) }
         }
 
         delete("{id}") {
@@ -238,12 +239,12 @@ internal fun Route.downloadRoutes(
             }
                 .onSuccess { stillDownloading ->
                     if (stillDownloading) {
-                        call.respondActionRejected(DOWNLOAD_BUSY_MESSAGE)
+                        call.respondActionRejected(ServerStrings.current.downloadBusyDelete(id))
                     } else {
                         call.respond(ApiEnvelope.ok(DownloadDeleteData(id = id, deletedFile = deleteFile)))
                     }
                 }
-                .onFailure { call.respondUpstreamFailure(it, "删除下载") }
+                .onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionDeleteDownload) }
         }
 
         // ── 三个动作动词（暂停 / 恢复 / 取消）──────────────────────────
@@ -271,7 +272,7 @@ internal fun Route.downloadRoutes(
                     if (refusal == null) call.respond(ApiEnvelope.ok(DownloadActionData(id = id)))
                     else call.respondActionRejected(refusal.message)
                 }
-                .onFailure { call.respondUpstreamFailure(it, "暂停下载") }
+                .onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionPauseDownload) }
         }
 
         post("{id}/$DOWNLOAD_RESUME") {
@@ -294,7 +295,7 @@ internal fun Route.downloadRoutes(
                     if (refusal == null) call.respond(ApiEnvelope.ok(DownloadActionData(id = id)))
                     else call.respondActionRejected(refusal.message)
                 }
-                .onFailure { call.respondUpstreamFailure(it, "恢复下载") }
+                .onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionResumeDownload) }
         }
 
         post("{id}/$DOWNLOAD_CANCEL") {
@@ -316,7 +317,7 @@ internal fun Route.downloadRoutes(
                     if (refusal == null) call.respond(ApiEnvelope.ok(DownloadActionData(id = id)))
                     else call.respondActionRejected(refusal.message)
                 }
-                .onFailure { call.respondUpstreamFailure(it, "取消下载") }
+                .onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionCancelDownload) }
         }
     }
 }
@@ -413,12 +414,12 @@ private sealed interface DownloadActionRefusal {
 
     /** 这一条不在表里（已被删 / id 抄错）。 */
     data object GONE : DownloadActionRefusal {
-        override val message: String = "没有这条下载任务（可能已经被删掉了）—— 下拉刷新看看列表"
+        override val message: String get() = ServerStrings.current.downloadNotFound
     }
 
     /** 状态不允许这个动作（例如对「已完成」调暂停）。 */
     data class WRONG_STATE(val label: String) : DownloadActionRefusal {
-        override val message: String = "这条任务是「$label」，现在这个动作对它没有意义"
+        override val message: String get() = ServerStrings.current.downloadWrongState(label)
     }
 }
 
@@ -438,15 +439,14 @@ private fun DownloadTask.toDto(): DownloadTaskDto = DownloadTaskDto(
 )
 
 private const val DEFAULT_CAMERA = "encoder"
-private const val DEFAULT_COURSE = "回放"
-private const val DEFAULT_TITLE = "回放"
+private val DEFAULT_COURSE: String get() = ServerStrings.current.downloadDefaultReplay
+private val DEFAULT_TITLE: String get() = ServerStrings.current.downloadDefaultReplay
 
-private const val DOWNLOAD_BODY_MESSAGE = "请求体需要 url（视频直链）；cameraType / courseName / activityTitle / activityId 可选"
-private const val DOWNLOAD_M3U8_MESSAGE = "这一条是 HLS（m3u8）：本端引擎只支持可直接 GET 的直链，请换一条"
-private const val DOWNLOAD_ID_MESSAGE = "路径里的 id 需要是数字（那一条下载任务的主键）"
-private const val DOWNLOAD_URL_MESSAGE = "url 只收 http/https 的直链，且不带 `user@host` 那种写法"
-private const val DOWNLOAD_LOCAL_HOST_MESSAGE =
-    "url 的主机不能是本机或 IP 字面量（localhost / 127.0.0.1 / 内网地址这类）：serve 会真的去取这条链"
+private val DOWNLOAD_BODY_MESSAGE: String get() = ServerStrings.current.downloadBody
+private val DOWNLOAD_M3U8_MESSAGE: String get() = ServerStrings.current.downloadM3u8Unsupported
+private val DOWNLOAD_ID_MESSAGE: String get() = ServerStrings.current.downloadInvalidId
+private val DOWNLOAD_URL_MESSAGE: String get() = ServerStrings.current.downloadInvalidUrl
+private val DOWNLOAD_LOCAL_HOST_MESSAGE: String get() = ServerStrings.current.downloadLocalHostRejected
 
 /**
  * 直链的形状校验（#597）。返回 `null` = 可以交给下载引擎，否则是要回给屏上的中文短句。
@@ -501,6 +501,3 @@ private val PAUSABLE_STATUSES = setOf(DownloadStatus.DOWNLOADING, DownloadStatus
 /** 可以恢复的状态（对「已完成」调恢复会把那一集重下一遍）。 */
 /** 失败的也能恢复：屏上那颗「重试」就是走这条（#1013）。 */
 private val RESUMABLE_STATUSES = setOf(DownloadStatus.PAUSED, DownloadStatus.PENDING, DownloadStatus.FAILED)
-/** 「这条还在下载中，删不掉」那一档（409，见 DELETE 那一段的注释）。 */
-private const val DOWNLOAD_BUSY_MESSAGE =
-    "这条任务还在下载中，删不掉：先暂停（`POST /api/downloads/{id}/pause`）或取消（`…/cancel`）它"

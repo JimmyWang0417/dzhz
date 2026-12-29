@@ -3,6 +3,7 @@ package com.xjtu.toolbox.home
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.emptyroom.StudySeat
 import com.xjtu.toolbox.emptyroom.StudySeatRules
+import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ExamCountdown
@@ -106,12 +107,13 @@ object HomeHeadlines {
         if (minutes > HomeHero.LOOKAHEAD_DAYS * 24L * 60L) return null
         val earlier = scheduled.title == HomeHero.NOTHING_TITLE || scheduled.startAt?.let { it > exam.startAt } == true
         if (!earlier) return null
+        val strings = HomeStrings.current
         val day = HomeHero.dateLabel(exam.startAt.date, now.date)
         return HomeNextUp(
             icon = HomeHero.EXAM_ICON,
             title = exam.title,
             timeLabel = HomeHero.clock(exam.startAt.hour * 60 + exam.startAt.minute),
-            timeCaption = if (day == "今天") "开考" else "$day 开考",
+            timeCaption = if (exam.startAt.date == now.date) strings.headlineExamStartsToday else strings.headlineExamStartsOn(day),
             eta = HomeHero.eta(minutes),
             detail = exam.place,
             startAt = exam.startAt,
@@ -129,13 +131,14 @@ object HomeHeadlines {
         val at = LocalDateTime(now.date, LocalTime(until / 60, until % 60))
         val earlier = scheduled.title == HomeHero.NOTHING_TITLE || scheduled.startAt?.let { it > at } == true
         if (!earlier) return null
+        val strings = HomeStrings.current
         return HomeNextUp(
             icon = HomeIcons.of(AppRoute.EmptyRoom),
             title = seat.room,
             timeLabel = HomeHero.clock(until),
-            timeCaption = "有课",
+            timeCaption = strings.headlineSeatClassAt,
             eta = HomeHero.eta(at.minutesFromEpoch() - now.minutesFromEpoch()),
-            detail = "你坐的这间",
+            detail = strings.headlineSeatDetail,
             startAt = at,
             route = AppRoute.EmptyRoom,
         )
@@ -158,7 +161,7 @@ object HomeHeadlines {
     /** 右侧那一小段时间：「今天 23:59」「明天 08:00」「3 天后」「已逾期」。 */
     fun whenText(at: LocalDateTime?, now: LocalDateTime, hasClock: Boolean = true): String? {
         if (at == null) return null
-        if (hasClock && at <= now) return "已逾期"
+        if (hasClock && at <= now) return HomeStrings.current.headTodoOverdue
         val days = at.date.toEpochDays() - now.date.toEpochDays()
         val day = HomeHero.dateLabel(at.date, now.date)
         return when {
@@ -179,14 +182,16 @@ internal fun HomeStat.toExam(): HomeExam? {
     val raw = startAt ?: return null
     val at = runCatching { LocalDateTime.parse(raw) }.getOrNull()
     val day = at?.date ?: runCatching { LocalDate.parse(raw) }.getOrNull() ?: return null
+    val strings = HomeStrings.current
     // detail 是「还有 3 天 · 09:00 · 主楼B-205 · 座 37」：第一段是倒计时，扎堆时第二段才是；钟点之后是考场座号
     val parts = detail.orEmpty().split(" · ")
+    val clustered = parts.first().startsWith("近 ") || "exams in " in parts.first() // l10n-ignore
     return HomeExam(
-        title = value.ifBlank { "考试" },
+        title = value.ifBlank { strings.headExamLabel },
         startAt = at ?: LocalDateTime(day, LocalTime(0, 0)),
         hasClock = at != null,
-        label = parts.first().ifBlank { "考试" },
-        place = parts.drop(if (parts.first().startsWith("近 ")) 2 else 1)
+        label = parts.first().ifBlank { strings.headExamLabel },
+        place = parts.drop(if (clustered) 2 else 1)
             .drop(if (at != null) 1 else 0)
             .joinToString(" · ").ifBlank { null },
     )
@@ -194,15 +199,16 @@ internal fun HomeStat.toExam(): HomeExam? {
 
 /** 考试表里最近的一场。 */
 internal fun homeExam(next: ExamCountdown.Next, label: String): HomeExam {
+    val strings = HomeStrings.current
     val clock = ExamCountdown.startTimeOf(next.exam)
     return HomeExam(
-        title = next.exam.courseName.ifBlank { "考试" },
+        title = next.exam.courseName.ifBlank { strings.headExamLabel },
         startAt = LocalDateTime(next.date, clock ?: LocalTime(0, 0)),
         hasClock = clock != null,
         label = label,
         place = listOfNotNull(
             next.exam.location.takeIf { it.isNotBlank() },
-            next.exam.seatNumber.takeIf { it.isNotBlank() }?.let { "座 $it" },
+            next.exam.seatNumber.takeIf { it.isNotBlank() }?.let { strings.examSeat(it) },
         ).joinToString(" · ").ifBlank { null },
     )
 }

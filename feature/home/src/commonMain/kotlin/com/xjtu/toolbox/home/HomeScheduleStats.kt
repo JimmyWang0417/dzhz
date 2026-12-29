@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.ExamItem
@@ -24,6 +25,7 @@ object HomeScheduleStats {
         rememberCourseNames: Boolean = true,
     ): Map<String, HomeStat> {
         if (termCode.isNullOrBlank()) return emptyMap()
+        val strings = HomeStrings.current
         val out = LinkedHashMap<String, HomeStat>()
 
         // ── 校历 / 教学周：由学期开始日期本地推算，不需要网络 ──
@@ -32,7 +34,7 @@ object HomeScheduleStats {
                 // 向下取整：开学前几天是第 0 周，不显示
                 val week = com.xjtu.toolbox.schedule.TermWeeks.weekOf(start, today)
                 if (week in 1..30) {
-                    out[AppRoute.SchoolCalendar.id] = HomeStat("第 $week 周", "$termCode 学期")
+                    out[AppRoute.SchoolCalendar.id] = HomeStat(strings.scheduleStatWeek(week), strings.scheduleStatTerm(termCode))
                 }
             }
         }
@@ -50,13 +52,13 @@ object HomeScheduleStats {
         runCatching {
             val courses = ScheduleCache.readCourses(cache, termCode, rememberCourseNames)
             if (!courses.isNullOrEmpty()) {
-                out[AppRoute.Schedule.id] = HomeStat("${courses.size} 门课", "$termCode 学期")
+                out[AppRoute.Schedule.id] = HomeStat(strings.scheduleStatCourses(courses.size), strings.scheduleStatTerm(termCode))
             }
         }
 
         // ── 教材：本学期册数 ──
         val books = ScheduleCache.readTextbooks(cache, termCode, Long.MAX_VALUE)?.size ?: 0
-        if (books > 0) out[AppRoute.Jiaocai.id] = HomeStat("$books 本", "本学期教材")
+        if (books > 0) out[AppRoute.Jiaocai.id] = HomeStat(strings.scheduleStatBooks(books), strings.scheduleStatTextbooksDetail)
 
         return out
     }
@@ -76,7 +78,7 @@ object HomeScheduleStats {
             .sorted()
         if (left.isEmpty() && !agenda.synced) return current
         val lines = left.ifEmpty { listOf(ScheduleCards.idleToday(agenda.holidays[today], courses.isNotEmpty())) }
-        return (current ?: HomeStat("今天")).copy(lines = lines.map { HomeLine(it) })
+        return (current ?: HomeStat(HomeStrings.current.dateToday)).copy(lines = lines.map { HomeLine(it) })
     }
 }
 
@@ -96,14 +98,15 @@ internal fun examStat(exams: List<ExamItem>, now: LocalDateTime): HomeStat? {
         cd.phaseOf(e, now) != ExamCountdown.ExamPhase.ENDED &&
             cd.parseDate(e.examDate)?.let { (it.toEpochDays() - today.toEpochDays()).toInt() in 0 until EXAM_CLUSTER_DAYS } == true
     }
+    val strings = HomeStrings.current
     val e = next.exam
     val clustered = soon >= 2
     val parts = listOfNotNull(
-        if (clustered) "近 $EXAM_CLUSTER_DAYS 天 $soon 场" else next.label,
+        if (clustered) strings.examClusterLabel(EXAM_CLUSTER_DAYS, soon) else next.label,
         next.label.takeIf { clustered },
         cd.startTimeOf(e)?.let { "${it.hour.toString().padStart(2, '0')}:${it.minute.toString().padStart(2, '0')}" },
         e.location.takeIf { it.isNotBlank() },
-        e.seatNumber.takeIf { it.isNotBlank() }?.let { "座 $it" },
+        e.seatNumber.takeIf { it.isNotBlank() }?.let { strings.examSeat(it) },
     )
     val exam = homeExam(next, parts.first())
     return HomeStat(

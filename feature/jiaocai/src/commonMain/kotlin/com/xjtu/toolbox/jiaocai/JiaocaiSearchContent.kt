@@ -13,6 +13,7 @@ import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.glass.tabContentBottomPadding
+import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStrings
 import com.xjtu.toolbox.jiaocai1.Jiaocai1Source
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -58,6 +59,7 @@ internal fun JiaocaiSearchContent(
     onOpenFullText: (ssno: String, title: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = JiaocaiStrings.current
     val listState = rememberRetainedLazyStaggeredGridState("jiaocai_search")
     val keyword = vm.keyword
     val books = vm.books
@@ -90,7 +92,7 @@ internal fun JiaocaiSearchContent(
         SearchField(
             query = keyword,
             onQueryChange = { vm.keyword = it },
-            label = "书名、作者或课程",
+            label = strings.searchHint,
             onSearch = { vm.search() },
             // 宽屏限宽居中：一条搜索框横跨整个平板宽度不好用
             modifier = Modifier
@@ -101,16 +103,20 @@ internal fun JiaocaiSearchContent(
 
         if (!hasSearched && !isLoading) {
             Column(Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Text("搜索建议", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
+                Text(strings.searchSuggestions, style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().ownsHorizontalDrag().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("高等数学", "大学物理", "程序设计").forEach { suggestion ->
+                    listOf(
+                        strings.suggestionAdvMath to "高等数学", // l10n-ignore
+                        strings.suggestionCollegePhysics to "大学物理", // l10n-ignore
+                        strings.suggestionProgramming to "程序设计", // l10n-ignore
+                    ).forEach { (label, query) ->
                         PillButton(
-                            text = suggestion,
-                            onClick = { vm.searchWith(suggestion) },
+                            text = label,
+                            onClick = { vm.searchWith(query) },
                             small = true,
                         )
                     }
@@ -131,7 +137,7 @@ internal fun JiaocaiSearchContent(
                     isLoading -> io.github.dzhz.ui.feedback.LoadingState(message = null)
                     errorMsg != null -> ErrorState(errorMsg, onRetry = { vm.search() })
                     hasSearched && books.isEmpty() ->
-                        EmptyState("教材目录里没搜到", "试试「全文库」", Icons.Default.MenuBook)
+                        EmptyState(strings.catalogEmptyTitle, strings.catalogEmptySubtitle, Icons.Default.MenuBook)
                     // 宽屏教材卡分两三列（见 AdaptiveCardGrid）
                     else -> AdaptiveCardGrid(
                         state = listState,
@@ -147,7 +153,7 @@ internal fun JiaocaiSearchContent(
                         } else {
                             fullLineItem {
                                 Text(
-                                    "${books.size} 本",
+                                    strings.catalogResultCount(books.size),
                                     style = DzhzTheme.type.note, color = DzhzTheme.colors.muted,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
                                 )
@@ -213,7 +219,7 @@ private fun BookCard(book: JiaocaiBook, onClick: () -> Unit) {
                 }
                 if (book.hasFullText) {
                     Spacer(Modifier.height(6.dp))
-                    Tag("本地全文")
+                    Tag(JiaocaiStrings.current.tagFullTextAvailable)
                 }
             }
         }
@@ -285,14 +291,15 @@ private fun JiaocaiBookSheet(
 
             // 见参数说明：本端没有全文阅读（serve 形态）时连这个按钮都不画 ——
             // 画一个点了打不开的「阅读全文」比不画更差。
+            val strings = JiaocaiStrings.current
             val reader = onRead
             if (book.hasFullText && reader != null) {
                 Spacer(Modifier.height(16.dp))
                 val ready = ssno
-                if (ready == null && !resolving) NoticeBar("这本书暂时不能在线阅读")
+                if (ready == null && !resolving) NoticeBar(strings.bookNotReadableOnline)
                 else PillButton(
-                    "阅读全文", { ready?.let(reader) }, Modifier.fillMaxWidth(), primary = true,
-                    phase = if (ready == null) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "正在获取全文地址",
+                    strings.actionReadFullText, { ready?.let(reader) }, Modifier.fillMaxWidth(), primary = true,
+                    phase = if (ready == null) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.resolvingFullTextUrl,
                 )
             }
         }
@@ -300,7 +307,7 @@ private fun JiaocaiBookSheet(
 }
 
 /** 获取方式相关字段已由「阅读全文」承担，不再列出 */
-private val HIDDEN_FIELDS = setOf("获取方式一", "获取方式二", "获取方式一地址", "获取方式二地址")
+private val HIDDEN_FIELDS = setOf("获取方式一", "获取方式二", "获取方式一地址", "获取方式二地址") // l10n-ignore
 
 // ── 本学期我的教材 ───────────────────────────────────────────────────
 //
@@ -319,18 +326,19 @@ private fun MyTextbooksSection(
     textbooks: List<JiaocaiTermTextbook>?,
 ) {
     val list = textbooks ?: return
+    val strings = JiaocaiStrings.current
     if (list.isEmpty()) {
         SolidCard(Modifier.readableWidth().padding(vertical = 6.dp).fillMaxWidth()) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("本学期教材", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
-                Text("暂无配书信息，可以按书名或课程搜索。", style = DzhzTheme.type.small)
+                Text(strings.myTermTextbooksEmptyTitle, style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
+                Text(strings.myTermTextbooksEmptyMessage, style = DzhzTheme.type.small)
             }
         }
         return
     }
 
     Column(Modifier.readableWidth().padding(vertical = 6.dp)) {
-        Text("本学期我的教材", Modifier.padding(start = 4.dp), style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
+        Text(strings.myTermTextbooksTitle, Modifier.padding(start = 4.dp), style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             list.forEach { item ->

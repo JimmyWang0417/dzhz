@@ -82,7 +82,7 @@ interface ArchiveImportTarget {
      * 有数据库的端（Android Room）要覆盖成一个事务，并记下新插入行的主键，撤销时删掉它们。
      */
     fun writeRows(relPath: String, add: List<kotlinx.serialization.json.JsonObject>, replace: List<kotlinx.serialization.json.JsonObject>): RowsUndo {
-        val family = requireNotNull(ArchiveRowFamilies.of(relPath)) { "不是行族：$relPath" }
+        val family = requireNotNull(ArchiveRowFamilies.of(relPath)) { "不是行族：$relPath" } // l10n-ignore
         val before = readFile("", relPath)
         putFile("", relPath, ArchiveRowFamilies.applyRows(family, before, add, replace))
         return RowsUndo.Snapshot(before)

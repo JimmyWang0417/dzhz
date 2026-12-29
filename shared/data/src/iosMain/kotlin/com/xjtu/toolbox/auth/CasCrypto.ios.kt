@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.platform.derBody
 import com.xjtu.toolbox.platform.publicSecKey
 import com.xjtu.toolbox.platform.toByteArrayAndRelease
@@ -120,6 +121,6 @@ private fun aes(key: ByteArray, iv: ByteArray?, input: ByteArray, decrypt: Boole
             }
         }
     }
-    check(status == kCCSuccess) { "AES 失败：$status" }
+    check(status == kCCSuccess) { SharedDataStrings.current.commonAesFailed(status) }
     out.copyOf(moved.value.toInt())
 }

@@ -102,6 +102,8 @@ import java.io.File
 import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
+import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /** Android 侧的设置页宿主。 */
 @Composable
@@ -150,12 +152,12 @@ private class AppSettingsHost(
     }
 
     override val onDevOptionsUnlocked: (() -> Unit)? = if (com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON) null else ({
-        val message = if (com.xjtu.toolbox.dev.DemoOptions.unlock(context)) "开发者选项已打开" else "保存失败，请重试"
+        val message = if (com.xjtu.toolbox.dev.DemoOptions.unlock(context)) AppStrings.current.settingsDevUnlocked else AppStrings.current.profileSaveFailedRetry
         com.xjtu.toolbox.platform.showBriefMessage(message)
     })
 
     override val versionText: String =
-        "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})${if (BuildConfig.IS_PREVIEW) "（预览版）" else ""}"
+        "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})${if (BuildConfig.IS_PREVIEW) AppStrings.current.settingsPreviewSuffix else ""}"
 
     /** Android 每一项都有宿主面在读它（见 `SettingsRow` 的 KDoc），所以全列；stable 版没有频道横幅，那一行不列（#723）。 */
     override val honoredRows: Set<SettingsRow> =
@@ -269,7 +271,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
         pendingReminder = null
         commitReminder(kind, true)
         if (!granted) {
-            com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，提醒发不出来")
+            com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.settingsNoNotifPermRemind)
         }
     }
 
@@ -293,14 +295,14 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
     ) { granted ->
         applyNoticeWatch(enabled = true)
         if (!granted) {
-            com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，不会弹出系统通知")
+            com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.settingsNoNotifPermSystem)
         }
     }
 
-    SmallTitle("教务通知")
+    SmallTitle(AppStrings.current.settingsGroupNotice)
     SettingsCard {
         SwitchPreference(
-            title = "新通知提醒",
+            title = AppStrings.current.settingsNoticeEnabled,
             checked = noticeWatchEnabled,
             startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Orange) },
             onCheckedChange = { on ->
@@ -317,7 +319,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
             }
         )
         ArrowPreference(
-            title = "推送来源",
+            title = AppStrings.current.settingsNoticeSources,
             summary = noticeWatchSummary,
             startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
             onClick = { showNoticeSources = true }
@@ -325,32 +327,32 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
     }
     DynamicSchedulePreference()
     SystemCalendarPreference()
-    SmallTitle("后台提醒")
+    SmallTitle(AppStrings.current.settingsGroupBgRemind)
     SettingsCard {
         SwitchPreference(
             title = ReminderKind.LIBRARY.title,
-            summary = "签到快超时、暂离未返座",
+            summary = AppStrings.current.settingsRemindLibraryDesc,
             checked = reminderLibrary,
             startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Teal) },
             onCheckedChange = { on -> applyReminder(ReminderKind.LIBRARY, on) }
         )
         SwitchPreference(
             title = ReminderKind.SCHEDULE.title,
-            summary = "调课、停课、考前 3 天",
+            summary = AppStrings.current.settingsRemindScheduleDesc,
             checked = reminderSchedule,
             startAction = { SettingsIcon(Icons.Default.CalendarMonth, SettingsColors.Blue) },
             onCheckedChange = { on -> applyReminder(ReminderKind.SCHEDULE, on) }
         )
         SwitchPreference(
             title = ReminderKind.SWIPE.title,
-            summary = "下课前 10 分钟查一次，没查到刷卡记录就通知",
+            summary = AppStrings.current.settingsRemindSwipeDesc,
             checked = reminderSwipe,
             startAction = { SettingsIcon(Icons.Default.HowToReg, SettingsColors.Green) },
             onCheckedChange = { on -> applyReminder(ReminderKind.SWIPE, on) }
         )
         SwitchPreference(
             title = ReminderKind.LMS.title,
-            summary = "作业截止前 48 小时未交",
+            summary = AppStrings.current.settingsRemindLmsDueDesc,
             checked = reminderLms,
             startAction = { SettingsIcon(Icons.AutoMirrored.Filled.Assignment, SettingsColors.Indigo) },
             onCheckedChange = { on -> applyReminder(ReminderKind.LMS, on) }
@@ -360,28 +362,28 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
         }
         SwitchPreference(
             title = ReminderKind.LMS_MESSAGE.title,
-            summary = "作业退回、成绩、讨论回复和公告",
+            summary = AppStrings.current.settingsRemindLmsMsgDesc,
             checked = reminderLmsMessage,
             startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Indigo) },
             onCheckedChange = { on -> applyReminder(ReminderKind.LMS_MESSAGE, on) }
         )
         SwitchPreference(
             title = ReminderKind.GRADE.title,
-            summary = "出分后推送课名，不显示分数",
+            summary = AppStrings.current.settingsRemindGradeDesc,
             checked = reminderGrade,
             startAction = { SettingsIcon(Icons.Default.Star, SettingsColors.Purple) },
             onCheckedChange = { on -> applyReminder(ReminderKind.GRADE, on) }
         )
         SwitchPreference(
             title = ReminderKind.CAMPUS_CARD.title,
-            summary = "预计可用不足 3 天（或低于 30 元）时提醒充值",
+            summary = AppStrings.current.settingsRemindCardDesc,
             checked = reminderCampusCard,
             startAction = { SettingsIcon(Icons.Default.CreditCard, SettingsColors.Orange) },
             onCheckedChange = { on -> applyReminder(ReminderKind.CAMPUS_CARD, on) }
         )
         ArrowPreference(
-            title = "提醒不准时？",
-            summary = "在系统设置里取消省电限制",
+            title = AppStrings.current.settingsBatteryTitle,
+            summary = AppStrings.current.settingsBatteryDesc,
             startAction = { SettingsIcon(Icons.Default.BatteryAlert, SettingsColors.Orange) },
             onClick = {
                 // 只跳系统的电池优化列表，不申请 REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
@@ -389,25 +391,25 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
                 val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                 val opened = runCatching { context.startActivity(intent) }.isSuccess
                 if (!opened) {
-                    com.xjtu.toolbox.platform.showBriefMessage("这台设备没有电池优化设置页")
+                    com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.settingsNoBatteryPage)
                 }
             }
         )
     }
 
     // 社区提醒只进消息收纳、不弹系统通知，所以不经 applyReminder 问通知权限
-    SmallTitle("社区")
+    SmallTitle(AppStrings.current.settingsGroupCommunity)
     SettingsCard {
         SwitchPreference(
             title = ReminderKind.COMMUNITY_REPLY.title,
-            summary = "自己发的帖子有新回复，需先登录 GitHub 账号",
+            summary = AppStrings.current.settingsCommunityReplyDesc,
             checked = reminderReply,
             startAction = { SettingsIcon(Icons.Default.Forum, SettingsColors.Purple) },
             onCheckedChange = { on -> commitReminder(ReminderKind.COMMUNITY_REPLY, on) }
         )
         SwitchPreference(
             title = ReminderKind.COMMUNITY_MENTION.title,
-            summary = "任意帖子或评论里 @ 了我",
+            summary = AppStrings.current.settingsCommunityMentionDesc,
             checked = reminderMention,
             startAction = { SettingsIcon(Icons.Default.AlternateEmail, SettingsColors.Indigo) },
             onCheckedChange = { on -> commitReminder(ReminderKind.COMMUNITY_MENTION, on) }
@@ -438,7 +440,7 @@ private fun DataPrivacySection(
     scope: CoroutineScope,
     allowCredentials: Boolean = true,
 ) {
-    var cacheSizeText by remember { mutableStateOf("计算中…") }
+    var cacheSizeText by remember { mutableStateOf(AppStrings.current.settingsCacheCalculating) }
     var showClearCacheDialog by remember { mutableStateOf(false) }
     var telemetryEnabled by remember { mutableStateOf(com.xjtu.toolbox.telemetry.TelemetryRecorder.isEnabled) }
     var crashReportEnabled by remember { mutableStateOf(com.xjtu.toolbox.error.CrashReporter.isEnabled(context)) }
@@ -446,7 +448,7 @@ private fun DataPrivacySection(
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
-            cacheSizeText = runCatching { clearableCacheBytes(context) }.map(::formatByteSize).getOrDefault("无法获取")
+            cacheSizeText = runCatching { clearableCacheBytes(context) }.map(::formatByteSize).getOrDefault(AppStrings.current.settingsCacheUnavailable)
         }
     }
 
@@ -472,10 +474,10 @@ private fun DataPrivacySection(
                 val dir = runCatching { AppArchiveUx.writeExportBytesToUri(context, uri, archive) }.getOrNull()
                 withContext(Dispatchers.Main) {
                     val message = if (dir == null) {
-                        "导出失败"
+                        AppStrings.current.settingsExportFailed
                     } else {
                         val tooBig = ArchiveIo.tooBigToImport(archive.size, archive.values.sumOf { it.size.toLong() })
-                        "已导出 zip，同时落了一份目录副本（${dir.path}）" + if (tooBig) ArchiveIo.TOO_BIG_NOTE else ""
+                        AppStrings.current.settingsExportZipWithDir(dir.path) + if (tooBig) ArchiveIo.TOO_BIG_NOTE else ""
                     }
                     com.xjtu.toolbox.platform.showBriefMessage(message)
                 }
@@ -491,7 +493,7 @@ private fun DataPrivacySection(
                     runCatching { AppArchiveUx.copyImportToPreview(context, uri) }.getOrNull()
                 }
                 if (preview == null) {
-                    com.xjtu.toolbox.platform.showFailure("没能读取这份文件")
+                    com.xjtu.toolbox.platform.showFailure(AppStrings.current.settingsReadFileFailed)
                 } else {
                     mergeImportPlan = null
                     mirrorImportPlan = null
@@ -503,18 +505,18 @@ private fun DataPrivacySection(
     }
 
 
-    SmallTitle("数据与隐私")
+    SmallTitle(AppStrings.current.settingsGroupPrivacy)
     SettingsCard {
         ArrowPreference(
-            title = "清除缓存",
+            title = AppStrings.current.settingsClearCache,
             summary = cacheSizeText,
             startAction = { SettingsIcon(Icons.Default.Refresh, SettingsColors.BlueGray) },
             onClick = { showClearCacheDialog = true }
         )
         if (com.xjtu.toolbox.telemetry.TelemetryRecorder.isAvailable) {
             SwitchPreference(
-                title = "匿名使用统计",
-                summary = if (telemetryEnabled) "统计活跃与版本，不含学号和使用内容" else "只上报随机标识和未开启状态",
+                title = AppStrings.current.settingsTelemetryTitle,
+                summary = if (telemetryEnabled) AppStrings.current.settingsTelemetryOnDesc else AppStrings.current.settingsTelemetryOffDesc,
                 checked = telemetryEnabled,
                 startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
                 onCheckedChange = {
@@ -524,8 +526,8 @@ private fun DataPrivacySection(
             )
         }
         SwitchPreference(
-            title = "自动上报崩溃日志",
-            summary = "匿名，已去除学号等个人信息",
+            title = AppStrings.current.settingsCrashReportTitle,
+            summary = AppStrings.current.settingsCrashReportDesc,
             checked = crashReportEnabled,
             startAction = { SettingsIcon(Icons.Default.BugReport, SettingsColors.Pink) },
             onCheckedChange = {
@@ -534,8 +536,8 @@ private fun DataPrivacySection(
             }
         )
         SwitchPreference(
-            title = "桌面小组件显示考场与座位号",
-            summary = "关闭时小组件仅显示考试名称与时间",
+            title = AppStrings.current.settingsWidgetSensitiveTitle,
+            summary = AppStrings.current.settingsWidgetSensitiveDesc,
             checked = widgetExamPlace,
             startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Teal) },
             onCheckedChange = {
@@ -544,14 +546,14 @@ private fun DataPrivacySection(
             }
         )
         ArrowPreference(
-            title = "导出数据存档",
-            summary = "导出为 ZIP 压缩包（不含登录密码）",
+            title = AppStrings.current.settingsExportArchiveTitle,
+            summary = AppStrings.current.settingsExportArchiveDesc,
             startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
             onClick = {
                 scope.launch {
                     val archive = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.exportArchiveBinary(context) }.getOrNull() }
                     if (archive == null) {
-                        com.xjtu.toolbox.platform.showFailure("导出失败")
+                        com.xjtu.toolbox.platform.showFailure(AppStrings.current.settingsExportFailed)
                     } else {
                         // 内存里先握一份完整档案：用户选完目录就把同一份数据写成 zip + 目录副本
                         pendingExportArchive = archive
@@ -561,8 +563,8 @@ private fun DataPrivacySection(
             },
         )
         ArrowPreference(
-            title = "导入数据存档",
-            summary = "从 zip 档案导入（默认不覆盖本机数据）",
+            title = AppStrings.current.settingsImportArchiveTitle,
+            summary = AppStrings.current.settingsImportArchiveDesc,
             startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
             onClick = { importLauncher.launch(arrayOf("*/*")) },
         )
@@ -579,9 +581,9 @@ private fun DataPrivacySection(
             }
             when (outcome) {
                 is AppArchivePlanOutcome.Planned -> mergeImportPlan = outcome
-                is AppArchivePlanOutcome.AlreadyImported -> pendingImportNote = "这份备份已经导入过，不会再改动什么。"
-                is AppArchivePlanOutcome.Failed -> pendingImportNote = "这份备份用不了：${outcome.reason}"
-                null -> pendingImportNote = "读不出这份文件。"
+                is AppArchivePlanOutcome.AlreadyImported -> pendingImportNote = AppStrings.current.settingsImportAlready
+                is AppArchivePlanOutcome.Failed -> pendingImportNote = AppStrings.current.settingsImportFailedReason(outcome.reason)
+                null -> pendingImportNote = AppStrings.current.settingsImportUnreadable
             }
         }
         // 关掉弹窗（取消或导完）：预览副本删掉，什么都不留
@@ -617,9 +619,9 @@ private fun DataPrivacySection(
                         com.xjtu.toolbox.platform.showBriefMessage(
                             when (outcome) {
                                 is ArchiveImportOutcome.Imported -> ArchiveImportPrompt.resultMessage(outcome.result)
-                                is ArchiveImportOutcome.AlreadyImported -> "这份备份已经导入过，没有改动"
-                                is ArchiveImportOutcome.Failed -> "导入没做成：${outcome.reason}"
-                                null -> "导入没做成，本机数据没有改动"
+                                is ArchiveImportOutcome.AlreadyImported -> AppStrings.current.settingsImportResultAlready
+                                is ArchiveImportOutcome.Failed -> AppStrings.current.settingsImportResultFailed(outcome.reason)
+                                null -> AppStrings.current.settingsImportResultNone
                             },
                         )
                     }
@@ -632,12 +634,12 @@ private fun DataPrivacySection(
     if (showClearCacheDialog) {
         RoundDialog(
             show = showClearCacheDialog,
-            title = "清除缓存",
-            summary = "将清除约 $cacheSizeText 的课表、成绩等缓存，打开时重新加载；登录和下载文件不受影响。",
+            title = AppStrings.current.settingsClearCache,
+            summary = AppStrings.current.settingsClearCacheConfirm(cacheSizeText),
             onDismissRequest = { showClearCacheDialog = false }
         ) {
             DialogButtons(
-                "确认清除",
+                AppStrings.current.settingsClearCacheBtn,
                 {
                     showClearCacheDialog = false
                     scope.launch(Dispatchers.IO) {
@@ -648,11 +650,11 @@ private fun DataPrivacySection(
                         com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
                         withContext(Dispatchers.Main) {
                             cacheSizeText = newSize
-                            if (cleared) com.xjtu.toolbox.platform.showBriefMessage("缓存已清除") else com.xjtu.toolbox.platform.showFailure("清除失败")
+                            if (cleared) com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.settingsCacheCleared) else com.xjtu.toolbox.platform.showFailure(AppStrings.current.settingsCacheClearFailed)
                         }
                     }
                 },
-                cancel = "取消",
+                cancel = CommonStrings.current.cancel,
                 onCancel = { showClearCacheDialog = false },
             )
         }
@@ -673,18 +675,18 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
     var fetchingDevApp by remember { mutableStateOf(false) }
 
     val tracks = com.xjtu.toolbox.update.UpdateTrack.selectable(isDevApp)
-    SmallTitle("更新")
+    SmallTitle(AppStrings.current.settingsGroupUpdates)
     SettingsCard {
         if (prBuild != null) {
             ArrowPreference(
-                title = "更新来源",
-                summary = "${PrBuild.label(prBuild.number, prBuild.sha)}，只接收这个 PR 的新包",
+                title = AppStrings.current.settingsUpdateSource,
+                summary = AppStrings.current.settingsUpdateSourcePrDesc(PrBuild.label(prBuild.number, prBuild.sha)),
                 startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
                 onClick = { PrBuild.open(context, com.xjtu.toolbox.prwatch.PullRequest.pageUrl(prBuild.number)) }
             )
         } else if (!isDevApp) {
             io.github.dzhz.ui.overlay.AppDropdownPreference(
-                title = "下载线路",
+                title = AppStrings.current.settingsUpdateMirror,
                 items = AppUpdater.channelLabels,
                 selectedIndex = AppUpdater.channelKeys.indexOf(updateChannel).coerceAtLeast(0),
                 startAction = { SettingsIcon(Icons.Default.Star, SettingsColors.Green) },
@@ -695,7 +697,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                 }
             )
             io.github.dzhz.ui.overlay.AppDropdownPreference(
-                title = "更新版本类型",
+                title = AppStrings.current.settingsUpdateTrack,
                 summary = updateTrack.description,
                 items = tracks.map { it.label },
                 selectedIndex = tracks.indexOf(updateTrack).coerceAtLeast(0),
@@ -720,12 +722,12 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
             }
             val official = devAppState == AppUpdater.DevAppState.OFFICIAL
             ArrowPreference(
-                title = if (official) "打开开发版" else "安装开发版（独立应用）",
+                title = if (official) AppStrings.current.settingsDevAppOpen else AppStrings.current.settingsDevAppInstall,
                 summary = when {
-                    fetchingDevApp -> "正在查找最新开发版…"
-                    official -> "已安装「岱宗盒子 Dev」，与本应用数据和登录各自独立"
-                    devAppState == AppUpdater.DevAppState.FOREIGN -> "本机有一个同包名但签名不同的包（可能是本地自建），不是官方开发版"
-                    else -> "「岱宗盒子 Dev」与本应用并存，数据和登录各自独立"
+                    fetchingDevApp -> AppStrings.current.settingsDevAppFetching
+                    official -> AppStrings.current.settingsDevAppInstalled
+                    devAppState == AppUpdater.DevAppState.FOREIGN -> AppStrings.current.settingsDevAppForeign
+                    else -> AppStrings.current.settingsDevAppCoexist
                 },
                 startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
                 onClick = {
@@ -734,7 +736,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                         AppUpdater.DevAppState.OFFICIAL -> if (!AppUpdater.openDevApp(context)) confirmInstallDevApp = true
                         // 签名不同的包挡着，装官方包会被系统拒绝；也不替它打开，免得把它当成官方开发版去登录
                         AppUpdater.DevAppState.FOREIGN -> com.xjtu.toolbox.platform.showBriefMessage(
-                            "已装的 ${AppUpdater.DEV_APP_PACKAGE} 签名与本应用不同，不是官方开发版；先卸载它再安装",
+                            AppStrings.current.settingsDevAppUninstallFirst(AppUpdater.DEV_APP_PACKAGE),
                         )
                         AppUpdater.DevAppState.NOT_INSTALLED -> confirmInstallDevApp = true
                     }
@@ -742,18 +744,18 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
             )
         } else {
             ArrowPreference(
-                title = "更新版本类型",
-                summary = "开发版，只接收开发版更新",
+                title = AppStrings.current.settingsUpdateTrack,
+                summary = AppStrings.current.settingsDevTrackOnly,
                 startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
                 onClick = {
-                    com.xjtu.toolbox.platform.showBriefMessage("Dev 应用固定接收开发版（GitHub），测试版和正式版请安装「岱宗盒子」")
+                    com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.settingsDevTrackFixedToast)
                 }
             )
         }
         var prefetch by remember { mutableStateOf(credentialStore.prefetchUpdateOnWifi) }
         SwitchPreference(
-            title = "Wi-Fi 下提前下载更新包",
-            summary = "发现新版本时先下载，安装前仍会询问",
+            title = AppStrings.current.settingsWifiPrefetchTitle,
+            summary = AppStrings.current.settingsWifiPrefetchDesc,
             checked = prefetch,
             startAction = { SettingsIcon(Icons.Default.Wifi, SettingsColors.Green) },
             onCheckedChange = {
@@ -766,12 +768,12 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
         val download = UpdateDownloads.state.collectAsState().value
             ?.takeUnless { it is UpdateDownloads.State.Running && it.quiet }
         ArrowPreference(
-            title = "立即检查更新",
+            title = AppStrings.current.settingsCheckUpdateNow,
             summary = when {
-                checkingUpdate -> "正在检查…"
-                download is UpdateDownloads.State.Running -> "正在下载 ${download.info.version} · ${download.percent}%"
-                download is UpdateDownloads.State.Ready -> "${download.info.version} 已下载，点按安装"
-                download is UpdateDownloads.State.Failed -> "${download.info.version} 下载中断，点按继续"
+                checkingUpdate -> AppStrings.current.settingsCheckingUpdate
+                download is UpdateDownloads.State.Running -> AppStrings.current.settingsDownloadingProgress(download.info.version, download.percent)
+                download is UpdateDownloads.State.Ready -> AppStrings.current.settingsDownloadedTapInstall(download.info.version)
+                download is UpdateDownloads.State.Failed -> AppStrings.current.settingsDownloadPausedTap(download.info.version)
                 else -> null
             },
             startAction = { SettingsIcon(Icons.Default.Refresh, SettingsColors.Teal) },
@@ -798,13 +800,13 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                                 pendingUpdate = update
                             } else {
                                 com.xjtu.toolbox.platform.showBriefMessage(
-                                    if (prBuild != null) "PR #${prBuild.number} 没有更新的包可装"
-                                    else "已是最新版本 v${BuildConfig.VERSION_NAME}"
+                                    if (prBuild != null) AppStrings.current.settingsPrNoNewer(prBuild.number)
+                                    else AppStrings.current.settingsAlreadyLatest(BuildConfig.VERSION_NAME)
                                 )
                             }
                         },
                         onFailure = {
-                            com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"))
+                            com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, AppStrings.current.mainCheckUpdateAction))
                         }
                     )
                 }
@@ -815,14 +817,12 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
     if (confirmInstallDevApp) {
         RoundDialog(
             show = true,
-            title = "安装开发版（独立应用）",
-            summary = "开发版是另一个应用「岱宗盒子 Dev」，装好后与本应用同时存在，数据和登录各自独立，需要单独登录。" +
-                "它每次代码提交自动构建，采用调试编译（体积较大、界面可能略卡顿且较不稳定），仅托管在 GitHub Releases，" +
-                "之后只接收开发版更新。不想用了直接卸载它即可，不影响本应用。",
+            title = AppStrings.current.settingsDevAppInstall,
+            summary = AppStrings.current.settingsDevInstallDialogBody,
             onDismissRequest = { confirmInstallDevApp = false }
         ) {
             DialogButtons(
-                "继续",
+                AppStrings.current.settingsContinue,
                 {
                     confirmInstallDevApp = false
                     fetchingDevApp = true
@@ -834,12 +834,12 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                         result.fold(
                             onSuccess = { devAppUpdate = it },
                             onFailure = {
-                                com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "获取开发版"))
+                                com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, AppStrings.current.settingsFetchDevAction))
                             }
                         )
                     }
                 },
-                cancel = "取消",
+                cancel = CommonStrings.current.cancel,
                 onCancel = { confirmInstallDevApp = false },
             )
         }
@@ -848,26 +848,26 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
         AutoUpdateDialog(
             update,
             onDismiss = { devAppUpdate = null },
-            title = "安装「岱宗盒子 Dev」${update.version}",
-            dismissText = "取消",
+            title = AppStrings.current.settingsInstallDevVersion(update.version),
+            dismissText = CommonStrings.current.cancel,
         )
     }
 
     pendingTrackConfirm?.let { target ->
         RoundDialog(
             show = true,
-            title = "切换到测试版 (Beta)",
-            summary = "测试版每 2 天定时同步，包含最新功能但可能偶发小问题。随时可以切回正式版，下个正式版会自动覆盖。",
+            title = AppStrings.current.settingsSwitchBetaTitle,
+            summary = AppStrings.current.settingsSwitchBetaBody,
             onDismissRequest = { pendingTrackConfirm = null }
         ) {
             DialogButtons(
-                "切换",
+                AppStrings.current.settingsSwitchAction,
                 {
                     pendingTrackConfirm = null
                     updateTrack = target
                     credentialStore.updateTrack = target
                 },
-                cancel = "取消",
+                cancel = CommonStrings.current.cancel,
                 onCancel = { pendingTrackConfirm = null },
             )
         }
@@ -902,7 +902,7 @@ private fun NoticeSourceSheet(
     RoundSheet(
         halfFirst = false,
         show = show,
-        title = "推送来源",
+        title = AppStrings.current.settingsNoticeSources,
         onDismissRequest = ::close,
     ) {
         Column(
@@ -912,7 +912,7 @@ private fun NoticeSourceSheet(
                 .navigationBarsPadding()
         ) {
             Text(
-                (if (selected.isEmpty()) "还没选来源" else "已选 ${selected.size} 个") + " · 选得越多越费电",
+                (if (selected.isEmpty()) AppStrings.current.settingsSourcesNone else AppStrings.current.settingsSourcesSelected(selected.size)) + AppStrings.current.settingsSourcesBatteryNote,
                 style = DzhzTheme.type.small,
                 color = DzhzTheme.colors.muted,
             )
@@ -929,7 +929,7 @@ private fun NoticeSourceSheet(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
-                    TextLink(if (all) "清空" else "全选", { selected = if (all) selected - sources.toSet() else selected + sources })
+                    TextLink(if (all) AppStrings.current.settingsClearAll else AppStrings.current.settingsSelectAll, { selected = if (all) selected - sources.toSet() else selected + sources })
                 }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -947,13 +947,13 @@ private fun NoticeSourceSheet(
             }
 
             Text(
-                "只推含关键词的",
+                AppStrings.current.settingsKeywordOnly,
                 style = DzhzTheme.type.small.strong,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 20.dp, bottom = 4.dp)
             )
             Text(
-                "逗号分隔，留空则全推。",
+                AppStrings.current.settingsKeywordHint,
                 style = DzhzTheme.type.small,
                 color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(bottom = 8.dp)
@@ -961,14 +961,14 @@ private fun NoticeSourceSheet(
             TextField(
                 value = keywords,
                 onValueChange = { keywords = it },
-                label = "如：保研, 奖学金, 补考, 停电",
+                label = AppStrings.current.settingsKeywordExample,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
             SwitchPreference(
-                title = "小岱给推送加标签",
-                summary = if (agentConfigured) "通知标题和身份信息会发给所选模型，消耗额度"
-                else "需先配置小岱模型",
+                title = AppStrings.current.settingsAiTagTitle,
+                summary = if (agentConfigured) AppStrings.current.settingsAiTagOnDesc
+                else AppStrings.current.settingsAiTagOffDesc,
                 checked = aiTags && agentConfigured,
                 onCheckedChange = { aiTags = it },
                 enabled = agentConfigured,

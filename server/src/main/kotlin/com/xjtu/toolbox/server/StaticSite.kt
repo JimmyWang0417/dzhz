@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.withCharset
@@ -27,7 +28,7 @@ private suspend fun ApplicationCall.respondStaticFile(root: File, requestPath: S
         return respondText(ApiErrors.NOT_FOUND_MESSAGE, status = HttpStatusCode.NotFound)
     }
     val file = resolveWithin(root, requestPath)
-        ?: return respondText("找不到这个文件：$requestPath", status = HttpStatusCode.NotFound)
+        ?: return respondText(ServerStrings.current.staticFileNotFound(requestPath), status = HttpStatusCode.NotFound)
     respond(LocalFileContent(file, contentTypeOf(file)))
 }
 

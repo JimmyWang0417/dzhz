@@ -21,6 +21,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import kotlin.math.sqrt
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 private const val TAG = "AndroidLocalPdf"
 private const val RENDER_MAX_WIDTH = 1440
@@ -94,7 +95,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
         val tmp = File.createTempFile("page-", ".tmp", target.parentFile)
         try {
             tmp.writeBytes(bytes)
-            check(tmp.renameTo(target)) { "页缓存改名失败" }
+            check(tmp.renameTo(target)) { "页缓存改名失败" } // l10n-ignore
         } finally {
             tmp.delete()
         }
@@ -108,7 +109,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                 ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
                     PdfRenderer(fd).use { it.pageCount }
                 }
-            }.onFailure { Log.w(TAG, "打开本地 PDF 失败：${it.message}") }.getOrNull()
+            }.onFailure { Log.w(TAG, "打开本地 PDF 失败：${it.message}") }.getOrNull() // l10n-ignore
         } ?: return@withContext null
         if (pageCount <= 0) return@withContext null
         // 8 种页型里只填第 5 类（正文 1..pageCount），其余留空范围（1..0）
@@ -195,7 +196,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                                     bmp.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
                                     val bytes = out.toByteArray()
                                     runCatching { publishPage(cached, bytes) }
-                                        .onFailure { Log.w(TAG, "写页缓存失败：${it.message}") }
+                                        .onFailure { Log.w(TAG, "写页缓存失败：${it.message}") } // l10n-ignore
                                     bytes
                                 } finally {
                                     bmp.recycle()
@@ -203,7 +204,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                             }
                         }
                     }
-                }.onFailure { Log.w(TAG, "渲染本地 PDF 第 ${index + 1} 页失败：${it.message}") }.getOrNull()
+                }.onFailure { Log.w(TAG, "渲染本地 PDF 第 ${index + 1} 页失败：${it.message}") }.getOrNull() // l10n-ignore
             }
         }
 
@@ -223,7 +224,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
             val digest = MessageDigest.getInstance("SHA-256")
             try {
                 val resolver = app.contentResolver
-                val input = resolver.openInputStream(uri) ?: error("无法读取所选文件")
+                val input = resolver.openInputStream(uri) ?: error(AppStrings.current.jiaocaiCannotReadFile)
                 input.use { src ->
                     tmp.outputStream().use { dst ->
                         val buf = ByteArray(16 * 1024)
@@ -232,7 +233,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                             val n = src.read(buf)
                             if (n <= 0) break
                             total += n
-                            if (total > IMPORT_MAX_BYTES) error("PDF 超过 512 MB，无法导入")
+                            if (total > IMPORT_MAX_BYTES) error(AppStrings.current.jiaocaiPdfTooLarge)
                             dst.write(buf, 0, n)
                             digest.update(buf, 0, n)
                         }
@@ -242,8 +243,8 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                     ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
                         PdfRenderer(fd).use { it.pageCount }
                     }
-                }.getOrElse { error("PDF 无法打开（可能已损坏或受密码保护）") }
-                if (pageCount <= 0) error("PDF 没有可读页面")
+                }.getOrElse { error(AppStrings.current.jiaocaiPdfUnreadable) }
+                if (pageCount <= 0) error(AppStrings.current.jiaocaiPdfEmpty)
 
                 val hash = digest.digest().copyOf(8).toHex()
                 val ssno = "$LOCAL_PDF_PREFIX$hash"
@@ -253,13 +254,13 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                     ?.removeSuffix(".PDF")
                     ?.trim()
                     ?.takeIf { it.isNotBlank() }
-                    ?: "本地 PDF"
+                    ?: AppStrings.current.jiaocaiLocalPdf
 
                 // 落盘和上架不可取消：要么都成，要么都没有
                 withContext(NonCancellable) { originals.withLock {
                     val created = !dest.exists()
                     // 同目录改名是原子的；不退回逐字节复制，免得中断后留下半本书被当成已导入
-                    if (created && !tmp.renameTo(dest)) error("保存 PDF 失败")
+                    if (created && !tmp.renameTo(dest)) error(AppStrings.current.jiaocaiSavePdfFailed)
                     try {
                         val now = System.currentTimeMillis()
                         val existing = shelfStore.get(ssno)
@@ -270,7 +271,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                         ) ?: Jiaocai1ShelfRecord(
                             ssno = ssno,
                             title = displayTitle,
-                            author = "本地 PDF",
+                            author = AppStrings.current.jiaocaiLocalPdf,
                             coverUrl = "",
                             totalPages = pageCount,
                             lastReadIndex = 0,

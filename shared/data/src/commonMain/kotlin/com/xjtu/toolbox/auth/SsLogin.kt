@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.util.safeString
 import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
@@ -11,14 +12,14 @@ internal class SsLogin(client: CasClient, visitorId: String?, cachedRsaKey: Stri
         val appId = client.casCall(CasRequest(APP_INDEX)).casUse { resp ->
             val body = resp.casText()
             if (XJTULogin.isSafetyVerifyPage(body)) throw SafetyVerifyRequiredException(resp, body)
-            if (!casAtSite(resp.casUrl.toString(), HOST)) throw IOException("智慧社区登录没有完成，请重新登录")
+            if (!casAtSite(resp.casUrl.toString(), HOST)) throw IOException(SharedDataStrings.current.authSsLoginIncomplete)
             APP_ID_IN_PAGE.find(body)?.groupValues?.get(1) ?: DEFAULT_APP_ID
         }
         // 页面脚本（spriteFrame.js）启动时的两步：先取角色配置，再取菜单——后者把默认角色写进会话
         val app = """{"APPID":"$appId","APPNAME":"$APP_NAME"}"""
         post(client, ROLE_CONFIG, app)
         if (!post(client, MENU_INFO, app)) {
-            throw IOException("智慧社区没有分配到身份，请稍后重试")
+            throw IOException(SharedDataStrings.current.authSsNoRole)
         }
     }
 
@@ -63,7 +64,7 @@ internal class SsLogin(client: CasClient, visitorId: String?, cachedRsaKey: Stri
         private fun post(client: CasClient, url: String, data: String): Boolean {
             val headers = mapOf(CasRequest.AJAX_HEADER, "Referer" to APP_INDEX)
             return client.casSingleHop(CasRequest(url, headers, listOf("data" to data))).casUse { resp ->
-                if (url == ROLE_CONFIG && resp.code in 300..399) throw IOException("智慧社区角色配置发生重定向，请重新登录")
+                if (url == ROLE_CONFIG && resp.code in 300..399) throw IOException(SharedDataStrings.current.authSsRoleRedirect)
                 if (url == MY_APPLICATIONS_URL) return@casUse validatesSession(resp, resp.casText())
                 resp.code == 200 && casAtSite(resp.casUrl.toString(), HOST) && OK_CODE.containsMatchIn(resp.casText())
             }

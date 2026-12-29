@@ -11,6 +11,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.shell.ShellTabs
 import com.xjtu.toolbox.shell.ShellTarget
+import com.xjtu.toolbox.web.l10n.WebStrings
 
 /** Web 这一端接共享壳的那一层。 */
 internal object WebRoutes {
@@ -81,49 +82,52 @@ internal fun ShellTarget.toWeb(): WebTarget? = when (this) {
 internal fun webTabs(serveMode: Boolean = true): ShellTabs =
     if (serveMode) WEB_SHELL_TABS else WEB_CAMPUS_API_TABS
 
-private val WEB_CAMPUS_API_TABS: ShellTabs by lazy {
-    ShellTabs(WEB_SHELL_TABS.tabs.filterNot { it.target == ShellTarget.App(AppRoute.Agent) })
-}
+private val WEB_CAMPUS_API_TABS: ShellTabs
+    get() = ShellTabs(WEB_SHELL_TABS.tabs.filterNot { it.target == ShellTarget.App(AppRoute.Agent) })
 
 /** 见 [webTabs]。 */
-internal val WEB_SHELL_TABS: ShellTabs = ShellTabs(
-    listOf(
-        ShellTab(
-            id = "HOME",
-            label = "首页",
-            icon = Icons.Filled.Home,
-            iconSize = 24.dp,
-            target = ShellTarget.App(AppRoute.Main),
-        ),
-        // 唯一一格里 web 真接上了共享屏的（`:feature:schedule` 的 ScheduleScreen + 本端 ScheduleHost）。
-        ShellTab(
-            id = "COURSES",
-            label = "日程",
-            icon = Icons.Filled.CalendarMonth,
-            iconSize = 23.dp,
-            target = ShellTarget.App(AppRoute.Schedule),
-        ),
-        ShellTab(
-            id = "PIDAI",
-            label = "小岱",
-            icon = Icons.Filled.SmartToy,
-            iconSize = 27.dp,
-            target = ShellTarget.App(AppRoute.Agent),
-        ),
-        ShellTab(
-            id = "TOOLS",
-            label = "学辅",
-            icon = Icons.AutoMirrored.Filled.MenuBook,
-            iconSize = 22.dp,
-            target = ShellTarget.Custom(WebRoutes.SERVICES),
-        ),
-        ShellTab(
-            id = "PROFILE",
-            label = "我的",
-            icon = Icons.Filled.Person,
-            iconSize = 27.dp,
-            target = ShellTarget.Custom(WebRoutes.PROFILE),
-            showsAccountBadge = true,
-        ),
-    ),
-)
+internal val WEB_SHELL_TABS: ShellTabs
+    get() {
+        val strings = WebStrings.current
+        return ShellTabs(
+            listOf(
+                ShellTab(
+                    id = "HOME",
+                    label = strings.tabHome,
+                    icon = Icons.Filled.Home,
+                    iconSize = 24.dp,
+                    target = ShellTarget.App(AppRoute.Main),
+                ),
+                // 唯一一格里 web 真接上了共享屏的（`:feature:schedule` 的 ScheduleScreen + 本端 ScheduleHost）。
+                ShellTab(
+                    id = "COURSES",
+                    label = strings.tabSchedule,
+                    icon = Icons.Filled.CalendarMonth,
+                    iconSize = 23.dp,
+                    target = ShellTarget.App(AppRoute.Schedule),
+                ),
+                ShellTab(
+                    id = "PIDAI",
+                    label = strings.tabAgent,
+                    icon = Icons.Filled.SmartToy,
+                    iconSize = 27.dp,
+                    target = ShellTarget.App(AppRoute.Agent),
+                ),
+                ShellTab(
+                    id = "TOOLS",
+                    label = strings.tabServices,
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                    iconSize = 22.dp,
+                    target = ShellTarget.Custom(WebRoutes.SERVICES),
+                ),
+                ShellTab(
+                    id = "PROFILE",
+                    label = strings.tabProfile,
+                    icon = Icons.Filled.Person,
+                    iconSize = 27.dp,
+                    target = ShellTarget.Custom(WebRoutes.PROFILE),
+                    showsAccountBadge = true,
+                ),
+            ),
+        )
+    }

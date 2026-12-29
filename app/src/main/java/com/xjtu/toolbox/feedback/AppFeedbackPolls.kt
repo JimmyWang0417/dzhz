@@ -24,7 +24,7 @@ object AppFeedbackPolls : FeedbackPolls {
     }
 
     private const val HISTORY = 10
-    private const val OTHER_OPTION = "其他"
+    private const val OTHER_OPTION = "其他" // l10n-ignore
 
     override fun cached(): List<Bulletin> = select(store.peekCached())
 

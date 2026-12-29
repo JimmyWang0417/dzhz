@@ -5,6 +5,13 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.serialization)
+    id("toolbox.kmp.l10n")
+}
+
+toolboxL10n {
+    packageName.set("com.xjtu.toolbox.web.l10n")
+    objectName.set("WebStrings")
+    l10nDir.set(layout.projectDirectory.dir("src/wasmJsMain/l10n"))
 }
 
 // 跳一跳的 9 张地标图放 :web 而不是 :feature:game：⚠️ AGP 9 KMP 库插件下 CMP 1.12.1 不把 commonMain/composeResources 打进 Android assets。

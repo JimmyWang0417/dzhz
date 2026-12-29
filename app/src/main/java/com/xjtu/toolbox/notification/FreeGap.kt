@@ -2,6 +2,7 @@ package com.xjtu.toolbox.notification
 
 import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.campusmap.PlaceKind
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 空档至少这么长才值得给建议（分钟换算见 [freeGapHint]）。 */
 private const val FREE_GAP_MIN_MS = 90 * 60_000L
@@ -21,5 +22,5 @@ internal fun freeGapHint(items: List<DynamicScheduleItem>, nowMs: Long): String?
     val (map, place) = CampusMaps.find(anchor) ?: return null
     val library = CampusMaps.nearest(place, map, PlaceKind.LIBRARY, 1).firstOrNull() ?: return null
     val gapMin = (next.startAt - gapStart) / 60_000L
-    return "空堂 $gapMin 分钟 · 最近图书馆 ${library.first.name}，步行约 ${library.second} 分钟"
+    return AppStrings.current.notifFreeGapLibrary(gapMin, library.first.name, library.second)
 }

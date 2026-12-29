@@ -54,6 +54,7 @@ import com.xjtu.toolbox.shell.ShellProactiveSource
 import com.xjtu.toolbox.ui.skin.AppSkins
 import kotlinx.coroutines.delay
 import platform.UIKit.endEditing
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 同一页登录失效后自动重开的冷却：重登后仍失效就停在上一页，不来回弹。 */
 private const val REOPEN_COOLDOWN_MS = 30_000L
@@ -256,7 +257,7 @@ private fun IosLinkEffect(router: AppRouter) {
         IosLinks.consume(url)
         val link = XjtuDeepLink.parse(url)
         if (link == null) {
-            showFailure("无法识别该链接")
+            showFailure(IosStrings.current.commonUnrecognizedLink)
             return@LaunchedEffect
         }
         // 只预填，不自动发送

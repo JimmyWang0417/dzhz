@@ -92,6 +92,16 @@ import kotlinx.datetime.minus
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.todayOnCampus
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.l10n.L10nFormat
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.notice.l10n.NoticeStrings
+import com.xjtu.toolbox.notice.l10n.NoticeStringsTable
+import com.xjtu.toolbox.notice.l10n.localizedCategoryLabel
+import com.xjtu.toolbox.notice.l10n.localizedImportanceLabel
+import com.xjtu.toolbox.notice.l10n.localizedLabel
+import com.xjtu.toolbox.notice.l10n.localizedOverdueText
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import com.xjtu.toolbox.ui.markdown.markdownSummary
 
@@ -109,6 +119,8 @@ fun InboxScreen(
     /** 本学期开学日期，截止日期旁标「第几周」用；null = 不知道，只标星期。 */
     termStart: LocalDate? = null,
 ) {
+    val strings = NoticeStrings.current
+    val common = CommonStrings.current
     val scope = rememberCoroutineScope()
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
@@ -133,15 +145,16 @@ fun InboxScreen(
     // 小岱的气泡点进来：直接到「消息」栏，等页面展开完再打开那一条
     val focus = remember { InboxFocus.take() }
     var tab by rememberSaveable { mutableIntStateOf(if (focus != null) 1 else 0) }
-    com.xjtu.toolbox.ui.components.ReportToPidai("消息", hint = "要我帮你理一理待办和未读消息吗？") {
+    com.xjtu.toolbox.ui.components.ReportToPidai(strings.inboxTitle, hint = strings.inboxPidaiHint) {
+        val snap = NoticeStrings.current
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            filter("栏", if (tab == 0) "待办" else "消息")
+            filter(snap.snapshotTabLabel, if (tab == 0) snap.tabTodo else snap.tabMessages)
             if (tab == 0) {
-                section("待办", todos, max = 25) { "${it.source}｜${it.title}" }
-                if (finished.isNotEmpty()) note("已完成/已忽略：${finished.size} 条")
+                section(snap.tabTodo, todos, max = 25) { "${it.source}｜${it.title}" }
+                if (finished.isNotEmpty()) note(snap.snapshotFinishedNote(finished.size))
             } else {
-                section("消息", groups, max = 25) {
-                    val tag = if (it.unread) "未读" else "已读"
+                section(snap.tabMessages, groups, max = 25) {
+                    val tag = if (it.unread) snap.snapshotUnreadTag else snap.snapshotReadTag
                     "[$tag] ${it.latest.source}：${it.latest.title}"
                 }
             }
@@ -149,7 +162,7 @@ fun InboxScreen(
     }
     var refreshing by remember { mutableStateOf(false) }
     var schoolTodoOpened by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<InboxItem?>(null) }
@@ -186,16 +199,16 @@ fun InboxScreen(
         when {
             action == InboxSwipeAction.IGNORE && selfId == null -> {
                 InboxStore.ignoreTodo(item.id)
-                showUndo("已忽略") { InboxStore.unignoreTodo(item.id) }
+                showUndo(strings.undoIgnored) { InboxStore.unignoreTodo(item.id) }
             }
             snapshot == null -> Unit
             action == InboxSwipeAction.COMPLETE -> {
                 SelfTodoStore.complete(snapshot.id)
-                showUndo("已完成") { SelfTodoStore.restore(snapshot) }
+                showUndo(strings.undoCompleted) { SelfTodoStore.restore(snapshot) }
             }
             action == InboxSwipeAction.DELETE -> {
                 val importance = SelfTodoStore.delete(snapshot.id)
-                showUndo("已删除") { SelfTodoStore.restore(snapshot, importance) }
+                showUndo(strings.undoDeleted) { SelfTodoStore.restore(snapshot, importance) }
             }
         }
     }
@@ -204,7 +217,7 @@ fun InboxScreen(
         when (action) {
             InboxSwipeAction.CLEAR -> {
                 val readBefore = InboxStore.clearMessages(ids)
-                showUndo("已清除") { InboxStore.unclearMessages(ids, readBefore) }
+                showUndo(strings.undoCleared) { InboxStore.unclearMessages(ids, readBefore) }
             }
             InboxSwipeAction.READ -> InboxStore.markRead(ids)
             else -> Unit
@@ -214,7 +227,7 @@ fun InboxScreen(
     /** 关掉这一类，等同于收纳设置里关开关，那里也能再打开。 */
     fun muteCategory(category: String) {
         InboxStore.setEnabled(category, false)
-        showUndo("不再接收「${InboxCategories.label(category)}」") { InboxStore.setEnabled(category, true) }
+        showUndo(strings.undoCategoryMuted(localizedCategoryLabel(category, strings))) { InboxStore.setEnabled(category, true) }
     }
 
     fun refresh() = scope.launch {
@@ -231,7 +244,7 @@ fun InboxScreen(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = com.xjtu.toolbox.error.FriendlyError.of(e, "刷新学校消息")
+            error = FriendlyError.uiText(e) { NoticeStrings.of(it).actionRefreshSchoolMessages }
         } finally {
             refreshing = false
         }
@@ -286,7 +299,7 @@ fun InboxScreen(
     }
 
     PageScaffold(
-        title = "消息",
+        title = strings.inboxTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         // 删除 / 忽略 / 清除之后都会给一个「撤销」，没有宿主这个提示就弹不出来，
@@ -298,24 +311,24 @@ fun InboxScreen(
             ) {
                 if (tab == 0) {
                     GlassToolbarActionButton(onClick = { showAdd = true }) {
-                        Icon(Icons.Default.Add, contentDescription = "新建待办")
+                        Icon(Icons.Default.Add, contentDescription = strings.actionAddTodo)
                     }
                 }
                 if (tab == 1 && unread > 0) {
                     GlassToolbarActionButton(onClick = { InboxStore.markAllRead() }) {
-                        Icon(Icons.Default.DoneAll, contentDescription = "全部已读")
+                        Icon(Icons.Default.DoneAll, contentDescription = strings.actionMarkAllRead)
                     }
                 }
                 GlassToolbarActionButton(onClick = { showSettings = true }) {
-                    Icon(Icons.Default.Tune, contentDescription = "收纳设置")
+                    Icon(Icons.Default.Tune, contentDescription = strings.inboxSettingsTitle)
                 }
             }
         },
         bottomContent = {
             io.github.dzhz.ui.page.DockedPageTabs(
                 tabs = listOf(
-                    if (todos.isEmpty()) "待办" else "待办 ${todos.size}",
-                    if (unread == 0) "消息" else "消息 $unread",
+                    if (todos.isEmpty()) strings.tabTodo else strings.tabTodoCount(todos.size),
+                    if (unread == 0) strings.tabMessages else strings.tabMessagesCount(unread),
                 ),
                 selectedTabIndex = tab,
                 onTabSelected = { tab = it },
@@ -341,19 +354,19 @@ fun InboxScreen(
                 PageList(state = listState, contentPadding = PaddingValues(top = page.top, bottom = 24.dp)) {
                     error?.let { msg ->
                         item(key = "error") {
-                            NoticeBar(msg, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), tone = NoticeTone.Danger)
+                            NoticeBar(msg.resolve(), Modifier.padding(horizontal = 16.dp, vertical = 6.dp), tone = NoticeTone.Danger)
                         }
                     }
                     if (tabIndex == 0) {
                         if (todos.isEmpty()) {
                             item(key = "empty") {
                                 Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    EmptyState(title = "暂无待办", icon = Icons.Outlined.TaskAlt)
-                                    io.github.dzhz.ui.controls.TextLink(text = "记一笔", onClick = { showAdd = true })
+                                    EmptyState(title = strings.emptyTodos, icon = Icons.Outlined.TaskAlt)
+                                    io.github.dzhz.ui.controls.TextLink(text = strings.addOneTodo, onClick = { showAdd = true })
                                 }
                             }
                         }
-                        todos.groupBy { todoSection(it, now) }.forEach { (title, list) ->
+                        todos.groupBy { todoSection(it, now, strings) }.forEach { (title, list) ->
                             section(title, list.map {
                                 val kind = if (SelfTodoRules.todoIdOf(it.id) != null) InboxSwipeKind.SELF else InboxSwipeKind.TODO
                                 Entry(
@@ -368,20 +381,20 @@ fun InboxScreen(
                                             buildList {
                                                 // 自建作业的颜色跟课，不单独挑
                                                 val canColor = selfId != null && it.course == null
-                                                add(RowAction(if (canColor) "颜色与重要程度" else "重要程度", Icons.Outlined.Flag) { showMarks(RowMarks(it, selfId.takeIf { canColor })) })
+                                                add(RowAction(if (canColor) strings.menuColorAndImportance else strings.menuImportance, Icons.Outlined.Flag) { showMarks(RowMarks(it, selfId.takeIf { canColor })) })
                                                 if (selfId != null) {
-                                                    add(RowAction("改截止", Icons.Default.EditCalendar) { editingDue = selfId })
-                                                    add(RowAction("标为完成", Icons.Outlined.TaskAlt) {
+                                                    add(RowAction(strings.menuEditDue, Icons.Default.EditCalendar) { editingDue = selfId })
+                                                    add(RowAction(strings.menuMarkComplete, Icons.Outlined.TaskAlt) {
                                                         val snapshot = SelfTodoStore.all().firstOrNull { t -> t.id == selfId }
                                                         SelfTodoStore.complete(selfId)
-                                                        if (snapshot != null) showUndo("已完成") { SelfTodoStore.restore(snapshot) }
+                                                        if (snapshot != null) showUndo(strings.undoCompleted) { SelfTodoStore.restore(snapshot) }
                                                     })
-                                                    add(RowAction("删除", Icons.Outlined.Delete, danger = true) {
+                                                    add(RowAction(common.delete, Icons.Outlined.Delete, danger = true) {
                                                         val snapshot = SelfTodoStore.all().firstOrNull { t -> t.id == selfId }
                                                         val importance = SelfTodoStore.delete(selfId)
-                                                        if (snapshot != null) showUndo("已删除") { SelfTodoStore.restore(snapshot, importance) }
+                                                        if (snapshot != null) showUndo(strings.undoDeleted) { SelfTodoStore.restore(snapshot, importance) }
                                                     })
-                                                } else add(RowAction("忽略这条待办", Icons.Outlined.VisibilityOff) { InboxStore.ignoreTodo(it.id) })
+                                                } else add(RowAction(strings.menuIgnoreTodo, Icons.Outlined.VisibilityOff) { InboxStore.ignoreTodo(it.id) })
                                             },
                                         )
                                     },
@@ -390,33 +403,34 @@ fun InboxScreen(
                         }
                         // 办完、忽略的灰着留 7 天，看得到最近处理掉了什么
                         if (finished.isNotEmpty()) {
-                            section("已完成", finished.map { f ->
+                            section(strings.sectionFinished, finished.map { f ->
+                                val t = timeLabel(f.at, strings)
                                 Entry(
                                     f.item, "done:${f.item.id}", unread = false, count = 1, dimmed = true, done = !f.ignored, accent = accentOf(f.item),
                                     importance = InboxRules.importanceOf(data, f.item.id),
-                                    timeText = (if (f.ignored) "已忽略 · " else "已完成 · ") + timeLabel(f.at),
+                                    timeText = if (f.ignored) strings.statusIgnoredPrefix(t) else strings.statusCompletedPrefix(t),
                                 ) { open(f.item) }
                             })
                         }
                     } else {
                         if (groups.isEmpty()) {
                             item(key = "empty") {
-                                EmptyState("没有消息", icon = Icons.Outlined.NotificationsNone, modifier = Modifier.padding(top = 48.dp))
+                                EmptyState(strings.emptyMessages, icon = Icons.Outlined.NotificationsNone, modifier = Modifier.padding(top = 48.dp))
                             }
                         }
                         fun messageEntry(g: InboxGroup): Entry {
                             val category = g.latest.category
                             val pinned = category in data.pinned
                             val rowActions = buildList {
-                                if (g.unread) add(RowAction("标为已读", Icons.Default.DoneAll) { InboxStore.markRead(g.ids) })
+                                if (g.unread) add(RowAction(strings.swipeActionRead, Icons.Default.DoneAll) { InboxStore.markRead(g.ids) })
                                 if (onForwardToAgent != null && category == InboxCategories.NOTICE) {
-                                    add(RowAction("问小岱", Icons.Default.AutoAwesome) {
+                                    add(RowAction(strings.menuAskPidai, Icons.Default.AutoAwesome) {
                                         InboxStore.markRead(g.ids)
                                         onForwardToAgent(com.xjtu.toolbox.agent.AgentForward.inboxNotice(g.latest))
                                     })
                                 }
-                                add(RowAction(if (pinned) "取消置顶此类消息" else "置顶此类消息", Icons.Outlined.PushPin) { InboxStore.setPinned(category, !pinned) })
-                                add(RowAction("不再接收此类消息", Icons.Outlined.NotificationsOff, danger = true) { muteCategory(category) })
+                                add(RowAction(if (pinned) strings.menuUnpinCategory else strings.menuPinCategory, Icons.Outlined.PushPin) { InboxStore.setPinned(category, !pinned) })
+                                add(RowAction(strings.menuMuteCategory, Icons.Outlined.NotificationsOff, danger = true) { muteCategory(category) })
                             }
                             return Entry(
                                 g.latest, g.latest.id, g.unread, g.count, dimmed = !g.unread,
@@ -424,11 +438,11 @@ fun InboxScreen(
                                 swipeLeft = swipe.actionOf(InboxSwipeKind.MESSAGE, left = true).takeUnless { it == InboxSwipeAction.READ && !g.unread } ?: InboxSwipeAction.NONE,
                                 swipeRight = swipe.actionOf(InboxSwipeKind.MESSAGE, left = false).takeUnless { it == InboxSwipeAction.READ && !g.unread } ?: InboxSwipeAction.NONE,
                                 onSwipe = { action -> swipeMessage(g.ids, action) },
-                                menu = RowMenu("此类：${InboxCategories.label(category)}", rowActions),
+                                menu = RowMenu(strings.menuCategoryHeader(localizedCategoryLabel(category, strings)), rowActions),
                             ) { open(g.latest, g.ids) }
                         }
-                        if (pinnedGroups.isNotEmpty()) section("置顶", pinnedGroups.map(::messageEntry))
-                        otherGroups.groupBy { daySection(it.latest.time) }.forEach { (title, list) ->
+                        if (pinnedGroups.isNotEmpty()) section(strings.sectionPinned, pinnedGroups.map(::messageEntry))
+                        otherGroups.groupBy { daySection(it.latest.time, strings) }.forEach { (title, list) ->
                             section(title, list.map(::messageEntry))
                         }
                     }
@@ -562,7 +576,7 @@ private fun RowMarksDialog(
                 InboxStore.setImportance(m.item.id, it)
             }
             PillButton(
-                text = "完成",
+                text = NoticeStrings.current.actionDone,
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
                 primary = true,
@@ -590,21 +604,21 @@ private fun LazyListScope.section(title: String, entries: List<Entry>) {
 
 private const val DAY_MS = 24 * 60 * 60 * 1000L
 
-private fun todoSection(item: InboxItem, now: Long) = when {
+private fun todoSection(item: InboxItem, now: Long, strings: NoticeStringsTable) = when {
     // 自建待办过了截止不消失，单列一组提醒用户去处理
-    item.sticky && item.expiresAt in 1 until now -> "已逾期"
-    item.expiresAt > 0 && item.expiresAt - now < DAY_MS -> "24 小时内截止"
-    else -> "待办"
+    item.sticky && item.expiresAt in 1 until now -> strings.sectionOverdue
+    item.expiresAt > 0 && item.expiresAt - now < DAY_MS -> strings.sectionDueWithin24h
+    else -> strings.tabTodo
 }
 
-private fun daySection(epoch: Long): String {
+private fun daySection(epoch: Long, strings: NoticeStringsTable): String {
     val day = localDateOf(epoch)
     val today = todayOnCampus()
     return when {
-        day >= today -> "今天"
-        day == today.minus(1, kotlinx.datetime.DateTimeUnit.DAY) -> "昨天"
-        day > today.minus(7, kotlinx.datetime.DateTimeUnit.DAY) -> "本周"
-        else -> "更早"
+        day >= today -> strings.dayToday
+        day == today.minus(1, kotlinx.datetime.DateTimeUnit.DAY) -> strings.dayYesterday
+        day > today.minus(7, kotlinx.datetime.DateTimeUnit.DAY) -> strings.dayThisWeek
+        else -> strings.dayEarlier
     }
 }
 
@@ -644,16 +658,18 @@ fun InboxBell(
      */
     showBadge: Boolean = true,
 ) {
+    val strings = NoticeStrings.current
     val data = InboxStore.snapshot()
     // 键里带分钟：条目过了截止，角标也要减
     val now = com.xjtu.toolbox.ui.rememberCampusNow()
     val count = remember(data, now.date, now.hour, now.minute) { InboxRules.badge(data, Clock.System.now().toEpochMilliseconds()) }
+    val desc = if (count > 0) strings.inboxBellUnreadDesc(count) else strings.inboxTitle
     Box {
         if (clickable) {
             AppIconButton(onClick = onClick) {
                 Icon(
                     Icons.Default.Notifications,
-                    contentDescription = if (count > 0) "消息，$count 条未处理" else "消息",
+                    contentDescription = desc,
                     tint = DzhzTheme.colors.ink,
                     modifier = Modifier.size(iconSize),
                 )
@@ -662,7 +678,7 @@ fun InboxBell(
             Box(Modifier.size(containerSize), contentAlignment = Alignment.Center) {
                 Icon(
                     Icons.Default.Notifications,
-                    contentDescription = if (count > 0) "消息，$count 条未处理" else "消息",
+                    contentDescription = desc,
                     tint = DzhzTheme.colors.ink,
                     modifier = Modifier.size(iconSize),
                 )
@@ -701,8 +717,6 @@ private fun UnreadBadge(count: Int, modifier: Modifier = Modifier) {
 /** 未读角标的品牌红：icon 与角标共用，别在别处另写一个红。 */
 private val UnreadAccent = Color(0xFFE8453A)
 
-private fun dayText(date: LocalDate): String = "${date.monthNumber}月${date.dayOfMonth}日"
-
 private fun clockText(dateTime: kotlinx.datetime.LocalDateTime): String {
     val h = dateTime.hour.toString().padStart(2, '0')
     val m = dateTime.minute.toString().padStart(2, '0')
@@ -710,36 +724,37 @@ private fun clockText(dateTime: kotlinx.datetime.LocalDateTime): String {
 }
 
 /** 有截止时间的待办报还剩多久（过了截止报逾期多久），其余报发生在什么时候。 */
-private fun timeLabel(item: InboxItem): String {
-    if (item.expiresAt <= 0) return timeLabel(item.time)
+private fun timeLabel(item: InboxItem, strings: NoticeStringsTable): String {
+    if (item.expiresAt <= 0) return timeLabel(item.time, strings)
     val leftMs = item.expiresAt - Clock.System.now().toEpochMilliseconds()
-    if (leftMs <= 0) return InboxRules.overdueText(-leftMs)
+    if (leftMs <= 0) return localizedOverdueText(-leftMs, strings)
     val minutes = leftMs / 60_000
     return when {
-        minutes < 1 -> "即将截止"
-        minutes < 60 -> "$minutes 分钟后截止"
-        minutes < 24 * 60 -> "${minutes / 60} 小时后截止"
-        else -> dayText(localDateOf(item.expiresAt)) + "截止"
+        minutes < 1 -> strings.dueSoon
+        minutes < 60 -> strings.dueInMinutes(minutes.toInt())
+        minutes < 24 * 60 -> strings.dueInHours((minutes / 60).toInt())
+        else -> strings.dueOnDate(L10nFormat.monthDay(localDateOf(item.expiresAt)))
     }
 }
 
-private fun timeLabel(epoch: Long): String {
+private fun timeLabel(epoch: Long, strings: NoticeStringsTable): String {
     if (epoch <= 0) return ""
     val at = campusDateTimeOf(epoch)
     val minutes = (Clock.System.now().toEpochMilliseconds() - epoch) / 60_000
     return when {
         // 来源只给日期的（多数教务通知）落在零点整，说不出几点几分
-        at.hour == 0 && at.minute == 0 && at.second == 0 -> if (at.date == todayOnCampus()) "今天" else dayText(at.date)
-        minutes < 1 -> "刚刚"
-        minutes < 60 -> "$minutes 分钟前"
+        at.hour == 0 && at.minute == 0 && at.second == 0 ->
+            if (at.date == todayOnCampus()) strings.dayToday else L10nFormat.monthDay(at.date)
+        minutes < 60 -> L10nFormat.relativeMinutesAgo(minutes)
         at.date == todayOnCampus() -> clockText(at)
-        else -> dayText(at.date)
+        else -> L10nFormat.monthDay(at.date)
     }
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
+    val strings = NoticeStrings.current
     val item = e.item
     val urgent = !e.dimmed && item.expiresAt > 0 && item.expiresAt - Clock.System.now().toEpochMilliseconds() < DAY_MS
     val container = DzhzTheme.colors.card
@@ -768,7 +783,7 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
     MessageRow(
         title = if (titleIsSource) body else item.title,
         source = item.source,
-        time = e.timeText ?: timeLabel(item),
+        time = e.timeText ?: timeLabel(item, strings),
         icon = categoryIcon(item.category),
         color = e.accent ?: Color(InboxCategories.argb(item.category)),
         onClick = { InboxRowTap.anchor = anchor; e.onClick() },
@@ -777,9 +792,9 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
             .morphSource(anchor, cornerRadius = MessageRowCorner, containerColor = container, smoothCorners = true),
         // 重要程度只写在说明最前面：顺序仍按截止时间，不插队
         note = listOfNotNull(
-            InboxRules.importanceLabel(e.importance),
+            localizedImportanceLabel(e.importance, strings),
             item.source,
-            "${e.count} 条".takeIf { e.count > 1 },
+            strings.messageGroupCount(e.count).takeIf { e.count > 1 },
             body.takeIf { it.isNotBlank() && !titleIsSource },
         ).joinToString(" · "),
         unread = e.unread,
@@ -798,10 +813,11 @@ private val MessageRowCorner = 21.dp
 
 @Composable
 private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> Unit) {
+    val strings = NoticeStrings.current
     BackHandler(enabled = show) { onDismiss() }
     RoundSheet(
         show = show,
-        title = "收纳设置",
+        title = strings.inboxSettingsTitle,
         onDismissRequest = onDismiss,
     ) {
         val school = InboxStore.schoolCategories(data).map { InboxCategory(it, InboxCategories.schoolLabel(it)) }
@@ -809,18 +825,18 @@ private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> 
         // 外层 PageScaffold 已 consumeWindowInsets，navigationBarsPadding() 在这里会拿到 0（#978）
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
-            SettingsGroup("待办", InboxCategories.todos, data)
-            SettingsGroup("消息", InboxCategories.messages, data)
-            if (school.isNotEmpty()) SettingsGroup("学校消息", school, data)
+            SettingsGroup(strings.tabTodo, InboxCategories.todos, data)
+            SettingsGroup(strings.tabMessages, InboxCategories.messages, data)
+            if (school.isNotEmpty()) SettingsGroup(strings.settingsSchoolMessages, school, data)
             Text(
-                "关掉的类别不进列表、不计数，小岱也不再提。",
+                strings.settingsCategoryNote,
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp),
             )
             SwipeSettingsGroup(data.swipe)
             Text(
-                "滑过一小段松手就执行，几秒内可以撤销；长按条目也能做同样的操作。",
+                strings.settingsSwipeNote,
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 12.dp),
@@ -833,8 +849,10 @@ private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> 
 /** 左右滑各做什么：每类条目两行下拉，选项只列这一类能做的。 */
 @Composable
 private fun SwipeSettingsGroup(swipe: InboxSwipeSettings) {
+    val strings = NoticeStrings.current
+    val common = CommonStrings.current
     Text(
-        "左右滑动",
+        strings.settingsSwipeTitle,
         style = DzhzTheme.type.note,
         fontWeight = FontWeight.SemiBold,
         color = DzhzTheme.colors.muted,
@@ -845,8 +863,8 @@ private fun SwipeSettingsGroup(swipe: InboxSwipeSettings) {
             listOf(true, false).forEach { left ->
                 val current = swipe.actionOf(kind, left)
                 io.github.dzhz.ui.overlay.AppDropdownPreference(
-                    title = "${kind.label} · ${if (left) "左滑" else "右滑"}",
-                    items = kind.choices.map { it.label },
+                    title = strings.swipeDirectionTitle(kind.localizedLabel(strings), if (left) strings.swipeLeft else strings.swipeRight),
+                    items = kind.choices.map { it.localizedLabel(strings, common) },
                     selectedIndex = kind.choices.indexOf(current).coerceAtLeast(0),
                     onSelectedIndexChange = { InboxStore.setSwipe(kind, left, kind.choices[it]) },
                 )
@@ -858,6 +876,7 @@ private fun SwipeSettingsGroup(swipe: InboxSwipeSettings) {
 /** 一组类别：和设置页一样的开关行。 */
 @Composable
 private fun SettingsGroup(title: String, categories: List<InboxCategory>, data: InboxData) {
+    val strings = NoticeStrings.current
     Text(
         title,
         style = DzhzTheme.type.note,
@@ -868,7 +887,7 @@ private fun SettingsGroup(title: String, categories: List<InboxCategory>, data: 
     io.github.dzhz.ui.controls.AppOptionGroup {
         categories.forEach { c ->
             io.github.dzhz.ui.lists.SwitchPreference(
-                title = c.label,
+                title = localizedCategoryLabel(c.key, strings),
                 checked = c.key !in data.off,
                 onCheckedChange = { InboxStore.setEnabled(c.key, it) },
             )
@@ -885,11 +904,12 @@ private fun InboxDetailDialog(
     onDismissFinished: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val strings = NoticeStrings.current
     // 从点的那一行长出来：标题、来源落在那一行原来的位置上，关掉时缩回那一行
     RoundDialog(
         show = show,
         title = item.title,
-        summary = "${item.source} · ${timeLabel(item.time)}",
+        summary = "${item.source} · ${timeLabel(item.time, strings)}",
         anchor = anchor,
         onDismissRequest = onDismiss,
         onClosed = onDismissFinished,
@@ -913,12 +933,12 @@ private fun InboxDetailDialog(
                 }
             }
             if (onAskPidai == null) {
-                PillButton(text = "知道了", onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), primary = true)
+                PillButton(text = strings.actionGotIt, onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), primary = true)
             } else {
                 DialogButtons(
-                    "接着问小岱",
+                    strings.actionAskPidaiFollowUp,
                     { onDismiss(); onAskPidai() },
-                    cancel = "知道了",
+                    cancel = strings.actionGotIt,
                     onCancel = onDismiss,
                     modifier = Modifier.padding(top = 12.dp),
                 )

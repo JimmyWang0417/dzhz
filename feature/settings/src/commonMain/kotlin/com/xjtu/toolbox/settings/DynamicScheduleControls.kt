@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import kotlinx.coroutines.CancellationException
 
 /** 通知权限与用户开关分开维护。权限回调只能完成发起它的那次操作。 */
@@ -36,7 +37,7 @@ class DynamicScheduleControls(
         pending = null
         when (granted) {
             true -> commit(true)
-            false -> notify("未授予通知权限，动态通知未开启")
+            false -> notify(SettingsStrings.current.dynamicSchedulePermissionDenied)
             null -> Unit
         }
     }
@@ -61,7 +62,7 @@ class DynamicScheduleControls(
             throw cancelled
         } catch (_: Exception) {
             finish(null)
-            notify("无法申请通知权限，请稍后重试")
+            notify(SettingsStrings.current.dynamicSchedulePermissionAskFailed)
         }
     }
 
@@ -75,7 +76,7 @@ class DynamicScheduleControls(
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        notify("动态通知设置保存失败，请稍后重试")
+        notify(SettingsStrings.current.dynamicScheduleSaveFailed)
         false
     }
 }

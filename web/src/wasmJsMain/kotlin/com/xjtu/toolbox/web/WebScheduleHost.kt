@@ -25,6 +25,7 @@ import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.core.net.serveData
+import com.xjtu.toolbox.web.l10n.WebStrings
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.LocalDate
@@ -73,9 +74,10 @@ internal class WebScheduleHost(
      * 与在屏上没有落点的能力级缺口，而「导出日历 (ICS)」这一行落在导出菜单里 —— 那一格空着最像
      * 「坏了」，所以缺口说明就放在它本该出现的地方。文案：这一端没有什么 / 为什么 / 去哪儿能用。
      */
-    override val gapNotes: Map<ScheduleCapability, String> = mapOf(
-        ScheduleCapability.SHARE_FILE to "网页版暂不支持导出日历，请在手机或桌面版导出。",
-    )
+    override val gapNotes: Map<ScheduleCapability, String>
+        get() = mapOf(
+            ScheduleCapability.SHARE_FILE to WebStrings.current.scheduleIcsGapNote,
+        )
 
     /** 课表变更（调课/停课/换教室）冒一条气泡。 */
     override fun postScheduleChange(message: String) {
@@ -171,7 +173,7 @@ internal class WebScheduleSession(override val source: JwxtScheduleSource?) : Sc
 
     override val isLoggedIn: Boolean get() = source != null
 
-    override suspend fun ensureLogin(userInitiated: Boolean): JwxtScheduleSource = checkNotNull(source) { "请先重试确认日程账号" }
+    override suspend fun ensureLogin(userInitiated: Boolean): JwxtScheduleSource = checkNotNull(source) { WebStrings.current.scheduleSessionRetryOwner }
 
     override suspend fun reAuthenticate(userInitiated: Boolean): JwxtScheduleSource = ensureLogin(userInitiated)
 
@@ -202,7 +204,7 @@ private class WebHolidaySource(
         val fresh = cache.ageMsOfJson(CACHE_KEY)?.let { it < REFRESH_INTERVAL_MS } == true
         if (!force && cached.isNotEmpty() && fresh) return cached
         val data = try {
-            client.serveData("加载节假日", API_BASE, "/api/calendar/holidays")
+            client.serveData(WebStrings.current.scheduleHolidaysLoad, API_BASE, "/api/calendar/holidays")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {

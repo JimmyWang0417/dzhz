@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 
 /**
  * 导入存档的弹窗（三端同一个）。
@@ -42,10 +43,11 @@ fun ArchiveImportDialog(
     modifier: Modifier = Modifier,
 ) {
     var mirrorStep by remember { mutableStateOf(false) }
+    val strings = SettingsStrings.current
     val summary = when {
         note != null -> note
-        mirrorStep -> mirrorDiff?.let(ArchiveImportPrompt::mirrorSummary) ?: "正在比对…"
-        else -> mergeDiff?.let(ArchiveImportPrompt::mergeSummary) ?: "正在读这份备份…"
+        mirrorStep -> mirrorDiff?.let(ArchiveImportPrompt::mirrorSummary) ?: strings.archiveComparing
+        else -> mergeDiff?.let(ArchiveImportPrompt::mergeSummary) ?: strings.archiveReading
     }
     RoundDialog(
         show = true,

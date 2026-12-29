@@ -39,6 +39,10 @@ import io.github.dzhz.ui.lists.rememberRetainedLazyStaggeredGridState
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
+import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.lms.l10n.LmsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
@@ -70,11 +74,13 @@ internal fun CourseListPage(
     val lmsRoute = LocalLmsRoute.current
     val courses = cache.courses
     var isLoading by remember { mutableStateOf(!cache.coursesSynced) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<UiText?>(null) }
     // null = 还没选过：有本学期的课就看本学期，否则看全部
     var selectedSemester by remember { mutableStateOf(cache.selectedSemester) }
     val scope = rememberCoroutineScope()
     var openExtra by remember { mutableStateOf<LmsExtra?>(null) }
+    val strings = LmsStrings.current
+    val common = CommonStrings.current
 
     // 学期筛选也跟着缓存走，返回时保持用户的选择
     LaunchedEffect(selectedSemester) { cache.selectedSemester = selectedSemester }
@@ -87,7 +93,7 @@ internal fun CourseListPage(
     fun loadCourses() {
         scope.launch {
             isLoading = true
-            errorMsg = null
+            errorText = null
             try {
                 cache.syncCourses(source)
             } catch (e: Exception) {
@@ -95,7 +101,7 @@ internal fun CourseListPage(
                     authExpiry.onAuthExpired(lmsRoute, onBack)
                 } else {
                     Log.e(TAG, "loadCourses error", e)
-                    errorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载课程")
+                    errorText = FriendlyError.uiText(e) { LmsStrings.of(it).actionLoadCourses }
                 }
             } finally {
                 isLoading = false
@@ -108,8 +114,8 @@ internal fun CourseListPage(
 
     val currentSemester = remember { currentLmsSemester(todayOnCampus()) }
     LaunchedEffect(source) { cache.loadHomework(source) }
-    LaunchedEffect(cache.homeworkState, cache.coursesSynced, errorMsg) {
-        if (cache.coursesSynced || errorMsg != null) {
+    LaunchedEffect(cache.homeworkState, cache.coursesSynced, errorText) {
+        if (cache.coursesSynced || errorText != null) {
             cache.scanOpenHomework(source, courses.filter { it.semesterLabel == currentSemester }, cache.coursesSynced)
         }
     }
@@ -118,7 +124,7 @@ internal fun CourseListPage(
         // 新学期在前。不能按字符串排：同一学年里「秋」的码位比「春」大，会把上学期排到下学期前面
         courses.map { it.semesterLabel }.distinct().sortedByDescending { label ->
             val startYear = label.substringBefore('-').toIntOrNull() ?: return@sortedByDescending -1
-            startYear * 2 + if (label.endsWith("春")) 1 else 0
+            startYear * 2 + if (label.endsWith("春")) 1 else 0 // l10n-ignore
         }
     }
     val semester = selectedSemester ?: currentSemester.takeIf { it in semesters } ?: ALL_SEMESTERS
@@ -131,7 +137,7 @@ internal fun CourseListPage(
     }
 
     PageScaffold(
-        title = "思源学堂",
+        title = strings.title,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         actions = {
@@ -151,15 +157,16 @@ internal fun CourseListPage(
                 MessagesEntryCard(unread = cache.messages.unreadTotal, onClick = open, modifier = mod)
             }
         }
+        val errorMsg = errorText?.resolve()
         Box(Modifier.fillMaxSize()) {
             when {
                 courses.isEmpty() -> Column(Modifier.fillMaxSize().padding(top = page.top)) {
                     messagesEntry?.invoke(Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         when {
-                            isLoading -> LoadingState("加载课程列表…", modifier = Modifier.align(Alignment.Center))
-                            errorMsg != null -> ErrorState(errorMsg!!, onRetry = { loadCourses() }, modifier = Modifier.align(Alignment.Center))
-                            else -> EmptyState("暂无课程", icon = Icons.Default.School, modifier = Modifier.align(Alignment.Center))
+                            isLoading -> LoadingState(strings.loadingCourses, modifier = Modifier.align(Alignment.Center))
+                            errorMsg != null -> ErrorState(errorMsg, onRetry = { loadCourses() }, modifier = Modifier.align(Alignment.Center))
+                            else -> EmptyState(strings.emptyCourses, icon = Icons.Default.School, modifier = Modifier.align(Alignment.Center))
                         }
                     }
                 }
@@ -176,8 +183,8 @@ internal fun CourseListPage(
                             fullLineItem(key = "lms_hint") {
                                 NoticeBar(
                                     visible = true,
-                                    title = "思源学堂提示",
-                                    text = "可看课程、作业、课件和回放。课件会存入下载管理，活动结束后将关闭下载。",
+                                    title = strings.hintTitle,
+                                    text = strings.hintText,
                                     onClose = onDismissFirstUseHint,
                                 )
                             }
@@ -189,7 +196,7 @@ internal fun CourseListPage(
                                     options = listOf(ALL_SEMESTERS) + semesters,
                                     selected = semester,
                                     onSelect = { selectedSemester = it },
-                                    label = { it.ifEmpty { "全部" } },
+                                    label = { it.ifEmpty { common.all } },
                                     bleed = 16.dp,
                                 )
                             }
@@ -208,7 +215,7 @@ internal fun CourseListPage(
                         }
                         fullLineItem(key = "courses_header") {
                             Text(
-                                "${semester.ifEmpty { "全部学期" }} · ${filtered.size} 门课",
+                                strings.coursesHeader(semester.ifEmpty { strings.allSemesters }, filtered.size),
                                 style = DzhzTheme.type.note,
                                 fontWeight = FontWeight.Medium,
                                 color = DzhzTheme.colors.muted,
@@ -245,6 +252,7 @@ private fun DueOverviewCard(
     onOpenCourse: (LmsCourseSummary) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LmsStrings.current
     val summary = DzhzTheme.colors.muted
     val urgent = pending.any { it.second.deadlineInstant()?.isWithinDay() == true }
     val accent = if (urgent) DzhzTheme.colors.danger else DzhzTheme.colors.accent
@@ -253,21 +261,21 @@ private fun DueOverviewCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when {
                     pending.isEmpty() && state != HomeworkState.READY -> Text(
-                        if (state == HomeworkState.PARTIAL) "部分作业未能查到" else "正在查询待交作业…",
+                        if (state == HomeworkState.PARTIAL) strings.duePartial else strings.dueLoading,
                         style = DzhzTheme.type.small, color = summary,
                     )
                     pending.isEmpty() -> {
                         Icon(Icons.Default.CheckCircle, null, tint = DzhzTheme.colors.accent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("本学期的作业都交了", style = DzhzTheme.type.body, fontWeight = FontWeight.Medium)
+                        Text(strings.dueAllDone, style = DzhzTheme.type.body, fontWeight = FontWeight.Medium)
                     }
                     else -> {
                         Text("${pending.size}", style = DzhzTheme.type.large, fontWeight = FontWeight.Bold, color = accent)
                         Spacer(Modifier.width(6.dp))
                         val label = when (state) {
-                            HomeworkState.READY -> "项作业待交"
-                            HomeworkState.PARTIAL -> "项作业待交 · 部分未查到"
-                            else -> "项作业待交 · 更新中…"
+                            HomeworkState.READY -> strings.dueCountReady
+                            HomeworkState.PARTIAL -> strings.dueCountPartial
+                            else -> strings.dueCountUpdating
                         }
                         Text(label, style = DzhzTheme.type.small, color = summary)
                     }
@@ -275,7 +283,7 @@ private fun DueOverviewCard(
             }
             pending.take(3).forEach { (course, activity) -> DueRow(course, activity, onOpenCourse) }
             if (pending.size > 3) {
-                Text("还有 ${pending.size - 3} 项，见下面各门课", style = DzhzTheme.type.note, color = summary)
+                Text(strings.dueMoreBelow(pending.size - 3), style = DzhzTheme.type.note, color = summary)
             }
         }
     }
@@ -306,6 +314,7 @@ private fun LmsCourseTile(
 ) {
     val accent = lmsAccent(course)
     val summary = DzhzTheme.colors.muted
+    val strings = LmsStrings.current
     SolidCard(
         modifier = modifier.fillMaxWidth(),
         onClick = onClick,
@@ -340,12 +349,12 @@ private fun LmsCourseTile(
             Spacer(Modifier.height(10.dp))
             if (pending.isNotEmpty()) {
                 val due = pending.first().deadlineInstant()
-                val text = "${pending.size} 项待交" + (due?.let { "，${dueLabel(it)}截止" } ?: "")
+                val text = strings.tilePendingCount(pending.size) + (due?.let { strings.tilePendingDueSuffix(dueLabel(it)) } ?: "")
                 if (due?.isWithinDay() == true) Tag(text, color = DzhzTheme.colors.danger) else Tag(text)
             } else {
                 Text(
                     listOfNotNull(
-                        course.credit.takeIf { it.isNotEmpty() }?.let { "$it 学分" },
+                        course.credit.takeIf { it.isNotEmpty() }?.let { strings.creditLabel(it) },
                         course.semesterLabel.takeIf { showSemester },
                     ).joinToString(" · "),
                     style = DzhzTheme.type.note,

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.platform
 
 import androidx.compose.runtime.Composable
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /**
  * 文本文件的平台缝（主页设置里「导出 / 导入自定义布局」用）。
@@ -32,7 +33,9 @@ expect fun rememberSaveTextFile(): (fileName: String, text: String) -> Unit
 @Composable
 expect fun rememberPickTextFile(onLoaded: (String) -> Unit, onError: (String) -> Unit): () -> Unit
 
-internal fun saveTextMessage(name: String, success: Boolean): String =
-    if (success) "已保存：$name" else "保存失败，换个位置试试"
+internal fun saveTextMessage(name: String, success: Boolean): String {
+    val strings = CommonStrings.current
+    return if (success) strings.textFileSaved(name) else strings.textFileSaveFailed
+}
 
-internal const val TEXT_READ_FAILURE = "读不出这个文件"
+internal fun textReadFailure(): String = CommonStrings.current.textFileReadFailed

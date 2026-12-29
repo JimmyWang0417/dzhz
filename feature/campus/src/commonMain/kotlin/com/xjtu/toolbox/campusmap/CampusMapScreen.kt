@@ -34,7 +34,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.campus.l10n.CampusStrings
+import com.xjtu.toolbox.campus.l10n.CampusStringsTable
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.ui.components.CampusMapExplorer
 import com.xjtu.toolbox.ui.components.CampusMapState
 import com.xjtu.toolbox.ui.components.rememberCampusMapState
@@ -72,6 +75,7 @@ fun CampusMapScreen(
     val map = CampusMaps.all.first { it.campus == campus }
     val state = rememberCampusMapState(map)
     val scope = rememberCoroutineScope()
+    val strings = CampusStrings.current
 
     var query by rememberSaveable { mutableStateOf("") }
     // 各校区有的类别不一样，换校区就回到全部
@@ -90,7 +94,7 @@ fun CampusMapScreen(
     val route = remember(map, trip) { trip?.let { t -> t.start?.let { CampusRoads.route(map, it, t.end) } } }
 
     LaunchedEffect(initialPlace) {
-        if (initialPlace.isNotBlank() && initial == null) showBriefMessage("地图上没有「${CampusMaps.buildingOf(initialPlace)}」")
+        if (initialPlace.isNotBlank() && initial == null) showBriefMessage(strings.mapPlaceNotFound(CampusMaps.buildingOf(initialPlace)))
     }
     // 选了地点、定好路线就把它们移到看得见的地方；刚进页面时等地图量好大小
     LaunchedEffect(state, selected, trip, route) {
@@ -124,8 +128,8 @@ fun CampusMapScreen(
                 val found = ask()
                 val at = found?.let { (lat, lon) -> CampusMaps.originAt(lat, lon) }
                 when {
-                    found == null -> showBriefMessage("没有获取到位置")
-                    at == null -> showBriefMessage("当前位置不在校区附近")
+                    found == null -> showBriefMessage(strings.mapLocateFailed)
+                    at == null -> showBriefMessage(strings.mapNotNearCampus)
                     // 等定位的时候又点了别的，就只标出位置
                     asked != Triple(campus, selected, trip) -> { here = found }
                     else -> {
@@ -149,7 +153,7 @@ fun CampusMapScreen(
     // 看着地点或路线时，返回先收起它们
     BackHandler(enabled = trip != null || selected != null, onBack = ::leave)
 
-    PageScaffold(title = "校园地图", onBack = onBack) { page ->
+    PageScaffold(title = strings.mapTitle, onBack = onBack) { page ->
         Box(Modifier.fillMaxSize().padding(top = page.top)) {
             CampusMapExplorer(
                 map = map, state = state, onPick = { open(it) },
@@ -159,9 +163,9 @@ fun CampusMapScreen(
             )
 
             Column(Modifier.widthIn(max = PANEL_WIDTH).fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SearchField(query, { query = it }, Modifier.padding(horizontal = 16.dp), label = "搜索教学楼、食堂或教室号")
+                SearchField(query, { query = it }, Modifier.padding(horizontal = 16.dp), label = strings.mapSearchHint)
                 if (query.isBlank()) {
-                    AppChipTabRow(CampusMaps.all.map { it.campus }, campus, { campus = it; leave() }, { it.removeSuffix("校区") })
+                    AppChipTabRow(CampusMaps.all.map { it.campus }, campus, { campus = it; leave() }, { campusShortLabel(it, strings) })
                 } else {
                     SearchResults(query, map) { on, place -> open(place, on) }
                 }
@@ -216,12 +220,13 @@ internal fun searchCampusPlaces(query: String, current: CampusMapData): List<Pai
 
 @Composable
 private fun SearchResults(query: String, current: CampusMapData, onPick: (CampusMapData, CampusPlace) -> Unit) {
+    val strings = CampusStrings.current
     val found = remember(query, current) { searchCampusPlaces(query, current) }
     SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         if (found.isEmpty()) {
-            EmptyState("没有找到「$query」", modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp))
+            EmptyState(strings.mapSearchEmpty(query), modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp))
         } else LazyColumn(Modifier.heightIn(max = 300.dp)) {
-            items(found) { (map, place) -> ListRow(place.name, note = "${place.kind.label}，${map.campus}", onClick = { onPick(map, place) }) }
+            items(found) { (map, place) -> ListRow(place.name, note = strings.mapSearchItemNote(place.kind.localizedLabel(strings), campusFullLabel(map.campus, strings)), onClick = { onPick(map, place) }) }
         }
     }
 }
@@ -229,15 +234,16 @@ private fun SearchResults(query: String, current: CampusMapData, onPick: (Campus
 @Composable
 private fun MapButtons(state: CampusMapState, canLocate: Boolean, onLocate: () -> Unit, modifier: Modifier) {
     val scope = rememberCoroutineScope()
+    val strings = CampusStrings.current
     val pointer = LocalInputProfile.current.isPointer
     if (!canLocate && !pointer) return
     SolidCard(modifier) {
         // 触屏用双指缩放；鼠标没有双指，给两个按钮
         if (pointer) {
-            AppIconButton({ scope.launch { state.zoomBy(1.6f) } }) { Icon(Icons.Default.Add, "放大", Modifier.size(20.dp), tint = DzhzTheme.colors.ink) }
-            AppIconButton({ scope.launch { state.zoomBy(1 / 1.6f) } }) { Icon(Icons.Default.Remove, "缩小", Modifier.size(20.dp), tint = DzhzTheme.colors.ink) }
+            AppIconButton({ scope.launch { state.zoomBy(1.6f) } }) { Icon(Icons.Default.Add, strings.mapZoomIn, Modifier.size(20.dp), tint = DzhzTheme.colors.ink) }
+            AppIconButton({ scope.launch { state.zoomBy(1 / 1.6f) } }) { Icon(Icons.Default.Remove, strings.mapZoomOut, Modifier.size(20.dp), tint = DzhzTheme.colors.ink) }
         }
-        if (canLocate) AppIconButton(onLocate) { Icon(Icons.Default.MyLocation, "我的位置", Modifier.size(20.dp), tint = DzhzTheme.colors.ink) }
+        if (canLocate) AppIconButton(onLocate) { Icon(Icons.Default.MyLocation, strings.mapMyLocation, Modifier.size(20.dp), tint = DzhzTheme.colors.ink) }
     }
 }
 
@@ -248,15 +254,16 @@ private fun PanelTitle(title: String, note: String, onClose: () -> Unit) {
             Text(title, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
             if (note.isNotEmpty()) Text(note, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         }
-        TextLink("关闭", onClose)
+        TextLink(CommonStrings.current.close, onClose)
     }
 }
 
 @Composable
 private fun PlacePanel(map: CampusMapData, place: CampusPlace, here: CampusPlace?, onGo: () -> Unit, onClose: () -> Unit) {
-    val away = here?.let { remember(map, it, place) { walkText(map, it, place) } }
-    PanelTitle(place.name, listOfNotNull(place.kind.label, map.campus, away?.let { "距你$it" }).joinToString("，"), onClose)
-    PillButton("到这里去", onGo, PlacePanelPadding.padding(top = 12.dp).fillMaxWidth(), primary = true)
+    val strings = CampusStrings.current
+    val away = here?.let { remember(map, it, place, strings) { walkText(map, it, place, strings) } }
+    PanelTitle(place.name, listOfNotNull(place.kind.localizedLabel(strings), campusFullLabel(map.campus, strings), away?.let { strings.mapDistanceAway(it) }).joinToString("，"), onClose)
+    PillButton(strings.mapGoHere, onGo, PlacePanelPadding.padding(top = 12.dp).fillMaxWidth(), primary = true)
 }
 
 @Composable
@@ -268,33 +275,36 @@ private fun TripPanel(
     onUseHere: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
+    val strings = CampusStrings.current
     val start = trip.start
     if (start == null) {
-        PanelTitle("到${trip.end.name}", "在地图上点一个起点，或搜索地点", onClose)
-        onUseHere?.let { PillButton("从我的位置出发", it, PlacePanelPadding.padding(top = 12.dp).fillMaxWidth(), primary = true) }
+        PanelTitle(strings.mapToDestination(trip.end.name), strings.mapPickStartHint, onClose)
+        onUseHere?.let { PillButton(strings.mapStartFromHere, it, PlacePanelPadding.padding(top = 12.dp).fillMaxWidth(), primary = true) }
         return
     }
-    val time = route?.let { "步行约 ${it.minutes} 分钟，${it.meters} 米" }
-        ?: straightWalkText(start, trip.end)
-    PanelTitle(time, "${start.name} 到 ${trip.end.name}", onClose)
+    val time = route?.let { strings.mapRouteSummary(it.minutes, it.meters) }
+        ?: straightWalkText(start, trip.end, strings)
+    PanelTitle(time, strings.mapTripSubtitle(start.name, trip.end.name), onClose)
     Row(PlacePanelPadding.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        PillButton("更换起点", onChangeStart, Modifier.weight(1f))
-        PillButton("交换起终点", onSwap, Modifier.weight(1f), icon = Icons.Default.SwapVert)
+        PillButton(strings.mapChangeStart, onChangeStart, Modifier.weight(1f))
+        PillButton(strings.mapSwapEndpoints, onSwap, Modifier.weight(1f), icon = Icons.Default.SwapVert)
     }
 }
 
 @Composable
 private fun BrowsePanel(map: CampusMapData, kind: PlaceKind?, here: CampusPlace?, onKind: (PlaceKind?) -> Unit, onPick: (CampusPlace) -> Unit) {
+    val strings = CampusStrings.current
+    val common = CommonStrings.current
     val kinds = remember(map) { PlaceKind.entries.filter { k -> k != PlaceKind.OTHER && map.places.any { it.kind == k } } }
     AppChipTabRow(
-        options = listOf(ALL_KINDS) + kinds.map { it.label },
-        selected = kind?.label ?: ALL_KINDS,
-        onSelect = { label -> onKind(kinds.firstOrNull { it.label == label }) },
-        label = { it },
+        options = listOf("") + kinds.map { it.name },
+        selected = kind?.name ?: "",
+        onSelect = { name -> onKind(kinds.firstOrNull { it.name == name }) },
+        label = { name -> kinds.firstOrNull { it.name == name }?.localizedLabel(strings) ?: common.all },
         containerColor = DzhzTheme.colors.card,
     )
     if (kind == null) {
-        Text("点地图上的楼查看和导航", PlacePanelPadding.padding(top = 8.dp), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+        Text(strings.mapBrowseHint, PlacePanelPadding.padding(top = 8.dp), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         return
     }
     val places = remember(map, kind, here) {
@@ -302,13 +312,40 @@ private fun BrowsePanel(map: CampusMapData, kind: PlaceKind?, here: CampusPlace?
             .sortedWith(compareBy<Pair<CampusPlace, Double?>>({ it.second ?: 0.0 }, { it.first.name }))
     }
     LazyColumn(Modifier.heightIn(max = 220.dp).padding(top = 4.dp)) {
-        items(places) { (place, meters) -> ListRow(place.name, note = meters?.let { "直线 ${it.toInt()} 米" }.orEmpty(), onClick = { onPick(place) }) }
+        items(places) { (place, meters) -> ListRow(place.name, note = meters?.let { strings.mapStraightMeters(it.toInt()) }.orEmpty(), onClick = { onPick(place) }) }
     }
 }
 
-private const val ALL_KINDS = "全部"
+private fun walkText(map: CampusMapData, from: CampusPlace, to: CampusPlace, strings: CampusStringsTable): String =
+    CampusRoads.route(map, from, to)?.let { strings.mapWalkMinutes(it.minutes) } ?: straightWalkText(from, to, strings)
 
-private fun walkText(map: CampusMapData, from: CampusPlace, to: CampusPlace): String =
-    CampusRoads.route(map, from, to)?.let { "步行约 ${it.minutes} 分钟" } ?: straightWalkText(from, to)
+private fun straightWalkText(from: CampusPlace, to: CampusPlace, strings: CampusStringsTable) =
+    strings.mapWalkMinutesStraight(CampusMaps.walkMinutes(from, to))
 
-private fun straightWalkText(from: CampusPlace, to: CampusPlace) = "步行约 ${CampusMaps.walkMinutes(from, to)} 分钟（按直线距离估算）"
+private fun PlaceKind.localizedLabel(strings: CampusStringsTable): String = when (this) {
+    PlaceKind.BUILDING -> strings.mapKindBuilding
+    PlaceKind.CANTEEN -> strings.mapKindCanteen
+    PlaceKind.LIBRARY -> strings.mapKindLibrary
+    PlaceKind.DORM -> strings.mapKindDorm
+    PlaceKind.GATE -> strings.mapKindGate
+    PlaceKind.SPORT -> strings.mapKindSport
+    PlaceKind.SHOP -> strings.mapKindShop
+    PlaceKind.LANDMARK -> strings.mapKindLandmark
+    PlaceKind.OTHER -> strings.mapKindOther
+}
+
+private fun campusShortLabel(campus: String, strings: CampusStringsTable): String = when (campus) {
+    "兴庆校区" -> strings.campusXingqingShort // l10n-ignore
+    "雁塔校区" -> strings.campusYantaShort // l10n-ignore
+    "创新港校区" -> strings.campusIharbourShort // l10n-ignore
+    "曲江校区" -> strings.campusQujiangShort // l10n-ignore
+    else -> campus.removeSuffix("校区") // l10n-ignore
+}
+
+private fun campusFullLabel(campus: String, strings: CampusStringsTable): String = when (campus) {
+    "兴庆校区" -> strings.campusXingqingFull // l10n-ignore
+    "雁塔校区" -> strings.campusYantaFull // l10n-ignore
+    "创新港校区" -> strings.campusIharbourFull // l10n-ignore
+    "曲江校区" -> strings.campusQujiangFull // l10n-ignore
+    else -> campus
+}

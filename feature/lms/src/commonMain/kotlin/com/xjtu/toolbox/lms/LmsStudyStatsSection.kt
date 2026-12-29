@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.lms.l10n.LmsStrings
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.ProgressLine
@@ -20,16 +21,17 @@ import kotlinx.coroutines.CancellationException
 internal fun LmsStudyStatsSection(source: LmsSource, courseId: Int) {
     val stats = source.studyStats ?: return
     if (courseId <= 0) return
+    val strings = LmsStrings.current
     key(stats, courseId) {
         LearningRecordCard {
-            StatsResult("个人统计", { stats.studentStats(courseId) }) { record ->
+            StatsResult(strings.statsPersonal, { stats.studentStats(courseId) }) { record ->
                 val hasSummary = record.completeness != null || record.courseAverage != null || record.studentCount != null
                 if (hasSummary) {
                     StatTiles(
                         listOf(
-                            StatItem("个人完成度", record.completeness ?: "—"),
-                            StatItem("平均完成度", record.courseAverage ?: "—"),
-                            StatItem("班级人数", record.studentCount?.toString() ?: "—"),
+                            StatItem(strings.statsCompleteness, record.completeness ?: "—"),
+                            StatItem(strings.statsColAverage, record.courseAverage ?: "—"),
+                            StatItem(strings.statsStudentCount, record.studentCount?.toString() ?: "—"),
                         ),
                         plain = true,
                     )
@@ -37,23 +39,23 @@ internal fun LmsStudyStatsSection(source: LmsSource, courseId: Int) {
                 val student = record.student
                 val course = record.course
                 val rows = listOf(
-                    Triple("到课", student.attendance, course.attendance),
-                    Triple("作业", student.homework, course.homework),
-                    Triple("讨论", student.forum, course.forum),
-                    Triple("互动", student.interaction, course.interaction),
-                    Triple("测试", student.exam, course.exam),
+                    Triple(strings.statsMetricAttendance, student.attendance, course.attendance),
+                    Triple(strings.statsMetricHomework, student.homework, course.homework),
+                    Triple(strings.statsMetricForum, student.forum, course.forum),
+                    Triple(strings.statsMetricInteraction, student.interaction, course.interaction),
+                    Triple(strings.statsMetricExam, student.exam, course.exam),
                 ).filter { (_, mine, average) -> mine != null || average != null }
                 if (rows.isNotEmpty()) {
                     if (hasSummary) SectionDivider(0.dp, 0.dp)
-                    ComparisonRow("指标", "本人", "课程平均", header = true)
+                    ComparisonRow(strings.statsColMetric, strings.statsColMine, strings.statsColAverage, header = true)
                     rows.forEach { (name, mine, average) -> ComparisonRow(name, mine, average) }
                 }
             }
             SectionDivider(0.dp, 0.dp)
-            StatsResult("课程完成度", { stats.myCompleteness(courseId) }) { CourseProgress(it) }
+            StatsResult(strings.statsCourseCompleteness, { stats.myCompleteness(courseId) }) { CourseProgress(it) }
         }
         Text(
-            "— 表示学堂未提供该项数据。",
+            strings.statsDashFootnote,
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted,
         )
@@ -62,12 +64,13 @@ internal fun LmsStudyStatsSection(source: LmsSource, courseId: Int) {
 
 @Composable
 private fun CourseProgress(value: String) {
+    val strings = LmsStrings.current
     Row(
         Modifier.fillMaxWidth().padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("课程页进度", style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
+        Text(strings.statsCoursePageProgress, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
         Text(value, Modifier.weight(1f), textAlign = TextAlign.End, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
     }
     // 课程页可能只给完成项数或无单位的旧版数值，只为明确的百分比绘制进度条。
@@ -104,6 +107,7 @@ private fun ComparisonRow(label: String, mine: String?, average: String?, header
 /** 两个接口分开加载、重试，任一失败仍然可以查看另一项。 */
 @Composable
 private fun <T> StatsResult(label: String, load: suspend () -> T, content: @Composable (T) -> Unit) {
+    val strings = LmsStrings.current
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember(attempt) { mutableStateOf<Result<T>?>(null) }
     LaunchedEffect(attempt) {
@@ -117,11 +121,15 @@ private fun <T> StatsResult(label: String, load: suspend () -> T, content: @Comp
     }
     val current = result
     when {
-        current == null -> RecordLine("正在加载$label…", DzhzTheme.colors.muted)
+        current == null -> RecordLine(strings.loadingItem(label), DzhzTheme.colors.muted)
         current.isSuccess -> content(current.getOrThrow())
         else -> {
-            val reason = if (current.exceptionOrNull() is UnknownStudyStats) "格式无法识别" else "加载失败"
-            ErrorState("$label$reason", onRetry = { attempt++ }, compact = true)
+            val message = if (current.exceptionOrNull() is UnknownStudyStats) {
+                strings.statsUnknownFormat(label)
+            } else {
+                strings.statsLoadFailed(label)
+            }
+            ErrorState(message, onRetry = { attempt++ }, compact = true)
         }
     }
 }

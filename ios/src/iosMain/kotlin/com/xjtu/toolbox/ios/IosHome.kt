@@ -47,6 +47,7 @@ import com.xjtu.toolbox.home.MobileHomeTab
 import com.xjtu.toolbox.main.HomeTabFrame
 import io.github.dzhz.ui.page.LocalPageVisible
 import kotlinx.coroutines.flow.filter
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** iOS 的首页：界面在公共层。先画本机缓存里的，露出来时再静默刷新余额、预约这几格。 */
 @Composable
@@ -218,13 +219,13 @@ internal class IosHomeHost(
     override val glances: List<HomeGlanceItem>
         get() = buildList {
             state.stats[AppRoute.CampusCard.id]?.let { card ->
-                add(HomeGlanceItem(HomeIcons.of(AppRoute.CampusCard), "校园卡余额", card.value, card.detail, route = AppRoute.CampusCard))
+                add(HomeGlanceItem(HomeIcons.of(AppRoute.CampusCard), IosStrings.current.homeCardBalance, card.value, card.detail, route = AppRoute.CampusCard))
             }
             state.stats[EXAM_KEY]?.let { exam ->
                 add(
                     HomeGlanceItem(
                         icon = HomeHero.EXAM_ICON,
-                        label = exam.detail?.substringBefore(" · ")?.ifBlank { null } ?: "下一场考试",
+                        label = exam.detail?.substringBefore(" · ")?.ifBlank { null } ?: IosStrings.current.homeNextExam,
                         value = exam.value,
                         caption = exam.detail?.substringAfter(" · ", "")?.ifBlank { null },
                         tone = HomeTone.ACCENT,

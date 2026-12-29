@@ -14,6 +14,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.l10n.L10nFormat
+import com.xjtu.toolbox.library.l10n.LibraryStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.util.todayOnCampus
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.Text
@@ -32,50 +35,56 @@ import kotlinx.datetime.minus
 /** 「我的图书馆」：去过几天、常坐哪里、周几常去。点常坐的座位回到页面选中它。 */
 @Composable
 internal fun LibraryHabitsSheet(show: Boolean, cards: () -> List<LibraryCard>, onDismiss: () -> Unit, onSeat: (area: String, seat: String) -> Unit) {
-    RoundSheet(show, onDismiss, title = "我的图书馆") {
+    val strings = LibraryStrings.current
+    val common = CommonStrings.current
+    RoundSheet(show, onDismiss, title = strings.myLibrary) {
         val all = remember { cards() }
         val today = remember { todayOnCampus() }
         var period by rememberSaveable { mutableIntStateOf(0) }
         val habits = remember(all, period) { LibraryHabits.of(all, today.minus(if (period == 0) 29 else LibraryLog.KEEP_DAYS, DateTimeUnit.DAY)) }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            AppSegmentedTabs(listOf("近 30 天", "全部"), period, { period = it })
+            AppSegmentedTabs(listOf(strings.periodLast30Days, common.all), period, { period = it })
             if (habits == null) {
-                EmptyState(if (period == 0) "近 30 天没有预约记录" else "还没有预约记录", compact = true)
+                EmptyState(if (period == 0) strings.emptyHabits30Days else strings.emptyHabitsAll, compact = true)
             } else {
                 StatTiles(
                     listOfNotNull(
-                        StatItem("去过", "${habits.days} 天"),
-                        StatItem("预约", "${habits.bookings} 次"),
-                        habits.missed.takeIf { it > 0 }?.let { StatItem("违约", "$it 次", DzhzTheme.colors.danger) },
+                        StatItem(strings.statVisited, strings.statDaysValue(habits.days)),
+                        StatItem(strings.statBookings, strings.statTimesValue(habits.bookings)),
+                        habits.missed.takeIf { it > 0 }?.let { StatItem(strings.statMissed, strings.statTimesValue(it), DzhzTheme.colors.danger) },
                     ),
                 )
                 if (habits.seats.isNotEmpty()) {
-                    SmallTitle("常坐的座位")
+                    SmallTitle(strings.frequentSeats)
                     SolidCard(Modifier.fillMaxWidth()) {
                         habits.seats.take(TOP).forEachIndexed { i, seat ->
-                            RankRow(i + 1, seat.seat, "${seat.times} 次", note = "${seat.area}，上次 ${seat.last.month.ordinal + 1} 月 ${seat.last.day} 日",
+                            RankRow(i + 1, seat.seat, strings.statTimesValue(seat.times), note = strings.frequentSeatNote(seat.area, L10nFormat.monthDay(seat.last)),
                                 onClick = { onSeat(seat.area, seat.seat) })
                         }
                     }
                 }
                 if (habits.areas.size > 1) {
-                    SmallTitle("常去的区域")
+                    SmallTitle(strings.frequentAreas)
                     SolidCard(Modifier.fillMaxWidth()) {
-                        habits.areas.take(TOP).forEachIndexed { i, (area, times) -> RankRow(i + 1, area, "$times 次") }
+                        habits.areas.take(TOP).forEachIndexed { i, (area, times) -> RankRow(i + 1, area, strings.statTimesValue(times)) }
                     }
                 }
                 if (habits.days >= MIN_WEEKDAY_DAYS) {
-                    SmallTitle("周几常去")
+                    SmallTitle(strings.weekdayFrequency)
                     val most = habits.weekdays.max().coerceAtLeast(1)
                     HeatGrid(
-                        rows = listOf("天数"), columns = listOf("一", "二", "三", "四", "五", "六", "日"),
+                        rows = listOf(strings.heatmapDaysRow),
+                        columns = listOf(
+                            strings.weekdayMon, strings.weekdayTue, strings.weekdayWed,
+                            strings.weekdayThu, strings.weekdayFri, strings.weekdaySat, strings.weekdaySun,
+                        ),
                         value = { _, day -> habits.weekdays[day].toFloat() / most },
                         text = { _, day -> habits.weekdays[day].takeIf { it > 0 }?.toString().orEmpty() },
                     )
                 }
             }
             Text(
-                "根据本机保存的预约记录统计，最多保留 ${LibraryLog.KEEP_DAYS} 天，不会上传。",
+                strings.habitsLocalNote(LibraryLog.KEEP_DAYS),
                 style = DzhzTheme.type.note, color = DzhzTheme.colors.muted,
             )
         }

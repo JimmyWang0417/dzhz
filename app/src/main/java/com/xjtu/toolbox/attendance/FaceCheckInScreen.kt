@@ -31,11 +31,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.app.l10n.AppStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.browser.serializeCookieForWebView
 import com.xjtu.toolbox.network.PersistentCookieJar
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.util.WebViewAccountStorage
 import com.xjtu.toolbox.util.releaseSafely
 import io.github.dzhz.ui.controls.Icon
@@ -87,13 +89,14 @@ internal fun FaceCheckInScreen(site: SiteSession, accountId: String, onBack: () 
     }
     LaunchedEffect(accountId) { if (accountId != owner) close() }
     BackHandler { close() }
+    val strings = AppStrings.current
     PageScaffold(
-        title = "人脸签到",
+        title = strings.faceCheckInTitle,
         subtitle = FACE_HOST,
         onBack = ::close,
         actions = {
             GlassToolbarActionButton(onClick = { attempt++ }) {
-                Icon(Icons.Default.Refresh, contentDescription = "重新进入签到页")
+                Icon(Icons.Default.Refresh, contentDescription = strings.faceCheckInReload)
             }
         },
     ) { page ->
@@ -110,6 +113,8 @@ internal fun FaceCheckInScreen(site: SiteSession, accountId: String, onBack: () 
 private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val strings = AppStrings.current
+    val common = CommonStrings.current
     var ready by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var webProgress by remember { mutableIntStateOf(0) }
@@ -136,36 +141,36 @@ private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: (
         if (lifecycle.currentState != Lifecycle.State.RESUMED) return
         systemResult = null
         camera.permissionResult(granted && permissionGranted())
-        if (!granted) showBriefMessage("未允许相机，无法完成人脸签到。可在应用设置中开启。")
+        if (!granted) showBriefMessage(strings.faceCheckInCameraDenied)
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         systemResult = it
         finishPermission()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (ready && !active()) failure = "账号已切换，请重新进入签到页"
+        if (ready && !active()) failure = strings.faceCheckInAccountSwitched
         finishPermission()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         camera.cancel()
         // 切到后台时组合可能暂停，不能等下一帧的 onRelease 才关相机。
         if (camera.used) {
-            failure = "已停止使用相机，请重新进入签到页"
+            failure = strings.faceCheckInCameraStopped
             currentWebView?.let(::release)
         }
     }
     LaunchedEffect(Unit) {
         try {
             if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = true)) {
-                failure = "无法确认网页账号，请更新系统 WebView 后重试"
+                failure = strings.faceCheckInWebviewAccountUnconfirmed
                 return@LaunchedEffect
             }
             if (active()) prepareFaceLogin(site, active)
-            if (active()) ready = true else failure = "账号已切换，请重新进入签到页"
+            if (active()) ready = true else failure = strings.faceCheckInAccountSwitched
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
-            failure = "无法准备学校签到页，请重试"
+            failure = strings.faceCheckInPrepareFailed
         }
     }
     val error = failure
@@ -206,7 +211,7 @@ private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: (
                             camera.cancel()
                             return false
                         }
-                        showBriefMessage("签到页仅支持学校考勤和统一认证")
+                        showBriefMessage(strings.faceCheckInOnlyCampus)
                         return true
                     }
 
@@ -215,7 +220,7 @@ private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: (
                         loaded = null
                         if (!active() || !faceNavigationAllowed(url)) {
                             web.stopLoading()
-                            failure = "无法继续打开签到页，请重新进入"
+                            failure = strings.faceCheckInOpenBlocked
                         }
                     }
 
@@ -223,7 +228,7 @@ private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: (
                         if (loaded != null && loaded != url) {
                             camera.cancel()
                             loaded = url
-                            if (camera.used || !faceNavigationAllowed(url)) failure = "页面已切换，请重新进入签到页"
+                            if (camera.used || !faceNavigationAllowed(url)) failure = strings.faceCheckInPageSwitched
                         }
                     }
 
@@ -232,16 +237,16 @@ private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: (
                     }
 
                     override fun onReceivedError(web: WebView, request: WebResourceRequest, error: WebResourceError) {
-                        if (request.isForMainFrame) failure = "无法加载学校签到页，请检查校园 Wi-Fi 后重试"
+                        if (request.isForMainFrame) failure = strings.faceCheckInLoadFailed
                     }
 
                     override fun onRenderProcessGone(web: WebView, detail: RenderProcessGoneDetail): Boolean {
-                        failure = "学校签到页已关闭，请重新进入"
+                        failure = strings.faceCheckInPageClosed
                         release(web)
                         return true
                     }
                 }
-                if (active()) loadUrl(FACE_CHECK_IN_URL) else failure = "账号已切换，请重新进入签到页"
+                if (active()) loadUrl(FACE_CHECK_IN_URL) else failure = strings.faceCheckInAccountSwitched
             }
         },
         onRelease = ::release,
@@ -249,12 +254,12 @@ private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: (
     if (webProgress < 100) ProgressLine(webProgress.takeIf { it > 0 }?.div(100f), Modifier.fillMaxWidth())
     RoundDialog(
         show = camera.confirming,
-        title = "允许学校考勤使用相机？",
-        summary = "仅本次允许 $FACE_HOST 使用相机。学校将进行活体检测和身份验证，请先核对账号。",
+        title = strings.faceCheckInCameraDialogTitle,
+        summary = strings.faceCheckInCameraDialogBody(FACE_HOST),
         onDismissRequest = camera::cancel,
     ) {
         DialogButtons(
-            "允许本次",
+            strings.faceCheckInAllowOnce,
             onConfirm = {
                 camera.confirm {
                     if (permissionGranted()) camera.permissionResult(true)
@@ -262,7 +267,7 @@ private fun FaceCheckInPage(site: SiteSession, active: () -> Boolean, onRetry: (
                         .onFailure { camera.permissionResult(false) }
                 }
             },
-            cancel = "取消",
+            cancel = common.cancel,
             onCancel = camera::cancel,
         )
     }

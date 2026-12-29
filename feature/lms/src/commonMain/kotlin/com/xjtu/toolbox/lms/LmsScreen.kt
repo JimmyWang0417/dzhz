@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.lms.l10n.LmsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.theme.Brights
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -409,6 +412,7 @@ fun LmsScreen(
     classroomPlayer: (@Composable (LmsClassroomTask, () -> Unit) -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
+    val strings = LmsStrings.current
 
     val fromMessage = source.supportsMessages && (initialMessages || initialBulletinId != null)
     val retained = rememberRetainedLms(cacheStore, initialCourseId.takeUnless { fromMessage })
@@ -429,7 +433,7 @@ fun LmsScreen(
     // 旧页会用新状态重组一次——占位变成完整课程列表，用户就看到「中间闪过思源学堂主页」。
     var listPlaceholder by retained::listPlaceholder
     // 报给小岱的是页内此刻那一层（课程列表 / 某课的活动 / 某个活动 / 公告 / 讨论帖），不是思源首页
-    com.xjtu.toolbox.ui.components.ReportToPidai("思源学堂", hint = "要我帮你理一理快截止的作业吗？") { lmsSnapshot(currentPage, cache, listPlaceholder) }
+    com.xjtu.toolbox.ui.components.ReportToPidai(strings.title, hint = strings.pidaiHint) { lmsSnapshot(currentPage, cache, listPlaceholder) }
     // 深链落地的那一页：从它返回直接退出思源，回到来处（日程、消息），不掉进用户没进过的上一层
     var entryPage by retained::entryPage
     LaunchedEffect(Unit) {
@@ -468,7 +472,7 @@ fun LmsScreen(
             } catch (_: Exception) { null }
             currentPage = if (activity != null) LmsPage.ActivityDetail(hit, activity) else LmsPage.ActivityList(hit)
             if (activity == null) {
-                com.xjtu.toolbox.platform.showFailure("未能打开这项作业，请在课程中查找或刷新后重试")
+                com.xjtu.toolbox.platform.showFailure(strings.openActivityFailed)
             }
         }
         if (hit != null) entryPage = currentPage
@@ -507,11 +511,11 @@ fun LmsScreen(
             } catch (_: Exception) { null }
         } else null
         if (detail != null) {
-            openBulletin(detail, courseOf(courseId, if (courseId == 0) "全校公告" else "课程公告"))
+            openBulletin(detail, courseOf(courseId, if (courseId == 0) strings.orgBulletins else strings.courseBulletins))
         } else {
             if (id != null) {
                 cache.messages.tab = MessagesTab.Bulletins
-                com.xjtu.toolbox.platform.showFailure("未能打开这条公告，请在公告列表中查找")
+                com.xjtu.toolbox.platform.showFailure(strings.openBulletinFailed)
             }
             currentPage = LmsPage.Messages
         }
@@ -681,7 +685,7 @@ fun LmsScreen(
                 fromReminder = fromMessage,
                 onBack = { goBack() },
                 onOpenBulletin = { b ->
-                    openBulletin(b, courseOf(b.courseId, if (b.courseId == 0) "全校公告" else ""), LmsPage.Messages)
+                    openBulletin(b, courseOf(b.courseId, if (b.courseId == 0) strings.orgBulletins else ""), LmsPage.Messages)
                 },
                 onOpenNotification = { n ->
                     val course = courseOf(n.courseId, n.courseName)
@@ -728,30 +732,36 @@ internal fun SectionHeader(title: String) {
 // ════════════════════════════════════════
 
 /** 栏目名，照新站侧栏；学校新增的栏目原样显示 key。 */
-internal fun lmsCategoryTitle(key: String): String = when (key) {
-    LmsCategoryKeys.COURSEWARE -> "课件"
-    LmsCategoryKeys.HOMEWORK -> "作业"
-    LmsCategoryKeys.EXAM -> "测试"
-    LmsCategoryKeys.FORUM -> "讨论区"
-    LmsCategoryKeys.QUESTIONNAIRE -> "问卷"
-    LmsCategoryKeys.LIVE -> "直播"
-    LmsCategoryKeys.OTHER -> "其他"
-    else -> key
+internal fun lmsCategoryTitle(key: String): String {
+    val s = LmsStrings.of(AppLocale.current)
+    return when (key) {
+        LmsCategoryKeys.COURSEWARE -> s.categoryCourseware
+        LmsCategoryKeys.HOMEWORK -> s.categoryHomework
+        LmsCategoryKeys.EXAM -> s.categoryExam
+        LmsCategoryKeys.FORUM -> s.categoryForum
+        LmsCategoryKeys.QUESTIONNAIRE -> s.categoryQuestionnaire
+        LmsCategoryKeys.LIVE -> s.categoryLive
+        LmsCategoryKeys.OTHER -> s.categoryOther
+        else -> key
+    }
 }
 
-internal fun LmsActivityType.displayName(): String = when (this) {
-    LmsActivityType.HOMEWORK -> "作业"
-    LmsActivityType.MATERIAL -> "资料"
-    LmsActivityType.LESSON -> "课堂录播"
-    LmsActivityType.LECTURE_LIVE -> "直播"
-    LmsActivityType.PAGE -> "页面"
-    LmsActivityType.FORUM -> "讨论区"
-    LmsActivityType.QUESTIONNAIRE -> "问卷"
-    LmsActivityType.ONLINE_VIDEO -> "在线视频"
-    LmsActivityType.EXAM -> "测试"
-    LmsActivityType.INTERACTION -> "互动教材"
-    LmsActivityType.CLASSROOM -> "随堂测试"
-    LmsActivityType.UNKNOWN -> "其他"
+internal fun LmsActivityType.displayName(): String {
+    val s = LmsStrings.of(AppLocale.current)
+    return when (this) {
+        LmsActivityType.HOMEWORK -> s.activityTypeHomework
+        LmsActivityType.MATERIAL -> s.activityTypeMaterial
+        LmsActivityType.LESSON -> s.activityTypeLesson
+        LmsActivityType.LECTURE_LIVE -> s.activityTypeLectureLive
+        LmsActivityType.PAGE -> s.activityTypePage
+        LmsActivityType.FORUM -> s.activityTypeForum
+        LmsActivityType.QUESTIONNAIRE -> s.activityTypeQuestionnaire
+        LmsActivityType.ONLINE_VIDEO -> s.activityTypeOnlineVideo
+        LmsActivityType.EXAM -> s.activityTypeExam
+        LmsActivityType.INTERACTION -> s.activityTypeInteraction
+        LmsActivityType.CLASSROOM -> s.activityTypeClassroom
+        LmsActivityType.UNKNOWN -> s.activityTypeUnknown
+    }
 }
 internal fun activityTypeVisual(type: LmsActivityType): Pair<ImageVector, Color> = when (type) {
     LmsActivityType.HOMEWORK -> Icons.AutoMirrored.Filled.Assignment to Brights.Amber
@@ -767,46 +777,57 @@ internal fun activityTypeVisual(type: LmsActivityType): Pair<ImageVector, Color>
     LmsActivityType.CLASSROOM -> Icons.Default.Quiz to Brights.Violet
     LmsActivityType.UNKNOWN -> Icons.AutoMirrored.Filled.HelpOutline to Brights.Slate
 }
-internal fun downloadToast(result: LmsDownloadResult): String = when (result) {
-    LmsDownloadResult.Ok -> "已保存到下载"
-    LmsDownloadResult.SavedWithoutRecord -> "文件已保存，但未能写入下载记录"
-    LmsDownloadResult.Forbidden -> "活动已结束，学堂已关闭下载"
-    LmsDownloadResult.Failed -> "下载失败"
-}
-internal fun LmsSource.downloadToast(result: LmsDownloadResult, marked: Boolean = false): String = when (result) {
-    LmsDownloadResult.Ok -> when {
-        chooseDownloadLocation -> if (marked) "批改版已保存到所选位置" else "已保存到所选位置"
-        marked -> "批改版已保存到下载管理"
-        else -> "已保存到下载"
+internal fun downloadToast(result: LmsDownloadResult): String {
+    val s = LmsStrings.of(AppLocale.current)
+    return when (result) {
+        LmsDownloadResult.Ok -> s.downloadSaved
+        LmsDownloadResult.SavedWithoutRecord -> s.downloadSavedWithoutRecord
+        LmsDownloadResult.Forbidden -> s.downloadForbidden
+        LmsDownloadResult.Failed -> s.downloadFailed
     }
-    LmsDownloadResult.SavedWithoutRecord -> "文件已保存，但未能写入下载记录"
-    LmsDownloadResult.Forbidden -> "活动已结束，学堂已关闭下载"
-    LmsDownloadResult.Failed -> if (marked) "批改版下载失败" else "下载失败"
+}
+internal fun LmsSource.downloadToast(result: LmsDownloadResult, marked: Boolean = false): String {
+    val s = LmsStrings.of(AppLocale.current)
+    return when (result) {
+        LmsDownloadResult.Ok -> when {
+            chooseDownloadLocation -> if (marked) s.downloadMarkedSavedChosen else s.downloadSavedChosen
+            marked -> s.downloadMarkedSaved
+            else -> s.downloadSaved
+        }
+        LmsDownloadResult.SavedWithoutRecord -> s.downloadSavedWithoutRecord
+        LmsDownloadResult.Forbidden -> s.downloadForbidden
+        LmsDownloadResult.Failed -> if (marked) s.downloadMarkedFailed else s.downloadFailed
+    }
 }
 internal fun LmsSource.canBatch(type: LmsActivityType): Boolean =
     type == LmsActivityType.MATERIAL || type == LmsActivityType.HOMEWORK || type == LmsActivityType.LESSON ||
         (type == LmsActivityType.LECTURE_LIVE && supportsVideoQueue)
 
-internal fun LmsSource.batchDestination(course: String? = null): String = when {
-    chooseDownloadLocation -> if (course == null) "逐份选择附件保存位置" else "附件已保存到所选位置"
-    course == null -> "存到「${publicPathLabel()}课程名/」"
-    else -> "在「${publicPathLabel()}${LmsBatchDownload.sanitize(course)}」"
+internal fun LmsSource.batchDestination(course: String? = null): String {
+    val s = LmsStrings.of(AppLocale.current)
+    return when {
+        chooseDownloadLocation -> if (course == null) s.batchDestPick else s.batchDestPicked
+        course == null -> s.batchDestPrefix(publicPathLabel())
+        else -> s.batchDestCourse(publicPathLabel(), LmsBatchDownload.sanitize(course))
+    }
 }
 
 /** 没有播放器槽位时的说明页（桌面端）。 */
 @Composable
 private fun LmsVideoUnavailable(request: VideoPlayRequest, onBack: () -> Unit) {
+    val strings = LmsStrings.current
+    val common = CommonStrings.current
     Column(
         Modifier.fillMaxSize().background(DzhzTheme.colors.page).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(request.title, color = DzhzTheme.colors.ink, fontSize = TextSizes.Title, fontWeight = FontWeight.Bold)
         Text(
-            "当前版本暂不支持播放，请在思源学堂观看。",
+            strings.videoUnavailable,
             color = DzhzTheme.colors.danger,
             fontSize = TextSizes.Note,
         )
-        PillButton("返回", onClick = onBack, primary = true)
+        PillButton(common.back, onClick = onBack, primary = true)
     }
 }
 internal fun fileTypeIcon(type: String): ImageVector = when {
@@ -831,11 +852,12 @@ internal fun fileTypeIcon(type: String): ImageVector = when {
  * 叫「截止」是错的。
  */
 fun lmsActivityTimeLine(activity: LmsActivity): String {
+    val s = LmsStrings.of(AppLocale.current)
     val isHomework = activity.type == LmsActivityType.HOMEWORK
     val start = activity.startTime?.takeIf { it.isNotBlank() }
     val begin = start ?: activity.visibleStartAt?.takeIf { it.isNotBlank() }
-    val beginLabel = if (!isHomework) "" else if (start == null) "可见 " else "开始 "
-    val endLabel = if (isHomework) "截止 " else ""
+    val beginLabel = if (!isHomework) "" else if (start == null) s.timeVisiblePrefix else s.timeStartPrefix
+    val endLabel = if (isHomework) s.timeDuePrefix else ""
     val end = if (isHomework) {
         activity.deadline?.takeIf { it.isNotBlank() } ?: activity.endTime?.takeIf { it.isNotBlank() }
     } else activity.endTime?.takeIf { it.isNotBlank() }
@@ -862,59 +884,61 @@ fun formatLmsTime(raw: String): String {
 
 /** 思源此刻那一层给小岱看的内容。 */
 private fun lmsSnapshot(page: LmsPage, cache: LmsPageCache, opening: Boolean): String = buildString {
+    val s = LmsStrings.of(AppLocale.current)
+    val common = CommonStrings.of(AppLocale.current)
     fun plain(html: String?, max: Int) = html.orEmpty().replace(Regex("<[^>]+>"), " ").replace(Regex("""\s+"""), " ").trim().take(max)
-    fun courseLine(c: LmsCourseSummary) = "课程：${c.agentLabel()}"
+    fun courseLine(c: LmsCourseSummary) = s.snapshotCoursePrefix(c.agentLabel())
     when (page) {
         LmsPage.CourseList -> {
             if (opening) {
-                append("正在打开一门课（深链），还没落到课程页")
+                append(s.snapshotOpeningCourse)
                 return@buildString
             }
             // 与课程列表页同一个默认：没选过就是当前学期（有这学期的课时），空串是全部学期
             val current = currentLmsSemester(com.xjtu.toolbox.util.todayOnCampus())
             val shown = cache.selectedSemester ?: current.takeIf { label -> cache.courses.any { it.semesterLabel == label } }.orEmpty()
             val courses = if (shown.isEmpty()) cache.courses else cache.courses.filter { it.semesterLabel == shown }
-            append("课程列表｜学期：${shown.ifEmpty { "全部" }}｜当前学期：$current｜共 ${courses.size} 门\n")
+            append(s.snapshotCourseListHeader(shown.ifEmpty { common.all }, current, courses.size)).append('\n')
             courses.take(30).forEach { append("- ${it.agentLabel()}\n") }
         }
         LmsPage.Messages -> {
-            append("学堂消息与公告\n")
+            append(s.snapshotMessagesHeader).append('\n')
             cache.messages.notifications?.take(15)?.forEach { append("- ${it.courseName} ${it.title}（${it.type}）\n") }
-            cache.messages.bulletins?.take(15)?.forEach { append("- 公告：${it.title}\n") }
+            cache.messages.bulletins?.take(15)?.forEach { append(s.snapshotBulletinItem(it.title)).append('\n') }
         }
         is LmsPage.ActivityList -> {
-            append(courseLine(page.course)).append("｜活动列表")
-            cache.selectedCategories[page.course.id]?.let { append("｜栏目：${lmsCategoryTitle(it)}") }
+            append(courseLine(page.course)).append(s.snapshotActivityListSuffix)
+            cache.selectedCategories[page.course.id]?.let { append(s.snapshotCategorySuffix(lmsCategoryTitle(it))) }
             append('\n')
             cache.activities[page.course.id].orEmpty().take(30).forEach { a ->
-                append("- [${a.type.displayName()}] ${a.title}（id ${a.id}）")
+                append("- ").append(s.snapshotActivityLine(a.type.displayName(), a.title, a.id))
                 a.agentTimeText().takeIf { it.isNotEmpty() }?.let { append("｜$it") }
-                cache.submitted(a)?.let { append(if (it) "｜已交" else "｜未交") }
+                cache.submitted(a)?.let { append(if (it) s.snapshotSubmittedShort else s.snapshotUnsubmittedShort) }
                 append('\n')
             }
-            cache.bulletins[page.course.id].orEmpty().take(5).forEach { append("- [公告] ${it.title}｜${lmsAgentTime(it.createdAt).orEmpty()}\n") }
+            cache.bulletins[page.course.id].orEmpty().take(5).forEach { append("- [${s.snapshotBulletinTag}] ${it.title}｜${lmsAgentTime(it.createdAt).orEmpty()}\n") }
         }
         is LmsPage.ActivityDetail -> {
             val a = cache.details[page.activity.id] ?: page.activity
             append(courseLine(page.course)).append('\n')
-            append("活动：[${a.type.displayName()}] ${a.title}（id ${a.id}）\n")
+            append(s.snapshotActivityLine(a.type.displayName(), a.title, a.id)).append('\n')
             a.agentTimeText().takeIf { it.isNotEmpty() }?.let { append("$it\n") }
-            if (a.isClosed) append("已关闭\n")
-            cache.submitted(a)?.let { append(if (it) "已提交\n" else "未提交\n") }
-            if (a.uploads.isNotEmpty()) append("附件：${a.uploads.joinToString("、") { it.name }}\n")
-            plain(a.description, 800).takeIf { it.isNotEmpty() }?.let { append("说明：$it\n") }
+            if (a.isClosed) append(s.snapshotClosed).append('\n')
+            cache.submitted(a)?.let { append(if (it) s.snapshotSubmitted else s.snapshotUnsubmitted).append('\n') }
+            if (a.uploads.isNotEmpty()) append(s.snapshotUploads(a.uploads.joinToString("、") { it.name })).append('\n')
+            plain(a.description, 800).takeIf { it.isNotEmpty() }?.let { append(s.snapshotDescription(it)).append('\n') }
         }
         is LmsPage.BulletinDetail -> {
             append(courseLine(page.course)).append('\n')
-            append("公告：${page.bulletin.title}｜${page.bulletin.createdBy.name}｜${lmsAgentTime(page.bulletin.createdAt).orEmpty()}\n")
+            append(s.snapshotBulletinDetail(page.bulletin.title, page.bulletin.createdBy.name, lmsAgentTime(page.bulletin.createdAt).orEmpty())).append('\n')
             append(plain(page.bulletin.content, 800))
         }
         is LmsPage.ForumTopicDetail -> {
             append(courseLine(page.course)).append('\n')
-            append("讨论帖：${page.topic.title}｜${page.topic.createdBy.name}｜${page.topic.replyCount} 条回复\n")
+            append(s.snapshotForumTopic(page.topic.title, page.topic.createdBy.name, page.topic.replyCount)).append('\n')
             append(plain(page.topic.content, 600)).append('\n')
-            cache.topicReplies[page.topic.id].orEmpty().take(10).forEach { append("- 回复：${plain(it.content, 120)}\n") }
+            cache.topicReplies[page.topic.id].orEmpty().take(10).forEach { append(s.snapshotReplyItem(plain(it.content, 120))).append('\n') }
         }
-        is LmsPage.VideoPlayer -> append("正在看视频：${page.request.title}${if (page.request.isLive) "（直播）" else ""}")
+        is LmsPage.VideoPlayer -> append(s.snapshotWatchingVideo(page.request.title)).append(if (page.request.isLive) s.snapshotLiveSuffix else "")
     }
 }

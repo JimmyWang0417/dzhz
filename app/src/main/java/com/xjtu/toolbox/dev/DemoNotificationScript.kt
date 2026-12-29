@@ -1,3 +1,4 @@
+// l10n-ignore-file (developer demo notification script)
 package com.xjtu.toolbox.dev
 
 import android.content.BroadcastReceiver

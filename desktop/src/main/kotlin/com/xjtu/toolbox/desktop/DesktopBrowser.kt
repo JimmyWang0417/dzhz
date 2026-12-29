@@ -21,6 +21,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.browser.shareableUrl
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import io.github.dzhz.ui.controls.TextLink
@@ -34,6 +36,8 @@ internal fun DesktopBrowserScreen(
     onNavigate: (DesktopTarget) -> Unit,
 ) {
     val cs = DzhzTheme.colors
+    val strings = DesktopStrings.current
+    val common = CommonStrings.current
     val external = remember(url, codec) { shareableUrl(url, codec) }
     val clipboard = LocalClipboardManager.current
     var copied by remember(url) { mutableStateOf(false) }
@@ -44,22 +48,22 @@ internal fun DesktopBrowserScreen(
         modifier = Modifier.fillMaxSize().background(cs.card).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("在浏览器中打开", color = cs.ink, fontSize = TextSizes.Title, fontWeight = FontWeight.Bold)
+        Text(strings.browserTitle, color = cs.ink, fontSize = TextSizes.Title, fontWeight = FontWeight.Bold)
 
         if (url.isBlank()) {
-            Text("链接为空", color = cs.muted, fontSize = TextSizes.Note)
+            Text(strings.browserEmptyUrl, color = cs.muted, fontSize = TextSizes.Note)
         } else {
             // WebVPN 网关地址交给系统浏览器没有会话，给的是还原后的原始地址
             Text(external, color = cs.muted, fontSize = TextSizes.Note)
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 PillButton(
-                    text = "在系统浏览器打开",
+                    text = strings.browserOpenInSystem,
                     onClick = { openInBrowser(external) },
                     primary = true,
                 )
                 TextLink(
-                    text = if (copied) "已复制" else "复制链接",
+                    text = if (copied) common.copied else strings.browserCopyLink,
                     onClick = {
                         clipboard.setText(AnnotatedString(external))
                         copied = true
@@ -69,11 +73,11 @@ internal fun DesktopBrowserScreen(
             }
             // then 要内置浏览器走完登录后自动跳转，桌面做不到
             if (then.isNotBlank()) {
-                Text("在浏览器里登录后，再前往目标页面。", color = cs.muted, fontSize = TextSizes.Note)
+                Text(strings.browserThenHint, color = cs.muted, fontSize = TextSizes.Note)
             }
         }
 
-        TextLink(text = "返回", onClick = { onNavigate(DesktopTarget.App(com.xjtu.toolbox.nav.AppRoute.Main)) })
+        TextLink(text = common.back, onClick = { onNavigate(DesktopTarget.App(com.xjtu.toolbox.nav.AppRoute.Main)) })
     }
 }
 

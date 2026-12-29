@@ -17,6 +17,7 @@ import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -189,8 +190,9 @@ internal class WebDavBackupController(
     }
 
     fun saveAndTest() {
+        val strings = SettingsStrings.current
         val prevAutoState = host.store.loadAutoSyncState()
-        runAction("正在保存并测试连接…", forceSave = true) { channel, snapshot ->
+        runAction(strings.webdavBusySaveAndTest, forceSave = true) { channel, snapshot ->
             val result = performConnectionTest(channel, snapshot, host.store)
             notifyScheduleIfChanged(prevAutoState)
             if (result.tone == BackupStatusTone.SUCCESS) {
@@ -198,14 +200,14 @@ internal class WebDavBackupController(
                 result
             } else {
                 editingConfig = true
-                result.copy(message = "配置已保存，但${result.message}")
+                result.copy(message = strings.webdavSavedWithError(result.message))
             }
         }
     }
 
     fun testConnection() {
         val prevAutoState = host.store.loadAutoSyncState()
-        runAction("正在测试连接…", forceSave = false) { channel, snapshot ->
+        runAction(SettingsStrings.current.webdavBusyTest, forceSave = false) { channel, snapshot ->
             val result = performConnectionTest(channel, snapshot, host.store)
             notifyScheduleIfChanged(prevAutoState)
             result
@@ -213,18 +215,19 @@ internal class WebDavBackupController(
     }
 
     fun upload() {
-        runAction("正在导出并上传备份…", forceSave = false) { channel, snapshot ->
+        runAction(SettingsStrings.current.webdavBusyUpload, forceSave = false) { channel, snapshot ->
             performUpload(host, onConfigChanged, { busyLabel = it }, snapshot, channel)
         }
     }
 
     fun pull() {
-        runAction("正在拉取远端备份…", forceSave = false) { channel, snapshot ->
+        runAction(SettingsStrings.current.webdavBusyPull, forceSave = false) { channel, snapshot ->
             performPull(channel, ::handleArchiveDownloaded, { busyLabel = it }, snapshot, host.syncEngine)
         }
     }
 
     fun syncNow(force: Boolean) {
+        val strings = SettingsStrings.current
         val effectiveForce = shouldForceSyncForDraft(
             requestedForce = force,
             confirmedRecord = host.store.load(),
@@ -233,7 +236,7 @@ internal class WebDavBackupController(
             draftRemoteDir = remoteDir,
             draftUsername = username,
         )
-        runAction(if (effectiveForce) "正在确认并继续同步…" else "正在同步…", forceSave = false) { _, _ ->
+        runAction(if (effectiveForce) strings.webdavBusyConfirmSync else strings.webdavBusySync, forceSave = false) { _, _ ->
             performSyncNow(host, force = effectiveForce) {
                 autoSyncTick++
                 onConfigChanged()
@@ -243,7 +246,7 @@ internal class WebDavBackupController(
 
     fun undoLastSync() {
         if (isBusy) return
-        launchTask("正在撤销上次自动同步…") {
+        launchTask(SettingsStrings.current.webdavBusyUndo) {
             performUndoSync(host) {
                 autoSyncTick++
                 onConfigChanged()
@@ -252,7 +255,7 @@ internal class WebDavBackupController(
     }
 
     fun copyProfileFrom(slot: DeviceFormFactor) {
-        runAction("正在从${formFactorLabel(slot)}复制布局…", forceSave = false) { _, _ ->
+        runAction(SettingsStrings.current.webdavBusyCopyProfile(formFactorLabel(slot)), forceSave = false) { _, _ ->
             performCopyProfile(host, slot) {
                 autoSyncTick++
                 onConfigChanged()
@@ -269,7 +272,8 @@ internal class WebDavBackupController(
             return
         }
         if (isBusy) return
-        launchTask("正在更新自动同步设置…") {
+        val strings = SettingsStrings.current
+        launchTask(strings.webdavBusyUpdateAutoSync) {
             remoteProxy.saveConfig(
                 serverUrl = null,
                 remoteDir = null,
@@ -282,9 +286,9 @@ internal class WebDavBackupController(
                     host.store.saveAutoSyncOptions(next)
                     autoSyncTick++
                     onConfigChanged()
-                    BackupStatus("已更新自动同步设置", BackupStatusTone.SUCCESS)
+                    BackupStatus(strings.webdavAutoSyncUpdated, BackupStatusTone.SUCCESS)
                 },
-                onFailure = { BackupStatus("更新设置未完成：${errorTextOf(it)}", BackupStatusTone.DANGER) },
+                onFailure = { BackupStatus(strings.webdavAutoSyncUpdateFailed(errorTextOf(it)), BackupStatusTone.DANGER) },
             )
         }
     }
@@ -292,16 +296,17 @@ internal class WebDavBackupController(
     fun confirmClearConfig() {
         confirmClear = false
         if (isBusy) return
+        val strings = SettingsStrings.current
         val remoteProxy = proxy
         if (remoteProxy != null) {
-            launchTask("正在清除配置…") {
+            launchTask(strings.webdavBusyClear) {
                 remoteProxy.clearConfig().fold(
                     onSuccess = {
                         clearLocalDraft()
                         onConfigChanged()
-                        BackupStatus("已清除 WebDAV 配置", BackupStatusTone.INFO)
+                        BackupStatus(strings.webdavConfigCleared, BackupStatusTone.INFO)
                     },
-                    onFailure = { BackupStatus("清除未完成：${errorTextOf(it)}", BackupStatusTone.DANGER) },
+                    onFailure = { BackupStatus(strings.webdavClearFailed(errorTextOf(it)), BackupStatusTone.DANGER) },
                 )
             }
             return
@@ -310,12 +315,12 @@ internal class WebDavBackupController(
         clearLocalDraft()
         notifyScheduleIfChanged(prevAutoState)
         onConfigChanged()
-        status = BackupStatus("已清除 WebDAV 配置", BackupStatusTone.INFO)
+        status = BackupStatus(strings.webdavConfigCleared, BackupStatusTone.INFO)
     }
 
     fun cancelActiveTask() {
         activeJob?.cancel()
-        status = BackupStatus("已取消当前操作", BackupStatusTone.INFO)
+        status = BackupStatus(SettingsStrings.current.webdavActionCancelled, BackupStatusTone.INFO)
     }
 
     fun loadMirrorPreview() {
@@ -331,7 +336,7 @@ internal class WebDavBackupController(
                     is ArchivePlanOutcome.Ok ->
                         if (previewGuard.isCurrent(token)) mirrorPlan = outcome.plan
                     is ArchivePlanOutcome.Failed ->
-                        if (previewGuard.isCurrent(token)) importNote = "无法比对替换差异：${outcome.reason}"
+                        if (previewGuard.isCurrent(token)) importNote = SettingsStrings.current.webdavMirrorDiffFailed(outcome.reason)
                 }
             } finally {
                 if (previewGuard.isCurrent(token)) {
@@ -463,7 +468,7 @@ internal class WebDavBackupController(
                         options = null,
                     ).onFailure {
                         return@launchTask BackupStatus(
-                            "保存配置未完成：${errorTextOf(it)}",
+                            SettingsStrings.current.webdavSaveConfigFailed(errorTextOf(it)),
                             BackupStatusTone.DANGER,
                         )
                     }
@@ -504,7 +509,7 @@ internal class WebDavBackupController(
                 null
             }
             is ArchivePlanOutcome.Failed -> {
-                val message = "备份包无效：${outcome.reason}"
+                val message = SettingsStrings.current.webdavInvalidArchive(outcome.reason)
                 clearPreview()
                 showBriefMessage(message)
                 message
@@ -522,7 +527,7 @@ private suspend fun runPlanSafely(
 } catch (e: CancellationException) {
     throw e
 } catch (e: Throwable) {
-    ArchivePlanOutcome.Failed(e.message?.takeIf { it.isNotBlank() } ?: "解析未完成")
+    ArchivePlanOutcome.Failed(e.message?.takeIf { it.isNotBlank() } ?: SettingsStrings.current.webdavParseIncomplete)
 }
 
 private suspend fun applyPlanAndNotify(
@@ -535,7 +540,7 @@ private suspend fun applyPlanAndNotify(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
-        ImportResult.Failed(e.message?.takeIf { it.isNotBlank() } ?: "请稍后重试")
+        ImportResult.Failed(e.message?.takeIf { it.isNotBlank() } ?: SettingsStrings.current.webdavRetryLater)
     }
     when (result) {
         is ImportResult.Ok -> {
@@ -543,6 +548,6 @@ private suspend fun applyPlanAndNotify(
             onUpdated()
             showBriefMessage(ArchiveImportPrompt.resultMessage(result))
         }
-        is ImportResult.Failed -> showFailure("恢复未完成：${result.reason}")
+        is ImportResult.Failed -> showFailure(SettingsStrings.current.webdavRestoreFailed(result.reason))
     }
 }

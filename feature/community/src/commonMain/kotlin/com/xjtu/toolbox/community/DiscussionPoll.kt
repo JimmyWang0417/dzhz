@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import com.xjtu.toolbox.community.l10n.CommunityStrings
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.PollOption
@@ -24,6 +25,7 @@ fun GithubPoll.votedFor(optionId: String) = copy(
 @Composable
 fun DiscussionPollCard(poll: GithubPoll, onVote: (GithubPollOption) -> Unit) {
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
     val results = poll.voted || !poll.canVote
     SolidCard(Modifier.fillMaxWidth().padding(top = 8.dp), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(12.dp)) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -37,9 +39,9 @@ fun DiscussionPollCard(poll: GithubPoll, onVote: (GithubPollOption) -> Unit) {
             )
         }
         Text(
-            "${poll.total} 人投票" + when {
-                poll.voted -> " · 你已投票"
-                !poll.canVote -> " · 登录 GitHub 后可投票"
+            strings.pollVotersCount(poll.total) + when {
+                poll.voted -> strings.pollVotedSuffix
+                !poll.canVote -> strings.pollSignInToVoteSuffix
                 else -> ""
             },
             style = DzhzTheme.type.note,

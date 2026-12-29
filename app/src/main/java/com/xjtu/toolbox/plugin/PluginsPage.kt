@@ -110,6 +110,8 @@ import io.github.dzhz.ui.glass.toPaddingValues
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.ExpandOrigins
 import io.github.dzhz.ui.nav.rememberZoomOrigin
+import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /** web 插件徽章色。 */
 private val WebBadgeColor = Color(0xFF3B82F6)
@@ -123,9 +125,9 @@ private fun typeColor(isWeb: Boolean, isWebUi: Boolean): Color =
 
 /** 在线市场的排序方式。 */
 private enum class MarketSort(val label: String) {
-    Hot("热度"),
-    New("最新"),
-    Name("名称"),
+    Hot(AppStrings.current.pluginsSortHot),
+    New(AppStrings.current.pluginsSortNew),
+    Name(AppStrings.current.pluginsSortName),
 }
 
 /**
@@ -159,7 +161,7 @@ internal fun PluginsPage(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         install = InstallFlow(entry = null, installedVersion = null).also { flow ->
-            flow.prepare(scope, "读取插件失败") { withContext(Dispatchers.IO) { manager.inspect(uri) } }
+            flow.prepare(scope, AppStrings.current.pluginsReadFailed) { withContext(Dispatchers.IO) { manager.inspect(uri) } }
         }
     }
 
@@ -172,16 +174,16 @@ internal fun PluginsPage(
 
     // ── 列表页 ────────────────────────────────────────────────────────────
     PageScaffold(
-        title = "插件",
+        title = AppStrings.current.pluginDefaultTitle,
         onBack = onBack,
         actions = {
             GlassToolbarActionButton(onClick = { showSettings = true }) {
-                Icon(Icons.Default.Tune, contentDescription = "插件设置")
+                Icon(Icons.Default.Tune, contentDescription = AppStrings.current.pluginsSettingsDesc)
             }
         },
         bottomContent = {
             DockedPageTabs(
-                tabs = listOf("已安装", "在线市场"),
+                tabs = listOf(AppStrings.current.pluginsTabInstalled, AppStrings.current.pluginsTabMarket),
                 selectedTabIndex = tab,
                 onTabSelected = { tab = it },
             )
@@ -210,10 +212,10 @@ internal fun PluginsPage(
                 if (records.isEmpty()) {
                     item(key = "empty") {
                         Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            EmptyState("还没有安装插件", "由同学开发的功能扩展，可按需安装", action = {
+                            EmptyState(AppStrings.current.pluginsEmptyInstalledTitle, AppStrings.current.pluginsEmptyInstalledSub, action = {
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    PillButton("从文件安装", { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }, small = true)
-                                    PillButton("去在线市场", { tab = 1 }, small = true, primary = true)
+                                    PillButton(AppStrings.current.pluginsInstallFromFile, { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }, small = true)
+                                    PillButton(AppStrings.current.pluginsGoMarket, { tab = 1 }, small = true, primary = true)
                                 }
                             })
                         }
@@ -274,7 +276,7 @@ private fun marketInstall(
     entry: MarketEntry,
     installedVersion: String?,
 ): InstallFlow = InstallFlow(entry, installedVersion).also { flow ->
-    flow.prepare(scope, "下载失败") { manager.inspectFile(PluginMarket.download(context, entry)) }
+    flow.prepare(scope, AppStrings.current.pluginsDownloadFailed) { manager.inspectFile(PluginMarket.download(context, entry)) }
 }
 
 /** 安装 / 更新弹窗与确认后的落盘：列表页、市场和详情页共用。[onClose] 在装完或取消后调用。 */
@@ -294,12 +296,12 @@ private fun InstallHost(flow: InstallFlow?, manager: PluginManager, onClose: () 
                     result
                         .onSuccess {
                             onClose()
-                            showBriefMessage("已${if (ready.isUpdate) "更新" else "安装"}：${ready.manifest.name}" +
-                                if (ready.manifest.isWebUi && !ready.isUpdate) "，可在插件详情中启用" else "")
+                            showBriefMessage(AppStrings.current.pluginsInstalledToast(if (ready.isUpdate) AppStrings.current.pluginsActionUpdate else AppStrings.current.pluginsActionInstall, ready.manifest.name) +
+                                if (ready.manifest.isWebUi && !ready.isUpdate) AppStrings.current.pluginsWebuiEnableHint else "")
                         }
                         .onFailure {
                             flow.ready = null
-                            flow.error = it.message ?: "安装失败"
+                            flow.error = it.message ?: AppStrings.current.pluginsInstallFailed
                         }
                 }
             }
@@ -342,12 +344,12 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
     val ready = flow.ready
     val manifest = ready?.manifest
     val old = ready?.oldVersionName ?: flow.installedVersion
-    val verb = if (old != null) "更新" else "安装"
+    val verb = if (old != null) AppStrings.current.pluginsActionUpdate else AppStrings.current.pluginsActionInstall
     val name = manifest?.name ?: entry?.name
     val version = manifest?.version ?: entry?.version
     val isWeb = manifest?.isWeb ?: entry?.isWeb ?: false
     val isWebUi = manifest?.isWebUi ?: entry?.isWebUi ?: false
-    RoundSheet(show = true, title = "${verb}插件", onDismissRequest = onDismiss, halfFirst = false) {
+    RoundSheet(show = true, title = AppStrings.current.pluginsSheetTitle(verb), onDismissRequest = onDismiss, halfFirst = false) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // 装的是谁：图标、名字与类型、作者与版本（更新时写从哪版到哪版）
             if (name != null) {
@@ -388,9 +390,9 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = when {
-                            flow.committing -> "正在$verb…"
-                            entry != null -> "正在下载并校验" + if (entry.size > 0) "（${formatByteSize(entry.size)}）…" else "…"
-                            else -> "正在读取并校验…"
+                            flow.committing -> AppStrings.current.pluginsCommitting(verb)
+                            entry != null -> AppStrings.current.pluginsDownloadingVerifying + if (entry.size > 0) "（${formatByteSize(entry.size)}）…" else "…"
+                            else -> AppStrings.current.pluginsReadingVerifying
                         },
                         style = DzhzTheme.type.note,
                         color = cs.muted,
@@ -405,11 +407,11 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                         Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(text = "访问范围（已校验）", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink)
+                        Text(text = AppStrings.current.pluginsAccessVerified, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink)
                         accessLines(manifest, ready.previousRecord?.manifest).forEach { line ->
                             Column {
                                 Text(
-                                    text = if (line.added) "新增 · ${line.title}" else line.title,
+                                    text = if (line.added) AppStrings.current.pluginsAccessAdded(line.title) else line.title,
                                     style = DzhzTheme.type.note,
                                     fontWeight = FontWeight.Medium,
                                     color = if (line.added) cs.accent else cs.ink,
@@ -427,8 +429,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                     val catalog = remember { PluginCatalogSettings.url }
                     if (entry != null && !manifest.isWeb && catalog != PluginCatalogSettings.DEFAULT_INDEX_URL) {
                         Callout(
-                            text = "这个插件来自第三方目录（${catalog.substringAfter("://").substringBefore('/')}），岱宗盒子没有审核过。" +
-                                "安装后它可以读取你的账号数据和登录会话。",
+                            text = AppStrings.current.pluginsThirdPartyWarning(catalog.substringAfter("://").substringBefore('/')),
                             color = cs.danger,
                         )
                     }
@@ -441,17 +442,17 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                     Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(text = if (old != null) "更新内容" else "说明", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink)
+                    Text(text = if (old != null) AppStrings.current.pluginsWhatsNew else AppStrings.current.pluginsDescription, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink)
                     notes?.let { Text(text = it, style = DzhzTheme.type.note, color = cs.muted) }
                     notesUrl?.let { url ->
                         val uriHandler = LocalUriHandler.current
-                        TextLink(text = "查看原文", onClick = { runCatching { uriHandler.openUri(url) } }, chevron = true)
+                        TextLink(text = AppStrings.current.pluginsViewSource, onClick = { runCatching { uriHandler.openUri(url) } }, chevron = true)
                     }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                 PillButton(
-                    text = if (flow.error != null) "关闭" else "取消",
+                    text = if (flow.error != null) CommonStrings.current.close else CommonStrings.current.cancel,
                     onClick = onDismiss,
                     enabled = !flow.committing,
                     modifier = Modifier.weight(1f),
@@ -476,19 +477,15 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
 private fun Callout(text: String, color: Color) = NoticeBar(text, tone = if (color == DzhzTheme.colors.danger) NoticeTone.Danger else NoticeTone.Info)
 
 internal fun webUiInstallNotice(startsEnabled: Boolean): String = if (startsEnabled) {
-    "此扩展会在学校实时乐跑页运行脚本，可读取和修改网页内容与登录数据。" +
-        "这是已启用扩展的脚本更新：确认后，新脚本会在下次进入实时乐跑时继续以当前权限运行。" +
-        "请只更新信任来源。"
+    AppStrings.current.pluginsWebuiUpdateWarning
 } else {
-    "此扩展会在学校实时乐跑页运行脚本，可读取和修改网页内容与登录数据。" +
-        "安装或本次更新后默认停用，请只启用信任来源的扩展。"
+    AppStrings.current.pluginsWebuiInstallWarning
 }
 
 internal fun pluginInstallSecurityNotice(isWeb: Boolean): String = if (isWeb) {
-    "web 插件在内置浏览器中运行，与 App 私有数据隔离；你主动提交到网页的内容仍会发送给对应网站。"
+    AppStrings.current.pluginsWebWarning
 } else {
-    "警告：dex 插件与本 App 同权限运行，可能读取账号资料、登录会话和 App 私有数据；" +
-        "公开 API 与设置开关无法构成安全隔离。请只安装来源可信的插件。"
+    AppStrings.current.pluginsDexWarning
 }
 
 /** 作者头像：清单里有 `authorAvatar` 就画包内那张图，没有就用名字首字画个圆。 */
@@ -524,7 +521,7 @@ private fun TypeLegend() {
             TypeBadge(isWeb = true)
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "功能有限，更安全",
+                text = AppStrings.current.pluginsTypeWebBadge,
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted,
             )
@@ -534,12 +531,12 @@ private fun TypeLegend() {
             TypeBadge(isWeb = false)
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "功能丰富，权限等同 App，",
+                text = AppStrings.current.pluginsTypeDexBadge,
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted,
             )
             Text(
-                text = "务必确认来源",
+                text = AppStrings.current.pluginsTypeDexWarn,
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.danger,
             )
@@ -549,7 +546,7 @@ private fun TypeLegend() {
             TypeBadge(isWeb = false, isWebUi = true)
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "修改指定网页，启用前确认来源",
+                text = AppStrings.current.pluginsTypeWebuiBadge,
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted,
             )
@@ -560,7 +557,7 @@ private fun TypeLegend() {
 /** 类型徽章：web 蓝、dex 橙，宽度固定，两个徽章左右都对齐。 */
 @Composable
 private fun TypeBadge(isWeb: Boolean, isWebUi: Boolean = false) {
-    Tag(if (isWebUi) "网页扩展" else if (isWeb) "网页" else "原生")
+    Tag(if (isWebUi) AppStrings.current.pluginsTagWebui else if (isWeb) AppStrings.current.pluginsTagWeb else AppStrings.current.pluginsTagNative)
 }
 
 /** 列表里的一项：名字 + 版本 / 徽章 + 状态 / 三行简介。 */
@@ -572,10 +569,10 @@ private fun PluginRow(
     modifier: Modifier = Modifier,
 ) {
     val status = when {
-        broken -> "插件包丢失，卸载后重装"
-        !record.enabled -> "已停用"
-        record.toolsEnabled -> "已启用 · 允许小岱调用"
-        else -> "已启用"
+        broken -> AppStrings.current.pluginsStatusBroken
+        !record.enabled -> AppStrings.current.pluginsStatusDisabled
+        record.toolsEnabled -> AppStrings.current.pluginsStatusEnabledTools
+        else -> AppStrings.current.pluginsStatusEnabled
     }
     // 停用的变灰，状态写在下面
     val dimmed = !record.enabled
@@ -620,7 +617,7 @@ private fun PluginRow(
                 if (record.manifest.isWeb && record.enabled && !broken && record.webVpnEnabled()) {
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "· 经 WebVPN",
+                        text = AppStrings.current.pluginsViaWebvpnDot,
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.accent,
                         maxLines = 1,
@@ -653,7 +650,7 @@ private fun PluginRow(
             if (record.manifest.tools.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "工具 ${record.enabledToolCount()}/${record.manifest.tools.size}",
+                    text = AppStrings.current.pluginsToolsCount(record.enabledToolCount(), record.manifest.tools.size),
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                 )
@@ -701,7 +698,7 @@ private fun MarketTab(
                     staleReason = it.staleReason
                     loadError = null
                 }
-                .onFailure { loadError = it.message ?: "目录加载失败" }
+                .onFailure { loadError = it.message ?: AppStrings.current.pluginMarketLoadFailed }
             loading = false
             refreshing = false
         }
@@ -748,7 +745,7 @@ private fun MarketTab(
                     SearchField(
                         query = query,
                         onQueryChange = { query = it },
-                        label = "搜索插件",
+                        label = AppStrings.current.pluginsSearchLabel,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(10.dp))
@@ -758,7 +755,7 @@ private fun MarketTab(
                             AppFilterChip(
                                 selected = sort != MarketSort.Hot,
                                 onClick = { openMenu = "sort" },
-                                label = "排序：${sort.label}",
+                                label = AppStrings.current.pluginsSortLabel(sort.label),
                                 opensMenu = true,
                             )
                             AppDropdownMenu(
@@ -776,7 +773,7 @@ private fun MarketTab(
                             AppFilterChip(
                                 selected = types.size != 3,
                                 onClick = { openMenu = "type" },
-                                label = "类型",
+                                label = AppStrings.current.pluginsTypeLabel,
                                 opensMenu = true,
                             )
                             AppDropdownMenu(
@@ -784,7 +781,7 @@ private fun MarketTab(
                                 onDismissRequest = { openMenu = null },
                                 morph = MenuMorph.FromTab,
                             ) {
-                                listOf("dex" to "dex 插件", "web" to "web 插件", "web-ui" to "网页界面扩展").forEach { (value, label) ->
+                                listOf("dex" to AppStrings.current.pluginsTypeDexName, "web" to AppStrings.current.pluginsTypeWebName, "web-ui" to AppStrings.current.pluginsTypeWebuiName).forEach { (value, label) ->
                                     check(label, value in types) {
                                         types = if (value in types) types - value else types + value
                                     }
@@ -796,7 +793,7 @@ private fun MarketTab(
                             AppFilterChip(
                                 selected = tags.isNotEmpty(),
                                 onClick = { if (allTags.isNotEmpty()) openMenu = "tag" },
-                                label = if (tags.isEmpty()) "标签" else "标签 ${tags.size}",
+                                label = if (tags.isEmpty()) AppStrings.current.pluginsTagLabel else AppStrings.current.pluginsTagCountLabel(tags.size),
                                 opensMenu = true,
                             )
                             AppDropdownMenu(
@@ -827,7 +824,7 @@ private fun MarketTab(
             if (browsing && featured.isNotEmpty()) {
                 item(key = "featured") {
                     Column(Modifier.animateItem().padding(top = 18.dp)) {
-                        MarketSectionHeader("精选")
+                        MarketSectionHeader(AppStrings.current.pluginsFeatured)
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp),
@@ -847,24 +844,24 @@ private fun MarketTab(
 
             // 目录还没拉到过（第一帧、出错后重试）才画加载；拉到了是空的就直说
             if (!demo && index == null && (loading || loadError == null)) {
-                item(key = "loading") { LoadingState(message = "正在加载插件目录…", modifier = Modifier.animateItem()) }
+                item(key = "loading") { LoadingState(message = AppStrings.current.pluginsCatalogLoading, modifier = Modifier.animateItem()) }
             } else if (shown.isEmpty()) {
                 item(key = "empty") {
                     Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         val error = loadError.takeIf { entries.isEmpty() }
-                        val settings: @Composable () -> Unit = { TextLink(text = "插件设置", onClick = onOpenSettings, chevron = true) }
+                        val settings: @Composable () -> Unit = { TextLink(text = AppStrings.current.pluginsSettingsDesc, onClick = onOpenSettings, chevron = true) }
                         when {
-                            error != null -> ErrorState(title = "目录没加载出来", message = error, onRetry = { load(force = true) }, secondaryAction = settings)
-                            entries.isEmpty() -> EmptyState("在线市场还没有插件", "目录里还没有内容", action = settings)
-                            else -> EmptyState("没有符合条件的插件", "换个关键词，或者放宽筛选条件")
+                            error != null -> ErrorState(title = AppStrings.current.pluginsCatalogLoadErrorTitle, message = error, onRetry = { load(force = true) }, secondaryAction = settings)
+                            entries.isEmpty() -> EmptyState(AppStrings.current.pluginsMarketEmptyTitle, AppStrings.current.pluginsMarketEmptySub, action = settings)
+                            else -> EmptyState(AppStrings.current.pluginsFilterEmptyTitle, AppStrings.current.pluginsFilterEmptySub)
                         }
                     }
                 }
             } else {
                 item(key = "allHeader") {
                     MarketSectionHeader(
-                        title = if (browsing) "全部插件" else "搜索结果",
-                        trailing = "${shown.size} 个",
+                        title = if (browsing) AppStrings.current.pluginsAllPlugins else AppStrings.current.pluginsSearchResults,
+                        trailing = AppStrings.current.pluginsCountLabel(shown.size),
                         modifier = Modifier.animateItem().padding(top = 18.dp),
                     )
                 }
@@ -948,12 +945,12 @@ private fun PluginTile(name: String, iconName: String, isWeb: Boolean, isWebUi: 
 @Composable
 private fun MarketAction(status: MarketStatus) = when (status) {
     MarketStatus.NotInstalled -> Icon(Glyphs.ArrowRight, null, Modifier.size(18.dp), tint = DzhzTheme.colors.muted)
-    MarketStatus.Updatable -> Tag("可更新", color = DzhzTheme.colors.accent)
-    MarketStatus.Installed -> Text("已安装", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+    MarketStatus.Updatable -> Tag(AppStrings.current.pluginsStatusUpdatable, color = DzhzTheme.colors.accent)
+    MarketStatus.Installed -> Text(AppStrings.current.pluginsStatusInstalled, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
 }
 
 private fun MarketEntry.downloadCountLabel(): String? =
-    downloadCount?.let { "下载量 ${NumberFormat.getIntegerInstance().format(it)}" }
+    downloadCount?.let { AppStrings.current.pluginsDownloadCount(NumberFormat.getIntegerInstance().format(it)) }
 
 /** 横滑精选卡：图标 + 名字作者，两行简介，底下类型与操作。 */
 @Composable
@@ -1082,7 +1079,7 @@ private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFil
     RoundSheet(
         halfFirst = false,
         show = true,
-        title = "插件设置",
+        title = AppStrings.current.pluginsSettingsDesc,
         // 默认左右 24dp 再叠卡片的 16dp 会和各行自己的边距错开；去掉这一层，全按设置卡片的边距排（同首页设置抽屉）
         sideMargin = 0.dp,
         onDismissRequest = onDismiss,
@@ -1095,7 +1092,7 @@ private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFil
                 .navigationBarsPadding()
                 .padding(bottom = 16.dp),
         ) {
-            SmallTitle("在线市场")
+            SmallTitle(AppStrings.current.pluginsSettingsMarketGroup)
             SettingsCard {
                 Column(
                     Modifier.padding(
@@ -1107,36 +1104,36 @@ private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFil
                     TextField(
                         value = indexUrl,
                         onValueChange = ::setIndexUrl,
-                        label = "索引地址",
+                        label = AppStrings.current.pluginsSettingsIndexUrl,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        text = "在线市场从这个地址读取插件列表，留空使用默认市场。",
+                        text = AppStrings.current.pluginsSettingsIndexHint,
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted,
                     )
                 }
-                PreferenceItem("恢复默认市场", trailing = {
-                    PillButton("恢复", { setIndexUrl(PluginCatalogSettings.DEFAULT_INDEX_URL) }, small = true, enabled = indexUrl != PluginCatalogSettings.DEFAULT_INDEX_URL)
+                PreferenceItem(AppStrings.current.pluginsSettingsResetMarket, trailing = {
+                    PillButton(AppStrings.current.pluginsSettingsResetBtn, { setIndexUrl(PluginCatalogSettings.DEFAULT_INDEX_URL) }, small = true, enabled = indexUrl != PluginCatalogSettings.DEFAULT_INDEX_URL)
                 })
             }
-            SmallTitle("安装与清理")
+            SmallTitle(AppStrings.current.pluginsSettingsInstallGroup)
             SettingsCard {
                 ArrowPreference(
-                    title = "从文件安装插件",
-                    summary = "选一个 .zip 插件包",
+                    title = AppStrings.current.pluginsSettingsInstallFileTitle,
+                    summary = AppStrings.current.pluginsSettingsInstallFileSub,
                     onClick = onInstallFromFile,
                 )
-                PreferenceItem("清空插件缓存", summary = "只删除临时文件，不影响已安装的插件", trailing = {
-                    PillButton("清空", {
+                PreferenceItem(AppStrings.current.pluginsSettingsClearCacheTitle, summary = AppStrings.current.pluginsSettingsClearCacheSub, trailing = {
+                    PillButton(AppStrings.current.settingsClearAll, {
                         val removed = context.cacheDir.listFiles { f -> f.name.startsWith("plugin_import_") }
                             ?.count { runCatching { it.delete() }.getOrDefault(false) } ?: 0
-                        showBriefMessage(if (removed > 0) "已清理 $removed 个临时文件" else "没有可清理的缓存")
+                        showBriefMessage(if (removed > 0) AppStrings.current.pluginsSettingsCacheRemoved(removed) else AppStrings.current.pluginsSettingsCacheEmpty)
                     }, small = true)
                 })
             }
-            SmallTitle("插件类型")
+            SmallTitle(AppStrings.current.pluginsSettingsTypesGroup)
             SettingsCard { TypeLegend() }
         }
     }
@@ -1199,10 +1196,10 @@ internal fun PluginDetailScreen(
     }
 
     if (record == null && market == null) {
-        PageScaffold(title = "插件", onBack = onBack, scrollBehavior = scrollBehavior) { page ->
+        PageScaffold(title = AppStrings.current.pluginDefaultTitle, onBack = onBack, scrollBehavior = scrollBehavior) { page ->
             Box(Modifier.fillMaxSize().padding(page.toPaddingValues()), contentAlignment = Alignment.Center) {
                 if (loaded && marketLoaded) {
-                    EmptyState(title = "找不到这个插件", subtitle = "可能已经卸载，或已从在线市场下架")
+                    EmptyState(title = AppStrings.current.pluginsNotFoundTitle, subtitle = AppStrings.current.pluginsNotFoundSub)
                 } else {
                     LoadingState(message = null)
                 }
@@ -1231,15 +1228,15 @@ internal fun PluginDetailScreen(
         onToggleVpn = { on ->
             if (!demo && record != null) scope.launch {
                 runCatching { manager.setVpnEnabled(record.id, on) }
-                    .onFailure { showFailure(it.message ?: "WebVPN 开关保存失败，请重试") }
+                    .onFailure { showFailure(it.message ?: AppStrings.current.pluginsWebvpnSaveFailed) }
             }
         },
         onOpenTools = { record?.let { PluginLauncher.openTools?.invoke(it.id) } },
         onInstall = { entry ->
             when {
-                demo -> showBriefMessage("演示数据，不会真的下载")
+                demo -> showBriefMessage(AppStrings.current.pluginsDemoNoDownload)
                 entry.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE ->
-                    showBriefMessage("需要更新 App 才能安装「${entry.name}」")
+                    showBriefMessage(AppStrings.current.pluginsNeedAppUpdate(entry.name))
                 install == null -> install = marketInstall(context, scope, manager, entry, record?.versionName?.ifBlank { "${record.versionCode}" })
             }
         },
@@ -1256,12 +1253,12 @@ internal fun PluginDetailScreen(
                     withContext(Dispatchers.Main) {
                         result
                             .onSuccess {
-                                showBriefMessage("已卸载：${r.manifest.name}")
+                                showBriefMessage(AppStrings.current.pluginsUninstalledToast(r.manifest.name))
                                 if (onScreen[0]) onBack()
                             }
                             .onFailure {
                                 uninstalling = false
-                                showFailure(it.message ?: "卸载失败，请重试")
+                                showFailure(it.message ?: AppStrings.current.pluginsUninstallFailed)
                             }
                     }
                 }
@@ -1303,8 +1300,8 @@ private fun DetailNote(text: String) {
 
 /** 扩展作用在哪个页面上（清单里的 `webUiTarget`）。 */
 private fun webUiTargetTitle(target: String): String = when (target) {
-    WEB_UI_SPORTS_RUN -> "实时乐跑"
-    else -> "对应页面"
+    WEB_UI_SPORTS_RUN -> AppStrings.current.pluginsWebuiTargetRun
+    else -> AppStrings.current.pluginsWebuiTargetOther
 }
 
 /** 访问范围里的一项；[added] = 这次更新新增的（只在更新确认里标）。 */
@@ -1317,28 +1314,28 @@ private data class AccessLine(val title: String, val detail: String, val added: 
 private fun accessLines(m: PluginManifest, previous: PluginManifest? = null): List<AccessLine> = buildList {
     when {
         m.isWebUi -> add(AccessLine(
-            "在「${webUiTargetTitle(m.webUiTarget)}」页运行脚本",
-            "可读取登录数据、站点存储与网页请求，并以当前账号执行学校网页操作",
+            AppStrings.current.pluginsAccessWebuiTitle(webUiTargetTitle(m.webUiTarget)),
+            AppStrings.current.pluginsAccessWebuiDesc,
             added = previous != null && !previous.isWebUi,
         ))
         m.isWeb -> add(AccessLine(
-            "在内置浏览器里打开网页",
-            "网页读不到岱宗盒子自己的数据；你在网页里提交的内容会发给对应网站" +
+            AppStrings.current.pluginsAccessWebTitle,
+            AppStrings.current.pluginsAccessWebDesc +
                 when (m.webVpn) {
-                    "required" -> "；固定经 WebVPN 访问"
+                    "required" -> AppStrings.current.pluginsAccessWebVpnReq
                     "off" -> ""
-                    else -> "；可选经 WebVPN 访问"
+                    else -> AppStrings.current.pluginsAccessWebVpnOpt
                 },
         ))
-        else -> add(AccessLine("运行自带代码", "原生插件，在岱宗盒子里以与应用相同的权限执行插件自己的代码", added = previous != null && previous.isWeb))
+        else -> add(AccessLine(AppStrings.current.pluginsAccessNativeTitle, AppStrings.current.pluginsAccessNativeDesc, added = previous != null && previous.isWeb))
     }
     if (m.pages.isNotEmpty()) {
         val before = previous?.pages?.mapTo(HashSet()) { it.id }
         val fresh = m.pages.filter { before != null && it.id !in before }
         add(AccessLine(
-            "${m.pages.size} 个页面",
+            AppStrings.current.pluginsAccessPagesCount(m.pages.size),
             m.pages.joinToString("、") { it.title.ifBlank { it.id } } + fresh.takeIf { it.isNotEmpty() }
-                ?.joinToString("、", prefix = "（新增：", postfix = "）") { it.title.ifBlank { it.id } }.orEmpty(),
+                ?.joinToString("、", prefix = AppStrings.current.pluginsAccessAddedPrefix, postfix = AppStrings.current.pluginsAccessAddedSuffix) { it.title.ifBlank { it.id } }.orEmpty(),
             added = fresh.isNotEmpty(),
         ))
     }
@@ -1346,9 +1343,9 @@ private fun accessLines(m: PluginManifest, previous: PluginManifest? = null): Li
         val before = previous?.tools?.mapTo(HashSet()) { it.name }
         val fresh = m.tools.filter { before != null && it.name !in before }
         add(AccessLine(
-            "${m.tools.size} 个小岱工具",
+            AppStrings.current.pluginsAccessToolsCount(m.tools.size),
             m.tools.joinToString("、") { it.name } + fresh.takeIf { it.isNotEmpty() }
-                ?.joinToString("、", prefix = "（新增：", postfix = "）") { it.name }.orEmpty(),
+                ?.joinToString("、", prefix = AppStrings.current.pluginsAccessAddedPrefix, postfix = AppStrings.current.pluginsAccessAddedSuffix) { it.name }.orEmpty(),
             added = fresh.isNotEmpty(),
         ))
     }
@@ -1357,8 +1354,8 @@ private fun accessLines(m: PluginManifest, previous: PluginManifest? = null): Li
     if (origins.isNotEmpty()) {
         val before = previous?.webOrigins?.mapTo(HashSet()) { it.removePrefix("https://").trimEnd('/') }
         add(AccessLine(
-            "可访问的站点",
-            origins.joinToString("、") + if (m.webAllowSubdomains) "（含子域名）" else "",
+            AppStrings.current.pluginsAccessOrigins,
+            origins.joinToString("、") + if (m.webAllowSubdomains) AppStrings.current.pluginsAccessSubdomains else "",
             added = before != null && (origins.any { it !in before } || (m.webAllowSubdomains && previous?.webAllowSubdomains == false)),
         ))
     }
@@ -1368,9 +1365,9 @@ private fun accessLines(m: PluginManifest, previous: PluginManifest? = null): Li
         val host = webHostOf(site.entryUrl)
         val oldDomains = casBefore?.get(host)
         add(AccessLine(
-            "以你的身份登录 $host",
-            "统一认证站点" + site.domains.takeIf { it.isNotEmpty() }?.joinToString("、", prefix = "，可请求 ").orEmpty() +
-                if (site.mustUseWebVpn) "，经 WebVPN" else "",
+            AppStrings.current.pluginsAccessSsoTitle(host),
+            AppStrings.current.pluginsAccessSsoDesc + site.domains.takeIf { it.isNotEmpty() }?.joinToString("、", prefix = AppStrings.current.pluginsAccessSsoDomains).orEmpty() +
+                if (site.mustUseWebVpn) AppStrings.current.pluginsAccessSsoVpn else "",
             added = casBefore != null && (oldDomains == null || site.domains.any { it !in oldDomains }),
         ))
     }
@@ -1429,7 +1426,7 @@ internal fun DetailPage(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                enabledError = error.message ?: "插件开关保存失败，请重试。"
+                enabledError = error.message ?: AppStrings.current.pluginsToggleSaveFailed
             } finally {
                 savingEnabled = false
             }
@@ -1467,7 +1464,7 @@ internal fun DetailPage(
                                 TypeBadge(isWeb = isWeb, isWebUi = isWebUi)
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "版本 " + (record?.versionName?.ifBlank { "${record.versionCode}" } ?: market?.version.orEmpty()),
+                                    text = AppStrings.current.pluginsVersionPrefix(record?.versionName?.ifBlank { "${record.versionCode}" } ?: market?.version.orEmpty()),
                                     style = DzhzTheme.type.small,
                                     color = DzhzTheme.colors.ink,
                                 )
@@ -1475,11 +1472,11 @@ internal fun DetailPage(
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = when {
-                                    record == null -> listOfNotNull("未安装", market?.size?.takeIf { it > 0 }?.let(::formatByteSize)).joinToString(" · ")
-                                    broken -> "插件包已损坏，需卸载后重装"
-                                    offer != null -> "有新版本 ${offer.version}"
-                                    !record.enabled -> "已停用"
-                                    else -> "已启用"
+                                    record == null -> listOfNotNull(AppStrings.current.pluginsNotInstalled, market?.size?.takeIf { it > 0 }?.let(::formatByteSize)).joinToString(" · ")
+                                    broken -> AppStrings.current.pluginsBrokenDetail
+                                    offer != null -> AppStrings.current.pluginsNewVersionOffer(offer.version)
+                                    !record.enabled -> AppStrings.current.pluginsStatusDisabled
+                                    else -> AppStrings.current.pluginsStatusEnabled
                                 },
                                 style = DzhzTheme.type.note,
                                 color = when {
@@ -1493,7 +1490,7 @@ internal fun DetailPage(
                     market?.downloadCountLabel()?.let { label ->
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "$label · 仅统计 GitHub Release 附件",
+                            text = AppStrings.current.pluginsDownloadsGithubNote(label),
                             style = DzhzTheme.type.note,
                             color = DzhzTheme.colors.muted,
                         )
@@ -1519,11 +1516,11 @@ internal fun DetailPage(
                 val tooOld = offer.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     PillButton(
-                        if (record == null) "安装" else "更新到 ${offer.version}", { onInstall(offer) }, Modifier.fillMaxWidth(), primary = true,
+                        if (record == null) AppStrings.current.pluginsActionInstall else AppStrings.current.pluginsUpdateTo(offer.version), { onInstall(offer) }, Modifier.fillMaxWidth(), primary = true,
                         enabled = !uninstalling && !tooOld,
                     )
                     Text(
-                        if (tooOld) "需要先更新岱宗盒子" else "下载后校验签名，确认后安装" + if (offer.size > 0) "，${formatByteSize(offer.size)}" else "",
+                        if (tooOld) AppStrings.current.pluginsUpdateAppFirst else AppStrings.current.pluginsVerifyBeforeInstall + if (offer.size > 0) "，${formatByteSize(offer.size)}" else "",
                         Modifier.padding(top = 6.dp), DzhzTheme.colors.muted, style = DzhzTheme.type.note,
                     )
                 }
@@ -1533,7 +1530,7 @@ internal fun DetailPage(
             val notes = market?.notes?.takeIf { it.isNotBlank() }
             val notesUrl = market?.notesUrl?.takeIf { it.isNotBlank() }
             if (notes != null || notesUrl != null) {
-                SmallTitle(if (record != null && offer != null) "新版本说明" else "版本说明")
+                SmallTitle(if (record != null && offer != null) AppStrings.current.pluginsNotesNewTitle else AppStrings.current.pluginsNotesTitle)
                 SettingsCard {
                     if (notes != null) {
                         Text(
@@ -1544,21 +1541,21 @@ internal fun DetailPage(
                         )
                     }
                     if (notesUrl != null) {
-                        ArrowPreference(title = "查看原文", summary = webHostOf(notesUrl), onClick = { runCatching { uriHandler.openUri(notesUrl) } })
+                        ArrowPreference(title = AppStrings.current.pluginsViewSource, summary = webHostOf(notesUrl), onClick = { runCatching { uriHandler.openUri(notesUrl) } })
                     }
                 }
             }
 
             if (record != null && manifest != null) {
                 // ④ 开关
-                SmallTitle("开关")
+                SmallTitle(AppStrings.current.pluginsGroupToggles)
                 SettingsCard {
                     SwitchPreference(
-                        title = "启用",
+                        title = AppStrings.current.pluginsEnableTitle,
                         summary = when {
-                            broken -> "插件包丢失，请卸载后重装"
-                            isWebUi -> "切换后需重启应用；同一页面只能启用一个扩展"
-                            else -> "关闭后页面和小岱工具都不可用"
+                            broken -> AppStrings.current.pluginsEnableBroken
+                            isWebUi -> AppStrings.current.pluginsEnableWebui
+                            else -> AppStrings.current.pluginsEnableDefault
                         },
                         checked = usable,
                         enabled = !broken && !uninstalling,
@@ -1570,11 +1567,11 @@ internal fun DetailPage(
                     // web 插件：VPN 策略为 required / off 时灰掉，但状态照实显示
                     if (isWeb) {
                         SwitchPreference(
-                            title = "走 WebVPN",
+                            title = AppStrings.current.pluginsWebvpnTitle,
                             summary = when (manifest.webVpn) {
-                                "required" -> "插件要求必须开启，校外也能访问"
-                                "off" -> "插件要求直连，不能开启"
-                                else -> "校外要访问校内站点时打开"
+                                "required" -> AppStrings.current.pluginsWebvpnRequired
+                                "off" -> AppStrings.current.pluginsWebvpnOff
+                                else -> AppStrings.current.pluginsWebvpnOpt
                             },
                             checked = record.webVpnEnabled(),
                             enabled = !record.webVpnLocked() && usable,
@@ -1583,8 +1580,8 @@ internal fun DetailPage(
                     }
                     if (manifest.tools.isNotEmpty()) {
                         ArrowPreference(
-                            title = "允许小岱调用",
-                            summary = "已开 ${record.enabledToolCount()}/${manifest.tools.size} 个工具",
+                            title = AppStrings.current.pluginAllowAgentTitle,
+                            summary = AppStrings.current.pluginsToolsSummary(record.enabledToolCount(), manifest.tools.size),
                             enabled = usable,
                             onClick = onOpenTools,
                         )
@@ -1592,25 +1589,25 @@ internal fun DetailPage(
                 }
 
                 // ⑤ 页面
-                SmallTitle(if (isWebUi) "作用页面" else "页面")
+                SmallTitle(if (isWebUi) AppStrings.current.pluginsGroupTargetPage else AppStrings.current.pluginsGroupPages)
                 SettingsCard {
                     when {
-                        isWebUi -> PreferenceItem(title = target, summary = "在「$target」页面里运行，重启应用后生效")
+                        isWebUi -> PreferenceItem(title = target, summary = AppStrings.current.pluginsRunsOnPage(target))
                         isWeb -> ArrowPreference(
-                            title = "打开网页",
+                            title = AppStrings.current.pluginsOpenWeb,
                             summary = buildString {
                                 append(webHostOf(manifest.webStartUrl))
-                                if (record.webVpnEnabled()) append(" · 经 WebVPN")
+                                if (record.webVpnEnabled()) append(AppStrings.current.pluginsViaWebvpnDot)
                             },
                             enabled = usable,
                             onClick = { onOpenPage("") },
                         )
-                        manifest.pages.isEmpty() -> PreferenceItem(title = "没有页面", summary = "这个插件只给小岱加工具")
+                        manifest.pages.isEmpty() -> PreferenceItem(title = AppStrings.current.pluginsNoPagesTitle, summary = AppStrings.current.pluginsNoPagesSub)
                         else -> manifest.pages.forEach { p ->
                             val icon = remember(p.icon) { p.icon.takeIf { it.isNotBlank() }?.let(com.xjtu.toolbox.home.HomeIcons::semantic) }
                             PreferenceItem(
                                 title = p.title.ifBlank { p.id },
-                                summary = listOfNotNull(p.group.ifBlank { null }, if (p.shortcut) null else "不放到首页")
+                                summary = listOfNotNull(p.group.ifBlank { null }, if (p.shortcut) null else AppStrings.current.pluginsNotOnHome)
                                     .joinToString(" · ").ifBlank { null },
                                 icon = icon?.let { { SettingsIcon(it, typeColor(isWeb, isWebUi)) } },
                                 showChevron = true,
@@ -1621,25 +1618,25 @@ internal fun DetailPage(
                     }
                 }
                 if (!isWebUi && (isWeb || manifest.pages.any { it.shortcut })) {
-                    DetailNote("启用后这些页面会出现在首页「插件」分组，可在首页编辑态移除或调整。")
+                    DetailNote(AppStrings.current.pluginsHomeGroupNote)
                 }
             }
 
             // ⑥ 访问范围：没装时市场目录里没有，下载校验后在安装确认里列出
-            SmallTitle("访问范围")
+            SmallTitle(AppStrings.current.pluginsGroupAccess)
             SettingsCard {
                 if (manifest != null) {
                     accessLines(manifest).forEach { PreferenceItem(title = it.title, summary = it.detail) }
                 } else {
                     PreferenceItem(
-                        title = "安装时校验后显示",
-                        summary = "下载并校验签名后，在确认安装前列出它的页面、小岱工具、可访问的站点和要登录的统一认证站点",
+                        title = AppStrings.current.pluginsAccessOnInstallTitle,
+                        summary = AppStrings.current.pluginsAccessOnInstallSub,
                     )
                 }
             }
 
             // ⑦ 关于
-            SmallTitle("关于")
+            SmallTitle(AppStrings.current.pluginsGroupAbout)
             SettingsCard {
                 val author = manifest?.author?.ifBlank { null } ?: market?.author?.ifBlank { null }
                 val authorUrl = manifest?.authorUrl?.ifBlank { null } ?: market?.authorUrl?.ifBlank { null }
@@ -1651,25 +1648,25 @@ internal fun DetailPage(
                     }
                     // 没留主页就只是一行信息，不画成灰掉的按钮
                     if (authorUrl != null) {
-                        ArrowPreference(title = "作者", summary = author, startAction = avatar, onClick = { uriHandler.openUri(authorUrl) })
+                        ArrowPreference(title = AppStrings.current.pluginsAboutAuthor, summary = author, startAction = avatar, onClick = { uriHandler.openUri(authorUrl) })
                     } else {
-                        PreferenceItem(title = "作者", summary = author, icon = avatar)
+                        PreferenceItem(title = AppStrings.current.pluginsAboutAuthor, summary = author, icon = avatar)
                     }
                 }
                 val projectUrl = manifest?.projectUrl?.ifBlank { null } ?: market?.projectUrl?.ifBlank { null }
                 if (projectUrl != null) {
-                    ArrowPreference(title = "项目地址", summary = webHostOf(projectUrl), onClick = { uriHandler.openUri(projectUrl) })
+                    ArrowPreference(title = AppStrings.current.pluginProjectUrl, summary = webHostOf(projectUrl), onClick = { uriHandler.openUri(projectUrl) })
                 }
-                PreferenceItem(title = "包名", value = record?.id ?: market?.id)
+                PreferenceItem(title = AppStrings.current.pluginsAboutPackage, value = record?.id ?: market?.id)
                 if (record != null && record.installedAt > 0) {
                     PreferenceItem(
-                        title = "安装于",
+                        title = AppStrings.current.pluginsAboutInstalledAt,
                         value = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(record.installedAt)),
                     )
                 }
-                installedSize?.let { PreferenceItem(title = "占用空间", value = formatByteSize(it)) }
+                installedSize?.let { PreferenceItem(title = AppStrings.current.pluginsAboutSize, value = formatByteSize(it)) }
                 if (record != null && record.signerSha256.isNotBlank()) {
-                    PreferenceItem(title = "签名指纹", summary = record.signerSha256.take(32).chunked(4).joinToString(" "))
+                    PreferenceItem(title = AppStrings.current.pluginsAboutSig, summary = record.signerSha256.take(32).chunked(4).joinToString(" "))
                 }
             }
 
@@ -1678,19 +1675,19 @@ internal fun DetailPage(
                 Spacer(Modifier.height(14.dp))
                 SettingsCard {
                     PreferenceItem(
-                    if (uninstalling) "正在卸载…" else "卸载插件",
+                    if (uninstalling) AppStrings.current.pluginsUninstalling else AppStrings.current.pluginsUninstallBtn,
                     icon = { SettingsIcon(Icons.Default.Delete, DzhzTheme.colors.danger) },
                     danger = true, enabled = !uninstalling, onClick = { confirm = true },
                 )
                 }
-                DetailNote("卸载后将清除插件及本地数据（网页登录态会保留）。")
+                DetailNote(AppStrings.current.pluginsUninstallNote)
             }
 
             if (confirm) {
                 com.xjtu.toolbox.community.ConfirmDialog(
-                    title = "卸载「$name」？",
-                    summary = "卸载后将清除插件及本地数据，相关页面和小岱工具立即停用且无法恢复（网页登录态会保留）。",
-                    confirm = "卸载",
+                    title = AppStrings.current.pluginsUninstallDialogTitle(name),
+                    summary = AppStrings.current.pluginsUninstallDialogBody,
+                    confirm = AppStrings.current.pluginsUninstallConfirm,
                     onConfirm = {
                         confirm = false
                         onUninstall()
@@ -1701,27 +1698,27 @@ internal fun DetailPage(
             }
             if (confirmWebUi) {
                 com.xjtu.toolbox.community.ConfirmDialog(
-                    title = "启用「$name」？",
-                    summary = "扩展可读取登录数据、站点存储与网页请求，并以当前账号执行学校网页操作。\n\n请仅启用可信来源，启用后需重启应用生效。",
-                    confirm = "信任并启用",
+                    title = AppStrings.current.pluginsEnableDialogTitle(name),
+                    summary = AppStrings.current.pluginsEnableDialogBody,
+                    confirm = AppStrings.current.pluginsEnableConfirm,
                     onConfirm = { confirmWebUi = false; saveEnabled(true) },
                     onDismiss = { confirmWebUi = false },
                 )
             }
             if (restartRequired) {
                 com.xjtu.toolbox.community.ConfirmDialog(
-                    title = "需要重启应用",
-                    summary = "插件开关已经保存。请完全关闭并重新打开岱宗盒子，重启后再进入「$target」。",
-                    confirm = "知道了",
+                    title = AppStrings.current.pluginsRestartTitle,
+                    summary = AppStrings.current.pluginsRestartBody(target),
+                    confirm = AppStrings.current.updateGotIt,
                     onConfirm = { restartRequired = false },
                     onDismiss = { restartRequired = false },
                 )
             }
             enabledError?.let { message ->
                 com.xjtu.toolbox.community.ConfirmDialog(
-                    title = "保存失败",
+                    title = AppStrings.current.pluginsSaveFailedTitle,
                     summary = message,
-                    confirm = "知道了",
+                    confirm = AppStrings.current.updateGotIt,
                     onConfirm = { enabledError = null },
                     onDismiss = { enabledError = null },
                 )
@@ -1736,7 +1733,7 @@ internal fun DetailPage(
 private val DemoBrokenIds: Set<String> = setOf("com.example.card.watch")
 
 /** 索引根下的 `tags` 数组，市场筛选用。 */
-private val DemoTags: List<String> = listOf("课表", "通知", "学习", "生活", "工具")
+private val DemoTags: List<String> = listOf("课表", "通知", "学习", "生活", "工具") // l10n-ignore
 
 private fun demoRecord(
     id: String,
@@ -1771,7 +1768,7 @@ private fun demoRecord(
         versionCode = versionCode,
         minAppVersionCode = 101,
         entryClass = "$id.Plugin",
-        pages = (1..pages).map { PluginPageManifest("page$it", "页面 $it") },
+        pages = (1..pages).map { PluginPageManifest("page$it", "页面 $it") }, // l10n-ignore
         tools = (1..tools).map { PluginToolManifest("tool$it", JsonObject(emptyMap())) },
     ),
 )
@@ -1779,8 +1776,8 @@ private fun demoRecord(
 internal fun demoRecords(): List<PluginRecord> = listOf(
     demoRecord(
         id = "top.dzhz.plugin.sample",
-        name = "示例插件",
-        summary = "把课程、考试、成绩、图书馆座位和空教室整理到一页，顺手给小岱加两个只读工具，不碰登录会话也不上传数据",
+        name = "示例插件", // l10n-ignore
+        summary = "把课程、考试、成绩、图书馆座位和空教室整理到一页，顺手给小岱加两个只读工具，不碰登录会话也不上传数据", // l10n-ignore
         isWeb = false,
         version = "1.1.1",
         versionCode = 4,
@@ -1788,16 +1785,16 @@ internal fun demoRecords(): List<PluginRecord> = listOf(
     ),
     demoRecord(
         id = "com.example.library.web",
-        name = "图书馆座位预约",
-        summary = "直接在盒子里打开图书馆的预约页，登录状态跟浏览器分开，不和 App 共享任何东西。",
+        name = "图书馆座位预约", // l10n-ignore
+        summary = "直接在盒子里打开图书馆的预约页，登录状态跟浏览器分开，不和 App 共享任何东西。", // l10n-ignore
         isWeb = true,
         version = "2.0.3",
         versionCode = 11,
     ),
     demoRecord(
         id = "com.example.ics.export",
-        name = "课表导出 ICS",
-        summary = "把本学期课表和考试安排导出成标准 ICS，可以导进系统日历、Outlook 或者任何支持订阅的日历应用。",
+        name = "课表导出 ICS", // l10n-ignore
+        summary = "把本学期课表和考试安排导出成标准 ICS，可以导进系统日历、Outlook 或者任何支持订阅的日历应用。", // l10n-ignore
         isWeb = false,
         version = "1.0.0-beta.12",
         versionCode = 7,
@@ -1807,16 +1804,16 @@ internal fun demoRecords(): List<PluginRecord> = listOf(
     ),
     demoRecord(
         id = "com.example.card.watch",
-        name = "校园卡余额提醒",
-        summary = "每天早上八点查一次余额，低于 30 块就用通知栏提醒你去充。",
+        name = "校园卡余额提醒", // l10n-ignore
+        summary = "每天早上八点查一次余额，低于 30 块就用通知栏提醒你去充。", // l10n-ignore
         isWeb = true,
         version = "0.9.1",
         versionCode = 3,
     ),
     demoRecord(
         id = "com.example.pickcourse.radar",
-        name = "选课捡漏雷达",
-        summary = "盯住你指定的几门课，有人退课就立刻在通知栏喊你，还能设置只在白天盯、只在某几周盯。",
+        name = "选课捡漏雷达", // l10n-ignore
+        summary = "盯住你指定的几门课，有人退课就立刻在通知栏喊你，还能设置只在白天盯、只在某几周盯。", // l10n-ignore
         isWeb = false,
         version = "3.2.0",
         versionCode = 21,
@@ -1828,54 +1825,54 @@ internal fun demoRecords(): List<PluginRecord> = listOf(
 private fun demoMarket(): List<MarketEntry> = listOf(
     MarketEntry(
         id = "com.example.notice.digest",
-        name = "通知摘要",
-        summary = "把一周的校园通知压成五条，睡前推一次。",
+        name = "通知摘要", // l10n-ignore
+        summary = "把一周的校园通知压成五条，睡前推一次。", // l10n-ignore
         isWeb = false,
         version = "1.4.0",
         author = "Hz6826",
-        tags = listOf("学习", "通知"),
+        tags = listOf("学习", "通知"), // l10n-ignore
         featured = true,
     ),
     MarketEntry(
         id = "com.example.emptyroom.map",
-        name = "空教室地图",
-        summary = "按楼栋画一张热力图，一眼看出哪层还有空教室。",
+        name = "空教室地图", // l10n-ignore
+        summary = "按楼栋画一张热力图，一眼看出哪层还有空教室。", // l10n-ignore
         isWeb = true,
         version = "0.8.2",
         author = "Xu Guochao",
-        tags = listOf("学习", "课表"),
+        tags = listOf("学习", "课表"), // l10n-ignore
         featured = true,
     ),
     MarketEntry(
         id = "com.example.canteen.menu",
-        name = "食堂今日菜单",
-        summary = "四个食堂的菜单和排队提示。",
+        name = "食堂今日菜单", // l10n-ignore
+        summary = "四个食堂的菜单和排队提示。", // l10n-ignore
         isWeb = true,
         version = "2.1.0",
         author = "Triangle-GitHub",
-        tags = listOf("生活"),
+        tags = listOf("生活"), // l10n-ignore
         featured = true,
     ),
     MarketEntry(
         id = "com.example.lms.reminder",
-        name = "作业截止提醒",
-        summary = "思源学堂作业截止前一天提醒，已经交过的不吵。",
+        name = "作业截止提醒", // l10n-ignore
+        summary = "思源学堂作业截止前一天提醒，已经交过的不吵。", // l10n-ignore
         isWeb = false,
         version = "1.0.3",
         author = "Xu Guochao",
-        tags = listOf("学习", "通知"),
+        tags = listOf("学习", "通知"), // l10n-ignore
     ),
     MarketEntry(
         id = "com.example.bus.live",
-        name = "校车实时位置",
-        summary = "校车开到哪了，还有几分钟到站。",
+        name = "校车实时位置", // l10n-ignore
+        summary = "校车开到哪了，还有几分钟到站。", // l10n-ignore
         isWeb = true,
         version = "1.2.1",
         author = "Triangle-GitHub",
-        tags = listOf("生活"),
+        tags = listOf("生活"), // l10n-ignore
     ),
 )
 
-/** 从网址里取主机名，取不到就原样返回（详情页摘要用）。 */
+/** 从网址里取主机名，取不到就原样返回（详情页摘要用）。 */ // l10n-ignore
 private fun webHostOf(url: String): String =
     runCatching { java.net.URI(url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: url

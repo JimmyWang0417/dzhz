@@ -13,6 +13,7 @@ import com.xjtu.toolbox.R
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.AppNotificationChannels
 import com.xjtu.toolbox.util.RequestCodes
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 小岱生成期间的前台服务，只挂一条通知、不干活：没有它，切出 App 几秒后进程就被系统冻结，
@@ -28,8 +29,8 @@ class AgentGenerationService : Service() {
         val launch = MainActivity.internalLaunchIntent(this, AppRoute.Agent.id)
         val notification = NotificationCompat.Builder(this, AppNotificationChannels.CHANNEL_AGENT)
             .setSmallIcon(R.drawable.ic_notification_app)
-            .setContentTitle("正在生成回复")
-            .setContentText("切出应用也会继续，完成后自动消失")
+            .setContentTitle(AppStrings.current.agentGenReplying)
+            .setContentText(AppStrings.current.agentGenBgHint)
             .setContentIntent(
                 PendingIntent.getActivity(
                     this, RequestCodes.AGENT_GENERATION, launch,

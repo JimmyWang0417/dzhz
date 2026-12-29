@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
+
 internal data class PluginHostReminder(val deadlineMs: Long, val title: String, val text: String)
 
 /** Host-owned capabilities. This does not load code, validate packages or grant web access.
@@ -33,7 +35,7 @@ internal class PluginHostBindings(
         // Retain the original private namespace. Callers cannot supply a path.
         private val stateKey = stateKey(id)
 
-        private fun checkActive() = check(sessions[id] === this) { "插件会话已结束" }
+        private fun checkActive() = check(sessions[id] === this) { CoreStrings.current.pluginSessionEnded }
 
         fun readState(): ByteArray? {
             checkActive()
@@ -42,7 +44,7 @@ internal class PluginHostBindings(
 
         fun writeState(bytes: ByteArray) {
             checkActive()
-            require(bytes.size <= STATE_LIMIT) { "插件状态超出存储限制" }
+            require(bytes.size <= STATE_LIMIT) { CoreStrings.current.pluginStateLimitExceeded }
             replace(stateKey, bytes)
         }
 

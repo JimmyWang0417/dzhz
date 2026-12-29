@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * BLE 兜底通道，房主(外围设备)侧：广播 + GATT Server。
@@ -121,7 +122,7 @@ class BleGattHostServer(private val context: Context) {
 
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartFailure(errorCode: Int) {
-            readyDeferred.completeExceptionally(IllegalStateException("BLE 广播启动失败：$errorCode"))
+            readyDeferred.completeExceptionally(IllegalStateException("BLE 广播启动失败：$errorCode")) // l10n-ignore
         }
     }
 
@@ -196,7 +197,7 @@ class BleGattHostServer(private val context: Context) {
 
     /** 暴露给上层协议状态机使用的 [OnlineTransport]，内部把分片/串行化都封装掉。 */
     private inner class HostTransport : OnlineTransport {
-        override val channelLabel: String = "蓝牙"
+        override val channelLabel: String = AppStrings.current.gameBleLabel
 
         override val incoming: Flow<String> = incomingChannel.receiveAsFlow()
 

@@ -92,8 +92,9 @@ import io.github.dzhz.ui.overlay.RoundSheet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import com.xjtu.toolbox.app.l10n.AppStrings
 
-private const val ALL = "全部"
+private const val ALL = "全部" // l10n-ignore
 
 /** 移动交大（superapp）首页：顶栏齿轮直开这一页，宫格里没有的入口在移动交大里自己找。 */
 private const val SUPERAPP_HOME_URL = "https://superapp.xjtu.edu.cn"
@@ -186,7 +187,7 @@ fun OfficialServicesScreen(
     // 顶栏走统一入口 PageScaffold（#833 之后全仓唯一画顶栏的地方）：这一页原来自己拼 Scaffold + GlassTopAppBar，
     // 采样、上报滚动位置这些后来在骨架里修的都没吃到，下滑时顶栏的模糊就丢了
     PageScaffold(
-        title = "官方服务",
+        title = AppStrings.current.officialTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         actions = {
@@ -197,7 +198,7 @@ fun OfficialServicesScreen(
                 // 顶栏这一颗只取齿轮圈，比通用 Material 齿轮更有「学校」味。用 Icon 才会跟主题变色，矢量里的白色只是占位
                 Icon(
                     painter = painterResource(R.drawable.ic_superapp_gear),
-                    contentDescription = "在浏览器打开移动交大",
+                    contentDescription = AppStrings.current.officialOpenInBrowserDesc,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -274,22 +275,22 @@ private fun LazyListScope.officialServiceItems(
         SearchField(
             query = query,
             onQueryChange = onQueryChange,
-            label = "搜索 $serviceCount 项服务",
+            label = AppStrings.current.officialSearchPlaceholder(serviceCount),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
     }
     if (query.isNotBlank()) {
         item(key = "results") {
             if (results.isEmpty()) {
-                EmptyState(title = "没有找到相关服务", subtitle = "试试服务名、拼音或主管部门", modifier = Modifier.fillMaxWidth().padding(top = 48.dp))
+                EmptyState(title = AppStrings.current.officialSearchEmptyTitle, subtitle = AppStrings.current.officialSearchEmptySub, modifier = Modifier.fillMaxWidth().padding(top = 48.dp))
             } else {
-                SectionCard(title = "搜索结果", count = results.size) { ServiceGrid(results, onOpen, onDetail) }
+                SectionCard(title = AppStrings.current.officialSearchResults, count = results.size) { ServiceGrid(results, onOpen, onDetail) }
             }
         }
     } else {
         if (favorites.isNotEmpty() && selected == ALL) {
             item(key = "favorites") {
-                SectionCard(title = "我的收藏", count = favorites.size) { ServiceGrid(favorites, onOpen, onDetail) }
+                SectionCard(title = AppStrings.current.officialFavorites, count = favorites.size) { ServiceGrid(favorites, onOpen, onDetail) }
             }
         }
         item(key = "chips") {
@@ -308,7 +309,7 @@ private fun LazyListScope.officialServiceItems(
     }
     item(key = "note-login") {
         Text(
-            "服务在内置浏览器里打开，统一认证的登录态有效时免密进入；进入本页时会先确认登录态，必要时重新登录。校内服务在校外自动走 WebVPN。",
+            AppStrings.current.officialIntro,
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
@@ -386,9 +387,9 @@ private fun ServiceTile(s: OfficialService, modifier: Modifier, onClick: () -> U
         AppTile(
             SoftIcons.Link.outline, s.name, onClick,
             Modifier.fillMaxWidth().semantics {
-                this.onClick("打开", null)
-                this.onLongClick("服务详情", null)
-                if (s.isZone) stateDescription = "${s.children.size} 项"
+                this.onClick(AppStrings.current.officialActionOpen, null)
+                this.onLongClick(AppStrings.current.officialActionDetail, null)
+                if (s.isZone) stateDescription = AppStrings.current.officialZoneCount(s.children.size)
             },
             onLongClick = onLongClick,
             art = { ServiceIcon(s, 48.dp) },
@@ -427,7 +428,7 @@ private fun ServiceIcon(s: OfficialService, size: Dp) {
  * 不是就当号码内分组，整段交给 [toDialableTel] 规整（它会补 029、处理 +86）。
  */
 private fun firstDialableTel(contact: String): String? {
-    for (chunk in contact.split(Regex("""[,，、/;；|]|或"""))) {
+    for (chunk in contact.split(Regex("""[,，、/;；|]|或"""))) { // l10n-ignore
         val groups = chunk.trim().split(Regex("""[\s\u3000]+""")).filter { it.isNotBlank() }
         val multipleNumbers = groups.size > 1 && groups.all { g -> g.count(Char::isDigit) >= 7 }
         for (candidate in if (multipleNumbers) groups else listOf(chunk)) {
@@ -484,9 +485,9 @@ internal fun formatUses(n: Int): String {
     }
     return when {
         n < 10_000 -> n.toString()
-        n < 1_000_000 -> oneDecimal(n / 10_000.0) + "万"
-        n < 100_000_000 -> (n / 10_000).toString() + "万"
-        else -> oneDecimal(n / 100_000_000.0) + "亿"
+        n < 1_000_000 -> oneDecimal(n / 10_000.0) + "万" // l10n-ignore
+        n < 100_000_000 -> (n / 10_000).toString() + "万" // l10n-ignore
+        else -> oneDecimal(n / 100_000_000.0) + "亿" // l10n-ignore
     }
 }
 
@@ -508,16 +509,16 @@ private fun ServiceDetail(
                 Column(Modifier.weight(1f)) {
                     if (s.department.isNotBlank()) Text(s.department, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
                     val meta = listOfNotNull(
-                        "校内服务".takeIf { s.campusOnly },
-                        "${s.children.size} 项服务".takeIf { s.isZone },
-                        "${formatUses(s.clicks)} 次使用".takeIf { s.clicks > 0 },
+                        AppStrings.current.officialCampusOnly.takeIf { s.campusOnly },
+                        AppStrings.current.officialZoneServicesCount(s.children.size).takeIf { s.isZone },
+                        AppStrings.current.officialUsesCount(formatUses(s.clicks)).takeIf { s.clicks > 0 },
                     ).joinToString(" · ")
                     if (meta.isNotEmpty()) Text(meta, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 }
                 AppIconButton(onClick = onToggleFavorite) {
                     io.github.dzhz.ui.controls.Icon(
                         if (favored) androidx.compose.material.icons.Icons.Filled.Star else androidx.compose.material.icons.Icons.Filled.StarBorder,
-                        contentDescription = if (favored) "取消收藏" else "收藏",
+                        contentDescription = if (favored) AppStrings.current.officialUnfavorite else AppStrings.current.officialFavorite,
                         tint = if (favored) Color(0xFFF5B400) else DzhzTheme.colors.muted,
                     )
                 }
@@ -536,8 +537,8 @@ private fun ServiceDetail(
                 val first = firstDialableTel(s.contact)
                 Spacer(Modifier.height(12.dp))
                 FieldRow(
-                    "联系电话", shown,
-                    if (first != null) Modifier.clip(ContinuousRoundedShape(Corners.Block)).clickable(onClickLabel = "拨打") { dial(first) } else Modifier,
+                    AppStrings.current.officialContactPhone, shown,
+                    if (first != null) Modifier.clip(ContinuousRoundedShape(Corners.Block)).clickable(onClickLabel = AppStrings.current.profileDial) { dial(first) } else Modifier,
                     trailing = if (first == null) null else ({
                         Icon(androidx.compose.material.icons.Icons.Filled.Phone, null, Modifier.size(18.dp), tint = DzhzTheme.colors.accent)
                     }),
@@ -546,14 +547,14 @@ private fun ServiceDetail(
         }
         Spacer(Modifier.height(18.dp))
         PillButton(when {
-                    s.isZone -> "查看专区"
-                    autoVpn -> "经 WebVPN 打开"
-                    else -> "打开"
+                    s.isZone -> AppStrings.current.officialViewZone
+                    autoVpn -> AppStrings.current.officialOpenViaWebvpn
+                    else -> AppStrings.current.officialActionOpen
                 }, onClick = onOpen, modifier = Modifier.fillMaxWidth(), primary = true)
         if (!s.isZone) {
             Spacer(Modifier.height(10.dp))
             // 和上面相反的那条路：校园网判错了也有退路
-            PillButton(if (autoVpn) "直接打开（已连校园网）" else "通过 WebVPN 打开（校外）", onClick = onOpenAlt, modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
+            PillButton(if (autoVpn) AppStrings.current.officialOpenDirectCampus else AppStrings.current.officialOpenViaWebvpnOffcampus, onClick = onOpenAlt, modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
         }
     }
 }

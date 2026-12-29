@@ -7,6 +7,7 @@ import android.view.View
 import android.webkit.WebView
 import com.xjtu.toolbox.browser.GestureLockedWebView
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 internal fun bindRunSession(current: () -> Boolean): (WebView) -> (() -> Unit) = { view ->
     val session = RunSession(view as GestureLockedWebView, current)
@@ -59,7 +60,7 @@ private class RunSession(
         val onRunPage = eligible()
         val foreground = visible()
         if (notice.poll(onRunPage, foreground)) {
-            showBriefMessage("后台定位已中断，请核对学校页面中的轨迹和里程")
+            showBriefMessage(AppStrings.current.sportsRunBgInterrupted)
         }
         if (!onRunPage || (release == null && !foreground)) {
             stop()
@@ -94,10 +95,10 @@ private class RunSession(
             if (owner != generation || closed) return@start
             if (active && visible() && eligible()) {
                 web.holdForRun(true)
-                showBriefMessage("后台定位已开启，可以锁屏或切换应用")
+                showBriefMessage(AppStrings.current.sportsRunBgStarted)
             } else {
                 stop()
-                if (visible() && current()) showBriefMessage("后台定位未开启或已停止，锁屏或切换应用可能中断记录")
+                if (visible() && current()) showBriefMessage(AppStrings.current.sportsRunBgStopped)
             }
         }
         // Missing permissions may synchronously decline before start returns.

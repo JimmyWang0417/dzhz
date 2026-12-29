@@ -12,6 +12,7 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 在线市场：拉目录、下载插件包。
@@ -42,7 +43,7 @@ internal object PluginMarket {
             val disk = File(context.cacheDir, CACHE_FILE)
             PluginCatalog({ disk.readText() }, { disk.writeText(it) }, ::failureReason) { url, accept ->
                 client.newCall(Request.Builder().url(url).header("Accept", accept).build()).execute().use { r ->
-                    if (!r.isSuccessful) throw IOException("目录加载失败（HTTP ${r.code}）")
+                    if (!r.isSuccessful) throw IOException(AppStrings.current.pluginMarketLoadFailedHttp(r.code))
                     r.body?.string().orEmpty()
                 }
             }.also { catalog = it }
@@ -58,7 +59,7 @@ internal object PluginMarket {
 
     /** 下载插件包并核对整包 sha256；主地址失败依次试镜像。返回临时文件，交给 [PluginManager.inspectFile]。 */
     suspend fun download(context: Context, entry: MarketEntry): File = withContext(Dispatchers.IO) {
-        require(entry.sha256.matches(SHA256_HEX)) { "目录里这个插件没给 sha256，不能安装" }
+        require(entry.sha256.matches(SHA256_HEX)) { AppStrings.current.pluginMarketMissingSha256 }
         var last: Exception? = null
         for (url in listOf(entry.download) + entry.mirrors) {
             currentCoroutineContext().ensureActive()
@@ -71,7 +72,7 @@ internal object PluginMarket {
                 last = failure
             }
         }
-        throw last ?: IOException("下载失败")
+        throw last ?: IOException(AppStrings.current.pluginMarketDownloadFailed)
     }
 
     private suspend fun downloadCandidate(context: Context, url: String, expectedSha256: String): File {
@@ -79,7 +80,7 @@ internal object PluginMarket {
         try {
             val actual = streamToFileWithDigest(url, temp)
             currentCoroutineContext().ensureActive()
-            if (actual != expectedSha256) throw IOException("插件包校验不符，可能被篡改或目录过期")
+            if (actual != expectedSha256) throw IOException(AppStrings.current.pluginMarketShaMismatch)
             return temp
         } catch (t: Throwable) {
             temp.delete()
@@ -90,8 +91,8 @@ internal object PluginMarket {
     private suspend fun streamToFileWithDigest(url: String, target: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         client.newCall(Request.Builder().url(url).build()).execute().use { r ->
-            if (!r.isSuccessful) throw IOException("下载失败（HTTP ${r.code}）")
-            val body = r.body ?: throw IOException("下载内容为空")
+            if (!r.isSuccessful) throw IOException(AppStrings.current.pluginMarketDownloadFailedHttp(r.code))
+            val body = r.body ?: throw IOException(AppStrings.current.pluginMarketDownloadEmpty)
             var total = 0L
             body.byteStream().use { input ->
                 target.outputStream().use { out ->
@@ -101,7 +102,7 @@ internal object PluginMarket {
                         val n = input.read(buf)
                         if (n < 0) break
                         total += n
-                        if (total > MAX_DOWNLOAD_BYTES) throw IOException("插件包大得离谱，已停止下载")
+                        if (total > MAX_DOWNLOAD_BYTES) throw IOException(AppStrings.current.pluginMarketTooLarge)
                         digest.update(buf, 0, n)
                         out.write(buf, 0, n)
                     }
@@ -113,8 +114,8 @@ internal object PluginMarket {
 
     /** 区分超时、连不上和 HTTP 错误；HTTP 错误的消息已带状态码。 */
     internal fun failureReason(e: IOException): String = when (e) {
-        is java.net.SocketTimeoutException -> "目录请求超时"
-        is java.net.UnknownHostException, is java.net.ConnectException -> "连不上插件市场"
-        else -> e.message?.takeIf { it.startsWith("目录") } ?: "目录加载失败"
+        is java.net.SocketTimeoutException -> AppStrings.current.pluginMarketTimeout
+        is java.net.UnknownHostException, is java.net.ConnectException -> AppStrings.current.pluginMarketOffline
+        else -> e.message?.takeIf { it.startsWith("目录") } ?: AppStrings.current.pluginMarketLoadFailed // l10n-ignore
     }
 }

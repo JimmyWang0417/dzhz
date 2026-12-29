@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import io.github.dzhz.ui.input.copyOnLongPress
 import com.xjtu.toolbox.platform.rememberCopyText
 import com.xjtu.toolbox.platform.rememberPhoneDialer
@@ -59,6 +60,7 @@ fun YellowPageScreen(
     val dial = rememberPhoneDialer()
     val scope = rememberCoroutineScope()
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
+    val strings = CampusStrings.current
 
     var data by remember { mutableStateOf<YellowPageData?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -98,7 +100,7 @@ fun YellowPageScreen(
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
     PageScaffold(
-        title = "校园黄页",
+        title = strings.yellowpageTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
@@ -113,7 +115,7 @@ fun YellowPageScreen(
             loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) { io.github.dzhz.ui.motion.SkeletonList(Modifier.fillMaxSize(), rows = 8, rowHeight = 64.dp) }
             error != null && data == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
                 ErrorState(
-                    "加载失败：$error",
+                    strings.yellowpageLoadError(error.orEmpty()),
                     onRetry = { scope.launch { load(force = true) } },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -129,7 +131,7 @@ fun YellowPageScreen(
                     io.github.dzhz.ui.fields.SearchField(
                         query = query,
                         onQueryChange = { query = it },
-                        label = "搜索 ${data?.departments?.size ?: 0} 个机构或电话号码",
+                        label = strings.yellowpageSearchLabel(data?.departments?.size ?: 0),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -150,8 +152,8 @@ fun YellowPageScreen(
                 // 分类名胶囊上已经有了，这里只给数量和更新时间
                 fullLineItem {
                     Text(
-                        (if (query.isBlank()) "" else "搜索结果 · ") + "${shown.size} 个" +
-                            data?.updateTime?.takeIf { it.isNotBlank() }?.let { " · 更新于 $it" }.orEmpty(),
+                        (if (query.isBlank()) "" else strings.yellowpageSearchPrefix) + strings.yellowpageCount(shown.size) +
+                            data?.updateTime?.takeIf { it.isNotBlank() }?.let { strings.yellowpageUpdatedAt(it) }.orEmpty(),
                         style = DzhzTheme.type.note,
                         color = pageMutedColor,
                         modifier = Modifier.padding(horizontal = 20.dp),
@@ -160,8 +162,8 @@ fun YellowPageScreen(
                 if (shown.isEmpty()) {
                     fullLineItem {
                         EmptyState(
-                            title = "没有找到相关机构",
-                            subtitle = "可搜简称或电话",
+                            title = strings.yellowpageEmptyTitle,
+                            subtitle = strings.yellowpageEmptySubtitle,
                             modifier = Modifier.fillMaxWidth().padding(top = 36.dp)
                         )
                     }

@@ -36,7 +36,7 @@ internal object PluginRegistry {
         tmp.writeText(text, Charsets.UTF_8)
         if (!tmp.renameTo(file)) {
             file.delete()
-            check(tmp.renameTo(file)) { "插件清单写入失败" }
+            check(tmp.renameTo(file)) { "插件清单写入失败" } // l10n-ignore
         }
     }
 }

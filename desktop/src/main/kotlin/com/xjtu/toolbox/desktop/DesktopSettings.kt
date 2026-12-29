@@ -27,6 +27,7 @@ import com.xjtu.toolbox.desktop.archive.DesktopArchivePlanOutcome
 import com.xjtu.toolbox.desktop.archive.DesktopArchiveHost
 import com.xjtu.toolbox.desktop.archive.DesktopImportOutcome
 import com.xjtu.toolbox.desktop.archive.PendingArchivePlan
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import java.io.File
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.home.BottomBarRules
@@ -90,7 +91,7 @@ internal class DesktopSettingsHost(
     )
 
     /** 触感与内置浏览器深色这两类桌面没有载体，设置页里没有对应的行。 */
-    override val gapNote: String = "触感反馈和内置浏览器的设置请在手机上调整。"
+    override val gapNote: String get() = DesktopStrings.current.settingsGapNote
 
     /** 数据源是 `:app` 的 AppChangelog.kt，随包带上后按同一格式解析（见 `ChangelogSource`）。 */
     override val changelog: List<ChangelogEntry> = bundledChangelog()
@@ -129,6 +130,7 @@ internal class DesktopSettingsHost(
  */
 @Composable
 private fun DesktopNoticeSection() {
+    val strings = DesktopStrings.current
     val notice = remember { NoticeWatchState() }
     val reminders = remember { ReminderState() }
 
@@ -141,11 +143,11 @@ private fun DesktopNoticeSection() {
     var reply by remember { mutableStateOf(reminders.isEnabled(ReminderKind.COMMUNITY_REPLY)) }
     var mention by remember { mutableStateOf(reminders.isEnabled(ReminderKind.COMMUNITY_MENTION)) }
 
-    SmallTitle("通知与提醒")
+    SmallTitle(strings.settingsNotificationsTitle)
     SettingsCard {
         SwitchPreference(
-            title = "教务通知",
-            summary = "新公告推送：${notice.sourceSummary()}",
+            title = strings.settingsNoticeTitle,
+            summary = strings.settingsNoticeSummary(notice.sourceSummary()),
             checked = noticeEnabled,
             onCheckedChange = {
                 notice.enabled = it
@@ -154,7 +156,7 @@ private fun DesktopNoticeSection() {
         )
         SwitchPreference(
             title = ReminderKind.SCHEDULE.title,
-            summary = "调课、停课、换教室，考试前 ${ReminderRules.EXAM_AHEAD_DAYS} 天",
+            summary = strings.settingsScheduleReminderSummary(ReminderRules.EXAM_AHEAD_DAYS),
             checked = schedule,
             onCheckedChange = {
                 reminders.setEnabled(ReminderKind.SCHEDULE, it)
@@ -163,7 +165,7 @@ private fun DesktopNoticeSection() {
         )
         SwitchPreference(
             title = ReminderKind.LMS.title,
-            summary = "作业截止前 ${ReminderRules.LMS_AHEAD_HOURS} 小时",
+            summary = strings.settingsLmsReminderSummary(ReminderRules.LMS_AHEAD_HOURS),
             checked = lms,
             onCheckedChange = {
                 reminders.setEnabled(ReminderKind.LMS, it)
@@ -175,7 +177,7 @@ private fun DesktopNoticeSection() {
         }
         SwitchPreference(
             title = ReminderKind.LMS_MESSAGE.title,
-            summary = "作业退回、成绩、讨论回复、公告等",
+            summary = strings.settingsLmsMessageSummary,
             checked = lmsMessage,
             onCheckedChange = {
                 reminders.setEnabled(ReminderKind.LMS_MESSAGE, it)
@@ -184,7 +186,7 @@ private fun DesktopNoticeSection() {
         )
         SwitchPreference(
             title = ReminderKind.GRADE.title,
-            summary = "出新成绩时提醒一次",
+            summary = strings.settingsGradeReminderSummary,
             checked = grade,
             onCheckedChange = {
                 reminders.setEnabled(ReminderKind.GRADE, it)
@@ -193,7 +195,7 @@ private fun DesktopNoticeSection() {
         )
         SwitchPreference(
             title = ReminderKind.CAMPUS_CARD.title,
-            summary = "预计可用不足 3 天（或低于 30 元）时提醒充值",
+            summary = strings.settingsCardReminderSummary,
             checked = campusCard,
             onCheckedChange = {
                 reminders.setEnabled(ReminderKind.CAMPUS_CARD, it)
@@ -202,7 +204,7 @@ private fun DesktopNoticeSection() {
         )
         SwitchPreference(
             title = ReminderKind.COMMUNITY_REPLY.title,
-            summary = "帖子里有人回复（只进消息收纳）",
+            summary = strings.settingsReplyReminderSummary,
             checked = reply,
             onCheckedChange = {
                 reminders.setEnabled(ReminderKind.COMMUNITY_REPLY, it)
@@ -211,7 +213,7 @@ private fun DesktopNoticeSection() {
         )
         SwitchPreference(
             title = ReminderKind.COMMUNITY_MENTION.title,
-            summary = "帖子里有人 @ 你（只进消息收纳）",
+            summary = strings.settingsMentionReminderSummary,
             checked = mention,
             onCheckedChange = {
                 reminders.setEnabled(ReminderKind.COMMUNITY_MENTION, it)
@@ -220,7 +222,7 @@ private fun DesktopNoticeSection() {
         )
     }
     Text(
-        "提醒只在岱宗盒子运行时检查（关掉应用就不会提醒）；图书馆签到/返座提醒仍只在手机上。" + macNotificationHint(),
+        strings.settingsReminderDesktopNote + macNotificationHint(strings),
         style = DzhzTheme.type.note,
         color = DzhzTheme.colors.muted,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -231,9 +233,9 @@ private fun DesktopNoticeSection() {
  * macOS 的通知由系统的「脚本编辑器」代发（见 `MacNotifier`）：它的通知被关掉时，系统照样收下、只是不显示，
  * 应用这边分辨不出来，所以在设置页把前提说清楚。
  */
-private fun macNotificationHint(): String =
+private fun macNotificationHint(strings: com.xjtu.toolbox.desktop.l10n.DesktopStringsTable): String =
     if (System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)) {
-        "\nmacOS 上的提醒由系统的「脚本编辑器」代发，请在「系统设置 → 通知」里允许它，否则提醒会被系统静默丢掉。"
+        strings.settingsReminderMacHint
     } else {
         ""
     }
@@ -241,6 +243,7 @@ private fun macNotificationHint(): String =
 /** 「更新」组：装好的 Windows 版下载校验后直接升级，其余打开发布页。 */
 @Composable
 private fun DesktopUpdateSection() {
+    val strings = DesktopStrings.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<DesktopUpdate.CheckResult?>(null) }
@@ -259,7 +262,7 @@ private fun DesktopUpdateSection() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                downloadError = FriendlyError.of(e, "下载更新")
+                downloadError = FriendlyError.of(e, strings.actionDownloadUpdate)
             } finally {
                 busy = false
                 progress = null
@@ -267,17 +270,17 @@ private fun DesktopUpdateSection() {
         }
     }
 
-    SmallTitle("更新")
+    SmallTitle(strings.settingsUpdateTitle)
     SettingsCard {
         val release = (result as? DesktopUpdate.CheckResult.Available)?.release
         ArrowPreference(
-            title = if (release != null) "更新到 v${release.version}" else "检查更新",
+            title = if (release != null) strings.settingsUpdateToVersion(release.version) else strings.settingsCheckUpdates,
             summary = when (val r = result) {
-                null -> if (busy) "正在检查…" else "当前 v${DesktopBuildConfig.VERSION_NAME}"
-                is DesktopUpdate.CheckResult.Available -> progress?.let { "正在下载 ${(it * 100).toInt()}%" }
+                null -> if (busy) strings.settingsCheckingUpdates else strings.settingsCurrentVersion(DesktopBuildConfig.VERSION_NAME)
+                is DesktopUpdate.CheckResult.Available -> progress?.let { strings.settingsDownloadingPercent((it * 100).toInt()) }
                     ?: downloadError
-                    ?: if (DesktopUpdate.canInstall(r.release)) "下载后自动安装并重新打开" else "在浏览器打开发布页下载安装包"
-                DesktopUpdate.CheckResult.UpToDate -> "已是最新版本（v${DesktopBuildConfig.VERSION_NAME}）"
+                    ?: if (DesktopUpdate.canInstall(r.release)) strings.settingsUpdateAutoInstall else strings.settingsUpdateOpenReleasePage
+                DesktopUpdate.CheckResult.UpToDate -> strings.settingsUpdateUpToDate(DesktopBuildConfig.VERSION_NAME)
                 is DesktopUpdate.CheckResult.Failed -> r.reason
             },
             onClick = {
@@ -305,6 +308,7 @@ internal fun DesktopDataPrivacySection(
     allowCredentials: Boolean = false,
     onRestored: () -> Unit = {},
 ) {
+    val strings = DesktopStrings.current
     val scope = rememberCoroutineScope()
     val remoteHost = remember(allowCredentials) {
         DesktopArchiveHost.createDesktopRemoteBackupHost(allowCredentials = allowCredentials)
@@ -330,7 +334,7 @@ internal fun DesktopDataPrivacySection(
                 val planned = planFor(ArchiveImportMode.MERGE)
                 busy = false
                 when {
-                    planned == null -> status = "数据根下没有待导入的存档"
+                    planned == null -> status = strings.archiveNonePendingInRoot
                     else -> {
                         pendingMerge = planned
                         pendingMirror = null
@@ -349,24 +353,24 @@ internal fun DesktopDataPrivacySection(
         importNote = null
     }
 
-    SmallTitle("数据与隐私")
+    SmallTitle(strings.settingsDataPrivacyTitle)
     SettingsCard {
         ArrowPreference(
-            title = "导出数据存档",
-            summary = "不含密码",
+            title = strings.settingsExportArchiveTitle,
+            summary = strings.settingsExportArchiveSummary,
             startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
             onClick = {
                 if (busy) return@ArrowPreference
                 busy = true
-                status = "导出中…"
+                status = strings.settingsExporting
                 scope.launch {
                     status = withContext(Dispatchers.IO) {
                         runCatching { DesktopArchiveHost.exportToDataRoot() }.fold(
                             onSuccess = {
                                 val tooBig = ArchiveIo.tooBigToImport(it.entries, it.contentBytes)
-                                "已导出到 ${it.zip.absolutePath}" + if (tooBig) ArchiveIo.TOO_BIG_NOTE else ""
+                                strings.exportedToPath(it.zip.absolutePath) + if (tooBig) ArchiveIo.TOO_BIG_NOTE else ""
                             },
-                            onFailure = { "导出失败：${it.message ?: it::class.simpleName}" },
+                            onFailure = { strings.settingsExportFailed(it.message ?: it::class.simpleName.orEmpty()) },
                         )
                     }
                     busy = false
@@ -374,8 +378,8 @@ internal fun DesktopDataPrivacySection(
             },
         )
         ArrowPreference(
-            title = "导入数据存档",
-            summary = "与现有数据合并",
+            title = strings.settingsImportArchiveTitle,
+            summary = strings.settingsImportArchiveSummary,
             startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
             onClick = startImport,
         )
@@ -411,7 +415,7 @@ internal fun DesktopDataPrivacySection(
                     }
                     status = outcome.fold(
                         onSuccess = { importOutcomeText(shown.path, it) },
-                        onFailure = { "导入没做成，本机数据没有改动：${it.message ?: it::class.simpleName}" },
+                        onFailure = { strings.archiveImportFailedNoChange(it.message ?: it::class.simpleName.orEmpty()) },
                     )
                     busy = false
                     closeImport()
@@ -428,27 +432,29 @@ internal fun DesktopDataPrivacySection(
 /** 导入那一行的结果文本：没有档案、导入了、已经导过、档案不可用。 */
 internal fun importStatusText(): String {
     val pending = DesktopArchiveHost.maybeImportPendingArchive()
-        ?: return "没有待导入的存档"
+        ?: return DesktopStrings.current.archiveNonePending
     return importOutcomeText(pending.path, pending.outcome)
 }
 
 /** 一次导入的文案（前缀与 [importStatusText] 一致）。 */
 internal fun importOutcomeText(path: File, outcome: DesktopImportOutcome): String {
-    val prefix = "存档 ${path.name}"
+    val strings = DesktopStrings.current
+    val prefix = strings.archivePrefix(path.name)
     return when (outcome) {
-        is DesktopImportOutcome.Imported -> "$prefix：" + ArchiveImportPrompt.resultMessage(outcome.result)
-        is DesktopImportOutcome.AlreadyImported -> "$prefix 已经导入过，未作改动"
-        is DesktopImportOutcome.Failed -> "$prefix 无法导入，数据未改动：${outcome.reason}"
+        is DesktopImportOutcome.Imported -> strings.archiveImportedLine(prefix, ArchiveImportPrompt.resultMessage(outcome.result))
+        is DesktopImportOutcome.AlreadyImported -> strings.archiveAlreadyImportedLine(prefix)
+        is DesktopImportOutcome.Failed -> strings.archiveFailedLine(prefix, outcome.reason)
     }
 }
 
 /** 只算了差异、还没落地时的文案（弹窗标题旁那一行 / 算不出来时的理由）。 */
 internal fun planOutcomeText(path: File, plan: DesktopArchivePlanOutcome): String {
-    val prefix = "存档 ${path.name}"
+    val strings = DesktopStrings.current
+    val prefix = strings.archivePrefix(path.name)
     return when (plan) {
-        is DesktopArchivePlanOutcome.Planned -> "$prefix：${plan.plan.summary}"
-        is DesktopArchivePlanOutcome.AlreadyImported -> "$prefix 已经导入过，未作改动"
-        is DesktopArchivePlanOutcome.Failed -> "$prefix 无法导入，数据未改动：${plan.reason}"
+        is DesktopArchivePlanOutcome.Planned -> strings.archiveImportedLine(prefix, plan.plan.summary)
+        is DesktopArchivePlanOutcome.AlreadyImported -> strings.archiveAlreadyImportedLine(prefix)
+        is DesktopArchivePlanOutcome.Failed -> strings.archiveFailedLine(prefix, plan.reason)
     }
 }
 

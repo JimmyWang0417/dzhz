@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -23,23 +24,24 @@ object ChangelogSource {
     fun entry(version: String, items: List<Pair<String, String>>, issues: List<String>): ChangelogEntry =
         ChangelogEntry(
             version = "v$version",
-            items = items.map { (emoji, text) -> "$emoji $text" } + issues.map { "⚠️ 已知问题：$it" },
+            items = items.map { (emoji, text) -> "$emoji $text" } +
+                issues.map { SettingsStrings.current.changelogKnownIssue(it) },
         )
 
     /** 严格解析 `content/changelog.json`，保持文件里的顺序（最新在前）；结构不合法时抛异常。 */
     fun parseVersions(source: String): List<ParsedChangelogVersion> {
         val root = Json.parseToJsonElement(source)
-        require(root is JsonArray) { "changelog.json 根节点必须是数组" }
+        require(root is JsonArray) { "changelog.json 根节点必须是数组" } // l10n-ignore
         return root.mapIndexed { index, element ->
-            require(element is JsonObject) { "changelog[$index] 必须是对象" }
+            require(element is JsonObject) { "changelog[$index] 必须是对象" } // l10n-ignore
             val version = requireString(element["version"], "changelog[$index].version")
-            require(version.isNotBlank()) { "changelog[$index].version 不能为空" }
+            require(version.isNotBlank()) { "changelog[$index].version 不能为空" } // l10n-ignore
 
             val rawItems = element["items"]
-            require(rawItems is JsonArray) { "changelog[$index].items 必须是数组" }
+            require(rawItems is JsonArray) { "changelog[$index].items 必须是数组" } // l10n-ignore
             val items = rawItems.mapIndexed { itemIndex, itemEl ->
                 require(itemEl is JsonArray && itemEl.size == 2) {
-                    "changelog[$index].items[$itemIndex] 必须是长度为 2 的 [emoji, text] 数组"
+                    "changelog[$index].items[$itemIndex] 必须是长度为 2 的 [emoji, text] 数组" // l10n-ignore
                 }
                 val emoji = requireString(itemEl[0], "changelog[$index].items[$itemIndex][0]")
                 val text = requireString(itemEl[1], "changelog[$index].items[$itemIndex][1]")
@@ -48,7 +50,7 @@ object ChangelogSource {
 
             val issues = if (element.containsKey("issues")) {
                 val rawIssues = element["issues"]
-                require(rawIssues is JsonArray) { "changelog[$index].issues 必须是数组" }
+                require(rawIssues is JsonArray) { "changelog[$index].issues 必须是数组" } // l10n-ignore
                 rawIssues.mapIndexed { issueIndex, issueEl ->
                     requireString(issueEl, "changelog[$index].issues[$issueIndex]")
                 }
@@ -61,7 +63,7 @@ object ChangelogSource {
     }
 
     private fun requireString(element: JsonElement?, name: String): String {
-        require(element is JsonPrimitive && element.isString) { "$name 必须是字符串" }
+        require(element is JsonPrimitive && element.isString) { "$name 必须是字符串" } // l10n-ignore
         return element.content
     }
 

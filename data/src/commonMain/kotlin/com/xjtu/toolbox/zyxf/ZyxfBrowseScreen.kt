@@ -21,6 +21,7 @@ import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.platform.BackHandler
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import androidx.compose.foundation.background
@@ -84,6 +85,7 @@ fun ZyxfBrowseScreen(
     searchInTopBar: Boolean = false,
     onLocateDownload: ((String) -> Unit)? = null,
 ) {
+    val s = DataStrings.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val visible = io.github.dzhz.ui.page.LocalPageVisible.current.value
@@ -118,16 +120,16 @@ fun ZyxfBrowseScreen(
     LaunchedEffect(vm) { vm.ensureStarted() }
     // 上次没拉成（比如当时没网），再进这一页就自己重试，不用非得下拉
     LaunchedEffect(Unit) { if (vm.error != null && !vm.loading) vm.reload() }
-    com.xjtu.toolbox.ui.components.ReportToPidai("学辅资料", hint = "要我帮你从这里挑复习资料吗？") {
+    com.xjtu.toolbox.ui.components.ReportToPidai(s.zyxfScreenTitle, hint = s.zyxfPidaiHint) {
         if (vm.loading && entries.isEmpty()) return@ReportToPidai null
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            if (searching) filter("搜索", vm.query)
-            else filter("目录", stack.joinToString(" / ") { it.name })
-            filter("排序", vm.sort.label)
+            if (searching) filter(s.zyxfFilterSearch, vm.query)
+            else filter(s.zyxfFilterDir, stack.joinToString(" / ") { if (it.id == 0) s.zyxfRootName else it.name })
+            filter(s.zyxfFilterSort, vm.sort.label)
             val folders = entries.filter { it.isFolder }
             val files = entries.filterNot { it.isFolder }
-            if (folders.isNotEmpty()) section("文件夹", folders, max = 20) { it.name }
-            if (files.isNotEmpty()) section("文件", files, max = 30) {
+            if (folders.isNotEmpty()) section(s.zyxfSectionFolders, folders, max = 20) { it.name }
+            if (files.isNotEmpty()) section(s.zyxfSectionFiles, files, max = 30) {
                 if (it.path.isNotBlank()) "${it.name}（${it.path}）" else it.name
             }
         }
@@ -145,14 +147,14 @@ fun ZyxfBrowseScreen(
             return
         }
         when (vm.stateFor(entry)) {
-            DOWNLOADING -> showBriefMessage("正在下载，稍等一下")
+            DOWNLOADING -> showBriefMessage(s.zyxfMsgDownloading)
             ZYXF_DOWNLOADED -> when (vm.openDownloaded(entry)) {
                 ZyxfLocalOpenResult.OPENED -> Unit
                 // 同名同大小的旧文件认不准是不是这一份：交给用户在下载管理里确认后打开
                 ZyxfLocalOpenResult.NO_VERIFIED_COPY -> locateDownload(entry)?.invoke() ?: vm.download(entry)
                 // 记录还在、文件已经没了（被删、被挪走）：重新下一份
                 ZyxfLocalOpenResult.FAILED -> {
-                    showBriefMessage("本机那份打不开了，重新下载")
+                    showBriefMessage(s.zyxfMsgReopenFailed)
                     vm.download(entry)
                 }
             }
@@ -163,7 +165,7 @@ fun ZyxfBrowseScreen(
     val entryActions = ZyxfEntryActions(
         stateOf = vm::stateFor,
         location = vm::location,
-        onTodo = { if (vm.addTodo(it)) showBriefMessage("已加入待办") else showFailure("没加上") },
+        onTodo = { if (vm.addTodo(it)) showBriefMessage(s.zyxfMsgTodoAdded) else showFailure(s.zyxfMsgTodoFailed) },
         onDownload = { vm.download(it) },
         locate = ::locateDownload,
         onShare = if (vm.canShare) vm::share else null,
@@ -215,8 +217,8 @@ fun ZyxfBrowseScreen(
             if (searching) {
                 item(key = "searchInfo", contentType = "header") {
                     Text(
-                        if (vm.truncated) "检索结果（较多，已截断；关键词更具体能看到更多）"
-                        else "检索结果 · ${entries.size} 条",
+                        if (vm.truncated) s.zyxfSearchTruncated
+                        else s.zyxfSearchCount(entries.size),
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
@@ -298,8 +300,8 @@ fun ZyxfBrowseScreen(
                                     when {
                                         loading && entries.isEmpty() -> io.github.dzhz.ui.feedback.LoadingState(message = null)
                                         error != null -> io.github.dzhz.ui.feedback.ErrorState(error, onRetry = vm::reload)
-                                        searching -> io.github.dzhz.ui.feedback.EmptyState("没有匹配的资料", "换个关键词试试", Icons.Default.SearchOff)
-                                        else -> io.github.dzhz.ui.feedback.EmptyState("这个目录是空的", icon = Icons.Default.FolderOpen)
+                                        searching -> io.github.dzhz.ui.feedback.EmptyState(s.zyxfEmptySearchTitle, s.zyxfEmptySearchSubtitle, Icons.Default.SearchOff)
+                                        else -> io.github.dzhz.ui.feedback.EmptyState(s.zyxfEmptyFolderTitle, icon = Icons.Default.FolderOpen)
                                     }
                                 }
                             }
@@ -315,7 +317,7 @@ fun ZyxfBrowseScreen(
                             if (folders.isNotEmpty()) {
                                 item(key = "folderHead", contentType = "section") {
                                     Box(Modifier.enterOnce()) {
-                                        SectionLabel(if (searching) "匹配的文件夹 · 点开查看内容" else "文件夹", folders.size, viewToggle)
+                                        SectionLabel(if (searching) s.zyxfSearchFoldersHeading else s.zyxfSectionFolders, folders.size, viewToggle)
                                     }
                                 }
                                 if (listView) {
@@ -340,7 +342,7 @@ fun ZyxfBrowseScreen(
                                     Box(Modifier.enterOnce()) {
                                         if (searching && folders.isNotEmpty()) Spacer(Modifier.height(20.dp))
                                         SectionLabel(
-                                            if (searching) "独立匹配的文件 · 来源见下方路径" else "文件",
+                                            if (searching) s.zyxfSearchFilesHeading else s.zyxfSectionFiles,
                                             files.size,
                                             if (folders.isEmpty()) viewToggle else null,
                                         )
@@ -396,7 +398,7 @@ private const val FOLDER_SHARED_MS = 380
 /** 卡片 / 列表视图切换（#199）。 */
 @Composable
 private fun ViewToggle(listView: Boolean, onToggle: () -> Unit) {
-    TextLink(if (listView) "卡片视图" else "列表视图", onToggle)
+    TextLink(if (listView) DataStrings.current.zyxfViewCard else DataStrings.current.zyxfViewList, onToggle)
 }
 
 
@@ -404,8 +406,9 @@ private fun ViewToggle(listView: Boolean, onToggle: () -> Unit) {
 /** 「我在哪、能退到哪」：一整条路径胶囊（见 [io.github.dzhz.ui.surface.PathCapsule]）。 */
 @Composable
 private fun Breadcrumb(stack: List<Crumb>, onJump: (Int) -> Unit) {
+    val rootName = DataStrings.current.zyxfRootName
     io.github.dzhz.ui.surface.PathCapsule(
-        segments = stack.map { it.name },
+        segments = stack.map { if (it.id == 0) rootName else it.name },
         onJump = onJump,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
     )
@@ -420,7 +423,7 @@ fun ZyxfSearchField(query: String, onQueryChange: (String) -> Unit, onSearch: ()
     io.github.dzhz.ui.fields.SearchField(
         query = query,
         onQueryChange = onQueryChange,
-        label = "搜课件、历年卷、笔记…",
+        label = DataStrings.current.zyxfSearchPlaceholder,
         onSearch = { onSearch() },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     )

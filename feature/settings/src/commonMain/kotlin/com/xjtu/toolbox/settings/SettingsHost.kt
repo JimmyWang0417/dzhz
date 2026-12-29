@@ -5,10 +5,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 
 /** 设置页显示和长按复制共用同一个版本标识。预览标记由构建变体提供。 */
 fun mobileVersionText(name: String, code: Int, preview: Boolean): String =
-    "v$name ($code)" + if (preview) "（预览版）" else ""
+    "v$name ($code)" + if (preview) SettingsStrings.current.versionPreviewSuffix else ""
 
 /** 设置页里那些只有某些端才真会照着办的行。 */
 enum class SettingsRow {

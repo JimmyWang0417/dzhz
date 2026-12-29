@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.campus
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.account.textbookLibrary
 import com.xjtu.toolbox.account.textbooks
 import com.xjtu.toolbox.auth.AccountSwitchedException
@@ -131,7 +132,7 @@ suspend fun clearIosTextbookPages(accountId: String) = withContext(Dispatchers.I
 /** 本机 Caches 目录，里面的东西随时可能被系统清掉。 */
 fun iosCachesDirectory(): String = checkNotNull(
     NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, true).firstOrNull() as? String,
-) { "无法访问缓存目录" }
+) { SharedDataStrings.current.commonCannotAccessCacheDir }
 
 private fun textbookDisk(accountId: String) = Jiaocai1PageDisk(
     root = { Path(iosCachesDirectory(), "textbook-online", iosAccountHash(accountId)) },
@@ -172,7 +173,7 @@ private class IosLmsSource(
     override suspend fun myCourses() = io { overview.courses() }
     override suspend fun todos() = io { overview.todos() }
     override suspend fun courseActivities(courseId: Int): List<LmsActivity> =
-        io { catalog.activities(courseId) ?: error("课程活动响应不对") }
+        io { catalog.activities(courseId) ?: error(SharedDataStrings.current.commonCourseActivityBadResponse) }
     override suspend fun courseOutline(courseId: Int): LmsCourseOutline = io { catalog.outline(courseId) }
     override suspend fun currentUserId(): Int? = io { profileId() }
 
@@ -288,7 +289,7 @@ private class IosLmsSource(
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (switched: AccountSwitchedException) {
-            throw CancellationException("账号已切换", switched)
+            throw CancellationException(SharedDataStrings.current.commonAccountSwitched, switched)
         } catch (failure: CampusHttpError) {
             // 活动结束后学堂关掉下载，回 403
             if (failure.status == 403) LmsDownloadResult.Forbidden else LmsDownloadResult.Failed

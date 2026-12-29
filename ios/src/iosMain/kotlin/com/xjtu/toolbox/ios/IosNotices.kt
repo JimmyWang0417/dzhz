@@ -49,6 +49,7 @@ import io.github.dzhz.ui.lists.SwitchPreference
 import kotlinx.coroutines.launch
 import platform.UIKit.UIApplicationOpenNotificationSettingsURLString
 import platform.UIKit.UIApplicationOpenSettingsURLString
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 设置页「通知与提醒」和「系统日历」两组。开关与其他端存在同一处，默认值也一样。 */
 @Composable
@@ -62,24 +63,24 @@ internal fun IosNoticeSection(workspace: IosWorkspace) {
 /** 一行后台提醒。社区两项只进消息收纳，不需要通知权限。 */
 private class ReminderRow(
     val kind: ReminderKind,
-    val summary: String,
+    val summary: () -> String,
     val icon: ImageVector,
     val color: Color,
     val needsPermission: Boolean = true,
 )
 
 private val campusRows = listOf(
-    ReminderRow(ReminderKind.SCHEDULE, "调课、停课、换教室；考前 ${ReminderRules.EXAM_AHEAD_DAYS} 天、前一晚和考前 1 小时", Icons.Default.CalendarMonth, SettingsColors.Blue),
-    ReminderRow(ReminderKind.LIBRARY, "签到快超时、暂离未返座；按查到预约的时刻推算", Icons.Default.EventSeat, SettingsColors.Teal),
-    ReminderRow(ReminderKind.LMS, "作业截止前 ${ReminderRules.LMS_AHEAD_HOURS} 小时未交", Icons.AutoMirrored.Filled.Assignment, SettingsColors.Indigo),
-    ReminderRow(ReminderKind.LMS_MESSAGE, "作业退回、成绩、讨论回复、公告等", Icons.Default.Notifications, SettingsColors.Indigo),
-    ReminderRow(ReminderKind.GRADE, "出分后通知课名，不显示分数", Icons.Default.Star, SettingsColors.Purple),
-    ReminderRow(ReminderKind.CAMPUS_CARD, "预计可用不足 3 天（或低于 30 元）时提醒充值", Icons.Default.CreditCard, SettingsColors.Orange),
+    ReminderRow(ReminderKind.SCHEDULE, { IosStrings.current.noticeScheduleSummary(ReminderRules.EXAM_AHEAD_DAYS) }, Icons.Default.CalendarMonth, SettingsColors.Blue),
+    ReminderRow(ReminderKind.LIBRARY, { IosStrings.current.noticeLibrarySummary }, Icons.Default.EventSeat, SettingsColors.Teal),
+    ReminderRow(ReminderKind.LMS, { IosStrings.current.noticeLmsSummary(ReminderRules.LMS_AHEAD_HOURS) }, Icons.AutoMirrored.Filled.Assignment, SettingsColors.Indigo),
+    ReminderRow(ReminderKind.LMS_MESSAGE, { IosStrings.current.noticeLmsMessageSummary }, Icons.Default.Notifications, SettingsColors.Indigo),
+    ReminderRow(ReminderKind.GRADE, { IosStrings.current.noticeGradeSummary }, Icons.Default.Star, SettingsColors.Purple),
+    ReminderRow(ReminderKind.CAMPUS_CARD, { IosStrings.current.noticeCardSummary }, Icons.Default.CreditCard, SettingsColors.Orange),
 )
 
 private val communityRows = listOf(
-    ReminderRow(ReminderKind.COMMUNITY_REPLY, "自己的帖子有新回复，只进消息收纳", Icons.Default.Forum, SettingsColors.Purple, needsPermission = false),
-    ReminderRow(ReminderKind.COMMUNITY_MENTION, "帖子或评论里提到自己，只进消息收纳", Icons.Default.AlternateEmail, SettingsColors.Indigo, needsPermission = false),
+    ReminderRow(ReminderKind.COMMUNITY_REPLY, { IosStrings.current.noticeCommunityReplySummary }, Icons.Default.Forum, SettingsColors.Purple, needsPermission = false),
+    ReminderRow(ReminderKind.COMMUNITY_MENTION, { IosStrings.current.noticeCommunityMentionSummary }, Icons.Default.AlternateEmail, SettingsColors.Indigo, needsPermission = false),
 )
 
 @Composable
@@ -112,19 +113,19 @@ private fun NoticeSwitches(usable: Boolean) {
         scope.launch {
             if (on && needsPermission) {
                 allowed = IosNotify.request()
-                if (!allowed) showBriefMessage("通知权限未开启，请在系统设置中允许")
+                if (!allowed) showBriefMessage(IosStrings.current.noticePermissionDisabledToast)
             }
             save()
             IosSignals.scheduleChanged()
         }
     }
 
-    SmallTitle("通知与提醒")
+    SmallTitle(IosStrings.current.noticeSectionTitle)
     SettingsCard {
         if (usable && !allowed) {
             ArrowPreference(
-                title = "通知权限未开启",
-                summary = if (IosNotify.denied) "前往系统设置允许通知" else "开启后才能收到以下提醒",
+                title = IosStrings.current.noticePermissionOffTitle,
+                summary = if (IosNotify.denied) IosStrings.current.noticePermissionDeniedSummary else IosStrings.current.noticePermissionPromptSummary,
                 startAction = { SettingsIcon(Icons.Default.NotificationsOff, SettingsColors.Pink) },
                 onClick = {
                     if (IosNotify.denied) openInSafari(UIApplicationOpenNotificationSettingsURLString)
@@ -133,21 +134,21 @@ private fun NoticeSwitches(usable: Boolean) {
             )
         }
         AppDropdownPreference(
-            title = "课前提醒",
-            items = IosReminderOptions.CLASS_AHEAD_CHOICES.map { if (it == 0) "关闭" else "提前 $it 分钟" },
+            title = IosStrings.current.noticeClassAheadTitle,
+            items = IosReminderOptions.CLASS_AHEAD_CHOICES.map { if (it == 0) IosStrings.current.noticeOff else IosStrings.current.noticeMinutesAhead(it) },
             selectedIndex = IosReminderOptions.CLASS_AHEAD_CHOICES.indexOf(ahead).coerceAtLeast(0),
             onSelectedIndexChange = { index ->
                 val minutes = IosReminderOptions.CLASS_AHEAD_CHOICES[index]
                 ahead = minutes
                 commit(on = minutes > 0, needsPermission = true) { IosReminderOptions.classAheadMinutes = minutes }
             },
-            summary = "节假日的课不提醒",
+            summary = IosStrings.current.noticeHolidaySkipSummary,
             enabled = usable,
             startAction = { SettingsIcon(Icons.Default.Alarm, SettingsColors.Green) },
         )
         SwitchPreference(
-            title = "学校通知",
-            summary = "新公告推送：${notice.sourceSummary()}",
+            title = IosStrings.current.noticeSchoolTitle,
+            summary = IosStrings.current.noticeSchoolSummary(notice.sourceSummary()),
             checked = noticeEnabled,
             enabled = usable,
             startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Orange) },
@@ -159,7 +160,7 @@ private fun NoticeSwitches(usable: Boolean) {
         (campusRows + communityRows).forEach { row ->
             SwitchPreference(
                 title = row.kind.title,
-                summary = row.summary,
+                summary = row.summary(),
                 checked = switches[row.kind] == true,
                 enabled = usable,
                 startAction = { SettingsIcon(row.icon, row.color) },
@@ -176,9 +177,7 @@ private fun NoticeSwitches(usable: Boolean) {
         }
     }
     Footnote(
-        "课前、考试、待办和图书馆提醒按时发出。" +
-            "调课、成绩、作业、学校通知和余额需要在后台联网查询，查询时间由 iOS 决定，可能延迟数小时；" +
-            "关闭「后台 App 刷新」或从后台划掉应用后不再查询。",
+        IosStrings.current.noticeBgFootnote,
     )
 }
 
@@ -208,18 +207,18 @@ private fun SystemCalendarSwitches(usable: Boolean) {
     }
     LaunchedEffect(shown) { calendars = if (shown) IosCalendar.sources() else emptyList() }
 
-    SmallTitle("系统日历")
+    SmallTitle(IosStrings.current.noticeSectionCalendar)
     SettingsCard {
         SwitchPreference(
-            title = "在日程里显示系统日历",
-            summary = if (enabled && !granted) "日历权限已关闭，请重新授权" else "合并显示系统日历中的日程；只读取，不修改",
+            title = IosStrings.current.noticeShowCalendarTitle,
+            summary = if (enabled && !granted) IosStrings.current.noticeShowCalendarDenied else IosStrings.current.noticeShowCalendarSummary,
             checked = enabled && granted,
             enabled = usable,
             startAction = { SettingsIcon(Icons.Default.Event, SettingsColors.Teal) },
             onCheckedChange = { on ->
                 scope.launch {
                     if (on && !IosCalendar.requestPermission()) {
-                        showBriefMessage("请在系统设置中允许访问日历")
+                        showBriefMessage(IosStrings.current.noticeCalendarAllowToast)
                         if (IosCalendar.isBlocked()) openInSafari(UIApplicationOpenSettingsURLString)
                         return@launch
                     }
@@ -231,7 +230,7 @@ private fun SystemCalendarSwitches(usable: Boolean) {
         )
         if (shown) {
             SwitchPreference(
-                title = "主屏课表小组件也显示",
+                title = IosStrings.current.noticeWidgetCalendarTitle,
                 checked = inWidget,
                 startAction = { SettingsIcon(Icons.Default.Widgets, SettingsColors.Blue) },
                 onCheckedChange = {
@@ -240,8 +239,8 @@ private fun SystemCalendarSwitches(usable: Boolean) {
                 },
             )
             SwitchPreference(
-                title = "让小岱读取系统日历",
-                summary = "询问课表时，当天或本周的系统日程会发送给你配置的模型服务",
+                title = IosStrings.current.noticeAgentCalendarTitle,
+                summary = IosStrings.current.noticeAgentCalendarSummary,
                 checked = withAgent,
                 startAction = { SettingsIcon(Icons.Default.SmartToy, SettingsColors.Blue) },
                 onCheckedChange = {
@@ -252,7 +251,7 @@ private fun SystemCalendarSwitches(usable: Boolean) {
         }
     }
     if (calendars.size > 1) {
-        SmallTitle("显示的日历")
+        SmallTitle(IosStrings.current.noticeVisibleCalendars)
         SettingsCard {
             calendars.forEach { calendar ->
                 SwitchPreference(

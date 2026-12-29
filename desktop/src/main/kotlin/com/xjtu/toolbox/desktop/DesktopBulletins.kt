@@ -10,6 +10,7 @@ import com.xjtu.toolbox.bulletin.BulletinFeed
 import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.bulletin.BulletinRules
 import com.xjtu.toolbox.bulletin.BulletinStore
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.feedback.FeedbackApi
 import com.xjtu.toolbox.feedback.FeedbackStore
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -97,7 +98,7 @@ internal class DesktopBulletins(
             val ok = runCatching {
                 FeedbackApi.vote(pollId = bulletin.id, selected = selected, anonId = FeedbackStore.anonId())
             }.isSuccess
-            if (ok) showBriefMessage("已投票，感谢参与") else showFailure("投票没发出去，可到反馈页改投")
+            if (ok) showBriefMessage(DesktopStrings.current.pollVoted) else showFailure(DesktopStrings.current.pollVoteFailed)
         }
         store.recordVote(bulletin.id, selected)
         refreshHero()

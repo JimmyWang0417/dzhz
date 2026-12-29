@@ -40,8 +40,9 @@ import kotlinx.datetime.LocalDateTime
 import java.io.File
 import java.util.UUID
 import com.xjtu.toolbox.network.HttpClients
+import com.xjtu.toolbox.app.l10n.AppStrings
 
-/** Android 侧的屁岱宿主面：`:feature:agent` 的 [AgentHost] 收的那些「这一端有什么」在这边各自是谁。 */
+/** Android 侧的屁岱宿主面：`:feature:agent` 的 [AgentHost] 收的那些「这一端有什么」在这边各自是谁。 */ // l10n-ignore
 internal class AndroidAgentHost(
     private val context: Context,
     private val loginState: AppLoginState,
@@ -69,7 +70,7 @@ internal class AndroidAgentHost(
 
     override val honored: Set<AgentCapability> = if (demo == null) AgentCapability.entries.toSet() else setOf(AgentCapability.IMAGE_INPUT, AgentCapability.OPEN_PAGE, AgentCapability.PAGE_CONTEXT)
 
-    /** 阻塞 IO 走 `Dispatchers.IO`（`:core` 的默认值是 `Dispatchers.Default`）。 */
+    /** 阻塞 IO 走 `Dispatchers.IO`（`:core` 的默认值是 `Dispatchers.Default`）。 */ // l10n-ignore
     override val io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
 
     // ── 端装配 ────────────────────────────────────────────────────────────────
@@ -119,7 +120,7 @@ internal class AndroidAgentHost(
                 .also { com.xjtu.toolbox.auth.checkSessionGuard() }
         }
 
-    /** 「我的」学生资料工具：公开字段直接读，个人级每次确认，敏感级不返回（#721）。 */
+    /** 「我的」学生资料工具：公开字段直接读，个人级每次确认，敏感级不返回（#721）。 */ // l10n-ignore
     override fun studentInfoTools(config: AgentConfig, confirm: suspend (fields: List<String>) -> Boolean): AgentTools =
         StudentInfoAgentTools(
             fetch = { if (demo != null) com.xjtu.toolbox.profile.StudentInfoSource.demo(demo.student) else com.xjtu.toolbox.profile.StudentInfoSource.fetch(loginState) },
@@ -152,7 +153,7 @@ internal class AndroidAgentHost(
 
     override val accountId: String get() = if (demo != null) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else loginState.accountId
 
-    /** 打招呼用缓存昵称，退一站通姓名。 */
+    /** 打招呼用缓存昵称，退一站通姓名。 */ // l10n-ignore
     override val greetingName: String
         get() = demo?.student?.name ?: loginState.cachedNickname.orEmpty()
             .ifBlank { loginState.ywtbUserInfo?.userName.orEmpty() }
@@ -172,7 +173,7 @@ internal class AndroidAgentHost(
                 val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
                     putExtra(AlarmClock.EXTRA_HOUR, plan.hour)
                     putExtra(AlarmClock.EXTRA_MINUTES, plan.minute)
-                    putExtra(AlarmClock.EXTRA_MESSAGE, message?.takeIf { it.isNotBlank() } ?: "岱宗盒子提醒")
+                    putExtra(AlarmClock.EXTRA_MESSAGE, message?.takeIf { it.isNotBlank() } ?: AppStrings.current.agentReminderDefaultTitle)
                     if (plan.repeatOnIsoDays.isNotEmpty()) {
                         putExtra(AlarmClock.EXTRA_DAYS, ArrayList(plan.repeatOnIsoDays.map { calendarDayOf(it) }))
                     }
@@ -188,7 +189,7 @@ internal class AndroidAgentHost(
             }
         }
 
-    /** `java.util.Calendar` 的星期号：周日在第 1 位（与 [agentAlarmPlan] 的 ISO 号只差一个换算）。 */
+    /** `java.util.Calendar` 的星期号：周日在第 1 位（与 [agentAlarmPlan] 的 ISO 号只差一个换算）。 */ // l10n-ignore
     private fun calendarDayOf(isoDay: Int): Int = when (isoDay) {
         1 -> java.util.Calendar.MONDAY
         2 -> java.util.Calendar.TUESDAY
@@ -199,7 +200,7 @@ internal class AndroidAgentHost(
         else -> java.util.Calendar.SUNDAY
     }
 
-    /** `app_setting` 只认这几项：改名/新增都要两边一起动（工具表的 enum 与这里）。 */
+    /** `app_setting` 只认这几项：改名/新增都要两边一起动（工具表的 enum 与这里）。 */ // l10n-ignore
     private val writableSettingKeys = listOf(
         "dark_mode", "dynamic_color", "show_quick_actions",
         "default_tab", "network_mode",
@@ -209,19 +210,19 @@ internal class AndroidAgentHost(
     override fun readAppSettings(): String {
         val cs = CredentialStore(context)
         return buildString {
-            append("当前应用设置：\n")
-            append("• dark_mode（深色模式）：${cs.darkMode}　可选 system/light/dark\n")
-            append("• dynamic_color（跟随系统取色）：${cs.dynamicColor}　可选 true/false\n")
-            append("• show_quick_actions（首页常用功能）：${cs.showQuickActions}　可选 true/false\n")
-            append("• default_tab（启动页）：${cs.defaultTab}　可选当前底栏上的格子 ${cs.bottomTabs.joinToString("/")}（底栏组成在 设置 → 外观 → 底栏 里改）\n")
-            append("• network_mode（网络模式）：${cs.networkMode}　可选 auto/direct/vpn\n")
+            append("当前应用设置：\n") // l10n-ignore
+            append("• dark_mode（深色模式）：${cs.darkMode}　可选 system/light/dark\n") // l10n-ignore
+            append("• dynamic_color（跟随系统取色）：${cs.dynamicColor}　可选 true/false\n") // l10n-ignore
+            append("• show_quick_actions（首页常用功能）：${cs.showQuickActions}　可选 true/false\n") // l10n-ignore
+            append("• default_tab（启动页）：${cs.defaultTab}　可选当前底栏上的格子 ${cs.bottomTabs.joinToString("/")}（底栏组成在 设置 → 外观 → 底栏 里改）\n") // l10n-ignore
+            append("• network_mode（网络模式）：${cs.networkMode}　可选 auto/direct/vpn\n") // l10n-ignore
             // 账号类型按学校登记的身份自动识别（AccountTypeDetection），不是能改的设置
-            append("• 账号类型（只读，按学校登记的身份自动识别）：${loginState.accountType.displayName}\n")
-            append("• update_channel（下载线路）：${cs.updateChannel}（${com.xjtu.toolbox.update.AppUpdater.channelLabel(cs.updateChannel)}）　可选 ${com.xjtu.toolbox.update.AppUpdater.channelKeys.joinToString("/")}\n")
+            append("• 账号类型（只读，按学校登记的身份自动识别）：${loginState.accountType.displayName}\n") // l10n-ignore
+            append("• update_channel（下载线路）：${cs.updateChannel}（${com.xjtu.toolbox.update.AppUpdater.channelLabel(cs.updateChannel)}）　可选 ${com.xjtu.toolbox.update.AppUpdater.channelKeys.joinToString("/")}\n") // l10n-ignore
             if (com.xjtu.toolbox.BuildConfig.IS_DEV_APP) {
-                append("• update_track（更新版本类型，只读）：dev（开发版，独立应用「岱宗盒子 Dev」固定接收开发版）")
+                append("• update_track（更新版本类型，只读）：dev（开发版，独立应用「岱宗盒子 Dev」固定接收开发版）") // l10n-ignore
             } else {
-                append("• update_track（更新版本类型）：${cs.updateTrack.key}（${cs.updateTrack.label}）　可选 stable/beta（开发版是独立应用「岱宗盒子 Dev」，在 设置 → 更新 里安装）")
+                append("• update_track（更新版本类型）：${cs.updateTrack.key}（${cs.updateTrack.label}）　可选 stable/beta（开发版是独立应用「岱宗盒子 Dev」，在 设置 → 更新 里安装）") // l10n-ignore
             }
         }
     }
@@ -235,33 +236,33 @@ internal class AndroidAgentHost(
                 else {
                     // 没有手指的位置，从屏幕中间铺开；界面没在前台就直接改
                     ThemeReveal.change(fromTouch = false, animate = v != cs.darkMode) { cs.darkMode = v }
-                    "已将深色模式设为 $v（已即时生效）。"
+                    "已将深色模式设为 $v（已即时生效）。" // l10n-ignore
                 }
             }
             "dynamic_color" -> {
                 val b = agentParseBoolSetting(value) ?: return ToolReply.badValue("dynamic_color", "true/false")
                 cs.dynamicColor = b
-                "已${if (b) "开启" else "关闭"}跟随系统取色（已即时生效）。"
+                "已${if (b) "开启" else "关闭"}跟随系统取色（已即时生效）。" // l10n-ignore
             }
             "show_quick_actions" -> {
                 val b = agentParseBoolSetting(value) ?: return ToolReply.badValue("show_quick_actions", "true/false")
                 cs.showQuickActions = b
-                "已${if (b) "显示" else "隐藏"}首页常用功能（已即时生效）。"
+                "已${if (b) "显示" else "隐藏"}首页常用功能（已即时生效）。" // l10n-ignore
             }
             "default_tab" -> {
                 val v = value.trim().uppercase()
                 if (v !in cs.bottomTabs) ToolReply.badValue("default_tab", cs.bottomTabs.joinToString("/"))
-                else { cs.defaultTab = v; "已将启动页设为 $v（下次冷启动生效）。" }
+                else { cs.defaultTab = v; "已将启动页设为 $v（下次冷启动生效）。" } // l10n-ignore
             }
             "network_mode" -> {
                 val v = when (value.trim().lowercase()) {
-                    "auto", "自动", "自动检测" -> CredentialStore.NETWORK_AUTO
-                    "direct", "直连", "强制直连" -> CredentialStore.NETWORK_DIRECT
-                    "vpn", "webvpn", "强制 webvpn" -> CredentialStore.NETWORK_VPN
+                    "auto", "自动", "自动检测" -> CredentialStore.NETWORK_AUTO // l10n-ignore
+                    "direct", "直连", "强制直连" -> CredentialStore.NETWORK_DIRECT // l10n-ignore
+                    "vpn", "webvpn", "强制 webvpn" -> CredentialStore.NETWORK_VPN // l10n-ignore
                     else -> return ToolReply.badValue("network_mode", "auto/direct/vpn")
                 }
                 cs.networkMode = v
-                "已将网络模式设为 $v。"
+                "已将网络模式设为 $v。" // l10n-ignore
             }
             "update_channel" -> {
                 val raw = value.trim().lowercase()
@@ -271,7 +272,7 @@ internal class AndroidAgentHost(
                 } else {
                     val v = com.xjtu.toolbox.update.AppUpdater.normalizeChannel(raw)
                     cs.updateChannel = v
-                    "已将更新通道设为 $v（${com.xjtu.toolbox.update.AppUpdater.channelLabel(v)}）。"
+                    "已将更新通道设为 $v（${com.xjtu.toolbox.update.AppUpdater.channelLabel(v)}）。" // l10n-ignore
                 }
             }
             "update_track" -> {
@@ -279,20 +280,20 @@ internal class AndroidAgentHost(
                 if (com.xjtu.toolbox.BuildConfig.IS_DEV_APP) {
                     DEV_APP_TRACK_REPLY
                 } else if (raw == "dev") {
-                    "开发版已改为独立应用「岱宗盒子 Dev」，不能在本应用里切换；可以在 设置 → 更新 → 安装开发版 里安装，与本应用并存。"
+                    "开发版已改为独立应用「岱宗盒子 Dev」，不能在本应用里切换；可以在 设置 → 更新 → 安装开发版 里安装，与本应用并存。" // l10n-ignore
                 } else if (raw !in listOf("stable", "beta")) {
                     ToolReply.badValue("update_track", "stable/beta")
                 } else {
                     val track = com.xjtu.toolbox.update.UpdateTrack.fromKey(raw)
                     cs.updateTrack = track
-                    "已将更新版本类型设为 ${track.label}。"
+                    "已将更新版本类型设为 ${track.label}。" // l10n-ignore
                 }
             }
             "receive_preview_updates" -> {
                 if (com.xjtu.toolbox.BuildConfig.IS_DEV_APP) return DEV_APP_TRACK_REPLY
                 val b = agentParseBoolSetting(value) ?: return ToolReply.badValue("receive_preview_updates", "true/false")
                 cs.updateTrack = if (b) com.xjtu.toolbox.update.UpdateTrack.BETA else com.xjtu.toolbox.update.UpdateTrack.STABLE
-                "已将更新版本类型设为 ${cs.updateTrack.label}。"
+                "已将更新版本类型设为 ${cs.updateTrack.label}。" // l10n-ignore
             }
             else -> ToolReply.badValue("key", writableSettingKeys.joinToString("/"))
         }
@@ -371,7 +372,7 @@ internal class AndroidAgentHost(
 
     override suspend fun saveZyxfFile(fileId: Int): String? = withContext(Dispatchers.IO) {
         runCatching { com.xjtu.toolbox.zyxf.ZyxfApi.download(com.xjtu.toolbox.zyxf.AndroidZyxfSaver(context), fileId) }.getOrNull()
-            ?.let { "已保存到下载" }
+            ?.let { AppStrings.current.agentSavedToDownloads }
     }
 
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -394,7 +395,7 @@ private data class PendingAgentImages(
     val onPicked: (List<String>) -> Unit,
 )
 
-/** 系统相册挑图：`:app` 用 `rememberLauncherForActivityResult` 实现 `:core` 的那格缝。 */
+/** 系统相册挑图：`:app` 用 `rememberLauncherForActivityResult` 实现 `:core` 的那格缝。 */ // l10n-ignore
 @Composable
 internal fun rememberAndroidAgentImagePicker(demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null): AgentImagePicker {
     val context = LocalContext.current
@@ -437,11 +438,11 @@ internal fun rememberAndroidAgentImagePicker(demo: com.xjtu.toolbox.demo.DemoSch
     }
 }
 
-/** Dev 应用（#926）里改更新轨道的统一答复：它固定接收开发版。 */
+/** Dev 应用（#926）里改更新轨道的统一答复：它固定接收开发版。 */ // l10n-ignore
 private const val DEV_APP_TRACK_REPLY =
-    "这是开发版独立应用「岱宗盒子 Dev」，固定接收开发版更新，不能切换；测试版和正式版请安装「岱宗盒子」。"
+    "这是开发版独立应用「岱宗盒子 Dev」，固定接收开发版更新，不能切换；测试版和正式版请安装「岱宗盒子」。" // l10n-ignore
 
-/** 压缩后最长边。对齐服务端的重采样尺寸，再大不会提高识别效果，只会更慢。 */
+/** 压缩后最长边。对齐服务端的重采样尺寸，再大不会提高识别效果，只会更慢。 */ // l10n-ignore
 private const val AGENT_IMAGE_MAX_EDGE = 1300
 private const val AGENT_TEXTBOOK_IMAGE_MAX_EDGE = 2000
 
@@ -455,7 +456,7 @@ private fun agentImageDir(context: Context, suffix: String = AccountContext.safe
     File(context.filesDir, "$AGENT_IMAGE_DIR$suffix")
         .apply { mkdirs() }
 
-/** 把用户选中的图片压好存进私有目录，返回文件绝对路径；失败返回 null。 */
+/** 把用户选中的图片压好存进私有目录，返回文件绝对路径；失败返回 null。 */ // l10n-ignore
 internal fun attachAgentImage(
     context: Context,
     uri: Uri,
@@ -465,7 +466,7 @@ internal fun attachAgentImage(
     writeAgentImage(ImageDecoder.createSource(context.contentResolver, uri), directory, isCurrent)
 }.onFailure { Log.w(AGENT_IMAGE_TAG, "attach failed: $uri", it) }.getOrNull()
 
-/** 阅读器的页图直接解码，原图字节无需额外落盘。 */
+/** 阅读器的页图直接解码，原图字节无需额外落盘。 */ // l10n-ignore
 internal fun attachTextbookPageImage(
     context: Context,
     bytes: ByteArray,
@@ -517,7 +518,7 @@ private fun writeAgentImage(
 
 // ── 回复里的远程图─────────────────────
 
-/** 回复里的远程图。 */
+/** 回复里的远程图。 */ // l10n-ignore
 private object AndroidAgentImages : AgentImageLoader {
     private const val MAX_BYTES = 8L * 1024 * 1024
     private const val TARGET_PX = 1080
@@ -563,7 +564,7 @@ private object AndroidAgentImages : AgentImageLoader {
 
 // ── 首屏那几张卡片的本地数据快照────────
 
-/** 首屏要用的本地数据快照。 */
+/** 首屏要用的本地数据快照。 */ // l10n-ignore
 private object AndroidWelcomeFactsLoader {
 
     fun load(ctx: Context, now: java.time.LocalDateTime = java.time.LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId)): WelcomeFacts = runCatching {

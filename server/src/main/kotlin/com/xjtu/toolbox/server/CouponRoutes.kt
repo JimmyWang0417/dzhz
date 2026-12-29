@@ -5,6 +5,7 @@ import com.xjtu.toolbox.coupon.AppCouponSource
 import com.xjtu.toolbox.coupon.CouponDetail
 import com.xjtu.toolbox.coupon.CouponFilter
 import com.xjtu.toolbox.coupon.CouponRecord
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -29,9 +30,9 @@ internal fun Route.couponRoutes(session: ServeSession) {
                 return@get call.respondBadRequestMessage(COUPON_FILTER_SHAPE_MESSAGE)
             }
             val page = params.positiveInt(COUPON_PARAM_PAGE, 1)
-                ?: return@get call.respondBadRequestMessage("page 需要是正整数")
+                ?: return@get call.respondBadRequestMessage(ServerStrings.current.paramPagePositiveInt)
             val size = params.positiveInt(COUPON_PARAM_SIZE, COUPON_PAGE_SIZE)
-                ?: return@get call.respondBadRequestMessage("size 需要是正整数")
+                ?: return@get call.respondBadRequestMessage(ServerStrings.current.paramSizePositiveInt)
             try {
                 val result = AppCouponSource(session.couponSite())
                     .queryCoupons(filter = filter, page = page, pageSize = size)
@@ -47,7 +48,7 @@ internal fun Route.couponRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载加餐券")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadCoupons)
             }
         }
 
@@ -56,13 +57,13 @@ internal fun Route.couponRoutes(session: ServeSession) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             val showCardId = call.request.queryParameters[COUPON_PARAM_SHOW_CARD_ID]?.trim().orEmpty()
             if (showCardId.isEmpty()) {
-                return@get call.respondBadRequestMessage("showCardId 必填（取自 /api/coupon/list 的 showCardId）")
+                return@get call.respondBadRequestMessage(ServerStrings.current.couponShowCardIdRequired)
             }
             try {
                 val detail = AppCouponSource(session.couponSite()).getCouponDetail(showCardId)
                 call.respond(ApiEnvelope.ok(detail.toDto()))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载加餐券详情")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadCouponDetail)
             }
         }
 
@@ -74,13 +75,13 @@ internal fun Route.couponRoutes(session: ServeSession) {
             val showCardId = body.showCardId.trim()
             if (showCardId.isEmpty()) {
                 return@post call.respondBadRequestMessage(
-                    "showCardId 必填（取自 /api/coupon/list 的 showCardId）",
+                    ServerStrings.current.couponShowCardIdRequired,
                 )
             }
             try {
                 AppCouponSource(session.couponSite()).activateCoupon(showCardId)
             } catch (e: Exception) {
-                return@post call.respondUpstreamFailure(e, "领取加餐券")
+                return@post call.respondUpstreamFailure(e, ServerStrings.current.actionActivateCoupon)
             }
             call.respond(ApiEnvelope.ok(CouponActionResult(ok = true, message = COUPON_ACTIVATED_MESSAGE)))
         }
@@ -190,8 +191,7 @@ internal const val COUPON_PARAM_SHOW_CARD_ID = "showCardId"
 private const val COUPON_PAGE_SIZE = 20
 
 /** `?filter=` 不认识时的中文短句（把合法取值列出来 —— 与 `/api/library/action` 的 400 同一个写法）。 */
-private const val COUPON_FILTER_SHAPE_MESSAGE =
-    "filter 只能是 available / usable / used_up / expired（省略 = usable）"
+private val COUPON_FILTER_SHAPE_MESSAGE: String get() = ServerStrings.current.couponFilterShape
 
 /** `POST /api/coupon/activate` 的请求体（一格 = `activateCoupon(showCardId)` 的参数）。 */
 @Serializable
@@ -202,8 +202,7 @@ internal data class CouponActivateRequest(val showCardId: String = "")
 internal data class CouponActionResult(val ok: Boolean, val message: String)
 
 /** 领券成功的提示（给用户看的中文短句）。 */
-internal const val COUPON_ACTIVATED_MESSAGE = "✓ 已领取"
+internal val COUPON_ACTIVATED_MESSAGE: String get() = ServerStrings.current.couponActivated
 
-internal const val COUPON_ACTIVATE_BODY_MESSAGE =
-    "请求体需要 JSON：{\"showCardId\":\"…\"}（取自 /api/coupon/list 的 showCardId）"
+internal val COUPON_ACTIVATE_BODY_MESSAGE: String get() = ServerStrings.current.couponActivateBody
 

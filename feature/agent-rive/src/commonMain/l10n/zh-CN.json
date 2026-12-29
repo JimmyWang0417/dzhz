@@ -1,0 +1,11 @@
+{
+  "asset_load_failed": "素材加载失败",
+  "asset_read_properties_failed": "读取素材属性失败",
+  "rig_missing_properties": "素材缺少属性：{missing}",
+  "asset_missing_state_machine": "素材没有可用的状态机",
+  "rive_init_failed": "Rive 初始化失败",
+  "rive_worker_idle_release": "没有小岱在用",
+  "rig_render_fallback": "小岱的骨骼角色画不出来，改用静态图：{error}",
+  "asset_missing_in_package": "安装包里没有 {path}",
+  "bitmap_missing_pixels": "位图没有像素"
+}

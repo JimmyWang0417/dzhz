@@ -3,6 +3,7 @@ package com.xjtu.toolbox.schedule
 import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.CampusApi
 import com.xjtu.toolbox.core.net.TermStartData
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
 import io.ktor.client.HttpClient
 import kotlinx.datetime.LocalDate
 
@@ -25,7 +26,7 @@ class CampusScheduleApi(
         val term = api.term()
         val start = api.termStart()
         val startDate = start.startDate?.takeIf { it.isNotBlank() }
-            ?: error("term-start 缺 startDate（term=${start.term}）")
+            ?: error(ScheduleStrings.current.errTermStartMissing(start.term.orEmpty()))
         return CourseTable(
             term = term,
             termStart = LocalDate.parse(startDate),

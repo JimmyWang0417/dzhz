@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notify
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.platform.Log
 import java.util.concurrent.TimeUnit
 
@@ -38,7 +39,7 @@ class LinuxNotifier(
         val launch = n.launch ?: return commands(n).any { run(it) }
         val command = listOf(
             "notify-send", "--app-name=$APP_NAME", "--icon=$iconName", "--hint=string:desktop-entry:$DESKTOP_ENTRY",
-            "--expire-time=5000", "--action=default=打开", "--wait", "--", n.title, n.text,
+            "--expire-time=5000", "--action=default=${SharedDataStrings.current.platformNotifyActionOpen}", "--wait", "--", n.title, n.text,
         )
         val process = try {
             ProcessBuilder(command).redirectErrorStream(true).start()
@@ -92,7 +93,7 @@ class LinuxNotifier(
 
     companion object {
         private const val TAG = "LinuxNotifier"
-        const val APP_NAME = "岱宗盒子"
+        const val APP_NAME = "岱宗盒子" // l10n-ignore // l10n-ignore
         const val ICON = "xjtu-dzhz"
         const val DESKTOP_ENTRY = "xjtu-dzhz"
         const val TIMEOUT_SECONDS = 5L
@@ -114,7 +115,7 @@ class LinuxNotifier(
             process.outputStream.close()
             if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
-                Log.w(TAG, "${command.first()} 超时")
+                Log.w(TAG, "${command.first()} 超时") // l10n-ignore // l10n-ignore
                 false
             } else {
                 process.inputStream.readBytes()

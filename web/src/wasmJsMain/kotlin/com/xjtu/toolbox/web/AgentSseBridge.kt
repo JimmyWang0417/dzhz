@@ -26,7 +26,7 @@ internal object AgentSseBridge {
 
 /** 开一条 SSE 流。 */
 @JsFun(
-    """
+    """ // l10n-ignore
 (key, url, token, body, onFrame, onDone, onError) => {
   const streams = globalThis.__xjtuToolboxAgentStreams || (globalThis.__xjtuToolboxAgentStreams = {});
   const controller = new AbortController();

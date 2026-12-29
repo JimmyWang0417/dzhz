@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.calendar
 
 import com.xjtu.toolbox.network.HttpClients

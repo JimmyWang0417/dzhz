@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.overlay.RoundDialog
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 用户协议之后的匿名统计选择：
@@ -23,16 +24,16 @@ import io.github.dzhz.ui.overlay.RoundDialog
 internal fun TelemetryConsentDialog(onAllow: () -> Unit, onDecline: () -> Unit) {
     RoundDialog(
         show = true,
-        title = "匿名使用统计",
-        summary = "允许后，每天上报一次随机安装标识、应用版本和平台。不收集学号、账号、成绩、课表和聊天内容。",
+        title = AppStrings.current.telemetryTitle,
+        summary = AppStrings.current.telemetrySummary,
         onDismissRequest = onDecline,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(
-                "选择「暂不开启」时，只上报随机标识和这一选择，用来统计人数。可随时在「设置 → 数据与隐私」更改。",
+                AppStrings.current.telemetryDeclineNote,
                 style = DzhzTheme.type.note, color = DzhzTheme.colors.muted,
             )
-            DialogButtons("允许", onAllow, cancel = "暂不开启", onCancel = onDecline)
+            DialogButtons(AppStrings.current.telemetryAllow, onAllow, cancel = AppStrings.current.telemetryDecline, onCancel = onDecline)
         }
     }
 }

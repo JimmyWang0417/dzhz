@@ -1,3 +1,4 @@
+// l10n-ignore-file: LLM agent tool argument parser & reply text
 package com.xjtu.toolbox.agent
 
 object AgentDocumentPages {

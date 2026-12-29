@@ -30,6 +30,7 @@ import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
 import platform.WebKit.WKWindowFeatures
 import platform.darwin.NSObject
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 // WebKit 对这些 delegate 都是弱引用，由 IosBrowserModel 留着。
 
@@ -135,7 +136,7 @@ internal class IosBrowserPanels(private val page: IosBrowserModel) : NSObject(),
     ) = page.dialogs.show(
         title = initiatedByFrame.site(),
         message = runJavaScriptAlertPanelWithMessage,
-        choices = listOf(IosWebChoice("确定") { completionHandler() }),
+        choices = listOf(IosWebChoice(IosStrings.current.commonConfirm) { completionHandler() }),
         dismissed = completionHandler,
     )
 
@@ -148,8 +149,8 @@ internal class IosBrowserPanels(private val page: IosBrowserModel) : NSObject(),
         title = initiatedByFrame.site(),
         message = runJavaScriptConfirmPanelWithMessage,
         choices = listOf(
-            IosWebChoice("取消", cancel = true) { completionHandler(false) },
-            IosWebChoice("确定") { completionHandler(true) },
+            IosWebChoice(IosStrings.current.commonCancel, cancel = true) { completionHandler(false) },
+            IosWebChoice(IosStrings.current.commonConfirm) { completionHandler(true) },
         ),
         dismissed = { completionHandler(false) },
     )
@@ -164,8 +165,8 @@ internal class IosBrowserPanels(private val page: IosBrowserModel) : NSObject(),
         title = initiatedByFrame.site(),
         message = runJavaScriptTextInputPanelWithPrompt,
         choices = listOf(
-            IosWebChoice("取消", cancel = true) { completionHandler(null) },
-            IosWebChoice("确定") { text -> completionHandler(text.orEmpty()) },
+            IosWebChoice(IosStrings.current.commonCancel, cancel = true) { completionHandler(null) },
+            IosWebChoice(IosStrings.current.commonConfirm) { text -> completionHandler(text.orEmpty()) },
         ),
         input = defaultText.orEmpty(),
         dismissed = { completionHandler(null) },

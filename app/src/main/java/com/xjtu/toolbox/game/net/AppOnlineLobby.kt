@@ -44,6 +44,8 @@ import com.xjtu.toolbox.qrlogin.QrScannerView
 import com.xjtu.toolbox.util.QrBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /** 给 NavHost 用的便利函数：把当前 Context 装进 [AppOnlineLobby] 并记住它。 */
 @Composable
@@ -158,19 +160,19 @@ fun OnlineLobbyContent(
     ) {
         when (stage) {
             LobbyStage.CHOOSE -> {
-                Text("联机对战", style = DzhzTheme.type.title)
+                Text(AppStrings.current.gameOnlineTitle, style = DzhzTheme.type.title)
                 Spacer12()
                 Text(
-                    "两台手机用蓝牙直连对弈，不需要联网。",
+                    AppStrings.current.gameOnlineIntro,
                     style = DzhzTheme.type.small,
                     color = DzhzTheme.colors.muted,
                     textAlign = TextAlign.Center,
                 )
                 Spacer12()
                 // 开房的人定规则：先后手、以及各棋自己的参数（围棋路数）
-                LobbyOptionRow("先后手") {
+                LobbyOptionRow(AppStrings.current.gameOnlineTurnOrder) {
                     io.github.dzhz.ui.controls.AppSegmentedTabs(
-                        tabs = listOf("我先走", "对方先走"),
+                        tabs = listOf(AppStrings.current.gameOnlineIGoFirst, AppStrings.current.gameOnlineOpponentFirst),
                         selectedTabIndex = if (state.hostFirst) 0 else 1,
                         onTabSelected = { state.hostFirst = it == 0 },
                         compact = true,
@@ -181,12 +183,12 @@ fun OnlineLobbyContent(
                     it()
                 }
                 Spacer12()
-                EntryCard("创建房间", "对方扫描这台手机上的二维码", Icons.Default.QrCode2, { withBlePermission(::startHost) })
+                EntryCard(AppStrings.current.gameOnlineCreateRoom, AppStrings.current.gameOnlineCreateRoomDesc, Icons.Default.QrCode2, { withBlePermission(::startHost) })
                 Spacer(8.dp)
-                EntryCard("加入房间", "扫描对方手机上的二维码", Icons.Default.QrCodeScanner, { withBlePermission { state.beginScanning() } })
+                EntryCard(AppStrings.current.gameOnlineJoinRoom, AppStrings.current.gameOnlineJoinRoomDesc, Icons.Default.QrCodeScanner, { withBlePermission { state.beginScanning() } })
                 Spacer(8.dp)
                 Text(
-                    "规则由开房的一方决定，加入方自动跟随。",
+                    AppStrings.current.gameOnlineRuleNote,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                     textAlign = TextAlign.Center,
@@ -198,11 +200,11 @@ fun OnlineLobbyContent(
                 Spacer12()
                 LoadingState(state.statusText, compact = true)
                 Spacer12()
-                io.github.dzhz.ui.controls.TextLink(text = "取消等待", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = AppStrings.current.gameOnlineCancelWait, onClick = cancel)
             }
 
             LobbyStage.JOIN_SCANNING -> {
-                Text("扫房主的二维码", style = DzhzTheme.type.title)
+                Text(AppStrings.current.gameOnlineScanHost, style = DzhzTheme.type.title)
                 Spacer12()
                 if (cameraGranted) {
                     Box(
@@ -213,25 +215,25 @@ fun OnlineLobbyContent(
                 } else {
                     LaunchedEffect(Unit) { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) }
                     Text(
-                        "需要相机权限才能扫码，请在弹出的授权里允许。",
+                        AppStrings.current.gameOnlineNeedCamera,
                         style = DzhzTheme.type.small,
                         textAlign = TextAlign.Center,
                     )
                 }
                 Spacer12()
-                io.github.dzhz.ui.controls.TextLink(text = "取消", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = CommonStrings.current.cancel, onClick = cancel)
             }
 
             LobbyStage.JOIN_CONNECTING -> {
                 LoadingState(state.statusText, compact = true)
                 Spacer12()
-                io.github.dzhz.ui.controls.TextLink(text = "取消", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = CommonStrings.current.cancel, onClick = cancel)
             }
 
             LobbyStage.FAILED -> {
                 io.github.dzhz.ui.feedback.ErrorState(
-                    title = "连接失败", message = state.failReason, onRetry = { state.reset() }, compact = true,
-                    secondaryAction = { io.github.dzhz.ui.controls.TextLink(text = "返回", onClick = cancel) },
+                    title = AppStrings.current.gameOnlineConnectFailed, message = state.failReason, onRetry = { state.reset() }, compact = true,
+                    secondaryAction = { io.github.dzhz.ui.controls.TextLink(text = CommonStrings.current.back, onClick = cancel) },
                 )
             }
         }
@@ -251,12 +253,12 @@ private fun HostQrCard(qrText: String?) {
     }
     when {
         failed -> Text(
-            "二维码生成失败，稍后再试。",
+            AppStrings.current.gameOnlineQrFailed,
             style = DzhzTheme.type.small,
             color = DzhzTheme.colors.danger,
             textAlign = TextAlign.Center,
         )
-        bitmap != null -> CodePlate(qrText) { Image(bitmap!!.asImageBitmap(), "联机对局二维码", Modifier.size(220.dp)) }
+        bitmap != null -> CodePlate(qrText) { Image(bitmap!!.asImageBitmap(), AppStrings.current.gameOnlineQrDesc, Modifier.size(220.dp)) }
         else -> Box(Modifier.size(256.dp), Alignment.Center) { LoadingState(message = null, compact = true) }
     }
 }

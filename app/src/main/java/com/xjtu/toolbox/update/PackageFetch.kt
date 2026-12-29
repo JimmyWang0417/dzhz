@@ -14,6 +14,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 把一个安装包下到 [partial]：断了接着下，换线路也接着下（同一个包，内容由 SHA-256 保证）。
@@ -52,7 +53,7 @@ internal class PackageFetch(
             }
             if (!offline) break
         }
-        throw last ?: IllegalStateException("没有可用的下载地址")
+        throw last ?: IllegalStateException(AppStrings.current.updateNoDownloadUrl)
     }
 
     private fun complete(): Boolean = partial.isFile && partial.length() > 0 && sha256Hex(partial) == sha256
@@ -60,8 +61,8 @@ internal class PackageFetch(
     private suspend fun fetchVerified(url: String) {
         val resumed = fetch(url)
         val problem = when {
-            !looksLikeApk(partial) -> "下载内容不是有效安装包"
-            sha256Hex(partial) != sha256 -> "安装包 SHA-256 校验失败"
+            !looksLikeApk(partial) -> AppStrings.current.updateInvalidApk
+            sha256Hex(partial) != sha256 -> AppStrings.current.updateSha256Failed
             else -> return
         }
         partial.delete()
@@ -74,7 +75,7 @@ internal class PackageFetch(
     private suspend fun fetch(url: String): Boolean = attempt(url)
         // 手上那一截没用、已经删了：从头下
         ?: attempt(url)
-        ?: error("下载内容不是有效安装包")
+        ?: error(AppStrings.current.updateInvalidApk)
 
     /** 发一次请求；null 表示手上那一截接不上，已删掉，要从头再来。 */
     private suspend fun attempt(url: String): Boolean? = coroutineScope {
@@ -101,13 +102,13 @@ internal class PackageFetch(
                     partial.delete()
                     return@use null
                 }
-                if (!response.isSuccessful) error(refusal(response.code) ?: "下载失败（${response.code}）")
+                if (!response.isSuccessful) error(refusal(response.code) ?: AppStrings.current.updateDownloadFailedCode(response.code))
                 val append = response.code == PARTIAL_CONTENT && startOf(response.header("Content-Range")) == have
                 if (response.code == PARTIAL_CONTENT && !append) {
                     partial.delete()
                     return@use null
                 }
-                val body = response.body ?: error("下载内容为空")
+                val body = response.body ?: error(AppStrings.current.updateDownloadEmpty)
                 var done = if (append) have else 0L
                 val total = body.contentLength().let { if (it > 0) it + done else 0L }
                 body.byteStream().use { input ->

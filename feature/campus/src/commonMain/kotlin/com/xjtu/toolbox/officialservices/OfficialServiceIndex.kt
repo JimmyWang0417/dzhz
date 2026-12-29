@@ -149,13 +149,13 @@ class OfficialServiceIndex(
 
     private companion object {
         // Display text only, excluding query delimiters, escapes, domain separators and controls.
-        val DISPLAY_LABEL = Regex("""[一-鿿A-Za-z0-9，。！？、；：（）《》“”‘’·【】()+ /&_-]+""")
+        val DISPLAY_LABEL = Regex("""[一-鿿A-Za-z0-9，。！？、；：（）《》“”‘’·【】()+ /&_-]+""") // l10n-ignore
         val KEY = Regex("v1:[0-9a-f]{64}")
     }
 }
 
 // serviceDesc 和 contactInformation 都是自由文本。整段匹配，不能从链接或票据中截取号码。
-private val DESCRIPTION = Regex("""[一-鿿，。！？、；：（）《》“”‘’· \r\n]+""")
+private val DESCRIPTION = Regex("""[一-鿿，。！？、；：（）《》“”‘’· \r\n]+""") // l10n-ignore
 private fun String.offlineDescription() =
     if (length <= 512 && matches(DESCRIPTION)) this else ""
 

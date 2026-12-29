@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import com.xjtu.toolbox.home.HomeLine
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 首页各功能的「当前状态」采集器（`:app` 这一端：读本机缓存）。
@@ -318,9 +319,9 @@ object HomeStats {
                 out["campus_card"] = HomeStat(
                     "¥${"%.2f".format(balance)}",
                     when {
-                        balance < 20.0 -> "只剩这些了，记得充值"
-                        last != null -> "最近 ${last.merchant.take(8)} ${"%+.2f".format(last.amount)}"
-                        else -> "校园卡余额"
+                        balance < 20.0 -> AppStrings.current.homeCardLowBalance
+                        last != null -> AppStrings.current.homeCardLastTx(last.merchant.take(8), "%+.2f".format(last.amount))
+                        else -> AppStrings.current.homeCardBalance
                     },
                     lines = snap.transactions.take(4).map { t -> HomeLine("${t.merchant.take(10)}  ${"%+.2f".format(t.amount)}") },
                 )
@@ -352,22 +353,22 @@ object HomeStats {
             // 大字和第一条明细是同一句，大卡据此只画一遍
             out[AppRoute.Notification.id] = HomeStat(
                 lines.first().text,
-                newest.source?.takeIf { newest.labelledSource == null }?.displayName ?: "所选来源最新通知",
+                newest.source?.takeIf { newest.labelledSource == null }?.displayName ?: AppStrings.current.homeNoticeLatestSelected,
                 lines,
             )
         }
         runCatching {
             val books = com.xjtu.toolbox.data.AppDatabase.getInstance(context).jiaocai1ShelfDao().homePreview()
             val count = books.firstOrNull()?.bookCount ?: return@runCatching
-            out.lines(AppRoute.Jiaocai.id, "$count 本", "书架",
+            out.lines(AppRoute.Jiaocai.id, AppStrings.current.homeBookshelfCount(count), AppStrings.current.homeBookshelfLabel,
                 books.map { b ->
-                    HomeLine(b.title + if (b.totalPages > 0 && b.lastReadIndex > 0) "  ${b.lastReadIndex + 1}/${b.totalPages} 页" else "")
+                    HomeLine(b.title + if (b.totalPages > 0 && b.lastReadIndex > 0) AppStrings.current.homeBookshelfProgress(b.lastReadIndex + 1, b.totalPages) else "")
                 })
         }
         runCatching {
             val data = cache.readStale<com.xjtu.toolbox.yellowpage.YellowPageData>(com.xjtu.toolbox.yellowpage.YellowPageApi.CACHE_KEY)
                 ?: return@runCatching
-            val common = listOf("保卫处", "校医院", "教务处", "学生处", "后勤")
+            val common = listOf("保卫处", "校医院", "教务处", "学生处", "后勤") // l10n-ignore
             val picks = common.mapNotNull { name ->
                 data.departments.firstOrNull { name in it.name && it.phoneItems.isNotEmpty() }
             }.distinct().ifEmpty { data.departments.filter { it.phoneItems.isNotEmpty() }.take(4) }
@@ -377,7 +378,7 @@ object HomeStats {
         val games = com.xjtu.toolbox.game.GameStore.recentRoutes().mapNotNull { id ->
             com.xjtu.toolbox.game.GameStore.titles[id]?.let { HomeLine(it, "app:$id", com.xjtu.toolbox.game.GameStore.summary(id)) }
         }
-        if (games.isNotEmpty()) out[AppRoute.Games.id] = HomeStat("继续玩 ${games.first().text}", "最近玩过", games)
+        if (games.isNotEmpty()) out[AppRoute.Games.id] = HomeStat(AppStrings.current.homeGamesContinue(games.first().text), AppStrings.current.homeGamesRecent, games)
         withScheduleLines(context, cache, out)
     }
 
@@ -389,10 +390,10 @@ object HomeStats {
         val calendarKey = AppRoute.SchoolCalendar.id
         val calendar = out[calendarKey]
         out[calendarKey] = calendar?.let {
-            if (week != null && week > 0) it.copy(value = "第 $week 周") else it
+            if (week != null && week > 0) it.copy(value = AppStrings.current.homeWeekLabel(week)) else it
         } ?: HomeStat(
-            week?.takeIf { it > 0 }?.let { "第 $it 周" } ?: "${today.monthNumber}月${today.dayOfMonth}日",
-            "${today.monthNumber}月${today.dayOfMonth}日 · ${com.xjtu.toolbox.util.weekdayXingqiZh(today.dayOfWeek.isoDayNumber)}",
+            week?.takeIf { it > 0 }?.let { AppStrings.current.homeWeekLabel(it) } ?: AppStrings.current.homeMonthDay(today.monthNumber, today.dayOfMonth),
+            AppStrings.current.homeMonthDay(today.monthNumber, today.dayOfMonth) + " · " + com.xjtu.toolbox.util.weekdayXingqiZh(today.dayOfWeek.isoDayNumber),
         )
         runCatching {
             val holidays = com.xjtu.toolbox.schedule.HolidayApi.peekCached(DataCache(context))
@@ -402,9 +403,9 @@ object HomeStats {
             }.take(3)
             val lines = starts.map { d ->
                 val days = (d.toEpochDays() - today.toEpochDays()).toInt()
-                "${holidays[d]}  ${d.monthNumber}-${d.dayOfMonth} · ${days} 天后"
+                AppStrings.current.homeHolidayCountdown(holidays[d].orEmpty(), d.monthNumber, d.dayOfMonth, days)
             }
-            if (calendar?.lines.isNullOrEmpty()) out.lines(calendarKey, "", "下一个假期", lines.map { HomeLine(it) })
+            if (calendar?.lines.isNullOrEmpty()) out.lines(calendarKey, "", AppStrings.current.homeNextHoliday, lines.map { HomeLine(it) })
         }
         runCatching {
             val agenda = agenda ?: return@runCatching

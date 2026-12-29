@@ -12,6 +12,7 @@ import androidx.compose.ui.viewinterop.UIKitView
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.xjtu.toolbox.ios.l10n.IosStrings
 import com.xjtu.toolbox.lms.LmsClassroomTask
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.feedback.ErrorState
@@ -43,7 +44,7 @@ internal fun IosLessonPlayer(workspace: IosWorkspace, task: LmsClassroomTask, cl
             failure != null -> IosPageBox {
                 ErrorState(failure.message, onRetry = if (failure.retryable) player::refresh else null)
             }
-            !player.shown -> IosPageBox { LoadingState("正在加载课堂内容…", Modifier.fillMaxSize()) }
+            !player.shown -> IosPageBox { LoadingState(IosStrings.current.classroomLoadingContent, Modifier.fillMaxSize()) }
         }
     }
 }

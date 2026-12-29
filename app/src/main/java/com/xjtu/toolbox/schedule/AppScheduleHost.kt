@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** Android 侧的日程页宿主面。 */
 internal class AppScheduleHost(
@@ -107,10 +108,10 @@ internal class AppScheduleHost(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             // 从 Application 启动：NEW_TASK 要加在真正启动的选择器上，加在里层 intent 上不算
-            app.startActivity(Intent.createChooser(intent, "导出 $fileName").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            app.startActivity(Intent.createChooser(intent, AppStrings.current.scheduleExportTitle(fileName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             true
         } catch (e: Exception) {
-            com.xjtu.toolbox.platform.showFailure(FriendlyError.of(e, "导出日历"))
+            com.xjtu.toolbox.platform.showFailure(FriendlyError.of(e, AppStrings.current.scheduleExportCalendar))
             false
         }
     }

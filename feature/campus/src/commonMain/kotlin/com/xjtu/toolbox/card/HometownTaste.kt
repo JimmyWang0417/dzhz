@@ -1,3 +1,4 @@
+// l10n-ignore-file: Chinese stall-name keyword dictionary matching upstream merchant names
 package com.xjtu.toolbox.card
 
 /**

@@ -38,7 +38,7 @@ internal class ServeHttps private constructor(
             sslContext: SSLContext,
             syncHost: ServeSyncHost? = null,
         ): ServeHttps {
-            requireNotNull(config.tls) { "ServeHttps 只用于 HTTPS 形态（ServeConfig.tls 非 null）" }
+            requireNotNull(config.tls) { "ServeHttps 只用于 HTTPS 形态（ServeConfig.tls 非 null）" } // l10n-ignore
             val inner = serveServer(
                 config.copy(host = ServeConfig.DEFAULT_HOST, port = 0),
                 accessToken,

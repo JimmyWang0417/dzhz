@@ -1,3 +1,4 @@
+// l10n-ignore-file: LLM agent tool output text
 package com.xjtu.toolbox.zyxf
 
 import com.xjtu.toolbox.agent.ScheduleAgentResult

@@ -6,6 +6,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.lms.l10n.LmsStrings
 import io.github.dzhz.ui.controls.FloatingTool
 import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.media.VideoChoice
@@ -22,23 +24,52 @@ import kotlinx.coroutines.delay
 // ════════════════════════════════════════
 
 /** 画面模式 */
-enum class DisplayMode(val label: String) {
-    SINGLE("单画面"),
-    DUAL("双画面")
+enum class DisplayMode {
+    SINGLE,
+    DUAL;
+
+    val label: String
+        get() {
+            val s = LmsStrings.of(AppLocale.current)
+            return when (this) {
+                SINGLE -> s.videoDisplaySingle
+                DUAL -> s.videoDisplayDual
+            }
+        }
 }
 
 /** 单画面时 — 选哪个视频源 */
-enum class VideoSource(val label: String) {
-    INSTRUCTOR("教师直播"),
-    ENCODER("电脑屏幕")
+enum class VideoSource {
+    INSTRUCTOR,
+    ENCODER;
+
+    val label: String
+        get() {
+            val s = LmsStrings.of(AppLocale.current)
+            return when (this) {
+                INSTRUCTOR -> s.videoSourceInstructor
+                ENCODER -> s.videoSourceEncoder
+            }
+        }
 }
 
 /** 音频选择 */
-enum class AudioSource(val label: String) {
-    INSTRUCTOR("教师音频"),
-    ENCODER("电脑音频"),
-    BOTH("双音轨"),
-    MUTE("静音")
+enum class AudioSource {
+    INSTRUCTOR,
+    ENCODER,
+    BOTH,
+    MUTE;
+
+    val label: String
+        get() {
+            val s = LmsStrings.of(AppLocale.current)
+            return when (this) {
+                INSTRUCTOR -> s.videoAudioInstructor
+                ENCODER -> s.videoAudioEncoder
+                BOTH -> s.videoAudioBoth
+                MUTE -> s.videoAudioMute
+            }
+        }
 }
 
 /** 状态来自系统播放器，恢复、机位、音轨与控件由共享页面决定。 */
@@ -93,7 +124,7 @@ private fun MobileVideoPlayerContent(request: VideoPlayRequest, backend: MobileV
                 controls, request.title, playing = false, onPlay = {}, position = 0L, duration = 0L, onSeek = {},
                 modifier = Modifier.fillMaxSize(), live = request.isLive, playable = false, onBack = onBack,
             ) {
-                VideoPane(Modifier.fillMaxSize(), error = "没有可用的视频流") {}
+                VideoPane(Modifier.fillMaxSize(), error = LmsStrings.current.videoNoStream) {}
             }
         } else {
             MobileVideoLanes(request, backend, controls, isLandscape, { wantsLandscape = !isLandscape }, onBack)
@@ -271,21 +302,22 @@ private fun MobileVideoLanes(
         }
     }
 
+    val strings = LmsStrings.current
     // 只有一路时没得选；双画面时两路都看得见，不列视频源。换完把两路对齐到换之前正在看的位置
     val choices: List<VideoChoice> = if (!hasBoth) emptyList() else buildList {
-        add(VideoChoice("画面", DisplayMode.entries.map { it.label }, displayMode.ordinal) { at ->
+        add(VideoChoice(strings.videoChoiceDisplay, DisplayMode.entries.map { it.label }, displayMode.ordinal) { at ->
             if (at != displayMode.ordinal) {
                 displayMode = DisplayMode.entries[at]
                 syncPlayers()
             }
         })
-        if (displayMode == DisplayMode.SINGLE) add(VideoChoice("视频源", VideoSource.entries.map { it.label }, videoSource.ordinal) { at ->
+        if (displayMode == DisplayMode.SINGLE) add(VideoChoice(strings.videoChoiceVideo, VideoSource.entries.map { it.label }, videoSource.ordinal) { at ->
             if (at != videoSource.ordinal) {
                 videoSource = VideoSource.entries[at]
                 syncPlayers()
             }
         })
-        add(VideoChoice("音频源", AudioSource.entries.map { it.label }, audioSource.ordinal) { at ->
+        add(VideoChoice(strings.videoChoiceAudio, AudioSource.entries.map { it.label }, audioSource.ordinal) { at ->
             if (at != audioSource.ordinal) {
                 audioSource = AudioSource.entries[at]
                 // 刚才藏着又没出声的那路是停着的，不对齐会从老地方接着响；直播两路时间轴不同，不对
@@ -323,7 +355,7 @@ private fun MobileVideoLanes(
         },
         position = currentPosition, duration = duration, onSeek = { seekBoth(it) }, modifier = Modifier.fillMaxSize(),
         buffered = buffered, live = isLive, playable = playable, speed = playbackSpeed, onSpeed = { playbackSpeed = it },
-        choices = choices, tools = listOf(FloatingTool(SoftIcons.Rotate.outline, "旋转屏幕", onClick = rotate)), onBack = onBack,
+        choices = choices, tools = listOf(FloatingTool(SoftIcons.Rotate.outline, strings.videoRotateScreen, onClick = rotate)), onBack = onBack,
     ) {
         when {
             dual && isLandscape -> Row(Modifier.fillMaxSize(), Arrangement.spacedBy(2.dp)) {
@@ -395,10 +427,13 @@ internal class LaneStatus(private val fallback: String?) {
     }
 }
 
-private fun friendlyPlaybackError(event: VideoLaneEvent): String = when (event) {
-    VideoLaneEvent.NETWORK -> "网络中断，稍后重试"
-    VideoLaneEvent.UNAVAILABLE -> "视频地址失效"
-    VideoLaneEvent.FORMAT -> "视频格式无法解析"
-    VideoLaneEvent.DECODER -> "设备无法解码此视频"
-    else -> "播放失败，可以先重试一次"
+private fun friendlyPlaybackError(event: VideoLaneEvent): String {
+    val s = LmsStrings.of(AppLocale.current)
+    return when (event) {
+        VideoLaneEvent.NETWORK -> s.videoErrNetwork
+        VideoLaneEvent.UNAVAILABLE -> s.videoErrUnavailable
+        VideoLaneEvent.FORMAT -> s.videoErrFormat
+        VideoLaneEvent.DECODER -> s.videoErrDecoder
+        else -> s.videoErrGeneric
+    }
 }

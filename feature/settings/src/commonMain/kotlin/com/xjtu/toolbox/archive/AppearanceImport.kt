@@ -6,6 +6,8 @@ import com.xjtu.toolbox.home.HomeLayoutStore
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.platform.ProcessSnapshotStore
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.*
 
@@ -15,36 +17,45 @@ class AppearanceImport private constructor(
     private val tabs: TabImport? = null,
 ) {
     val count get() = changes.size + (tabs?.changes?.size ?: 0)
-    val labels get() = changes.map { (key, value) ->
-        when (value) {
-            is StoreValue.B -> (if (key == customEnabled) "自定义主题色" else importFlags.getValue(key)) + if (value.v) " · 开启" else " · 关闭"
-            is StoreValue.S -> if (key in colorLabels) colorLabels.getValue(key) + " · " + value.v
-                else importChoices.getValue(key).getValue(value.v)
-            is StoreValue.I -> if (key == "hero_seed") {
-                if (value.v == -1) "头卡形状 · 每天变化" else "头卡形状 · 固定（${value.v}）"
-            } else importQuantities.getValue(key).label + " · ${value.v}" + importQuantities.getValue(key).unit
-            else -> error("不支持的设置")
-        }
-    } + tabs?.labels.orEmpty()
+    val labels get() = SettingsStrings.current.let { s ->
+        changes.map { (key, value) ->
+            when (value) {
+                is StoreValue.B -> {
+                    val label = if (key == customEnabled) s.customThemeColorTitle else importFlags.getValue(key).invoke()
+                    s.archiveImportFlagState(label, if (value.v) s.optionOn else s.optionOff)
+                }
+                is StoreValue.S -> if (key in colorLabels) s.archiveImportChoiceValue(colorLabels.getValue(key).invoke(), value.v)
+                    else importChoices.getValue(key).getValue(value.v).invoke()
+                is StoreValue.I -> if (key == "hero_seed") {
+                    if (value.v == -1) s.archiveImportHeroSeedDaily else s.archiveImportHeroSeedFixed(value.v)
+                } else {
+                    val q = importQuantities.getValue(key)
+                    s.archiveImportChoiceValue(q.label(), "${value.v}${q.unit}")
+                }
+                else -> error(s.archiveImportUnsupportedSetting)
+            }
+        } + tabs?.labels.orEmpty()
+    }
 
     /** Confirm the displayed change set as one transaction. Edits made during the preview win. */
     fun applyTo(store: ProcessSnapshotStore, current: () -> Boolean = { true }) {
+        val s = SettingsStrings.current
         store.withFreshSnapshot {
-            check(current() && tabs?.unchanged(store) != false) { "账号或底栏已变更，请重新预览" }
-            check(changes.none { (key, value) -> occupied(store, key, value) }) { "设置已变更，请重新预览" }
+            check(current() && tabs?.unchanged(store) != false) { s.archiveImportAccountOrTabsChanged }
+            check(changes.none { (key, value) -> occupied(store, key, value) }) { s.archiveImportSettingsChanged }
             tabs?.changes?.forEach { (key, value) -> store.putString(key, value) }
             changes.forEach { (key, value) ->
                 when (value) {
                     is StoreValue.S -> store.putString(key, value.v)
                     is StoreValue.B -> store.putBoolean(key, value.v)
                     is StoreValue.I -> store.putInt(key, value.v)
-                    else -> error("不支持的设置")
+                    else -> error(s.archiveImportUnsupportedSetting)
                 }
             }
             if (SettingsStore.KEY_APP_LANGUAGE in changes) {
                 AppLocale.reloadFromStore()
             }
-            check(current()) { "导入已取消，请重新预览" }
+            check(current()) { s.archiveImportCancelled }
         }
     }
 
@@ -55,25 +66,25 @@ class AppearanceImport private constructor(
         val paths = setOf("manifest.json", path, optionalPath)
         // The offline export preview can describe a system transition even on a host
         // that cannot restore that transition. It must never be treated as a full backup.
-        private val choices = mapOf(
+        private val choices: Map<String, Map<String, () -> String>> = mapOf(
             "dark_mode" to mapOf(
-                SettingsStore.DARK_MODE_SYSTEM to "深色模式 · 跟随系统",
-                SettingsStore.DARK_MODE_LIGHT to "深色模式 · 浅色",
-                SettingsStore.DARK_MODE_DARK to "深色模式 · 深色",
+                SettingsStore.DARK_MODE_SYSTEM to { SettingsStrings.current.archiveImportChoiceValue(SettingsStrings.current.archiveImportChoiceDarkMode, SettingsStrings.current.archiveImportChoiceDarkSystem) },
+                SettingsStore.DARK_MODE_LIGHT to { SettingsStrings.current.archiveImportChoiceValue(SettingsStrings.current.archiveImportChoiceDarkMode, SettingsStrings.current.archiveImportChoiceDarkLight) },
+                SettingsStore.DARK_MODE_DARK to { SettingsStrings.current.archiveImportChoiceValue(SettingsStrings.current.archiveImportChoiceDarkMode, SettingsStrings.current.archiveImportChoiceDarkDark) },
             ),
             "nav_bar_style" to mapOf(
-                SettingsStore.NAV_STYLE_CLASSIC to "简化光效（原经典风格）",
-                SettingsStore.NAV_STYLE_FLOATING to "底栏 · 玻璃",
+                SettingsStore.NAV_STYLE_CLASSIC to { SettingsStrings.current.archiveImportNavClassic },
+                SettingsStore.NAV_STYLE_FLOATING to { SettingsStrings.current.archiveImportNavFloating },
             ),
             SettingsStore.KEY_APP_LANGUAGE to mapOf(
-                SettingsStore.APP_LANGUAGE_SYSTEM to "语言 · 跟随系统",
-                SettingsStore.APP_LANGUAGE_ZH_CN to "语言 · 简体中文",
-                SettingsStore.APP_LANGUAGE_EN to "语言 · English",
+                SettingsStore.APP_LANGUAGE_SYSTEM to { SettingsStrings.current.archiveImportChoiceValue(SettingsStrings.current.archiveImportChoiceLanguage, CommonStrings.current.languageSystem) },
+                SettingsStore.APP_LANGUAGE_ZH_CN to { SettingsStrings.current.archiveImportChoiceValue(SettingsStrings.current.archiveImportChoiceLanguage, CommonStrings.current.languageZhCn) },
+                SettingsStore.APP_LANGUAGE_EN to { SettingsStrings.current.archiveImportChoiceValue(SettingsStrings.current.archiveImportChoiceLanguage, CommonStrings.current.languageEn) },
             ),
         )
-        private val flags = mapOf(
-            "dynamic_color" to "系统取色",
-            "reduced_effects" to "简化光效",
+        private val flags: Map<String, () -> String> = mapOf(
+            "dynamic_color" to { SettingsStrings.current.archiveImportFlagDynamicColor },
+            "reduced_effects" to { SettingsStrings.current.archiveImportFlagReducedEffects },
         )
 
         fun project(values: Map<String, String>): StoreSnapshot? {
@@ -90,56 +101,70 @@ class AppearanceImport private constructor(
 
         private val otherColorSources = listOf("custom_color_enabled", "color_from_home_wallpaper")
         // Import independently of the smaller in-memory export projection. No image payloads.
-        private fun presets(title: String, options: List<Pair<String, String>>) =
-            options.associate { it.first to "$title · ${it.second}" }
+        private fun presets(title: () -> String, options: List<Pair<String, () -> String>>): Map<String, () -> String> =
+            options.associate { it.first to { SettingsStrings.current.archiveImportChoiceValue(title(), it.second()) } }
 
-        private val heroStyles = listOf(
-            "liquid" to "液体", "pixel" to "像素", "forest" to "森林", "solid" to "纯色", "custom" to "自定义", "none" to "无",
+        private val heroStyles: List<Pair<String, () -> String>> = listOf(
+            "liquid" to { SettingsStrings.current.archiveImportHeroStyleLiquid },
+            "pixel" to { SettingsStrings.current.archiveImportHeroStylePixel },
+            "forest" to { SettingsStrings.current.archiveImportHeroStyleForest },
+            "solid" to { SettingsStrings.current.archiveImportHeroStyleSolid },
+            "custom" to { SettingsStrings.current.archiveImportHeroStyleCustom },
+            "none" to { SettingsStrings.current.optionNone },
         )
-        private val heroPalettes = listOf(
-            "auto" to "自动", "midnight" to "午夜蓝", "orchid" to "兰紫",
-            "blossom" to "樱粉", "lagoon" to "湖绿", "honey" to "蜜橙", "custom" to "自选色",
+        private val heroPalettes: List<Pair<String, () -> String>> = listOf(
+            "auto" to { SettingsStrings.current.archiveImportHeroPaletteAuto },
+            "midnight" to { SettingsStrings.current.archiveImportHeroPaletteMidnight },
+            "orchid" to { SettingsStrings.current.archiveImportHeroPaletteOrchid },
+            "blossom" to { SettingsStrings.current.archiveImportHeroPaletteBlossom },
+            "lagoon" to { SettingsStrings.current.archiveImportHeroPaletteLagoon },
+            "honey" to { SettingsStrings.current.archiveImportHeroPaletteHoney },
+            "custom" to { SettingsStrings.current.archiveImportHeroPaletteCustom },
         )
-        private val heroMotions = listOf(
-            "auto" to "自动", "gentle" to "轻柔", "flowing" to "舒缓", "lively" to "活跃", "still" to "静止",
+        private val heroMotions: List<Pair<String, () -> String>> = listOf(
+            "auto" to { SettingsStrings.current.archiveImportHeroPaletteAuto },
+            "gentle" to { SettingsStrings.current.archiveImportHeroMotionGentle },
+            "flowing" to { SettingsStrings.current.archiveImportHeroMotionFlowing },
+            "lively" to { SettingsStrings.current.archiveImportHeroMotionLively },
+            "still" to { SettingsStrings.current.archiveImportHeroMotionStill },
         )
 
-        private val importChoices = choices + mapOf(
+        private val importChoices: Map<String, Map<String, () -> String>> = choices + mapOf(
             "home_layout" to mapOf(
-                SettingsStore.HOME_LAYOUT_CLASSIC to "首页布局 · 经典",
-                SettingsStore.HOME_LAYOUT_CARDS to "首页布局 · 卡片组",
-                "widgets" to "首页布局 · 卡片组",
+                SettingsStore.HOME_LAYOUT_CLASSIC to { SettingsStrings.current.archiveImportChoiceValue(SettingsStrings.current.archiveImportHomeLayout, SettingsStrings.current.archiveImportHomeLayoutClassic) },
+                SettingsStore.HOME_LAYOUT_CARDS to { SettingsStrings.current.archiveImportChoiceValue(SettingsStrings.current.archiveImportHomeLayout, SettingsStrings.current.archiveImportHomeLayoutCards) },
+                "widgets" to { SettingsStrings.current.archiveImportChoiceValue(SettingsStrings.current.archiveImportHomeLayout, SettingsStrings.current.archiveImportHomeLayoutCards) },
             ),
-            "hero_background" to presets("头卡样式", heroStyles.filterNot { it.first == "custom" }),
-            "hero_palette" to presets("头卡配色", heroPalettes),
-            "hero_motion" to presets("头卡动效", heroMotions),
+            "hero_background" to presets({ SettingsStrings.current.archiveImportHeroBackground }, heroStyles.filterNot { it.first == "custom" }),
+            "hero_palette" to presets({ SettingsStrings.current.archiveImportHeroPalette }, heroPalettes),
+            "hero_motion" to presets({ SettingsStrings.current.archiveImportHeroMotion }, heroMotions),
         )
-        private val importFlags = flags + mapOf(
-            "show_quick_actions" to "首页常用功能",
-            "show_channel_banner" to "首页预览版频道角标",
-            "browser_follow_dark" to "网页跟随深色模式",
-            "schedule_attendance_badge" to "课表考勤角标",
-            "schedule_open_week_view" to "课表默认打开周视图",
-            HomeLayoutStore.KEY_LIQUID_REFRACTION to "首页卡片液态折射",
+        private val importFlags: Map<String, () -> String> = flags + mapOf(
+            "show_quick_actions" to { SettingsStrings.current.archiveImportFlagQuickActions },
+            "show_channel_banner" to { SettingsStrings.current.archiveImportFlagChannelBanner },
+            "browser_follow_dark" to { SettingsStrings.current.archiveImportFlagBrowserDark },
+            "schedule_attendance_badge" to { SettingsStrings.current.archiveImportFlagAttendanceBadge },
+            "schedule_open_week_view" to { SettingsStrings.current.archiveImportFlagOpenWeekView },
+            HomeLayoutStore.KEY_LIQUID_REFRACTION to { SettingsStrings.current.archiveImportFlagLiquidRefraction },
         )
-        private data class Quantity(val label: String, val range: IntRange, val unit: String)
+        private data class Quantity(val label: () -> String, val range: IntRange, val unit: String)
         private val importQuantities = mapOf(
-            HomeLayoutStore.KEY_CARD_CORNER to Quantity("首页卡片圆角", HomeLayoutStore.CARD_CORNER_MIN..HomeLayoutStore.CARD_CORNER_MAX, " dp"),
-            HomeLayoutStore.KEY_BACKGROUND_BLUR to Quantity("首页背景模糊", HomeLayoutStore.BACKGROUND_BLUR_MIN..HomeLayoutStore.BACKGROUND_BLUR_MAX, " dp"),
-            HomeLayoutStore.KEY_BACKGROUND_OPACITY to Quantity("首页背景不透明度", HomeLayoutStore.BACKGROUND_OPACITY_MIN..HomeLayoutStore.BACKGROUND_OPACITY_MAX, "%"),
+            HomeLayoutStore.KEY_CARD_CORNER to Quantity({ SettingsStrings.current.archiveImportQtyCardCorner }, HomeLayoutStore.CARD_CORNER_MIN..HomeLayoutStore.CARD_CORNER_MAX, " dp"),
+            HomeLayoutStore.KEY_BACKGROUND_BLUR to Quantity({ SettingsStrings.current.archiveImportQtyBgBlur }, HomeLayoutStore.BACKGROUND_BLUR_MIN..HomeLayoutStore.BACKGROUND_BLUR_MAX, " dp"),
+            HomeLayoutStore.KEY_BACKGROUND_OPACITY to Quantity({ SettingsStrings.current.archiveImportQtyBgOpacity }, HomeLayoutStore.BACKGROUND_OPACITY_MIN..HomeLayoutStore.BACKGROUND_OPACITY_MAX, "%"),
         )
         private const val legacyColor = "hero_color_hex"
-        private val heroColors = mapOf(
-            legacyColor to "头卡默认底色",
-            "hero_color_hex_light" to "头卡浅色底色",
-            "hero_color_hex_dark" to "头卡深色底色",
+        private val heroColors: Map<String, () -> String> = mapOf(
+            legacyColor to { SettingsStrings.current.archiveImportHeroColorDefault },
+            "hero_color_hex_light" to { SettingsStrings.current.archiveImportHeroColorLight },
+            "hero_color_hex_dark" to { SettingsStrings.current.archiveImportHeroColorDark },
         )
 
         private const val customEnabled = "custom_color_enabled"
-        private val themeColors = mapOf(
-            "custom_color_hex" to "默认主题色",
-            "custom_color_hex_light" to "浅色主题色",
-            "custom_color_hex_dark" to "深色主题色",
+        private val themeColors: Map<String, () -> String> = mapOf(
+            "custom_color_hex" to { SettingsStrings.current.archiveImportThemeColorDefault },
+            "custom_color_hex_light" to { SettingsStrings.current.archiveImportThemeColorLight },
+            "custom_color_hex_dark" to { SettingsStrings.current.archiveImportThemeColorDark },
         )
         private val colorLabels = heroColors + themeColors
         private val themeKeys = themeColors.keys + otherColorSources + "dynamic_color"

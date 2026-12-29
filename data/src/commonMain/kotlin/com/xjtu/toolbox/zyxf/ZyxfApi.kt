@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.zyxf
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.encodeUrlComponent
 import kotlin.time.Clock
@@ -46,11 +47,12 @@ object ZyxfApi {
             get() {
                 if (createdAt <= 0) return ""
                 val days = (Clock.System.now().toEpochMilliseconds() - createdAt) / 86_400_000L
+                val s = DataStrings.current
                 return when {
                     days < 0 -> ""
-                    days == 0L -> "今天"
-                    days == 1L -> "昨天"
-                    days < 30 -> "${days}天前"
+                    days == 0L -> s.zyxfTimeToday
+                    days == 1L -> s.zyxfTimeYesterday
+                    days < 30 -> s.zyxfTimeDaysAgo(days.toInt())
                     else -> campusDateTimeOf(createdAt).date.toString()
                 }
             }
@@ -90,7 +92,7 @@ object ZyxfApi {
         fun result(status: Int, body: String): T {
             if (status !in 200..299) {
                 val msg = runCatching { body.safeParseJsonObject()["error"].safeString() }.getOrNull()
-                throw ServerError(msg?.takeIf { it.isNotBlank() } ?: "资料站出错了（HTTP $status）")
+                throw ServerError(msg?.takeIf { it.isNotBlank() } ?: DataStrings.current.zyxfServerErrorHttp(status))
             }
             return parse(body.safeParseJsonObject())
         }
@@ -141,12 +143,20 @@ object ZyxfApi {
     }
 
     /** 排序字段。与服务端 `SORT_FIELDS` 一一对应，别自造。 */
-    enum class Sort(val key: String, val label: String) {
+    enum class Sort(val key: String) {
         /** 管理员手工排的顺序，也是网页版的默认。 */
-        MANUAL("manual", "默认"),
-        NAME("name", "名称"),
-        TIME("created_at", "时间"),
-        SIZE("size", "大小"),
+        MANUAL("manual"),
+        NAME("name"),
+        TIME("created_at"),
+        SIZE("size");
+
+        val label: String
+            get() = when (this) {
+                MANUAL -> DataStrings.current.zyxfSortManual
+                NAME -> DataStrings.current.zyxfSortName
+                TIME -> DataStrings.current.zyxfSortTime
+                SIZE -> DataStrings.current.zyxfSortSize
+            }
     }
 
     internal fun folderQuery(folderId: Int, sort: Sort, desc: Boolean): Query<List<Entry>> {

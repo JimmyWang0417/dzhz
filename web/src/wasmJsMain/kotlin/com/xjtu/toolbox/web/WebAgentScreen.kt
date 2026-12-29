@@ -37,6 +37,7 @@ import com.xjtu.toolbox.agent.PokeWhisper
 import com.xjtu.toolbox.agent.agentToolLabel
 import com.xjtu.toolbox.agent.agentWelcomePlainHero
 import com.xjtu.toolbox.shell.ShellPidaiSettings
+import com.xjtu.toolbox.web.l10n.WebStrings
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.LocalContainerTopInset
 import io.ktor.client.HttpClient
@@ -68,6 +69,7 @@ internal fun WebAgentScreen(
     val session = agent.session
     val host = agent.host
     val panel = LocalAgentPanel.current
+    val strings = WebStrings.current
     var reloadNonce by remember { mutableStateOf(0) }
     LaunchedEffect(session, reloadNonce) { host.reload() }
 
@@ -75,10 +77,10 @@ internal fun WebAgentScreen(
     if (host.config == null) {
         // 卡片只剩一条输入栏那么高，放不下出错的说明
         if (panel != null && host.configError != null) LaunchedEffect(panel) { panel.expand(false) }
-        WebUnavailableScreen(title = "小岱", why = host.configError ?: "正在加载…") {
+        WebUnavailableScreen(title = strings.agentScreenTitle, why = host.configError ?: strings.agentScreenLoading) {
             if (host.configError != null) {
                 PillButton(
-                    text = "重试",
+                    text = strings.agentScreenRetry,
                     onClick = { reloadNonce++ },
                     primary = true,
                 )
@@ -88,7 +90,7 @@ internal fun WebAgentScreen(
     }
 
     // 顶栏那三样由屏反向送上来（见文件头第 3 条）；标题 / 按钮的本体都是屏给的 composable。
-    var title by remember { mutableStateOf("小岱") }
+    var title by remember { mutableStateOf(strings.agentScreenTitle) }
     var navIcon by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
     var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
 
@@ -201,7 +203,7 @@ internal class WebAgentHost(
      * 「配好就能聊」在浏览器里会把话说到一半（这一边没有输入框，用户也无从判断该去哪填）⇒ 说全。
      */
     override val configHint: String
-        get() = "API Key 配在运行 serve 的那台机器上，那边配好这边就能聊"
+        get() = WebStrings.current.agentScreenConfigHint
 
     /**
      * 「改上一条」：这一端改得动**页面上**那一轮（输入框回填 + 重发是一个真的动作），但 serve 那一侧
@@ -209,29 +211,30 @@ internal class WebAgentHost(
      * 暗示它被换掉了。
      */
     override val editLastLabel: String
-        get() = "改上一条（本端是重发：serve 那边上一轮还在）"
+        get() = WebStrings.current.agentScreenEditLastLabel
 }
 
 /** API Key 那一行（`ConfigPanel` 的 `apiKeySection`）：只读徽标 + 一句指路。 */
 @Composable
 private fun WebAgentKeySection(host: WebAgentHost) {
     val cs = DzhzTheme.colors
+    val strings = WebStrings.current
     val configured = host.config?.keyConfigured == true
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("API Key", style = DzhzTheme.type.body)
+        Text(strings.agentScreenApiKeyLabel, style = DzhzTheme.type.body)
         Text(
-            if (configured) "已配置" else "未配置，请在服务端设置",
+            if (configured) strings.agentScreenApiKeyConfigured else strings.agentScreenApiKeyUnconfigured,
             style = DzhzTheme.type.note,
             color = if (configured) cs.accent else cs.danger,
         )
         Text(
-            "API Key 保存在服务端，浏览器不保存。请在服务端修改。",
+            strings.agentScreenApiKeyNote,
             style = DzhzTheme.type.note,
             color = cs.muted,
         )
         host.configError?.let {
             Text(
-                "上一次配置没存上：$it",
+                strings.agentScreenConfigSaveFailed(it),
                 style = DzhzTheme.type.note,
                 color = cs.danger,
             )
@@ -243,6 +246,7 @@ private fun WebAgentKeySection(host: WebAgentHost) {
 @Composable
 private fun WebAgentMemorySection(session: WebAgentSession) {
     val cs = DzhzTheme.colors
+    val strings = WebStrings.current
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
@@ -256,9 +260,9 @@ private fun WebAgentMemorySection(session: WebAgentSession) {
 
     SolidCard(Modifier.fillMaxWidth().padding(16.dp), padding = PaddingValues(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("记住的偏好", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
+            Text(strings.agentScreenMemoryTitle, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
             Text(
-                "存在 serve 主机上，最多 ${AgentMemory.MAX_ITEMS} 条，新对话起生效。",
+                strings.agentScreenMemoryNote(AgentMemory.MAX_ITEMS),
                 style = DzhzTheme.type.note,
                 color = cs.muted,
             )
@@ -269,7 +273,7 @@ private fun WebAgentMemorySection(session: WebAgentSession) {
                         Text(value, style = DzhzTheme.type.note, color = cs.muted)
                     }
                     io.github.dzhz.ui.controls.TextLink(
-                        text = "删除",
+                        text = strings.agentScreenMemoryDelete,
                         color = cs.danger,
                         onClick = {
                             scope.launch {
@@ -282,7 +286,7 @@ private fun WebAgentMemorySection(session: WebAgentSession) {
                 }
             }
             io.github.dzhz.ui.controls.TextLink(
-                text = "全部清空",
+                text = strings.agentScreenMemoryClearAll,
                 color = cs.danger,
                 onClick = {
                     scope.launch {
@@ -304,52 +308,58 @@ private fun WebAgentMemorySection(session: WebAgentSession) {
 
 /** 「这一份部署的小岱能做什么」——页面说明与白名单同源。 */
 internal fun agentToolNote(allowlist: List<String>): String = buildString {
-    append("对话、记忆和 API Key 保存在服务端。")
-    if (allowlist.isEmpty()) append("当前仅支持聊天，校园查询暂未开放。")
-    else append("可用功能：").append(allowlist.joinToString("、") { agentToolLine(it) }).append("。")
-    append("暂不支持：").append(AGENT_CLOSED_TOOL_GROUPS.joinToString("、") { it.title }).append("。")
-    append("App 的自建日程不会同步到这里；修改已发送的消息会再发一次。")
+    val strings = WebStrings.current
+    val sep = strings.agentScreenListSeparator
+    append(strings.agentScreenToolNoteBase)
+    if (allowlist.isEmpty()) append(strings.agentScreenToolNoteChatOnly)
+    else append(strings.agentScreenToolNoteAvailable(allowlist.joinToString(sep) { agentToolLine(it) }))
+    append(strings.agentScreenToolNoteUnavailable(AGENT_CLOSED_TOOL_GROUPS.joinToString(sep) { it.title }))
+    append(strings.agentScreenToolNoteFooter)
 }
 
 /** 一行工具：名字 + `:core` 那份文案表里的话（`agentToolLabel`）。 */
 internal fun agentToolLine(name: String): String {
     val label = agentToolLabel(name)
-    return if (label == "调用工具 $name…") "未知工具（$name）" else label.trimEnd('…')
+    return if (label == "调用工具 $name…") WebStrings.current.agentScreenUnknownTool(name) else label.trimEnd('…') // l10n-ignore
 }
 
 /** 「为什么不开」的一组工具（每条一句话理由）。 */
 internal class AgentClosedToolGroup(val title: String, val why: String, val names: List<String>)
 
 /** 白名单之外的那几档，按「为什么不开」分组。 */
-internal val AGENT_CLOSED_TOOL_GROUPS: List<AgentClosedToolGroup> = listOf(
-    AgentClosedToolGroup(
-        title = "闹钟和日程写入",
-        why = "写的是你的闹钟 / 应用设置 / 自建日程，浏览器这一端没有那几样落点",
-        names = listOf("set_alarm", "app_setting", "add_schedule_event"),
-    ),
-    AgentClosedToolGroup(
-        title = "校园卡与加餐券",
-        why = "余额 / 流水 / 券都是钱的读数，不该由浏览器上的模型代读代领",
-        names = listOf("get_card_info", "get_coupons"),
-    ),
-    AgentClosedToolGroup(
-        title = "成绩、体测和考勤",
-        why = "成绩 / 体测 / 考勤（考勤记录里带上课教师名）",
-        names = listOf("get_grades", "get_fitness_score", "get_attendance"),
-    ),
-    AgentClosedToolGroup(
-        title = "图书馆和课程资料",
-        why = "图书馆 / 学辅 / 教材 / 思源学堂：前者要站点会话，后者的「读全文」「存进下载」在这一端没有落点",
-        names = listOf("get_library", "list_zyxf", "read_zyxf_file", "get_textbooks", "get_lms", "get_lms_activity"),
-    ),
-    AgentClosedToolGroup(
-        title = "联网搜索",
-        why = "联网的是 serve 那台机器（不是你的网络），搜索与抓取的边界还没收口",
-        names = listOf("web_search", "web_fetch"),
-    ),
-    AgentClosedToolGroup(
-        title = "全校课程与通知",
-        why = "全校课表检索要上百行拼装 + 十三个参数；通知要 29 个源（其中 23 源有动态挑战）",
-        names = listOf("search_school_courses", "get_notifications"),
-    ),
-)
+internal val AGENT_CLOSED_TOOL_GROUPS: List<AgentClosedToolGroup>
+    get() {
+        val strings = WebStrings.current
+        return listOf(
+            AgentClosedToolGroup(
+                title = strings.agentToolGroupAlarmTitle,
+                why = strings.agentToolGroupAlarmWhy,
+                names = listOf("set_alarm", "app_setting", "add_schedule_event"),
+            ),
+            AgentClosedToolGroup(
+                title = strings.agentToolGroupCardTitle,
+                why = strings.agentToolGroupCardWhy,
+                names = listOf("get_card_info", "get_coupons"),
+            ),
+            AgentClosedToolGroup(
+                title = strings.agentToolGroupAcademicTitle,
+                why = strings.agentToolGroupAcademicWhy,
+                names = listOf("get_grades", "get_fitness_score", "get_attendance"),
+            ),
+            AgentClosedToolGroup(
+                title = strings.agentToolGroupLibraryTitle,
+                why = strings.agentToolGroupLibraryWhy,
+                names = listOf("get_library", "list_zyxf", "read_zyxf_file", "get_textbooks", "get_lms", "get_lms_activity"),
+            ),
+            AgentClosedToolGroup(
+                title = strings.agentToolGroupSearchTitle,
+                why = strings.agentToolGroupSearchWhy,
+                names = listOf("web_search", "web_fetch"),
+            ),
+            AgentClosedToolGroup(
+                title = strings.agentToolGroupCourseNoticeTitle,
+                why = strings.agentToolGroupCourseNoticeWhy,
+                names = listOf("search_school_courses", "get_notifications"),
+            ),
+        )
+    }

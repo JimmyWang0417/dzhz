@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.campusmap.CampusMaps
+import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.CustomCourse
 import com.xjtu.toolbox.schedule.MAX_SECTIONS
@@ -89,11 +90,12 @@ private fun walk(previous: Lesson, next: Lesson, weather: CampusWeather, date: L
     val from = previous.course.location.takeIf { it.isNotBlank() }?.let { CampusMaps.find(it) } ?: return null
     val to = next.course.location.takeIf { it.isNotBlank() }?.let { CampusMaps.find(it) } ?: return null
     if (from.first.campus != to.first.campus || from.second == to.second) return null
+    val strings = HomeStrings.current
     val minutes = CampusMaps.walkMinutes(from.second, to.second)
     val leave = maxOf(previous.end, next.start - minutes - 3)
     return WeatherMoment(
-        date, leave, WeatherMoment.Kind.WALK, "前往${to.second.name}",
-        "从${from.second.name}出发 · 步行约 $minutes 分钟",
+        date, leave, WeatherMoment.Kind.WALK, strings.weatherWalkTo(to.second.name),
+        strings.weatherWalkFromDetail(from.second.name, minutes),
         weather.rainDuring(date, leave, next.start, now),
     )
 }
@@ -110,15 +112,16 @@ internal fun weatherTimeline(weather: CampusWeather, day: HomeWeatherDay?, now: 
             reading.label ?: continue)
     }
     if (day != null && day.date == today) {
+        val strings = HomeStrings.current
         val summer = XjtuTime.isSummerTime(today.month.ordinal + 1)
         val lessons = day.courses.mapNotNull { it.lesson(summer) }.sortedBy { it.start }
         var latest: Lesson? = null
         for (lesson in lessons) {
             val (course, start, end) = lesson
             // 上课前和下课后各看十分钟，不把整堂课中途的雨算成出行提醒。
-            rows += WeatherMoment(today, start, WeatherMoment.Kind.START, "上课 · ${course.courseName}",
+            rows += WeatherMoment(today, start, WeatherMoment.Kind.START, strings.weatherClassStart(course.courseName),
                 course.location, weather.rainDuring(today, maxOf(0, start - 10), start, now))
-            rows += WeatherMoment(today, end, WeatherMoment.Kind.END, "下课 · ${course.courseName}",
+            rows += WeatherMoment(today, end, WeatherMoment.Kind.END, strings.weatherClassEnd(course.courseName),
                 course.location, weather.rainDuring(today, end, minOf(1440, end + 10), now))
             // 课表可能有重叠，出发点取此前最晚下课的教室。
             val previous = latest

@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.util.trace
 import com.xjtu.toolbox.cache.SavedPagesHost
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.RefreshHomeOnReturn
 import com.xjtu.toolbox.main.LocalPidaiStage
 import com.xjtu.toolbox.main.LoginGate
@@ -60,7 +61,7 @@ interface MobilePageHost {
  * 这一层页面的「返回」。凡是用 [mobilePage] 挂页面的宿主都要提供（主导航、挂到底栏的子页、一镜到底的独立窗口），
  * 页面注册处的返回拦截和登录门禁的返回键都读它。
  */
-val LocalAppNavBack = staticCompositionLocalOf<() -> Unit> { error("LocalAppNavBack 未提供") }
+val LocalAppNavBack = staticCompositionLocalOf<() -> Unit> { error(CoreStrings.current.errorNavBackMissing) }
 
 /** 横向手势归页面自己用的（翻页、网页横滚、小游戏、手账）：关掉页内右滑返回，屏幕边缘的系统返回照常。 */
 private val noSwipeBack: Set<KClass<out AppRoute>> = setOf(

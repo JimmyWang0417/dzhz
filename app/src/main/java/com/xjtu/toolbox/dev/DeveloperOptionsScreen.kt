@@ -1,3 +1,4 @@
+// l10n-ignore-file (developer-only options menu)
 package com.xjtu.toolbox.dev
 
 import androidx.compose.runtime.Composable

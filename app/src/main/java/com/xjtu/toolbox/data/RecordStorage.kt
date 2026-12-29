@@ -121,7 +121,7 @@ internal class RecordStorage(
         if (!prefs.edit().remove(key).commit()) {
             // commit 失败时内存已删、磁盘可能仍有旧值。恢复后，下次删除会先重试清理旧副本。
             prefs.edit().putString(key, old).apply()
-            error("旧记录清理失败")
+            error("旧记录清理失败") // l10n-ignore
         }
     }
 

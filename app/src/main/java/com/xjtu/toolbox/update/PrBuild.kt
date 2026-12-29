@@ -11,6 +11,7 @@ import com.xjtu.toolbox.prwatch.PrPackage
 import com.xjtu.toolbox.prwatch.PrSource
 import com.xjtu.toolbox.prwatch.PrState
 import com.xjtu.toolbox.prwatch.PullRequest
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * PR 测试包「岱宗盒子 PR」在安卓上的部分（#1128、#1092）：认出装着哪个、把 GitHub 上的包交给更新弹窗。
@@ -59,6 +60,6 @@ object PrBuild {
     fun open(context: Context, url: String) {
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }.onFailure { com.xjtu.toolbox.platform.showBriefMessage("没有可以打开网页的应用") }
+        }.onFailure { com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.updateNoBrowserApp) }
     }
 }

@@ -1,3 +1,4 @@
+// l10n-ignore-file (upstream caption keys & demo fixture)
 package com.xjtu.toolbox.profile
 
 import com.xjtu.toolbox.auth.AppLoginState

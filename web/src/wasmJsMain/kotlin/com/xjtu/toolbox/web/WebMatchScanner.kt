@@ -3,6 +3,7 @@ package com.xjtu.toolbox.web
 import com.xjtu.toolbox.platform.qrDecodeArgb
 import com.xjtu.toolbox.social.MatchScanOutcome
 import com.xjtu.toolbox.social.MatchScanner
+import com.xjtu.toolbox.web.l10n.WebStrings
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 
@@ -73,7 +74,7 @@ internal class WebMatchScanner : MatchScanner {
                     }
                     waiter.complete(
                         if (code == null) {
-                            MatchScanOutcome(reason = "图里没找到二维码。换一张完整点、清楚点的截图试试。")
+                            MatchScanOutcome(reason = WebStrings.current.matchQrNotFound)
                         } else {
                             MatchScanOutcome(code = code)
                         },

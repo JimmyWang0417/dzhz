@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.auth.CAS_RESPONSE_LIMIT
 import com.xjtu.toolbox.auth.CampusHttpError
 import com.xjtu.toolbox.auth.CasLoginPages
@@ -55,7 +56,7 @@ internal suspend fun readLmsAttachment(
     val response = fetchAttachmentResponse(url, readLms, readMedia)
     if (response.code != 200) throw CampusHttpError(response.code)
     val bytes = response.casBytes()
-    if (bytes.isEmpty() || bytes.size > CAS_RESPONSE_LIMIT) throw IOException("附件为空或超出读取上限")
+    if (bytes.isEmpty() || bytes.size > CAS_RESPONSE_LIMIT) throw IOException(SharedDataStrings.current.lmsAttachmentEmptyOrLarge)
     verifyContentLength(response.headers, bytes.size.toLong())
     return LmsAttachment(bytes, attachmentMime(name, expectedMime, response.headers, bytes))
 }
@@ -70,20 +71,20 @@ private suspend fun fetchAttachmentResponse(
         if (media == null) response else readMedia(media)
     }
     isLmsMediaUrl(url) -> readMedia(Url(url))
-    else -> throw IOException("附件地址无效")
+    else -> throw IOException(SharedDataStrings.current.lmsAttachmentInvalidUrl)
 }
 
 private fun verifyContentLength(headers: Headers, actual: Long) {
     val length = headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: return
     val encoding = headers[HttpHeaders.ContentEncoding]
     if ((encoding == null || encoding.equals("identity", ignoreCase = true)) && length != actual) {
-        throw IOException("附件下载不完整")
+        throw IOException(SharedDataStrings.current.lmsAttachmentIncomplete)
     }
 }
 
 private fun attachmentUrl(raw: String): String {
     val url = if (raw.startsWith("/") && !raw.startsWith("//")) LMS_SITE_URL + raw else raw
-    if (url.any { it <= ' ' || it.isISOControl() || it == '\\' }) throw IOException("附件地址无效")
+    if (url.any { it <= ' ' || it.isISOControl() || it == '\\' }) throw IOException(SharedDataStrings.current.lmsAttachmentInvalidUrl)
     return url
 }
 
@@ -94,7 +95,7 @@ private fun attachmentMime(name: String, expectedMime: String, headers: Headers,
     val html = requested == "text/html" || name.substringAfterLast('.').lowercase() in setOf("html", "htm")
     val preview = bytes.decodeToString(endIndex = minOf(256, bytes.size)).trimStart('\uFEFF', ' ', '\r', '\n', '\t')
     if (!html && (received == "text/html" || preview.startsWith("<!doctype html", true) || preview.startsWith("<html", true))) {
-        throw IOException("学堂未返回附件")
+        throw IOException(SharedDataStrings.current.lmsAttachmentMissing)
     }
     return requested ?: received ?: "application/octet-stream"
 }
@@ -117,10 +118,10 @@ internal class LmsDownloadBody(
         val text = prefix.decodeToString().trimStart()
         // 把登录页前导字节交回会话控制器，触发常规重登流程。
         if (mayBeLogin && text.startsWith('<') && CasLoginPages.isAuthFailureResponse(text)) return prefix
-        if (prefix.isEmpty()) throw IOException("附件为空")
+        if (prefix.isEmpty()) throw IOException(SharedDataStrings.current.lmsAttachmentEmpty)
         val contentType = attachmentMime(name, mime, response.headers, prefix)
         val expected = expectedIdentityLength(response.headers)
-        if (expected != null && expected < prefix.size) throw IOException("附件下载不完整")
+        if (expected != null && expected < prefix.size) throw IOException(SharedDataStrings.current.lmsAttachmentIncomplete)
         sink(prefix)
         val rest = channel.copyDownloadChunks(expected?.minus(prefix.size)) { bytes, _ -> sink(bytes) }
         published = LmsSavedAttachment(prefix.size + rest, contentType)
@@ -133,7 +134,7 @@ internal class LmsDownloadBody(
         return headers[HttpHeaders.ContentLength]?.toLongOrNull()
     }
 
-    fun result(): LmsSavedAttachment = published ?: throw IOException("附件未完整下载")
+    fun result(): LmsSavedAttachment = published ?: throw IOException(SharedDataStrings.current.lmsAttachmentNotFinished)
 }
 
 internal suspend fun streamLmsAttachment(
@@ -146,7 +147,7 @@ internal suspend fun streamLmsAttachment(
     val media = when {
         casAtSite(url, LMS_SITE_HOST) -> lmsMediaLocation(readLms(url))
         isLmsMediaUrl(url) -> Url(url)
-        else -> throw IOException("附件地址无效")
+        else -> throw IOException(SharedDataStrings.current.lmsAttachmentInvalidUrl)
     }
     if (media != null) {
         anonymous.prepareGet(media) {
@@ -166,7 +167,7 @@ internal suspend fun HttpClient.readLmsMedia(url: Url): CasResponse {
         val bytes = if (response.status.value == 200) {
             response.bodyAsChannel().readRemaining(CAS_RESPONSE_LIMIT + 1).readByteArray()
         } else byteArrayOf()
-        if (bytes.size > CAS_RESPONSE_LIMIT) throw IOException("附件超出读取上限")
+        if (bytes.size > CAS_RESPONSE_LIMIT) throw IOException(SharedDataStrings.current.lmsAttachmentTooLarge)
         CasResponse(url, response.status.value, bytes, response.headers)
     }
 }

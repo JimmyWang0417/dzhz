@@ -5,6 +5,7 @@ import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.CreditCard
 import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.card.dailySpendRate
+import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.formatFixed
 import kotlinx.datetime.LocalDate
@@ -37,6 +38,7 @@ object MobileHomeSummary {
         formatBalance: (Float) -> String = { formatFixed(it, 2) },
     ): List<HomeGlanceItem> {
         if (!loggedIn) return emptyList()
+        val strings = HomeStrings.current
         val runway = com.xjtu.toolbox.card.runwayDays(
             cachedBalance.toDouble(),
             cachedDailyRate.takeIf { it > 0f }?.toDouble(),
@@ -48,9 +50,9 @@ object MobileHomeSummary {
             add(
                 HomeGlanceItem(
                     icon = Icons.Default.CreditCard,
-                    label = if (lowBalance) "余额不多了" else "校园卡余额",
+                    label = if (lowBalance) strings.summaryLowBalance else strings.summaryCardBalance,
                     value = if (hasBalance) "¥${formatBalance(cachedBalance)}" else "—",
-                    caption = runway?.let { if (it <= 2) "撑不过 3 天" else "约够 $it 天" },
+                    caption = runway?.let { if (it <= 2) strings.summaryRunwayCritical else strings.summaryRunwayDays(it) },
                     number = cachedBalance.takeIf { hasBalance }?.toDouble(),
                     tone = if (lowBalance) HomeTone.ALERT else HomeTone.NORMAL,
                     route = AppRoute.CampusCard,
@@ -60,7 +62,7 @@ object MobileHomeSummary {
                 add(
                     HomeGlanceItem(
                         icon = Icons.AutoMirrored.Filled.EventNote,
-                        label = exam.detail?.substringBefore(" · ")?.ifBlank { null } ?: "下一场考试",
+                        label = exam.detail?.substringBefore(" · ")?.ifBlank { null } ?: strings.summaryNextExam,
                         value = exam.value,
                         // 考试速览格多一行：时间、考场、座号
                         caption = exam.detail?.substringAfter(" · ", "")?.ifBlank { null },
@@ -73,15 +75,16 @@ object MobileHomeSummary {
     }
 
     fun cardStat(snap: CampusCardSnapshot): HomeStat {
+        val strings = HomeStrings.current
         val balance = snap.cardInfo.balance
         val last = snap.transactions.firstOrNull()
         fun signed(amount: Double) = (if (amount >= 0) "+" else "") + formatFixed(amount, 2)
         return HomeStat(
             "¥" + formatFixed(balance, 2),
             when {
-                balance < 20.0 -> "只剩这些了，记得充值"
-                last != null -> "最近 " + last.displayMerchant.take(8) + " " + signed(last.amount)
-                else -> "校园卡余额"
+                balance < 20.0 -> strings.summaryBalanceRechargeHint
+                last != null -> strings.summaryRecentMerchant(last.displayMerchant.take(8), signed(last.amount))
+                else -> strings.summaryCardBalance
             },
             lines = snap.transactions.take(4).map { t -> HomeLine(t.displayMerchant.take(10) + "  " + signed(t.amount)) },
         )

@@ -37,8 +37,9 @@ import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationState
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
-private const val REPLAY_FOLDER = "课堂回放"
+private const val REPLAY_FOLDER = "课堂回放" // l10n-ignore
 private const val REPLAY_TASKS_STORE = "lms_replays"
 
 private fun replayTaskStore(accountId: String): KeyValueStore = IosPathStore(iosAccountStore(REPLAY_TASKS_STORE, accountId))
@@ -46,11 +47,11 @@ private fun replayTaskStore(accountId: String): KeyValueStore = IosPathStore(ios
 internal fun clearIosReplayTasks(accountId: String) = replayTaskStore(accountId).erasePartition()
 
 internal val iosDownloadDirInfo = DownloadDirInfo(
-    filesLocation = "「文件」App 中的「岱宗盒子」",
+    filesLocation = IosStrings.current.replaysFilesLocation,
     notes = listOf(
-        "每个账号的下载分开存放，按思源学堂、学辅资料、成绩单等分文件夹",
-        "删除下载会同时删除本机文件",
-        "卸载应用会清除全部下载，需要长期保留的文件请先分享或移到其他位置",
+        IosStrings.current.replaysTipPerAccount,
+        IosStrings.current.replaysTipDelete,
+        IosStrings.current.replaysTipUninstall,
     ),
 )
 
@@ -74,7 +75,7 @@ internal val IosWorkspace.study: IosStudy
     get() = currentStudy?.takeIf { it.workspace === this } ?: IosStudy(this).also { currentStudy = it }
 
 private class IosLmsFiles(private val files: IosFiles, private val replays: IosReplays) : IosLmsStorage {
-    override val pathLabel = "思源学堂/"
+    override val pathLabel get() = IosStrings.current.replaysPathLabel
 
     override suspend fun save(
         job: LmsDownloadJob,
@@ -109,7 +110,7 @@ internal class IosReplays(private val workspace: IosWorkspace, session: IosCampu
 
     /** 下载管理页用的。沙盒路径用户看不懂也找不到，换成「文件」App 里的位置。 */
     val host: DownloadsHost = object : DownloadsHost by manager {
-        override val videoDirPath = "「文件」App 中的「岱宗盒子」/$REPLAY_FOLDER"
+        override val videoDirPath get() = IosStrings.current.replaysVideoDirPath(REPLAY_FOLDER)
     }
 
     suspend fun enqueue(courseName: String, title: String, activityId: Int, videos: List<LmsReplayVideo>): Int {
@@ -150,7 +151,7 @@ private class IosReplayEngine(private val transfer: DownloadEngine) : DownloadEn
         onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): DownloadOutcome {
         while (true) {
-            val outcome = withIosBackgroundTime("下载课堂回放") { time ->
+            val outcome = withIosBackgroundTime(IosStrings.current.replaysBgDownload) { time ->
                 try {
                     transfer.download(request, onProgress)
                 } catch (cancel: CancellationException) {
@@ -189,7 +190,7 @@ private class IosReplayFiles(private val workspace: IosWorkspace) : DownloadFile
     }
 
     override suspend fun fileSize(path: String): Long = withContext(Dispatchers.IO) {
-        if (!workspace.isCurrent()) throw CancellationException("账号已切换")
+        if (!workspace.isCurrent()) throw CancellationException(IosStrings.current.commonAccountSwitched)
         if (!ownsVideo(path)) return@withContext 0L
         SystemFileSystem.metadataOrNull(Path(path))?.takeIf { it.isRegularFile }?.size ?: 0L
     }

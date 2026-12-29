@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
@@ -54,7 +55,7 @@ class MfaCoordinator : MfaDialogSource {
     private val mfaHosts = MutableStateFlow(0)
 
     internal fun requireHost() {
-        if (mfaHosts.value == 0) throw IOException("现在没有可以输入验证码的界面，请回到应用里再试一次")
+        if (mfaHosts.value == 0) throw IOException(SharedDataStrings.current.authMfaNoHost)
     }
 
     override fun attachMfaHost(): () -> Unit {
@@ -97,7 +98,7 @@ class MfaCoordinator : MfaDialogSource {
                         req.reject() // 服务端明确拒绝了这个验证码，弹窗留着让用户重输
                     }
                 }
-                throw IOException("验证码输错次数太多，请稍后再试")
+                throw IOException(SharedDataStrings.current.authMfaTooManyAttempts)
             } finally {
                 _activeMfaRequest.value = null
             }

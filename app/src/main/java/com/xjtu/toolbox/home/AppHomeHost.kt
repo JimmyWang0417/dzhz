@@ -48,6 +48,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.util.Locale
 import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 首页在 `:app` 这一端：宿主面（[host]）+ 主页设置抽屉的开关。 */
 @Stable
@@ -283,7 +284,7 @@ internal fun rememberAppHome(
         override val onChannelBadgeTap: () -> Unit
             get() = {
                 when (val pr = com.xjtu.toolbox.update.PrBuild.current) {
-                    null -> com.xjtu.toolbox.platform.showBriefMessage("可在「设置 › 外观」中关闭版本角标")
+                    null -> com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.homeBadgeSettingsTip)
                     else -> com.xjtu.toolbox.update.PrBuild.open(context, com.xjtu.toolbox.prwatch.PullRequest.pageUrl(pr.number))
                 }
             }
@@ -303,12 +304,12 @@ internal fun rememberAppHome(
                 val next = scheduleReminder ?: when {
                     !loggedInNow.value -> HomeNextUp(
                         icon = HomeHero.LOGIN_ICON,
-                        title = "登录后查看课表和余额",
+                        title = AppStrings.current.homeLoginForScheduleBalance,
                     )
                     else -> HomeHero.placeholder(
                         loaded = isScheduleReminderLoaded,
                         scheduleMissing = scheduleDataMissing,
-                        loadingTitle = "正在读取今日安排…",
+                        loadingTitle = AppStrings.current.homeLoadingToday,
                     )
                 }
                 // 上课勿扰开着时大卡上画个小月亮；只标真有时刻的日程，登录、加载等占位不标
@@ -391,7 +392,7 @@ internal fun rememberAppHome(
 }
 
 /** 「10月12日」那一段。`:app` 这一端读的是 `java.time` 的月份与日。 */
-private fun LocalDate.monthOfMonth(): String = "${monthValue}月${dayOfMonth}日"
+private fun LocalDate.monthOfMonth(): String = AppStrings.current.homeMonthDay(monthValue, dayOfMonth)
 
 /** 下一项、天气时间线和空堂建议共用同一账号的一次课表读取。 */
 private data class HomeScheduleSnapshot(

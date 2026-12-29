@@ -44,6 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.home.l10n.HomeStrings
+import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.feedback.EmptyState
 import com.xjtu.toolbox.ui.theme.serviceColor
@@ -66,10 +68,10 @@ fun ServiceSearchContent(
     /** 由宿主将原始网址转换成 WebVPN 网址。未提供时隐藏这一项。 */
     onOpenWithWebVpn: ((String) -> Unit)? = null,
 ) {
-    val results = remember(query, accountType, extraServices, openable) {
+    val results = remember(query, accountType, extraServices, openable, AppLocale.current) {
         GlobalSearchIndex.search(query, accountType, extraServices, openable)
     }
-    val chips = remember(openable) { GlobalSearchIndex.quickChips(openable) }
+    val chips = remember(openable, AppLocale.current) { GlobalSearchIndex.quickChips(openable) }
     val askAgent = onAskAgent.takeIf { openable == null || AppRoute.Agent.id in openable }
     Column(
         modifier
@@ -115,9 +117,10 @@ private fun SearchEmptyHints(
     onAskAgent: ((String) -> Unit)?,
     topPadding: Dp,
 ) {
+    val strings = HomeStrings.current
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = topPadding + 20.dp)) {
         if (chips.isNotEmpty()) {
-            SectionLabel("常用入口")
+            SectionLabel(strings.searchSectionQuickAccess)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -129,13 +132,13 @@ private fun SearchEmptyHints(
         }
         if (onAskAgent != null) {
             if (chips.isNotEmpty()) Spacer(Modifier.height(24.dp))
-            SectionLabel("问小岱")
+            SectionLabel(strings.searchAgentTitle)
             ResultGroup {
-                SearchResultRow(SearchIcon.Agent, "今天还有哪些课？", "", onClick = { onAskAgent("今天我还有哪些课？") })
-                SearchResultRow(SearchIcon.Agent, "帮我查空教室", "", onClick = { onAskAgent("帮我查空教室") })
+                SearchResultRow(SearchIcon.Agent, strings.searchQuickQuestionCourses, "", onClick = { onAskAgent(strings.searchAgentCoursesPrompt) })
+                SearchResultRow(SearchIcon.Agent, strings.searchAgentEmptyRoomPrompt, "", onClick = { onAskAgent(strings.searchAgentEmptyRoomPrompt) })
             }
         } else if (chips.isEmpty()) {
-            EmptyState("输入关键词搜索服务")
+            EmptyState(strings.searchEmptyHint)
         }
     }
 }
@@ -150,6 +153,7 @@ private fun SearchResultList(
     onOpenWithWebVpn: ((String) -> Unit)?,
     topPadding: Dp,
 ) {
+    val strings = HomeStrings.current
     val url = remember(query) { searchUrlOf(query) }
     val screens = results.filterIsInstance<SearchEntry.Screen>()
     val prompts = results.filterIsInstance<SearchEntry.AgentPrompt>()
@@ -159,11 +163,11 @@ private fun SearchResultList(
     LazyColumn(contentPadding = PaddingValues(top = topPadding + 16.dp, bottom = 12.dp + bottomInset)) {
         if (url != null) {
             item(key = "url") {
-                SectionLabel("网址")
+                SectionLabel(strings.searchSectionUrl)
                 ResultGroup {
-                    SearchResultRow(SearchIcon.Link, "直接访问", url, onClick = { onOpenUrl(url) })
+                    SearchResultRow(SearchIcon.Link, strings.searchUrlOpenDirect, url, onClick = { onOpenUrl(url) })
                     if (onOpenWithWebVpn != null) {
-                        SearchResultRow(SearchIcon.Link, "通过 WebVPN 访问", "校外访问校内网站", onClick = { onOpenWithWebVpn(url) })
+                        SearchResultRow(SearchIcon.Link, strings.searchUrlOpenWebvpn, strings.searchUrlOpenWebvpnDesc, onClick = { onOpenWithWebVpn(url) })
                     }
                 }
                 Spacer(Modifier.height(SEARCH_GROUP_GAP))
@@ -171,7 +175,7 @@ private fun SearchResultList(
         }
         if (screens.isNotEmpty()) {
             item(key = "screens") {
-                SectionLabel("功能")
+                SectionLabel(strings.searchSectionFeatures)
                 ResultGroup {
                     screens.forEach { entry ->
                         SearchResultRow(SearchIcon.Route(entry.route), entry.title, entry.subtitle, onClick = { onNavigate(entry.route) })
@@ -182,16 +186,16 @@ private fun SearchResultList(
         }
         if (onAskAgent != null) {
             item(key = "agent") {
-                SectionLabel("问小岱")
+                SectionLabel(strings.searchAgentTitle)
                 ResultGroup {
                     prompts.forEach { entry ->
                         SearchResultRow(SearchIcon.Agent, entry.prompt, "", onClick = { onAskAgent(entry.prompt) })
                     }
-                    SearchResultRow(SearchIcon.Agent, query, "用这句话提问", onClick = { onAskAgent(query) })
+                    SearchResultRow(SearchIcon.Agent, query, strings.searchAskWithQuery, onClick = { onAskAgent(query) })
                 }
             }
         } else if (url == null && screens.isEmpty()) {
-            item(key = "empty") { EmptyState("没有匹配的服务") }
+            item(key = "empty") { EmptyState(strings.searchNoMatches) }
         }
     }
 }
@@ -227,6 +231,7 @@ private fun SearchResultRow(
     subtitle: String,
     onClick: () -> Unit,
 ) {
+    val strings = HomeStrings.current
     val primary = DzhzTheme.colors.accent
     val (vector, tint) = when (icon) {
         is SearchIcon.Route -> HomeIcons.of(icon.route) to serviceColor(icon.route.id)
@@ -236,7 +241,7 @@ private fun SearchResultRow(
     ListRow(
         title,
         Modifier.semantics(mergeDescendants = true) {
-            contentDescription = if (icon == SearchIcon.Agent) "问小岱：$title" else title
+            contentDescription = if (icon == SearchIcon.Agent) strings.searchA11yAskAgent(title) else title
         },
         note = subtitle,
         noteLines = 1,

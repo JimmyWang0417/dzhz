@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.ApplicationStartInfo
 import android.content.Context
 import com.xjtu.toolbox.BuildConfig
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 把反馈后端地址与展示字段交给 `:data` 的 [FeedbackApi]。 */
 object AppFeedback {
@@ -32,6 +33,6 @@ object AppFeedback {
             (frame - launch) / 1_000_000
         }.filter { it > 0 }
         if (cold.isEmpty()) return ""
-        return "冷启动 ${cold.size} 次中位 ${cold.sorted()[cold.size / 2]}ms，最慢 ${cold.max()}ms"
+        return AppStrings.current.feedbackColdStartSummary(cold.size, cold.sorted()[cold.size / 2], cold.max())
     }
 }

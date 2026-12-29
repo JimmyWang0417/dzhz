@@ -41,7 +41,7 @@ internal fun beijingTelemetryDay(epochMs: Long): String =
     Instant.ofEpochMilli(epochMs).atOffset(BEIJING_OFFSET).toLocalDate().toString()
 
 /**
- * 遥测在本机的全部状态：是否允许正常统计、匿名安装 ID、未发送事件队列、旧版遗留的删除请求。
+ * 遥测在本机的全部状态：是否允许正常统计、匿名安装 ID、未发送事件队列、旧版遗留的删除请求。 // l10n-ignore
  *
  * 存在单独的 `telemetry` SharedPreferences 中，云备份和设备迁移规则必须排除该文件。
  * 安装 ID 在允许和暂不开启之间保持不变：
@@ -81,7 +81,7 @@ internal class TelemetryStore(
     fun enable() {
         if (isEnabled() && installId() != null) return
         val id = installId() ?: newId().also {
-            require(INSTALL_ID_RE.matches(it)) { "遥测安装 ID 格式不合法" }
+            require(INSTALL_ID_RE.matches(it)) { "遥测安装 ID 格式不合法" } // l10n-ignore
         }
         check(
             prefs.edit()
@@ -90,7 +90,7 @@ internal class TelemetryStore(
                 .remove(KEY_EVENTS)
                 .remove(KEY_LAST_QUEUED_DAY)
                 .commit()
-        ) { "遥测设置写入失败" }
+        ) { "遥测设置写入失败" } // l10n-ignore
     }
 
     /**
@@ -108,9 +108,9 @@ internal class TelemetryStore(
         eventId: String = randomTelemetryId(),
     ): Boolean {
         if (consent() == TelemetryConsent.DISABLED && installId() != null) return false
-        require(EVENT_ID_RE.matches(eventId)) { "遥测事件 ID 格式不合法" }
+        require(EVENT_ID_RE.matches(eventId)) { "遥测事件 ID 格式不合法" } // l10n-ignore
         val id = installId() ?: newId().also {
-            require(INSTALL_ID_RE.matches(it)) { "遥测安装 ID 格式不合法" }
+            require(INSTALL_ID_RE.matches(it)) { "遥测安装 ID 格式不合法" } // l10n-ignore
         }
         val event = TelemetryEvent(
             id = eventId,
@@ -124,7 +124,7 @@ internal class TelemetryStore(
                 .putString(KEY_EVENTS, telemetryJson.encodeToString(listOf(event)))
                 .remove(KEY_LAST_QUEUED_DAY)
                 .commit()
-        ) { "遥测设置写入失败" }
+        ) { "遥测设置写入失败" } // l10n-ignore
         return true
     }
 
@@ -137,7 +137,7 @@ internal class TelemetryStore(
         eventId: String = randomTelemetryId(),
     ): Boolean {
         if (!isEnabled() || installId() == null) return false
-        require(EVENT_ID_RE.matches(eventId)) { "遥测事件 ID 格式不合法" }
+        require(EVENT_ID_RE.matches(eventId)) { "遥测事件 ID 格式不合法" } // l10n-ignore
         val day = beijingTelemetryDay(occurredAtMs)
         if (prefs.getString(KEY_LAST_QUEUED_DAY, null) == day) return false
         val event = TelemetryEvent(
@@ -151,7 +151,7 @@ internal class TelemetryStore(
                 .putString(KEY_EVENTS, telemetryJson.encodeToString(next))
                 .putString(KEY_LAST_QUEUED_DAY, day)
                 .commit()
-        ) { "遥测队列写入失败" }
+        ) { "遥测队列写入失败" } // l10n-ignore
         return true
     }
 

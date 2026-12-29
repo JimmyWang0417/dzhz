@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 屁岱 `campus_map` 不给起点时的定位：按需申请权限、定位一次。用系统 [LocationManager]，不依赖 Play 服务；
@@ -68,7 +69,7 @@ object AgentLocation {
         val l = settingsLauncher ?: return false
         val wait = CompletableDeferred<Unit>().also { settingsPending = it }
         withContext(Dispatchers.Main) {
-            com.xjtu.toolbox.platform.showBriefMessage("请打开定位后返回")
+            com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.agentLocationEnableHint)
             l.launch(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
         }
         wait.await()

@@ -34,6 +34,7 @@ import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
 import platform.UniformTypeIdentifiers.UTTypeZIP
 import platform.darwin.NSObject
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 数据存档在 iOS 上的读写。格式与其他端共用，见 docs/archive-format.md。 */
 internal object IosArchive {
@@ -59,7 +60,7 @@ internal object IosArchive {
 
     private fun open(entries: Map<String, ByteArray>, workspace: IosWorkspace?): IosArchiveImport {
         val manifest = when (val checked = StoreArchive.inspect(archiveSourceOfBytes(entries))) {
-            is ArchiveInspection.Failed -> throw IllegalArgumentException("无法识别这份存档：${checked.reason}")
+            is ArchiveInspection.Failed -> throw IllegalArgumentException(IosStrings.current.archiveUnrecognized(checked.reason))
             is ArchiveInspection.Ok -> checked.manifest
         }
         // 没登录时也能先恢复：存档里只有一个账号，书架就记到它名下
@@ -87,7 +88,7 @@ internal object IosArchive {
         )
         val others = open(entries.filterKeys { it in PortablePreferences.paths }, workspace)
         val plan = when (val planned = others.plan(ArchiveImportMode.MERGE)) {
-            is ArchivePlanOutcome.Failed -> throw IllegalArgumentException("无法识别这份存档：${planned.reason}")
+            is ArchivePlanOutcome.Failed -> throw IllegalArgumentException(IosStrings.current.archiveUnrecognized(planned.reason))
             is ArchivePlanOutcome.Ok -> planned.plan
         }
         return IosPreferenceImport(appearance, others, plan) { workspace == null || workspace.isCurrent() }
@@ -143,14 +144,14 @@ internal class IosPreferenceImport(
     val count: Int = appearance.count + plan.diff.keysWritten
     val summary: String = buildList {
         addAll(appearance.labels)
-        if (plan.diff.keysWritten > 0) add("触感反馈、教材阅读和场馆收藏 · ${plan.diff.keysWritten} 项")
+        if (plan.diff.keysWritten > 0) add(IosStrings.current.archivePrefsSummary(plan.diff.keysWritten))
     }.joinToString("\n")
 
     /** 在主线程执行，免得和用户正在改的设置撞上。 */
     fun apply() {
         if (appearance.count > 0) appearance.applyTo(iosSnapshotStore(SettingsStore.APP_SETTINGS_FILE), isCurrent)
         val result = others.apply(plan)
-        check(result is ImportResult.Ok) { "部分设置没有导入，请重试" }
+        check(result is ImportResult.Ok) { IosStrings.current.archiveImportIncomplete }
     }
 }
 
@@ -194,7 +195,7 @@ private class ZipPickerDelegate(private val onResult: (NSURL?) -> Unit) : NSObje
 internal suspend fun pickIosZip(): ByteArray? {
     val url = withContext(Dispatchers.Main) { pickZipUrl() } ?: return null
     return withContext(Dispatchers.IO) {
-        val path = requireNotNull(url.path) { "无法读取这份文件" }
+        val path = requireNotNull(url.path) { IosStrings.current.commonFileReadFailed }
         val files = NSFileManager.defaultManager
         try {
             // 从字典里取出来的数字，有的转成了 Kotlin 的，有的没有
@@ -203,8 +204,8 @@ internal suspend fun pickIosZip(): ByteArray? {
                 is NSNumber -> raw.longLongValue
                 else -> 0L
             }
-            require(size <= IosZip.MAX_TOTAL_BYTES) { "文件超过大小上限" }
-            requireNotNull(NSData.dataWithContentsOfURL(url)) { "无法读取这份文件" }.toByteArray()
+            require(size <= IosZip.MAX_TOTAL_BYTES) { IosStrings.current.archiveFileTooLarge }
+            requireNotNull(NSData.dataWithContentsOfURL(url)) { IosStrings.current.commonFileReadFailed }.toByteArray()
         } finally {
             // 系统拷进来的副本，读完就用不上了
             files.removeItemAtPath(path, null)

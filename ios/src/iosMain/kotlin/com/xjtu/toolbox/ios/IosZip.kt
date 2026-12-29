@@ -18,6 +18,7 @@ import platform.zlib.inflate
 import platform.zlib.inflateEnd
 import platform.zlib.inflateInit2_
 import platform.zlib.z_stream
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 private const val LOCAL_HEADER = 0x04034b50
 private const val CENTRAL_HEADER = 0x02014b50
@@ -38,15 +39,15 @@ internal object IosZip {
     const val MAX_TOTAL_BYTES = 64 * 1024 * 1024
 
     fun encode(entries: Map<String, ByteArray>): ByteArray {
-        require(entries.size <= 0xFFFF) { "存档条目过多" }
+        require(entries.size <= 0xFFFF) { IosStrings.current.zipTooManyEntriesExport }
         val files = entries.map { (path, data) ->
-            require(ArchivePaths.isSafeRelativePath(path)) { "存档包含非法路径：$path" }
+            require(ArchivePaths.isSafeRelativePath(path)) { IosStrings.current.zipIllegalPathExport(path) }
             val name = path.encodeToByteArray()
-            require(name.size <= 0xFFFF) { "文件名过长：$path" }
+            require(name.size <= 0xFFFF) { IosStrings.current.zipFilenameTooLong(path) }
             Triple(name, data, checksum(data))
         }
         val total = 22L + files.sumOf { (name, data, _) -> 76L + 2L * name.size + data.size }
-        require(total <= Int.MAX_VALUE) { "存档过大" }
+        require(total <= Int.MAX_VALUE) { IosStrings.current.zipArchiveTooLarge }
         val out = Writer(total.toInt())
         val offsets = files.map { (name, data, crc) ->
             out.position.also {
@@ -85,7 +86,7 @@ internal object IosZip {
     fun decode(zip: ByteArray): Map<String, ByteArray> {
         val end = endRecord(zip)
         val count = zip.short(end + 10)
-        require(count <= MAX_ENTRIES) { "压缩包条目数超过上限" }
+        require(count <= MAX_ENTRIES) { IosStrings.current.zipTooManyEntries }
         val out = linkedMapOf<String, ByteArray>()
         var total = 0L
         var at = zip.offset(end + 16)
@@ -105,9 +106,9 @@ internal object IosZip {
             at = next.toInt()
 
             total += size
-            require(total <= MAX_TOTAL_BYTES) { "压缩包解压后超过大小上限" }
-            require(flags and 1 == 0) { "不支持加密的压缩包" }
-            require(ArchivePaths.isSafeRelativePath(name.removeSuffix("/"))) { "压缩包包含非法路径" }
+            require(total <= MAX_TOTAL_BYTES) { IosStrings.current.zipDecompressedTooLarge }
+            require(flags and 1 == 0) { IosStrings.current.zipEncryptedUnsupported }
+            require(ArchivePaths.isSafeRelativePath(name.removeSuffix("/"))) { IosStrings.current.zipIllegalPath }
             // 在电脑上重新打过包的会带这些
             if (name.endsWith('/') || name.startsWith("__MACOSX/") || name.endsWith(".DS_Store")) return@repeat
 
@@ -120,10 +121,10 @@ internal object IosZip {
                     zip.copyOfRange(start.toInt(), start.toInt() + size)
                 }
                 DEFLATED -> inflateRaw(zip, start.toInt(), packed, size)
-                else -> throw IllegalArgumentException("不支持的压缩方式")
+                else -> throw IllegalArgumentException(IosStrings.current.zipCompressionUnsupported)
             }
             require(checksum(data) == crc) { BROKEN }
-            require(out.put(name, data) == null) { "压缩包里有重名文件" }
+            require(out.put(name, data) == null) { IosStrings.current.zipDuplicateFilename }
         }
         return out
     }
@@ -134,17 +135,17 @@ internal object IosZip {
         for (at in last downTo maxOf(0, last - 0xFFFF)) {
             if (zip.int(at) == END_RECORD && at + 22 + zip.short(at + 20) == zip.size) return at
         }
-        throw IllegalArgumentException("不是有效的 zip 文件")
+        throw IllegalArgumentException(IosStrings.current.zipInvalid)
     }
 
-    private const val BROKEN = "压缩包已损坏"
+    private val BROKEN: String get() = IosStrings.current.agentZipCorrupted
 
     private fun ByteArray.short(at: Int): Int = (this[at].toInt() and 0xFF) or ((this[at + 1].toInt() and 0xFF) shl 8)
 
     private fun ByteArray.int(at: Int): Int = short(at) or (short(at + 2) shl 16)
 
     /** 大小和位置。2 GB 以上（含 zip64 的占位值）是负数，一律不收。 */
-    private fun ByteArray.offset(at: Int): Int = int(at).also { require(it >= 0) { "压缩包过大" } }
+    private fun ByteArray.offset(at: Int): Int = int(at).also { require(it >= 0) { IosStrings.current.zipTooLarge } }
 
     private fun checksum(data: ByteArray): Int =
         if (data.isEmpty()) 0
@@ -161,7 +162,7 @@ internal object IosZip {
             stream.opaque = null
             stream.next_in = null
             stream.avail_in = 0u
-            check(inflateInit2_(stream.ptr, -15, ZLIB_VERSION, sizeOf<z_stream>().toInt()) == Z_OK) { "无法解压" }
+            check(inflateInit2_(stream.ptr, -15, ZLIB_VERSION, sizeOf<z_stream>().toInt()) == Z_OK) { IosStrings.current.zipDecompressFailed }
             try {
                 source.usePinned { input ->
                     out.usePinned { output ->

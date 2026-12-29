@@ -24,6 +24,7 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.schedule.scheduleDiffStore
+import com.xjtu.toolbox.web.l10n.WebStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -67,7 +68,7 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            errorMessage = FriendlyError.of(e, "加载账号表")
+            errorMessage = FriendlyError.of(e, WebStrings.current.accountsLoadAction)
             rows = emptyList()
             activeAccountId = null
         } finally {
@@ -90,14 +91,14 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
                 return@withLock rows.firstOrNull { it.accountId == accountId }
             }
         }
-        val result = requireOk(api.switchAccount(accountId), "切换账号")
+        val result = requireOk(api.switchAccount(accountId), WebStrings.current.accountsSwitchAction)
         val snapshot = result.snapshot
         // 写操作已经成功。缺少快照时先清缓存，补读失败也不会留下旧课表。
         if (result.changed || previous != accountId || snapshot == null) clearServeAccountCaches()
         applySnapshot(snapshot ?: api.accounts())
         if (activeAccountId != accountId) {
             clearServeAccountCaches()
-            throw WebAccountsNotWritable("当前账号已变化，请重试切换")
+            throw WebAccountsNotWritable(WebStrings.current.accountsChangedRetry)
         }
         rows.firstOrNull { it.accountId == accountId }
     }
@@ -114,7 +115,7 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         ensureWritable()
         loggedOutAfterDelete = false
         // activate=true：与安卓 / 桌面「添加后切过去」一致。serve 不探活。
-        val result = requireOk(api.addAccount(username, password, accountType, activate = true), "添加账号")
+        val result = requireOk(api.addAccount(username, password, accountType, activate = true), WebStrings.current.accountsAddAction)
         result.snapshot?.let(::applySnapshot)
         clearServeAccountCaches()
         // 投影里没有密码：返回的 Account.password 保持空串，避免进入 UI 状态或 toString。
@@ -124,12 +125,12 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
-        Result.failure(e.toUserFacing("添加账号"))
+        Result.failure(e.toUserFacing(WebStrings.current.accountsAddAction))
     }
 
     override suspend fun updatePassword(accountId: String, newPassword: String): Unit = requests.withLock {
         ensureWritable()
-        val result = requireOk(api.updatePassword(accountId, newPassword), "更新密码")
+        val result = requireOk(api.updatePassword(accountId, newPassword), WebStrings.current.accountsUpdatePasswordAction)
         result.snapshot?.let(::applySnapshot)
     }
 
@@ -137,7 +138,7 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         ensureWritable()
         val wasActive = accountId == activeAccountId
         // serve 一律清会话缓存；[deleteCache] 这一端没有本机课表缓存可清。
-        val result = requireOk(api.deleteAccount(accountId, confirm = true), "删除账号")
+        val result = requireOk(api.deleteAccount(accountId, confirm = true), WebStrings.current.accountsDeleteAction)
         result.snapshot?.let(::applySnapshot)
         // 与 serve 一致：删的是当前账号 ⇒ 退出登录，不自动切到下一条，页顶请用户再切。
         loggedOutAfterDelete = wasActive && activeAccountId == null
@@ -148,8 +149,8 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
 
     /** 页顶那一行说明（随服务端的能力开关走；可写且未刚退出时不显示）。 */
     fun gapNote(): String = when {
-        readOnly -> "当前是明文 HTTP，账号改动需要先开启 HTTPS（给 serve 加上 --https）。"
-        loggedOutAfterDelete -> "当前账号已删除，已退出登录。请切换到其他账号。"
+        readOnly -> WebStrings.current.accountsHttpsRequired
+        loggedOutAfterDelete -> WebStrings.current.accountsDeletedLoggedOut
         else -> ""
     }
 
@@ -173,7 +174,7 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
 
     private fun requireOk(result: ServeAccountsWrite, action: String): ServeAccountsWrite {
         if (!result.ok) {
-            val message = result.message.trim().ifBlank { "${action}失败" }
+            val message = result.message.trim().ifBlank { WebStrings.current.accountsActionFailed(action) }
             throw WebAccountsNotWritable(message)
         }
         return result
@@ -207,8 +208,8 @@ internal fun clearServeAccountCaches() {
 /** 「这一端这次写动作做不到」：实现 [UserFacingFailure] 让 `FriendlyError` 把文案原样交给 toast。 */
 private class WebAccountsNotWritable(message: String) : IllegalStateException(message), UserFacingFailure
 
-private const val HTTPS_REQUIRED_HINT =
-    "当前是明文 HTTP，账号改动需要先开启 HTTPS（给 serve 加上 --https）。"
+private val HTTPS_REQUIRED_HINT: String
+    get() = WebStrings.current.accountsHttpsRequired
 
 internal class WebAccountPages(
     val real: WebAccountsController?,
@@ -219,7 +220,7 @@ internal class WebAccountPages(
     val available get() = real?.takeIf { authorized && it.errorMessage == null }
     val retry get() = retryLoad.takeIf { authorized && real?.errorMessage != null }
     val notice get() = real?.takeIf { authorized }?.let {
-        it.errorMessage ?: if (it.loading) "正在加载真实账号…" else it.gapNote().takeIf(String::isNotBlank)
+        it.errorMessage ?: if (it.loading) WebStrings.current.accountsLoadingReal else it.gapNote().takeIf(String::isNotBlank)
     }
 
     @Composable

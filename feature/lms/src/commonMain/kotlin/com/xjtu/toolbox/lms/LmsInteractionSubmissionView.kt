@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.lms.l10n.LmsStrings
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.page.LocalPageVisible
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -50,58 +51,59 @@ internal fun LmsInteractionSubmissionView(
         return
     }
     if (activity.type != LmsActivityType.INTERACTION) return
+    val strings = LmsStrings.current
     key(classroom, course, id, LocalPageVisible.current.value) {
         val material = activity.interactionMaterial
         LearningRecordCard {
             val summary = listOfNotNull(
-                material?.subjectCount?.let { "共 $it 题" },
-                if (material?.repeatAnswer == true) "可重复作答" else null,
-                if (material?.requiresCorrectAnswer == true) "答对后继续播放" else null,
+                material?.subjectCount?.let { strings.interactionTotalQuestions(it) },
+                if (material?.repeatAnswer == true) strings.interactionRepeatAnswer else null,
+                if (material?.requiresCorrectAnswer == true) strings.interactionRequireCorrect else null,
             )
-            RecordTitle("视频互动")
+            RecordTitle(strings.interactionVideoTitle)
             RecordLine(
-                summary.joinToString(" · ").ifEmpty { "播放到题目时，视频会暂停等待作答。" },
+                summary.joinToString(" · ").ifEmpty { strings.interactionVideoDesc },
                 DzhzTheme.colors.muted,
             )
             val url = lmsInteractionUrl(activity)
             if (url != null && onOpenTask != null) {
                 PillButton(
-                    if (activity.isClosed) "回看互动教材" else "播放并作答",
-                    onClick = { onOpenTask(LmsClassroomTask("互动教材", url)) },
+                    if (activity.isClosed) strings.interactionReview else strings.interactionPlayAndAnswer,
+                    onClick = { onOpenTask(LmsClassroomTask(strings.activityTypeInteraction, url)) },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     primary = !activity.isClosed,
                 )
             }
         }
         if (classroom != null) LearningRecordCard {
-            RecordTitle("我的作答")
+            RecordTitle(strings.interactionMyAnswers)
             // 只读本人记录。关闭播放器后重新读取，不预建答卷，不请求全班结果。
             RecordResult({ classroom.interactionSubmission(id) }) { record ->
-                if (record == null) RecordLine("暂无作答记录", DzhzTheme.colors.muted)
+                if (record == null) RecordLine(strings.interactionNoRecords, DzhzTheme.colors.muted)
                 else InteractionSummary(record)
                 val groups = material?.groups.orEmpty()
-                if (groups.isNotEmpty()) RecordTitle("视频题组")
+                if (groups.isNotEmpty()) RecordTitle(strings.interactionVideoGroups)
                 groups.forEachIndexed { index, group ->
                     val count = group.answeredCount(record)
                     val total = group.subjectIds.size
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(group.timestamp, style = DzhzTheme.type.small, color = DzhzTheme.colors.accent)
                         Text(
-                            "第 ${index + 1} 组", Modifier.weight(1f).padding(horizontal = 12.dp),
+                            strings.interactionGroupIndex(index + 1), Modifier.weight(1f).padding(horizontal = 12.dp),
                             style = DzhzTheme.type.small, fontWeight = FontWeight.Medium,
                         )
                         Tag(
-                            if (count == null) "$total 题" else "已答 $count/$total",
+                            if (count == null) strings.quizQuestionCount(total) else strings.interactionAnsweredRatio(count, total),
                             color = if (count == total) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
                         )
                     }
                 }
                 if (!record?.answers.isNullOrEmpty()) {
                     var expanded by remember { mutableStateOf(false) }
-                    io.github.dzhz.ui.lists.ExpandRow("作答明细", expanded, { expanded = !expanded }) {
+                    io.github.dzhz.ui.lists.ExpandRow(strings.interactionAnswerDetails, expanded, { expanded = !expanded }) {
                         record?.answers.orEmpty().forEach { answer ->
                             RecordTitle(answer.question)
-                            RecordLine("我的选择 · ${answer.choices.joinToString("、")}")
+                            RecordLine(strings.interactionMyChoice(answer.choices.joinToString(strings.interactionListSep)))
                         }
                     }
                 }
@@ -118,54 +120,57 @@ internal fun ClassroomQuizInfo(
     activityId: Int,
     onOpenTask: ((LmsClassroomTask) -> Unit)?,
 ) {
+    val strings = LmsStrings.current
     val duration = detail.durationSeconds
     val timing = when {
         detail.timed != true -> null
-        duration == null -> "限时作答"
-        duration % 60 == 0 -> "限时 ${duration / 60} 分钟"
-        else -> "限时 ${duration / 60} 分 ${duration % 60} 秒"
+        duration == null -> strings.quizTimed
+        duration % 60 == 0 -> strings.quizTimedMinutes(duration / 60)
+        else -> strings.quizTimedMinSec(duration / 60, duration % 60)
     }
     val rules = listOfNotNull(
-        detail.status, detail.subjectCount?.let { "$it 题" }, timing,
-        if (detail.controlledBySubject == true) "老师逐题开放" else null,
+        detail.status, detail.subjectCount?.let { strings.quizQuestionCount(it) }, timing,
+        if (detail.controlledBySubject == true) strings.quizTeacherPaced else null,
     )
     detail.title?.let { RecordTitle(it) }
     if (rules.isNotEmpty()) RecordLine(rules.joinToString(" · "), DzhzTheme.colors.accent)
-    detail.startAt?.let { RecordLine("开始 ${formatLmsTime(it)}", DzhzTheme.colors.muted) }
-    detail.finishAt?.let { RecordLine("结束 ${formatLmsTime(it)}", DzhzTheme.colors.muted) }
+    detail.startAt?.let { RecordLine(strings.quizStartAt(formatLmsTime(it)), DzhzTheme.colors.muted) }
+    detail.finishAt?.let { RecordLine(strings.quizFinishAt(formatLmsTime(it)), DzhzTheme.colors.muted) }
     val task = classroomTask(courseId, LmsClassroomAction("classroom", activityId))
     if (onOpenTask != null && task != null) {
+        val isFinished = detail.status == strings.quizStatusFinished
         PillButton(
-            if (detail.status == "已结束") "查看试卷" else "进入随堂测试",
+            if (isFinished) strings.quizViewPaper else strings.quizEnter,
             { onOpenTask(task) }, Modifier.fillMaxWidth().padding(vertical = 6.dp),
-            primary = detail.status != "已结束",
+            primary = !isFinished,
         )
     }
-    RecordSection("我的测试结果", { classroom.classroomQuizResult(courseId, activityId) }) { result ->
-        if (result == null) RecordLine("暂无测试结果", DzhzTheme.colors.muted)
-        else if (result.answeredCount == null && result.score == null) RecordLine("测试结果尚未公布", DzhzTheme.colors.muted)
+    RecordSection(strings.quizMyResult, { classroom.classroomQuizResult(courseId, activityId) }) { result ->
+        if (result == null) RecordLine(strings.quizNoResult, DzhzTheme.colors.muted)
+        else if (result.answeredCount == null && result.score == null) RecordLine(strings.quizResultUnpublished, DzhzTheme.colors.muted)
         else {
-            result.answeredCount?.let { RecordLine("已作答 $it 题") }
-            result.score?.let { RecordLine("得分 $it", DzhzTheme.colors.accent) }
+            result.answeredCount?.let { RecordLine(strings.quizAnsweredCount(it)) }
+            result.score?.let { RecordLine(strings.scoreLabel(it), DzhzTheme.colors.accent) }
         }
     }
 }
 
 @Composable
 private fun InteractionSummary(record: LmsInteractionSubmission) {
+    val strings = LmsStrings.current
     val status = when {
-        record.valid == false -> "记录已失效"
-        record.finished -> "已完成"
-        else -> "未完成"
+        record.valid == false -> strings.interactionStatusInvalid
+        record.finished -> strings.interactionStatusFinished
+        else -> strings.interactionStatusUnfinished
     }
     val progress = record.answeredCount?.let { count ->
         val total = record.subjectCount?.let { "/$it" }.orEmpty()
-        "已作答 $count$total 题"
+        strings.interactionAnsweredTotal(count, total)
     }
     RecordLine(listOfNotNull(status, progress).joinToString(" · "))
-    if (record.finished && record.valid != false) record.score?.let { RecordLine("得分 $it") }
-    record.recordedAt?.let { RecordLine("记录时间 ${formatLmsTime(it)}", DzhzTheme.colors.muted) }
+    if (record.finished && record.valid != false) record.score?.let { RecordLine(strings.scoreLabel(it)) }
+    record.recordedAt?.let { RecordLine(strings.interactionRecordedAt(formatLmsTime(it)), DzhzTheme.colors.muted) }
     if (record.answers.size < (record.answeredCount ?: 0)) {
-        RecordLine("部分选项缺少可显示的文字。", DzhzTheme.colors.muted)
+        RecordLine(strings.interactionMissingOptionText, DzhzTheme.colors.muted)
     }
 }

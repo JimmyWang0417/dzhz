@@ -7,6 +7,7 @@ import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 评教还剩几门：收纳里的「评教未完成」待办和首页那格摘要，由这里一处写。
@@ -20,8 +21,8 @@ internal object JudgeStatus {
         val all = todo + done
         if (all == 0) return null
         return HomeStat(
-            if (todo == 0) "已评完" else "$todo/$all 门待评",
-            if (todo == 0) "本学期评教已完成" else "共 $all 门",
+            if (todo == 0) AppStrings.current.judgeAllDone else AppStrings.current.judgePendingCount(todo, all),
+            if (todo == 0) AppStrings.current.judgeTermDone else AppStrings.current.judgeTotalCount(all),
         )
     }
 
@@ -29,7 +30,7 @@ internal object JudgeStatus {
     fun publishTodo(todo: Int, account: String?) {
         InboxStore.setTodos(
             InboxCategories.JUDGE,
-            if (todo > 0) listOf(OwnInbox.todo(InboxCategories.JUDGE, "judge", "评教", "还有 $todo 门课没评教", AppRoute.Judge.id)) else emptyList(),
+            if (todo > 0) listOf(OwnInbox.todo(InboxCategories.JUDGE, "judge", AppStrings.current.judgeShortTitle, AppStrings.current.judgeInboxPending(todo), AppRoute.Judge.id)) else emptyList(),
             account,
         )
     }

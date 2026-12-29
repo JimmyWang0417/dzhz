@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.venue
 
 import com.xjtu.toolbox.util.safeParseJsonObject

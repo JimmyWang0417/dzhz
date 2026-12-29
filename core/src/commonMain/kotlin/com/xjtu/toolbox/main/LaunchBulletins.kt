@@ -12,6 +12,7 @@ import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.bulletin.BulletinRules
 import com.xjtu.toolbox.bulletin.BulletinStore
 import com.xjtu.toolbox.bulletin.inboxId
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
@@ -152,7 +153,8 @@ class LaunchBulletins(
     private fun submitPoll(bulletin: Bulletin, selected: List<String>) {
         scope.launch {
             val ok = runCatching { vote(bulletin.id, selected) }.isSuccess
-            if (ok) showBriefMessage("已投票，感谢参与") else showFailure("投票没发出去，可到反馈页改投")
+            val strings = CoreStrings.current
+            if (ok) showBriefMessage(strings.pollVotedToast) else showFailure(strings.pollVoteFailed)
         }
         store.recordVote(bulletin.id, selected)
         refreshHero()

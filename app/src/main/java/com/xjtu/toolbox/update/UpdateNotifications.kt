@@ -12,6 +12,8 @@ import com.xjtu.toolbox.R
 import com.xjtu.toolbox.notification.AppNotificationChannels
 import com.xjtu.toolbox.util.RequestCodes
 import java.io.File
+import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /** 更新包下载的三条通知：进度（前台服务用）、已下载、下载中断。后两条共用一个编号。 */
 internal object UpdateNotifications {
@@ -25,12 +27,12 @@ internal object UpdateNotifications {
         val running = state as? UpdateDownloads.State.Running
         val percent = running?.percent ?: 0
         return builder(context)
-            .setContentTitle(running?.let { "正在下载 ${it.info.version}" } ?: "正在下载更新")
+            .setContentTitle(running?.let { AppStrings.current.updateNotifDownloading(it.info.version) } ?: AppStrings.current.updateNotifDownloadingGeneric)
             .setContentText("$percent%")
             .setProgress(100, percent, percent == 0)
             .setContentIntent(openApp(context))
             .addAction(
-                0, "取消",
+                0, CommonStrings.current.cancel,
                 PendingIntent.getService(
                     context, RequestCodes.UPDATE_DOWNLOAD_CANCEL, UpdateDownloadService.cancelIntent(context),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -46,8 +48,8 @@ internal object UpdateNotifications {
     fun showReady(context: Context, info: AppUpdateInfo, apk: File) = post(
         context,
         builder(context)
-            .setContentTitle("${info.version} 已下载")
-            .setContentText("点按安装")
+            .setContentTitle(AppStrings.current.updateNotifDownloaded(info.version))
+            .setContentText(AppStrings.current.updateNotifTapInstall)
             .setContentIntent(
                 PendingIntent.getActivity(
                     context, RequestCodes.UPDATE_INSTALL, AppUpdater.installIntent(context, apk),
@@ -61,8 +63,8 @@ internal object UpdateNotifications {
     fun showFailed(context: Context, info: AppUpdateInfo) = post(
         context,
         builder(context)
-            .setContentTitle("${info.version} 下载中断")
-            .setContentText("点按继续下载")
+            .setContentTitle(AppStrings.current.updateNotifInterrupted(info.version))
+            .setContentText(AppStrings.current.updateNotifTapResume)
             .setContentIntent(
                 PendingIntent.getForegroundService(
                     context, RequestCodes.UPDATE_DOWNLOAD_RESUME, UpdateDownloadService.resumeIntent(context, info),

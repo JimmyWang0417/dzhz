@@ -23,6 +23,7 @@ import kotlinx.datetime.toLocalDateTime
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.library.hintText
 import kotlin.time.Clock
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 学分展示：保留 .5，整数不带 .0；四舍五入到十分位避免浮点累加截断。 */
 internal fun formatCredits(value: Double): String {
@@ -112,7 +113,7 @@ object HomeStatsRefresher {
             .firstOrNull { (_, t) -> t.end.hour * 60 + t.end.minute > minute }?.first ?: return null
         val prefs = com.xjtu.toolbox.platform.keyValueStore("empty_room")
         val campus = prefs.getString("empty_room_last_campus")?.takeIf { it in com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS }
-            ?: "兴庆校区"
+            ?: "兴庆校区" // l10n-ignore
         val buildings = com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS[campus].orEmpty()
         val rooms = runCatching {
             com.xjtu.toolbox.emptyroom.EmptyRoomApi(com.xjtu.toolbox.emptyroom.EmptyRoomCache(context))
@@ -127,9 +128,9 @@ object HomeStatsRefresher {
             .thenByDescending { freeUntil(it) }.thenBy { it.name }).take(TILE_LINES)
         // 大字是空着的间数，明细列具体教室：卡片多大都有一个一眼能读的数
         return HomeStat(
-            "${free.size} 间",
-            "${campus.removeSuffix("校区")} · 第 $section 节空闲",
-            picks.map { r -> HomeLine(r.name, "app:${AppRoute.EmptyRoom.id}", "空至第 ${freeUntil(r)} 节") },
+            AppStrings.current.homeEmptyRoomCount(free.size),
+            AppStrings.current.homeEmptyRoomSection(campus.removeSuffix("校区"), section), // l10n-ignore
+            picks.map { r -> HomeLine(r.name, "app:${AppRoute.EmptyRoom.id}", AppStrings.current.homeEmptyRoomUntil(freeUntil(r))) },
         )
     }
 
@@ -162,7 +163,7 @@ object HomeStatsRefresher {
                 val next = runs.filter { minutes(it) >= nowMinutes }.minByOrNull(::minutes)
                     ?: runs.minByOrNull(::minutes)
                     ?: return@withContext null
-                HomeStat(next.time, "${next.from} → ${next.to} · 余 ${next.seatsLeft} 座")
+                HomeStat(next.time, AppStrings.current.homeBusNextDetail(next.from, next.to, next.seatsLeft))
             }
         },
         // 学业进度：已修学分 / 要求学分。按天刷（培养方案不会一天变几次），要登录教务。
@@ -171,7 +172,7 @@ object HomeStatsRefresher {
             withContext(Dispatchers.IO) {
                 // 没取到就抛出去：留着上次的数，半小时后重试。返回 null 会被当成「没有」，把卡片清空
                 val raw = com.xjtu.toolbox.degree.appDegreeSource(ctx, m).fetch()
-                if (raw.gradesMissing) throw java.io.IOException("成绩没取到") // 不显示「0/160」（#1026）
+                if (raw.gradesMissing) throw java.io.IOException("成绩没取到") // l10n-ignore 不显示「0/160」（#1026）
                 // 同一门课重修只算一次、只算通过的：这是「已修学分」的通用口径。
                 // 字面用「112/160」而不是「112 / 160」：卡片把 ≤8 字的短值排成大字，多两个
                 // 空格就掉回正文档，看着像一句话而不是进度
@@ -179,12 +180,12 @@ object HomeStatsRefresher {
                 val earned = raw.grades.filter { it.passed }.distinctBy { it.code.ifEmpty { "NAME:" + it.name } }.sumOf { it.credit }
                 val value = raw.required?.let { "${formatCredits(earned)}/${formatCredits(it)}" }
                     ?: formatCredits(earned)
-                HomeStat(value, "${raw.planName} · 已修学分")
+                HomeStat(value, AppStrings.current.homeCreditEarned(raw.planName))
             }
         },
         Source(AppRoute.YellowPage, 7 * DAY, null) { ctx, _ ->
             val data = com.xjtu.toolbox.yellowpage.appYellowPageApi(ctx, roundAccount).getData()
-            HomeStat("${data.departments.size} 个机构", "常用校内电话")
+            HomeStat(AppStrings.current.homeDeptCount(data.departments.size), AppStrings.current.homeCommonPhones)
         },
         Source(AppRoute.SchoolCalendar, 1 * DAY, null) { _, _ ->
             val terms = com.xjtu.toolbox.calendar.SchoolCalendarApi().terms()
@@ -192,7 +193,7 @@ object HomeStatsRefresher {
             val term = terms.firstOrNull { it.currentWeek(today) > 0 } ?: terms.firstOrNull { it.startDate > today }
                 ?: return@Source null
             val events = term.events.filter { it.endDate >= today }.sortedBy { it.startDate }.take(TILE_LINES)
-            HomeStat(term.currentWeek(today).takeIf { it > 0 }?.let { "第 $it 周" } ?: "学期未开始", term.termName,
+            HomeStat(term.currentWeek(today).takeIf { it > 0 }?.let { AppStrings.current.homeWeekLabel(it) } ?: AppStrings.current.homeTermNotStarted, term.termName,
                 events.map { HomeLine("${it.startDate.monthNumber}/${it.startDate.dayOfMonth} · ${it.name}") })
         },
         // 学期总结卡：刚结束的学期还没生成时亮「已就绪」，进入新学期也照样提醒
@@ -200,18 +201,18 @@ object HomeStatsRefresher {
             // 12 月 26 日起，年度总结还没看过就先亮它
             val year = com.xjtu.toolbox.termreport.YearReportSchedule.availableYear()
             if (year >= 2026 && year !in com.xjtu.toolbox.termreport.YearReportStore.years(com.xjtu.toolbox.termreport.AndroidTermReportEnv(ctx))) {
-                return@Source HomeStat("年度手账", "$year 年")
+                return@Source HomeStat(AppStrings.current.homeAnnualReport, AppStrings.current.homeYearLabel(year))
             }
             // 揭晓前一个月：倒数年度手账
             val today = com.xjtu.toolbox.util.todayOnCampus()
             val left = (com.xjtu.toolbox.termreport.YearReportSchedule.unlockDate(today.year).toEpochDays() - today.toEpochDays()).toInt()
-            if (today.year >= 2026 && left in 1..30) return@Source HomeStat(if (left == 1) "明天揭晓" else "$left 天后揭晓", "${today.year} 年度手账")
+            if (today.year >= 2026 && left in 1..30) return@Source HomeStat(if (left == 1) AppStrings.current.homeRevealTomorrow else AppStrings.current.homeRevealInDays(left), AppStrings.current.homeAnnualReportYear(today.year))
             val status = com.xjtu.toolbox.termreport.termStatus()
             val ended = status.ended ?: return@Source status.current?.let { (t, week) ->
-                HomeStat("第 $week / ${t.weeks} 周", "学期结束后揭晓")
-            } ?: HomeStat("还没到时候", "学期结束后生成")
+                HomeStat(AppStrings.current.homeWeekProgress(week, t.weeks), AppStrings.current.homeRevealAfterTerm)
+            } ?: HomeStat(AppStrings.current.homeNotReadyYet, AppStrings.current.homeGeneratedAfterTerm)
             val done = ended.code in com.xjtu.toolbox.termreport.TermReportStore.codes(com.xjtu.toolbox.termreport.AndroidTermReportEnv(ctx))
-            HomeStat(if (done) "可回顾" else "已就绪", ended.name)
+            HomeStat(if (done) AppStrings.current.homeReportReviewable else AppStrings.current.homeReportReady, ended.name)
         },
         Source(AppRoute.Community, 30 * 60 * 1000L, null) { _, _ ->
             val session = com.xjtu.toolbox.community.SecureGithubSession.get()
@@ -219,8 +220,8 @@ object HomeStatsRefresher {
             val page = session.repository.list(com.xjtu.toolbox.community.CommunityRepo.OWNER, com.xjtu.toolbox.community.CommunityRepo.NAME, null,
                 com.xjtu.toolbox.community.DiscussionQuery(sort = com.xjtu.toolbox.community.DiscussionSort.CREATED)).getOrThrow()
             val posts = page.items.sortedByDescending { it.createdAt }.take(TILE_LINES)
-            posts.firstOrNull()?.let { first -> HomeStat(first.title, "社区最新发布",
-                posts.map { HomeLine(it.title, "app:${AppRoute.CommunityPost(it.number).id}", listOfNotNull(it.author, "${it.comments} 回复").joinToString(" · "), badge = "${it.comments}") }) }
+            posts.firstOrNull()?.let { first -> HomeStat(first.title, AppStrings.current.homeCommunityLatest,
+                posts.map { HomeLine(it.title, "app:${AppRoute.CommunityPost(it.number).id}", listOfNotNull(it.author, AppStrings.current.homeCommunityReplies(it.comments)).joinToString(" · "), badge = "${it.comments}") }) }
         },
         // 评教：一周一次。开没开评教窗口在一周内不会反复变。
         Source(AppRoute.Judge, 7 * DAY, LoginType.QMS) { _, site ->
@@ -268,10 +269,10 @@ object HomeStatsRefresher {
             site ?: return@Source null
             withContext(Dispatchers.IO) {
                 val records = com.xjtu.toolbox.iclassface.IclassfaceApi(site).fetchRecords()
-                Log.d(TAG, "iclassface: 今日 ${records.size} 条")
+                Log.d(TAG, "iclassface: 今日 ${records.size} 条") // l10n-ignore
                 records.firstOrNull()?.let { r ->
                     HomeStat(r.time, listOfNotNull(r.location.takeIf { it.isNotBlank() }).joinToString())
-                } ?: HomeStat("今日未刷卡", "还没有签到记录")
+                } ?: HomeStat(AppStrings.current.homeIclassNoneToday, AppStrings.current.homeIclassNoRecord)
             }
         },
 
@@ -302,7 +303,7 @@ object HomeStatsRefresher {
             withContext(Dispatchers.IO) {
                 val terms = com.xjtu.toolbox.jwapp.JwappApi(site).getGrade()
                 val total = terms.sumOf { it.scoreList.size }
-                Log.d(TAG, "score: ${terms.size} 个学期，共 $total 门")
+                Log.d(TAG, "score: ${terms.size} 个学期，共 $total 门") // l10n-ignore
                 if (total == 0) return@withContext null
 
                 var newCount = 0
@@ -331,10 +332,10 @@ object HomeStatsRefresher {
                 val recent = (shown ?: terms.maxByOrNull { it.termCode })?.scoreList.orEmpty()
                     .take(TILE_LINES).map { com.xjtu.toolbox.home.HomeLine("${it.courseName.take(10)}  ${it.score}") }
                 when {
-                    newCount > 0 -> HomeStat("$newCount 门新成绩", "共 $total 门 · 有更新", recent)
-                    shownCount > 0 -> HomeStat("$shownCount 门", "${shown?.termName.orEmpty()} 学期", recent)
-                    currentTerm != null -> HomeStat("暂无", "本学期成绩未出", recent)
-                    else -> HomeStat("$total 门", "共 $total 门", recent)
+                    newCount > 0 -> HomeStat(AppStrings.current.homeScoreNewCount(newCount), AppStrings.current.homeScoreTotalUpdated(total), recent)
+                    shownCount > 0 -> HomeStat(AppStrings.current.homeScoreCount(shownCount), AppStrings.current.homeScoreTerm(shown?.termName.orEmpty()), recent)
+                    currentTerm != null -> HomeStat(AppStrings.current.homeNoneShort, AppStrings.current.homeScoreNotOut, recent)
+                    else -> HomeStat(AppStrings.current.homeScoreCount(total), AppStrings.current.homeScoreTotal(total), recent)
                 }
             }
         },
@@ -352,7 +353,7 @@ object HomeStatsRefresher {
                 Log.d(TAG, "campus_card: balance=$balance todaySpend=$spend")
                 HomeStat(
                     "¥%.2f".format(balance),
-                    if (spend > 0f) "今日已花 ¥%.2f".format(spend) else "余额",
+                    if (spend > 0f) AppStrings.current.homeCardSpentToday("%.2f".format(spend)) else AppStrings.current.homeCardBalanceShort,
                 )
             }
         },
@@ -389,7 +390,7 @@ object HomeStatsRefresher {
                 )
                 // 首页这两行照搬图书馆页「当前预约」卡片的排版：主行座位号，副行「区域 · 状态」。
                 HomeStat(
-                    b.seatId?.takeIf { it.isNotBlank() } ?: "已预约",
+                    b.seatId?.takeIf { it.isNotBlank() } ?: AppStrings.current.homeLibReserved,
                     listOfNotNull(
                         b.area?.takeIf { it.isNotBlank() },
                         b.statusText?.takeIf { it.isNotBlank() },
@@ -437,9 +438,9 @@ object HomeStatsRefresher {
         val text = hint.hintText()
         Log.d(TAG, "library: no booking, last=${last.seatId} hint=${hint::class.simpleName}")
         val seats = text.links.map { (label, seatId) ->
-            HomeLine(label, com.xjtu.toolbox.library.LibraryLastSeat.link(last, seatId), "相邻空座".takeIf { text.lead.isNotEmpty() })
+            HomeLine(label, com.xjtu.toolbox.library.LibraryLastSeat.link(last, seatId), AppStrings.current.homeLibAdjacentEmpty.takeIf { text.lead.isNotEmpty() })
         }
-        return HomeStat("未预约", text.summary, seats + listOfNotNull(text.tail.takeIf { it.isNotEmpty() }?.let { HomeLine(it) }))
+        return HomeStat(AppStrings.current.homeLibNotReserved, text.summary, seats + listOfNotNull(text.tail.takeIf { it.isNotEmpty() }?.let { HomeLine(it) }))
     }
 
     /** 最新学期逐门取活动，学校待办单独采集。取数完整性与重试策略由共享层判断。 */
@@ -496,7 +497,7 @@ object HomeStatsRefresher {
             firstRunInProcess = false
             // 失败占位卡不是缓存内容，冷启动仍要重试。
             val existing = HomeStats.collect(context, null, includeFailureNotices = false).keys
-            Log.d(TAG, "start; coldStart=$coldStart 已有内容=$existing stamps=${stamps.mapValues { (now - it.value) / 60000 }} (分钟前)")
+            Log.d(TAG, "start; coldStart=$coldStart 已有内容=$existing stamps=${stamps.mapValues { (now - it.value) / 60000 }} (分钟前)") // l10n-ignore
             for (s in sources(manager).sortedWith(compareBy<Source> { it.loginType != null }.thenBy { runOrder.indexOf(it.route).let { i -> if (i < 0) Int.MAX_VALUE else i } })) {
                 if (s.loginType != null && !canLogin) continue
                 if (s.loginType == LoginType.ICLASSFACE && accountType != AccountType.UNDERGRADUATE) continue
@@ -509,11 +510,11 @@ object HomeStatsRefresher {
                     (s.loginType == null || manager?.getSiteOrNull(s.loginType.siteKey())?.recentlyValidated == true)
                 val ttl = if (early) minOf(s.ttlNow(), FORCE_MIN_MS) else s.ttlNow()
                 if (now - last < ttl && !(coldStart && !hasContent)) {
-                    Log.d(TAG, "${s.route.id}: 未到期，跳过（距上次 ${(now - last) / 60000} 分钟，TTL ${ttl / 60000} 分钟）")
+                    Log.d(TAG, "${s.route.id}: 未到期，跳过（距上次 ${(now - last) / 60000} 分钟，TTL ${ttl / 60000} 分钟）") // l10n-ignore
                     continue
                 }
                 if (coldStart && !hasContent && now - last < ttl) {
-                    Log.d(TAG, "${s.route.id}: 冷启动且暂无内容，忽略退避重试")
+                    Log.d(TAG, "${s.route.id}: 冷启动且暂无内容，忽略退避重试") // l10n-ignore
                 }
                 if (justLoggedIn) delay(GAP_MS)
                 if (accountChanged()) {
@@ -535,14 +536,14 @@ object HomeStatsRefresher {
                         return
                     }
                     val saved = HomeStats.push(context, s.route, stat?.value, stat?.detail, roundAccount, stat?.lines.orEmpty(), dueAt = stat?.dueAt)
-                    if (s.route.id == AppRoute.Lms().id) check(saved) { "思源首页摘要保存失败" }
+                    if (s.route.id == AppRoute.Lms().id) check(saved) { "思源首页摘要保存失败" } // l10n-ignore
                     when {
                         stat == null -> HomeStats.markEmpty(context, s.route, s.ttlMs, roundAccount)
                         stat.needsRetry -> HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
                         else -> HomeStats.markFetched(context, s.route, roundAccount)
                     }
                     HomeSignals.bumpStatsVersion()
-                    Log.d(TAG, "${s.route.id} -> ${stat?.value ?: "无数据（1 小时后重试）"}")
+                    Log.d(TAG, "${s.route.id} -> ${stat?.value ?: "无数据（1 小时后重试）"}") // l10n-ignore
                 } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
                     return
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -557,11 +558,11 @@ object HomeStatsRefresher {
                 } catch (e: com.xjtu.toolbox.auth.LoginCooldownException) {
                     // 站点级 60 秒冷却：只是这个源暂时进不去，别的源照跑，也别写失败戳
                     // （60 秒后本来就能重试，写成 30 分钟反而更糟）。
-                    Log.d(TAG, "${s.route.id}: 站点冷却中，跳过不计失败")
+                    Log.d(TAG, "${s.route.id}: 站点冷却中，跳过不计失败") // l10n-ignore
                 } catch (e: com.xjtu.toolbox.auth.MfaRequiredException) {
                     // 需要短信验证。后台不碰，等用户主动进那个功能页时自然会走完整流程。
                     // 同样不写失败戳：这不是故障，是"现在不该由我来做"。
-                    Log.d(TAG, "${s.route.id}: 需短信验证，后台跳过")
+                    Log.d(TAG, "${s.route.id}: 需短信验证，后台跳过") // l10n-ignore
                 } catch (e: Exception) {
                     val online = isOnline(context)
                     if (s.route.id == AppRoute.Lms().id && !accountChanged()) {
@@ -638,17 +639,17 @@ object HomeStatsRefresher {
         val daysLeft = soonest?.let {
             java.time.temporal.ChronoUnit.DAYS.between(today, it).toInt()
         }
-        Log.d(TAG, "coupon: 待领取 $pending 张，可用 ${usable.records.size} 张，最近到期 $soonest")
+        Log.d(TAG, "coupon: 待领取 $pending 张，可用 ${usable.records.size} 张，最近到期 $soonest") // l10n-ignore
 
         InboxStore.setTodos(
             InboxCategories.COUPON,
             listOfNotNull(
-                OwnInbox.todo(InboxCategories.COUPON, "coupon:pending", "加餐券", "有 $pending 张加餐券没领", AppRoute.Coupon.id)
+                OwnInbox.todo(InboxCategories.COUPON, "coupon:pending", AppStrings.current.homeCouponTitle, AppStrings.current.homeCouponPendingMsg(pending), AppRoute.Coupon.id)
                     .takeIf { pending > 0 },
                 soonest?.takeIf { daysLeft != null && daysLeft <= COUPON_EXPIRY_WARN_DAYS }?.let { day ->
                     OwnInbox.todo(
-                        InboxCategories.COUPON, "coupon:expiring", "加餐券",
-                        if (daysLeft == 0) "有加餐券今天到期" else "有加餐券 $daysLeft 天后到期", AppRoute.Coupon.id,
+                        InboxCategories.COUPON, "coupon:expiring", AppStrings.current.homeCouponTitle,
+                        if (daysLeft == 0) AppStrings.current.homeCouponExpiringToday else AppStrings.current.homeCouponExpiringDays(daysLeft ?: 0), AppRoute.Coupon.id,
                         expiresAt = day.plusDays(1).atStartOfDay(com.xjtu.toolbox.util.CampusZoneId).toInstant().toEpochMilli(),
                     )
                 },
@@ -657,19 +658,19 @@ object HomeStatsRefresher {
         )
         // 拉取期间切了账号：这份结果属于上一个账号，不能写成新账号的提醒
         if (roundIsCurrent()) HomeSignals.couponAlert = when {
-            pending > 0 -> "有 $pending 张加餐券没领"
+            pending > 0 -> AppStrings.current.homeCouponPendingMsg(pending)
             daysLeft != null && daysLeft <= COUPON_EXPIRY_WARN_DAYS ->
-                if (daysLeft == 0) "有加餐券今天就到期了" else "有加餐券还有 $daysLeft 天到期"
+                if (daysLeft == 0) AppStrings.current.homeCouponExpiringTodayNote else AppStrings.current.homeCouponExpiringDaysNote(daysLeft)
             else -> null
         }
 
         val usableCount = usable.records.size
-        if (pending == 0 && usableCount == 0) return HomeStat("暂无", "没有可领或可用的券", count = 0)
+        if (pending == 0 && usableCount == 0) return HomeStat(AppStrings.current.homeNoneShort, AppStrings.current.homeCouponNoneSub, count = 0)
         return HomeStat(
-            if (pending > 0) "$pending 张待领" else "$usableCount 张可用",
+            if (pending > 0) AppStrings.current.homeCouponPendingCount(pending) else AppStrings.current.homeCouponUsableCount(usableCount),
             listOfNotNull(
-                if (pending > 0 && usableCount > 0) "另有 $usableCount 张可用" else null,
-                daysLeft?.let { if (it == 0) "今天到期" else "最近 $it 天后到期" },
+                if (pending > 0 && usableCount > 0) AppStrings.current.homeCouponAlsoUsable(usableCount) else null,
+                daysLeft?.let { if (it == 0) AppStrings.current.homeCouponTodayExpire else AppStrings.current.homeCouponDaysExpire(it) },
             ).joinToString(" · ").ifBlank { null },
             count = pending + usableCount,
         )
@@ -680,11 +681,11 @@ object HomeStatsRefresher {
 
     private suspend fun attendanceWeeklyRate(ctx: android.content.Context, site: SiteSession): HomeStat? {
         val stats = com.xjtu.toolbox.attendance.AttendanceApi(site).getKqtjCurrentWeek()
-        Log.d(TAG, "attendance: 本周统计 ${stats.size} 门课")
-        if (stats.isEmpty()) return HomeStat("本周暂无", "暂无考勤统计")
+        Log.d(TAG, "attendance: 本周统计 ${stats.size} 门课") // l10n-ignore
+        if (stats.isEmpty()) return HomeStat(AppStrings.current.homeAttNoneWeek, AppStrings.current.homeAttNoStats)
         val total = stats.sumOf { it.total }
         Log.d(TAG, "attendance: total=$total normal=${stats.sumOf { it.actualCount }}")
-        if (total == 0) return HomeStat("本周暂无", "本周尚无应到记录")
+        if (total == 0) return HomeStat(AppStrings.current.homeAttNoneWeek, AppStrings.current.homeAttNoRecords)
         val ok = stats.sumOf { it.actualCount }
         val abnormal = stats.sumOf { it.abnormalCount }
         val rate = ok * 100 / total
@@ -703,9 +704,9 @@ object HomeStatsRefresher {
             if (seen >= 0 && abnormal > seen) {
                 val worst = stats.filter { it.abnormalCount > 0 }.maxByOrNull { it.abnormalCount }
                 val alert = if (worst != null) {
-                    "${worst.subjectName}的考勤有异常了"
+                    AppStrings.current.homeAttAbnormalSubject(worst.subjectName)
                 } else {
-                    "本周考勤多了 ${abnormal - seen} 次异常"
+                    AppStrings.current.homeAttAbnormalMore(abnormal - seen)
                 }
                 HomeSignals.attendanceAlert = alert
                 InboxStore.post(OwnInbox.attendance(alert), roundAccount)
@@ -715,9 +716,9 @@ object HomeStatsRefresher {
 
         return HomeStat(
             "$rate%",
-            if (abnormal > 0) "本周 $ok/$total 次正常 · $abnormal 次异常" else "本周 $ok/$total 次正常",
+            if (abnormal > 0) AppStrings.current.homeAttWeekAbnormal(ok, total, abnormal) else AppStrings.current.homeAttWeekOk(ok, total),
             stats.sortedByDescending { it.abnormalCount }.take(TILE_LINES).map {
-                HomeLine("${it.subjectName} · " + if (it.abnormalCount > 0) "迟到 ${it.lateCount} / 缺勤 ${it.absenceCount}" else "${it.actualCount}/${it.total} 次正常")
+                HomeLine("${it.subjectName} · " + if (it.abnormalCount > 0) AppStrings.current.homeAttLateAbsent(it.lateCount, it.absenceCount) else AppStrings.current.homeAttActualNormal(it.actualCount, it.total))
             },
         )
     }

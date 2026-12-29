@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
+
 /**
  * 导入弹窗的话术 —— **三端逐字同一句**（弹窗本身见 [ArchiveImportDialog]）。
  *
@@ -8,73 +11,84 @@ package com.xjtu.toolbox.archive
  */
 object ArchiveImportPrompt {
 
-    const val TITLE: String = "导入数据存档"
-    const val CONFIRM: String = "导入"
-    const val CANCEL: String = "取消"
+    val TITLE: String get() = SettingsStrings.current.archiveImportTitle
+    val CONFIRM: String get() = SettingsStrings.current.archiveImportConfirm
+    val CANCEL: String get() = CommonStrings.current.cancel
 
     /** 第一屏底下那个入口：进第二屏看替换会删掉什么。 */
-    const val MIRROR_ENTRY: String = "用备份替换本机…"
-    const val MIRROR_TITLE: String = "用备份替换本机"
-    const val MIRROR_CONFIRM: String = "替换并删除"
-    const val BACK: String = "返回"
+    val MIRROR_ENTRY: String get() = SettingsStrings.current.archiveMirrorEntry
+    val MIRROR_TITLE: String get() = SettingsStrings.current.archiveMirrorTitle
+    val MIRROR_CONFIRM: String get() = SettingsStrings.current.archiveMirrorConfirm
+    val BACK: String get() = CommonStrings.current.back
 
     /** 替换前的交代（用户已明确接受：覆盖前不自动备份）。 */
-    const val NO_BACKUP: String = "替换前不会自动备份，删掉的数据在本机找不回来。登录信息、账号列表不会被删。"
+    val NO_BACKUP: String get() = SettingsStrings.current.archiveMirrorNoBackupWarning
 
     /** 合并会发生什么：只写本机没有的。 */
     fun mergeSummary(diff: ArchiveImportDiff): String {
+        val strings = SettingsStrings.current
         val parts = rowParts(diff.rows, replaced = false) + settingParts(added = diff.keysAdded + diff.keysOverwritten, files = diff.filesAdded + diff.filesOverwritten)
-        if (parts.isEmpty()) return "本机已经有这份备份里的全部内容，导入不会改动什么。"
-        return "将" + parts.joinToString("、") + "；本机已有的内容不动。" + skippedTail(diff)
+        if (parts.isEmpty()) return strings.archiveMergeNoop
+        return strings.archiveMergeSummary(parts.joinToString(strings.archiveListSeparator), skippedTail(diff))
     }
 
     /** 替换会发生什么：删掉、改写、新增各多少。 */
     fun mirrorSummary(diff: ArchiveImportDiff): String {
+        val strings = SettingsStrings.current
         val parts = buildList {
-            if (diff.deletes > 0) add("删除本机 ${diff.deletes} 项备份里没有的设置和记录")
-            if (diff.overwrites > 0) add("按备份改写 ${diff.overwrites} 项")
+            if (diff.deletes > 0) add(strings.archiveMirrorDeleteItems(diff.deletes))
+            if (diff.overwrites > 0) add(strings.archiveMirrorOverwriteItems(diff.overwrites))
             addAll(rowParts(diff.rows, replaced = true))
-            if (diff.keysAdded + diff.filesAdded > 0) add("补上 ${diff.keysAdded + diff.filesAdded} 项")
+            if (diff.keysAdded + diff.filesAdded > 0) add(strings.archiveMirrorAddItems(diff.keysAdded + diff.filesAdded))
         }
-        if (parts.isEmpty()) return "本机与这份备份已经一致，替换不会改动什么。"
-        return "将" + parts.joinToString("、") + "。" +
-            (if (diff.keysProtected > 0) "另有 ${diff.keysProtected} 项登录相关的设置保留不动。" else "") +
-            skippedTail(diff)
+        if (parts.isEmpty()) return strings.archiveMirrorNoop
+        return strings.archiveMirrorSummary(
+            parts = parts.joinToString(strings.archiveListSeparator),
+            protected = if (diff.keysProtected > 0) strings.archiveMirrorProtected(diff.keysProtected) else "",
+            tail = skippedTail(diff),
+        )
     }
 
     /** 导入做完之后那一句。 */
     fun resultMessage(result: ImportResult.Ok): String {
+        val strings = SettingsStrings.current
         val parts = buildList {
             result.rows.forEach { r ->
-                if (r.added > 0) add("新增 ${r.added} ${r.family.label}")
-                if (r.replaced > 0) add("替换 ${r.replaced} ${r.family.label}")
+                if (r.added > 0) add(strings.archiveResultAddRow(r.added, r.family.label))
+                if (r.replaced > 0) add(strings.archiveResultReplaceRow(r.replaced, r.family.label))
             }
-            if (result.keysDeleted + result.filesDeleted > 0) add("删除 ${result.keysDeleted + result.filesDeleted} 项")
+            if (result.keysDeleted + result.filesDeleted > 0) add(strings.archiveResultDeleteItems(result.keysDeleted + result.filesDeleted))
             val settings = result.keysWritten + result.filesWritten
-            if (settings > 0) add("写入 $settings 项设置和记录")
+            if (settings > 0) add(strings.archiveResultWriteSettings(settings))
         }
-        val head = if (parts.isEmpty()) "导入完成，本机没有需要改动的" else "导入完成：" + parts.joinToString("、")
+        val head = if (parts.isEmpty()) strings.archiveResultNoop else strings.archiveResultSummary(parts.joinToString(strings.archiveListSeparator))
         val failed = result.rowsFailed.takeIf { it.isNotEmpty() }
-            ?.joinToString("、") { it.title }
-            ?.let { "；$it 没写进去，可以再导一次" }.orEmpty()
+            ?.joinToString(strings.archiveListSeparator) { it.title }
+            ?.let { strings.archiveResultRowsFailed(it) }.orEmpty()
         return head + failed
     }
 
-    private fun rowParts(rows: List<RowFamilyChange>, replaced: Boolean): List<String> = buildList {
-        rows.forEach { r ->
-            if (r.added > 0) add("新增 ${r.added} ${r.family.label}")
-            if (replaced && r.replaced > 0) add("替换 ${r.replaced} ${r.family.label}")
+    private fun rowParts(rows: List<RowFamilyChange>, replaced: Boolean): List<String> {
+        val strings = SettingsStrings.current
+        return buildList {
+            rows.forEach { r ->
+                if (r.added > 0) add(strings.archiveResultAddRow(r.added, r.family.label))
+                if (replaced && r.replaced > 0) add(strings.archiveResultReplaceRow(r.replaced, r.family.label))
+            }
         }
     }
 
-    private fun settingParts(added: Int, files: Int): List<String> = buildList {
-        if (added > 0) add("补上 $added 项设置")
-        if (files > 0) add("$files 份记录")
+    private fun settingParts(added: Int, files: Int): List<String> {
+        val strings = SettingsStrings.current
+        return buildList {
+            if (added > 0) add(strings.archiveSettingAddItems(added))
+            if (files > 0) add(strings.archiveSettingFiles(files))
+        }
     }
 
     private fun skippedTail(diff: ArchiveImportDiff): String {
         val skipped = diff.filesSkipped + diff.rows.sumOf { it.skipped }
-        return if (skipped > 0) "有 $skipped 条在本机用不上，会跳过。" else ""
+        return if (skipped > 0) SettingsStrings.current.archiveSkippedTail(skipped) else ""
     }
 
     // ── 按档位给出差异摘要（[ArchiveImportPlan.summary] 与网页换档位时都用它）──

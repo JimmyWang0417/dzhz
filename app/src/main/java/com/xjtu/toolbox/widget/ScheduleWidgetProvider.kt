@@ -458,7 +458,7 @@ object ScheduleWidgetUpdater {
                 alarms.setExact(AlarmManager.RTC, millis, "schedule-widget-$size", listener, clockHandler)
             }.onFailure {
                 clockListeners.remove(size)
-                android.util.Log.w("ScheduleWidget", "精准回调不可用，保留系统窗口刷新", it)
+                android.util.Log.w("ScheduleWidget", "精准回调不可用，保留系统窗口刷新", it) // l10n-ignore
             }
         }
     }

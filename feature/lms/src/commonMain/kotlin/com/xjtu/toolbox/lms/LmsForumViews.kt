@@ -35,7 +35,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.html.HtmlContent
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.lms.l10n.LmsStrings
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.lists.rememberRetainedLazyListState
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
@@ -82,6 +85,7 @@ internal fun LmsForumTopicCard(
     onClick: () -> Unit,
 ) {
     val colors = DzhzTheme.colors
+    val strings = LmsStrings.current
     SolidCard(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -90,12 +94,12 @@ internal fun LmsForumTopicCard(
         Column(Modifier.padding(16.dp)) {
             // 作者信息行
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(topic.createdBy.name.ifBlank { "匿名" }, size = 32.dp)
+                Avatar(topic.createdBy.name.ifBlank { strings.anonymous }, size = 32.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            topic.createdBy.name.ifEmpty { "匿名用户" },
+                            topic.createdBy.name.ifEmpty { strings.anonymousUser },
                             fontSize = TextSizes.Small,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
@@ -114,11 +118,11 @@ internal fun LmsForumTopicCard(
                     )
                 }
                 if (topic.isTopped) {
-                    ForumStatusBadge("置顶", Color(0xFFBC4C00))
+                    ForumStatusBadge(strings.forumPinned, Color(0xFFBC4C00))
                     Spacer(Modifier.width(6.dp))
                 }
                 if (topic.isHotTopic) {
-                    ForumStatusBadge("热门", Color(0xFFE53935))
+                    ForumStatusBadge(strings.forumHot, Color(0xFFE53935))
                 }
             }
 
@@ -158,7 +162,7 @@ internal fun LmsForumTopicCard(
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        "${topic.uploads.size} 个附件",
+                        strings.bulletinAttachmentCount(topic.uploads.size),
                         fontSize = TextSizes.Note,
                         color = colors.accent
                     )
@@ -181,7 +185,7 @@ internal fun LmsForumTopicCard(
                 CountLabel(Icons.Outlined.Visibility, "${topic.userVisitsNumber}")
                 if (topic.unreadReplyCount > 0) {
                     Spacer(Modifier.weight(1f))
-                    ForumStatusBadge("${topic.unreadReplyCount} 条未读", colors.accent)
+                    ForumStatusBadge(strings.unreadCount(topic.unreadReplyCount), colors.accent)
                 }
             }
         }
@@ -198,16 +202,17 @@ internal fun LmsForumReplyCard(
     source: LmsSource,
 ) {
     val colors = DzhzTheme.colors
+    val strings = LmsStrings.current
     SolidCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(Modifier.padding(14.dp)) {
             // 作者行
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(reply.createdBy.name.ifBlank { "匿名" }, size = 28.dp)
+                Avatar(reply.createdBy.name.ifBlank { strings.anonymous }, size = 28.dp)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            reply.createdBy.name.ifEmpty { "用户" },
+                            reply.createdBy.name.ifEmpty { strings.userFallback },
                             fontSize = TextSizes.Note,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
@@ -289,19 +294,20 @@ internal fun LmsForumTopicDetailPage(
     val listState = rememberRetainedLazyListState("lms_topic_${topic.id}")
     val replies = cache.topicReplies[topic.id]
     var isLoading by remember { mutableStateOf(cache.topicReplies[topic.id] == null) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<UiText?>(null) }
     val scope = rememberCoroutineScope()
+    val strings = LmsStrings.current
 
     fun loadReplies() {
         scope.launch {
             isLoading = true
-            errorMsg = null
+            errorText = null
             try {
                 val list = source.forumTopicReplies(topic.id)
                 cache.topicReplies[topic.id] = list
             } catch (e: Exception) {
                 Log.e(TAG, "loadReplies error", e)
-                errorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载回复失败")
+                errorText = FriendlyError.uiText(e) { LmsStrings.of(it).actionLoadReplies }
             } finally {
                 isLoading = false
             }
@@ -316,7 +322,7 @@ internal fun LmsForumTopicDetailPage(
     val glass = rememberPageGlass()
 
     PageScaffold(
-        title = "帖子详情",
+        title = strings.forumTopicDetailTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
@@ -338,12 +344,12 @@ internal fun LmsForumTopicDetailPage(
                         Column(Modifier.padding(16.dp)) {
                             // 作者信息行
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Avatar(topic.createdBy.name.ifBlank { "匿名" }, size = 36.dp)
+                                Avatar(topic.createdBy.name.ifBlank { strings.anonymous }, size = 36.dp)
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            topic.createdBy.name.ifEmpty { "匿名用户" },
+                                            topic.createdBy.name.ifEmpty { strings.anonymousUser },
                                             fontSize = TextSizes.Small,
                                             fontWeight = FontWeight.SemiBold
                                         )
@@ -354,17 +360,17 @@ internal fun LmsForumTopicDetailPage(
                                         }
                                     }
                                     Text(
-                                        "${formatLmsTime(topic.createdAt)} · ${topic.userVisitsNumber} 次浏览",
+                                        strings.forumTopicMeta(formatLmsTime(topic.createdAt), topic.userVisitsNumber),
                                         fontSize = TextSizes.Note,
                                         color = DzhzTheme.colors.muted
                                     )
                                 }
                                 if (topic.isTopped) {
-                                    ForumStatusBadge("置顶", Color(0xFFBC4C00))
+                                    ForumStatusBadge(strings.forumPinned, Color(0xFFBC4C00))
                                     Spacer(Modifier.width(6.dp))
                                 }
                                 if (topic.isHotTopic) {
-                                    ForumStatusBadge("热门", Color(0xFFE53935))
+                                    ForumStatusBadge(strings.forumHot, Color(0xFFE53935))
                                 }
                             }
 
@@ -394,30 +400,31 @@ internal fun LmsForumTopicDetailPage(
 
                 // 附件列表（图片可弹窗放大预览，文件可下载）
                 if (topic.uploads.isNotEmpty()) {
-                    item(key = "uploads_header") { SectionHeader("附件 (${topic.uploads.size})") }
+                    item(key = "uploads_header") { SectionHeader(strings.attachmentsCount(topic.uploads.size)) }
                     item(key = "uploads") { UploadList(topic.uploads) { UploadRow(it, source) } }
                 }
 
                 // 楼层回复部分
                 item(key = "replies_header") {
                     val count = replies?.size ?: topic.replyCount
-                    SectionHeader("回复 ($count)")
+                    SectionHeader(strings.repliesHeader(count))
                 }
 
+                val errorMsg = errorText?.resolve()
                 when {
                     isLoading && replies == null -> {
                         item(key = "replies_loading") {
-                            LoadingState("加载回复中…", compact = true)
+                            LoadingState(strings.loadingReplies, compact = true)
                         }
                     }
                     errorMsg != null && replies == null -> {
                         item(key = "replies_error") {
-                            ErrorState(errorMsg!!, onRetry = { loadReplies() }, compact = true)
+                            ErrorState(errorMsg, onRetry = { loadReplies() }, compact = true)
                         }
                     }
                     replies.isNullOrEmpty() -> {
                         item(key = "replies_empty") {
-                            EmptyState("暂无回复", compact = true)
+                            EmptyState(strings.emptyReplies, compact = true)
                         }
                     }
                     else -> {

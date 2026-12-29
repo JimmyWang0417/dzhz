@@ -6,6 +6,7 @@ import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveRegistry.SyncClass
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 
 /** 纯函数 `(base, local, remote)` 三方合并器：零 I/O、零凭据、保护红线与设备本地键。 */
 object ThreeWayMerger {
@@ -13,9 +14,10 @@ object ThreeWayMerger {
     fun merge(base: SyncBaseline?, local: SyncBundle, remote: SyncBundle, config: MergeConfig): MergeOutcome {
         val localAcc = local.accountIds.toSet()
         val remoteAcc = remote.accountIds.toSet()
+        val strings = SettingsStrings.current
         if (!config.force && localAcc.isNotEmpty() && remoteAcc.isNotEmpty() && localAcc != remoteAcc) {
             return MergeOutcome.NeedsConfirmation(
-                reason = "远端账号集合与本机不一致，请确认后再合并",
+                reason = strings.syncConfirmAccountsMismatch,
                 localAccounts = local.accountIds,
                 remoteAccounts = remote.accountIds,
             )
@@ -37,7 +39,7 @@ object ThreeWayMerger {
         val localTotal = localKv.size + if (config.syncProfile) local.profileKeys.size else 0
         if (!config.force && deletedKeys > 0 && localTotal >= 10 && deletedKeys * 10 > localTotal * 3) {
             return MergeOutcome.NeedsConfirmation(
-                reason = "远端将删除本机 $deletedKeys/$localTotal 项设置（超过 30%），已暂停等待确认",
+                reason = strings.syncConfirmDeletesThreshold(deletedKeys, localTotal),
                 deletedKeysCount = deletedKeys,
                 localTotalKeys = localTotal,
                 localAccounts = local.accountIds,

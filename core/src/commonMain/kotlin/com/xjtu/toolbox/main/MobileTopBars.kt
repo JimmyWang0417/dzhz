@@ -14,6 +14,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.core.l10n.CoreStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.nav.ZoomOrigin
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.controls.ScanIcon
@@ -57,7 +59,7 @@ internal fun MainTopBar(
     }
     val title = when (selectedTab) {
         BottomTab.PIDAI -> agent.title
-        BottomTab.TOOLS -> ZYXF_TITLE
+        BottomTab.TOOLS -> zyxfTitle()
         else -> selectedTab.label
     }
     // 学辅：和日程/我的同一个大标题顶栏，只是 bottomContent 里放的是常驻搜索 + 排序胶囊；
@@ -109,7 +111,7 @@ internal fun MainTopBar(
                 HomeRoundAction(onClick = onSettings) {
                     Icon(
                         Icons.Outlined.Settings,
-                        contentDescription = "设置",
+                        contentDescription = CommonStrings.current.settings,
                         tint = DzhzTheme.colors.ink,
                         modifier = Modifier.size(24.dp),
                     )
@@ -128,7 +130,7 @@ private fun ScanAction(onScan: (ZoomOrigin) -> Unit) {
         // 图标与图书馆页顶栏那颗「扫座位码」是同一份矢量（`ScanIcon`）：同一件事不画两个样子
         Icon(
             ScanIcon,
-            contentDescription = "扫一扫",
+            contentDescription = CoreStrings.current.actionScan,
             tint = tint,
             modifier = Modifier.size(24.dp),
         )

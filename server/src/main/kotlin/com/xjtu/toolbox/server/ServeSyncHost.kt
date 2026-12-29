@@ -12,6 +12,7 @@ import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.platform.dataRootDir
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import com.xjtu.toolbox.util.AppJson
 import java.io.File
 
@@ -110,7 +111,7 @@ class DefaultServeSyncHost(
         if (options?.enabled == true) {
             val testedKey = configStore.getString(KEY_TESTED_DEST).orEmpty()
             val tested = newUrl.isNotBlank() && testedKey == WebDavSyncStore.destinationKey(newUrl, newDir, newUser)
-            if (!tested) throw SyncPrerequisiteException("请先测试连接成功，再开启自动同步")
+            if (!tested) throw SyncPrerequisiteException(ServerStrings.current.syncTestBeforeAuto)
         }
         if (destChanged) {
             // 先关闭自动同步再写新目标：并发的自动运行不会读到“新地址 + 仍开启”的中间状态。
@@ -141,7 +142,7 @@ class DefaultServeSyncHost(
 
     override suspend fun testConnection(): Result<RemoteBackupMeta> {
         val cfg = syncStore.toWebDavConfig()
-        if (cfg.serverUrl.isBlank()) return Result.failure(IllegalArgumentException("请先配置 WebDAV 服务器地址"))
+        if (cfg.serverUrl.isBlank()) return Result.failure(IllegalArgumentException(ServerStrings.current.syncServerUrlNotConfigured))
         guardStoredDestination()?.let { return Result.failure(it) }
         return webDavClient.testConnection(cfg).onSuccess {
             if (StoreWriteGate.allowsWrites) syncStore.markConnectionTested(cfg)
@@ -153,9 +154,9 @@ class DefaultServeSyncHost(
         destinationGuard.check(syncStore.toWebDavConfig().serverUrl).exceptionOrNull() as? IllegalArgumentException
 
     override suspend fun runSync(trigger: SyncTrigger, force: Boolean): SyncOutcome =
-        if (!StoreWriteGate.allowsWrites) SyncOutcome.Skipped("当前实例为只读模式")
+        if (!StoreWriteGate.allowsWrites) SyncOutcome.Skipped(ServerStrings.current.syncReadOnly)
         else if (guardStoredDestination() != null) SyncOutcome.Skipped(ServeWebDavDestinationGuard.MSG_PRIVATE)
-        else if (trigger.name.startsWith("AUTO_") && !syncStore.isCurrentDestinationTested()) SyncOutcome.Skipped("目标尚未通过连接测试，已跳过自动同步")
+        else if (trigger.name.startsWith("AUTO_") && !syncStore.isCurrentDestinationTested()) SyncOutcome.Skipped(ServerStrings.current.syncSkippedUntested)
         else engine.syncNow(trigger, force)
 
     override suspend fun undoLastAutoSync(): Result<String> =
@@ -164,7 +165,7 @@ class DefaultServeSyncHost(
         else engine.undoLastAutoSync()
 
     override suspend fun listRemoteProfiles(): Result<Map<String, SyncProfileRef>> =
-        if (syncStore.toWebDavConfig().serverUrl.isBlank()) Result.failure(IllegalArgumentException("请先配置 WebDAV 服务器地址"))
+        if (syncStore.toWebDavConfig().serverUrl.isBlank()) Result.failure(IllegalArgumentException(ServerStrings.current.syncServerUrlNotConfigured))
         else if (guardStoredDestination() != null) Result.failure(guardStoredDestination()!!)
         else engine.listRemoteProfiles()
 
@@ -179,7 +180,9 @@ class DefaultServeSyncHost(
     }
 
     private fun readOnlyError() = SyncReadOnlyException(
-        "当前实例为只读模式：${StoreWriteGate.readOnlyReason.orEmpty().ifBlank { "不允许写入" }}",
+        ServerStrings.current.syncReadOnlyWithReason(
+            StoreWriteGate.readOnlyReason.orEmpty().ifBlank { ServerStrings.current.syncWritesDisallowed },
+        ),
     )
 }
 

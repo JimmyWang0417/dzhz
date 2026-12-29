@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.home.l10n.HomeStrings
+import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.GapNote
 import io.github.dzhz.ui.board.BOARD_BAR_HEIGHT
@@ -62,6 +64,7 @@ fun HomeCardGroupScreen(
     /** 两套首页共用的滚动位置（见 HomeScreen）：切换布局时不跳回顶部。 */
     scrollState: ScrollState = rememberScrollState(),
 ) {
+    val strings = HomeStrings.current
     val honored = host.honoredCards
     val catalog = rememberHomeCatalog(host)
     val layoutStore = remember { HomeLayoutStore() }
@@ -154,7 +157,7 @@ fun HomeCardGroupScreen(
                 },
             )
         },
-        onLastTile = { showBriefMessage("「${it.title}」只剩这一张卡了，每个功能至少留一张") },
+        onLastTile = { showBriefMessage(strings.cardGroupLastTile(it.title)) },
     )
 }
 
@@ -168,7 +171,7 @@ private fun rememberCardFaces(host: HomeHost, catalog: List<AppService>, honored
     // 点击闭包按入口只建一次、经宿主的最新值转发（见 rememberTileClicks）：状态刷新时只有数据真变了的
     // 那几张卡参数不同，其余照旧跳过
     val clicks = rememberTileClicks(host, catalog)
-    return remember(host, catalog, colorByKey, honored, clicks) {
+    return remember(host, catalog, colorByKey, honored, clicks, AppLocale.current) {
         derivedStateOf { buildFaces(host, catalog, colorByKey, honored, clicks) }
     }
 }

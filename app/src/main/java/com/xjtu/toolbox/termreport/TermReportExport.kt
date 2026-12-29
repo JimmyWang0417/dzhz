@@ -21,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 学期总结 / 年度总结的出图：截的就是正在显示的那个 WebView，所以导出的图和看到的一模一样。
@@ -46,7 +47,7 @@ internal object TermReportExport {
                 shader = LinearGradient(0f, top, 0f, height.toFloat(), 0x00000000, 0x99000000.toInt(), Shader.TileMode.CLAMP)
             }
             drawRect(0f, top, width.toFloat(), height.toFloat(), shade)
-            val text = "岱宗盒子 · $SITE"
+            val text = AppStrings.current.termreportWatermark(SITE)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0xE6FFFFFF.toInt()
                 textSize = 13 * d
@@ -139,7 +140,7 @@ internal object TermReportExport {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, "${album}_$name")
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/岱宗盒子/" + album)
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/岱宗盒子/" + album) // l10n-ignore
             }
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("insert failed")

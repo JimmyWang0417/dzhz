@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.util.safeDoubleOrNull
 import com.xjtu.toolbox.util.safeIntOrNull
 import kotlinx.serialization.json.JsonArray
@@ -22,10 +23,10 @@ internal fun parseClassroomQuizDetail(
     val detail = LmsClassroomQuizDetail(
         title = row.quizText("title"),
         status = when (row.quizText("status")) {
-            "none" -> "未开始"
-            "start" -> "进行中"
-            "finish" -> "已结束"
-            else -> if (row.flag("is_in_progress") == true) "进行中" else null
+            "none" -> SharedDataStrings.current.lmsQuizStatusNotStarted
+            "start" -> SharedDataStrings.current.lmsQuizStatusOngoing
+            "finish" -> SharedDataStrings.current.lmsQuizStatusFinished
+            else -> if (row.flag("is_in_progress") == true) SharedDataStrings.current.lmsQuizStatusOngoing else null
         },
         startAt = row.quizText("start_at") ?: row.quizText("start_time"),
         finishAt = row.quizText("finish_at"),
@@ -74,4 +75,4 @@ private fun JsonObject.flag(name: String) = (get(name) as? JsonPrimitive)?.boole
 private fun JsonObject.matchesIfPresent(name: String, expected: Int) = name !in this || get(name).safeIntOrNull() == expected
 private fun JsonObject.quizText(name: String) =
     (get(name) as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
-private fun invalidQuiz(): Nothing = error("无法确认学堂随堂测试数据")
+private fun invalidQuiz(): Nothing = error(SharedDataStrings.current.lmsQuizDataUnconfirmed)

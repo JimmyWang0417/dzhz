@@ -51,8 +51,20 @@ import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.feedback.LoadingState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import com.xjtu.toolbox.library.l10n.LibraryStrings
+import com.xjtu.toolbox.library.l10n.LibraryStringsTable
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import androidx.lifecycle.viewmodel.compose.viewModel
+
+private const val SCOPE_AVAILABLE = "available"
+private const val SCOPE_FAVORITE = "favorite"
+private const val SCOPE_ALL = "all"
+
+private fun viewModeLabel(mode: String, strings: LibraryStringsTable): String = when (mode) {
+    VIEW_PLAN -> strings.viewPlan
+    else -> strings.viewList
+}
 
 /** 图书馆座位主页面：校区→ 楼层→ 区域→ 座位（列表 / 平面图），外加预约、换座与「我的预约」上的那几个动作。 */
 @Composable
@@ -78,6 +90,7 @@ fun LibraryScreen(
     onTimerChanged: ((LibraryBookingTimer?) -> Unit)? = null,
     demo: Boolean = false,
 ) {
+    val strings = LibraryStrings.current
     val appAuthExpiry = LocalAuthExpiry.current
     val scope = rememberCoroutineScope()
     val seatPlanUi = remember { SeatPlanUiState() }
@@ -85,14 +98,17 @@ fun LibraryScreen(
     val vm: LibraryViewModel = viewModel(key = "library-${source.hashCode()}") {
         LibraryViewModel(source, demo, initialTimer = initialTimer, onTimerChanged = onTimerChanged)
     }
-    com.xjtu.toolbox.ui.components.ReportToPidai("图书馆", hint = "要我帮你找个空座多的区域吗？") {
+    com.xjtu.toolbox.ui.components.ReportToPidai(strings.pidaiTitle, hint = strings.pidaiHint) {
+        val pidaiStrings = LibraryStrings.current
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            filter("校区", vm.campus.displayName)
-            filter("正在看的区域", vm.selectedAreaCode)
-            vm.myBooking?.let { note("我的预约：${it.area.orEmpty()} ${it.seatId.orEmpty()} ${it.statusText.orEmpty()}") }
-            section("各区域空座", vm.areaStatsMap.entries.filter { it.value.isOpen }.toList(), max = 40) { (area, s) -> "$area｜空 ${s.label}" }
+            filter(pidaiStrings.pidaiFilterCampus, vm.campus.localizedName(pidaiStrings))
+            filter(pidaiStrings.pidaiFilterArea, vm.selectedAreaCode)
+            vm.myBooking?.let { note(pidaiStrings.pidaiNoteBooking(it.area.orEmpty(), it.seatId.orEmpty(), it.statusText.orEmpty())) }
+            section(pidaiStrings.pidaiSectionAreaFree, vm.areaStatsMap.entries.filter { it.value.isOpen }.toList(), max = 40) { (area, st) ->
+                pidaiStrings.pidaiAreaFreeItem(area, st.label)
+            }
             if (vm.selectedAreaCode.isNotEmpty() && vm.seats.isNotEmpty()) {
-                section("这个区域的空座号", vm.seats.filter { it.available }, max = 40) { it.seatId }
+                section(pidaiStrings.pidaiSectionFreeSeats, vm.seats.filter { it.available }, max = 40) { it.seatId }
             }
         }
     }
@@ -115,7 +131,7 @@ fun LibraryScreen(
     LaunchedEffect(Unit) { vm.takeFocus() }
     LaunchedEffect(vm.myBookingKnown, vm.myBooking, vm.campus) { vm.refreshLastSeat() }
 
-    val seatScope = rememberSaveable { mutableStateOf("可用") }
+    val seatScope = rememberSaveable { mutableStateOf(SCOPE_AVAILABLE) }
     val s = remember(vm) { LibraryPageState(vm, source, seatPlanUi, seatScope, scope, showFirstUseHint) }
     // 换区域：选中清空，朝向回到自动
     LaunchedEffect(vm.selectedAreaCode) {
@@ -126,7 +142,7 @@ fun LibraryScreen(
     // ══════ UI ══════
     // 顶栏钉在收起态（不传折叠行为）：地图要的是高度，大标题只会把它往下挤
     PageScaffold(
-        title = "${s.campus.displayName}图书馆",
+        title = strings.screenTitle(s.campus.localizedName(strings)),
         onBack = onBack,
         actions = {
             Row(
@@ -201,14 +217,14 @@ private class LibraryPageState(
     private val planSeats get() = vm.planLayout?.seats.orEmpty()
     val availableCount get() = if (planMode) planSeats.count { it.available } else vm.seats.count { it.available }
     val totalCount get() = if (planMode) planSeats.size else vm.seats.size
-    val freeText get() = if (totalCount > 0) "空闲 $availableCount / $totalCount" else null
+    val freeText get() = if (totalCount > 0) LibraryStrings.current.freeCountSummary(availableCount, totalCount) else null
 
     // 收藏的排在最前面
     val visibleSeats by derivedStateOf {
         val favorites = vm.favorites
         when (seatScope) {
-            "收藏" -> vm.seats.filter { it.seatId in favorites }
-            "全部" -> vm.seats
+            SCOPE_FAVORITE -> vm.seats.filter { it.seatId in favorites }
+            SCOPE_ALL -> vm.seats
             else -> vm.seats.filter { it.available }
         }.sortedByDescending { it.seatId in favorites }
     }
@@ -251,18 +267,18 @@ private class LibraryPageState(
      */
     fun requestBook(seatId: String, areaOverride: String? = null, atDesk: Boolean = false) {
         if (bookingIsForeign) {
+            val strings = LibraryStrings.current
             val booking = vm.myBooking
             // 取消后 30 分钟内不能再约：取消了也约不上这边，得说在前面，免得白白丢掉原预约。
             // 取消之后能不能约，以学校接口的回答为准（本端不算倒计时）。
-            val cancel = vm.myBooking?.actionUrls?.entries?.firstOrNull { "取消" in it.key }
+            val cancel = vm.myBooking?.actionUrls?.entries?.firstOrNull { "取消" in it.key } // l10n-ignore
             confirmDialog = ConfirmAction(
-                text = "你在「${booking?.area}」有预约（${booking?.seatId}），跨校区不能直接换座。\n" +
-                    "取消原预约后 30 分钟内不能再预约，这边的座位现在也约不上。",
-                confirmLabel = "取消原预约",
+                text = strings.foreignBookingWarning(booking?.area.orEmpty(), booking?.seatId.orEmpty()),
+                confirmLabel = strings.cancelOriginalBooking,
                 destructive = true,
             ) {
                 if (cancel != null) vm.executeAction(cancel.key, cancel.value)
-                else vm.bookingResult = BookResult(false, "没找到取消入口，请到「我的预约」里手动取消")
+                else vm.bookingResult = BookResult(false, LibraryStrings.current.cancelEntryMissing)
             }
             return
         }
@@ -281,35 +297,36 @@ private class LibraryPageState(
     }
 
     /** 有有效预约时确认框里的那句「将退掉 X，改约 Y」。 */
-    fun swapNote(seatId: String): String? {
+    fun swapNote(seatId: String, strings: LibraryStringsTable = LibraryStrings.current): String? {
         val booking = vm.myBooking?.takeIf { hasActiveBooking } ?: return null
         val old = booking.seatId ?: return null
-        val where = booking.area?.let { "（$it）" }.orEmpty()
-        return "将退掉 $old$where，改约 $seatId"
+        val area = booking.area
+        return if (!area.isNullOrBlank()) strings.swapNoteWithArea(old, area, seatId) else strings.swapNote(old, seatId)
     }
 
     /** 预约操作（底部卡、横屏侧栏）：取消、离开、退座这类先弹二级确认。 */
     fun runBookingAction(label: String, url: String) {
         if (LibraryDockRules.isLeaving(label)) {
+            val strings = LibraryStrings.current
             val booking = vm.myBooking
             val isCancel = LibraryDockRules.isCancelAction(label)
-            val isLeave = "离开" in label && !isCancel
-            val isUncheckedIn = booking?.statusText == "已预约" ||
-                (booking?.statusText != "使用中" && booking?.statusText != "暂离" &&
-                    booking?.actionUrls?.keys?.any { it == "入馆签到" || it == "签到" } == true)
+            val isLeave = "离开" in label && !isCancel // l10n-ignore
+            val isUncheckedIn = booking?.statusText == "已预约" || // l10n-ignore
+                (booking?.statusText != "使用中" && booking?.statusText != "暂离" && // l10n-ignore
+                    booking?.actionUrls?.keys?.any { it == "入馆签到" || it == "签到" } == true) // l10n-ignore
             val text = when {
                 isLeave -> {
                     val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
                     val minutes = LibraryCountdownRules.leaveDurationMinutes(LibraryCountdownRules.campusMinuteOfDay(nowMs))
                     val deadlineText = com.xjtu.toolbox.util.campusClockText(nowMs + minutes * 60_000L)
-                    "确定要「$label」吗？\n本次可离座约 $minutes 分钟，最晚请在 $deadlineText 前回馆（以学校系统为准）。"
+                    strings.confirmLeaveMessage(label, minutes, deadlineText)
                 }
-                isCancel && isUncheckedIn -> "确定要「$label」吗？\n取消后 30 分钟内不能再预约。"
-                else -> "确定要「$label」吗？"
+                isCancel && isUncheckedIn -> strings.confirmCancelCooldownMessage(label)
+                else -> strings.confirmActionMessage(label)
             }
             confirmDialog = ConfirmAction(
                 text = text,
-                title = "确认$label",
+                title = strings.confirmActionNamedTitle(label),
                 confirmLabel = label,
                 destructive = true,
                 leaveLabel = if (isLeave) label else null,
@@ -337,12 +354,13 @@ private class LibraryPageState(
 
     /** 「我的图书馆」里点了常坐的座位：记录里只有区域名，对得上区域码就过去选中它（不预约）。 */
     fun goToSeat(areaName: String, seatId: String) {
+        val strings = LibraryStrings.current
         val known = LibraryQrArea.entries.firstOrNull { it.areaLabel == areaName }
         val code = vm.floorAreas.entries.firstOrNull { it.value == areaName }?.key ?: known?.takeIf { it.campus == campus }?.code
         when {
             code != null -> suggest(code, seatId)
-            known != null -> showBriefMessage("这个座位在${known.campus.displayName}校区")
-            else -> showBriefMessage("没有找到「$areaName」，请手动切换区域")
+            known != null -> showBriefMessage(strings.seatInOtherCampus(known.campus.localizedName(strings)))
+            else -> showBriefMessage(strings.areaNotFound(areaName))
         }
     }
 
@@ -354,8 +372,8 @@ private class LibraryPageState(
 /** 二级确认：说明 + 确认键上写清楚要做什么，危险操作标红。 */
 private class ConfirmAction(
     val text: String,
-    val title: String = "确认操作",
-    val confirmLabel: String = "确认",
+    val title: String? = null,
+    val confirmLabel: String? = null,
     val destructive: Boolean = false,
     val leaveLabel: String? = null,
     val action: () -> Unit,
@@ -367,41 +385,42 @@ private fun LibraryToolbarActions(
     s: LibraryPageState,
     onScan: ((onSeat: (LibraryFocus.Target) -> Unit) -> Unit)?,
 ) {
+    val strings = LibraryStrings.current
     val vm = s.vm
     val source = s.source
     if (vm.campusSwitching) LoadingArc(size = 16.dp, strokeWidth = 2.dp)
     if (onScan != null && source.canBook) {
         io.github.dzhz.ui.glass.GlassToolbarActionButton(onClick = { onScan(vm::focusOn) }) {
-            Icon(io.github.dzhz.ui.controls.ScanIcon, contentDescription = "扫座位码")
+            Icon(io.github.dzhz.ui.controls.ScanIcon, contentDescription = strings.scanSeatQrDesc)
         }
     }
     Box {
         io.github.dzhz.ui.glass.GlassIconMenu(
             expanded = s.menuOpen,
             onExpandedChange = { s.menuOpen = it },
-            icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "校区与视图") },
+            icon = { Icon(Icons.Default.MoreHoriz, contentDescription = strings.menuCampusAndViewDesc) },
         ) {
             if (source.canBook) {
-                submenu(title = "校区", summary = "${s.campus.displayName}校区") {
+                submenu(title = strings.menuCampus, summary = strings.campusWithSuffix(s.campus.localizedName(strings))) {
                     LibraryCampus.entries.forEach { c ->
-                        option("${c.displayName}校区", selected = s.campus == c, enabled = !vm.campusSwitching) {
+                        option(strings.campusWithSuffix(c.localizedName(strings)), selected = s.campus == c, enabled = !vm.campusSwitching) {
                             vm.switchCampus(c)
                         }
                     }
                 }
             }
-            submenu(title = "视图", summary = vm.viewMode) {
+            submenu(title = strings.menuView, summary = viewModeLabel(vm.viewMode, strings)) {
                 listOf(VIEW_PLAN, VIEW_LIST)
                     .filter { it != VIEW_PLAN || source.hasSeatPlan }
                     .forEach { mode ->
-                        option(mode, selected = vm.viewMode == mode) { vm.changeViewMode(mode) }
+                        option(viewModeLabel(mode, strings), selected = vm.viewMode == mode) { vm.changeViewMode(mode) }
                     }
             }
-            if (source.keepsLog) option("我的图书馆") { s.habitsOpen = true }
+            if (source.keepsLog) option(strings.menuMyLibrary) { s.habitsOpen = true }
             // 有重绘标注的区域可以退回学校原图：低频的开关，收在菜单里，不占地图
             if (vm.viewMode == VIEW_PLAN && hasPlanMap(vm.selectedAreaCode)) {
                 var redraw by s.seatPlanUi.redraw
-                check("显示学校原图", checked = !redraw) { redraw = !redraw }
+                check(strings.menuShowOriginalPlan, checked = !redraw) { redraw = !redraw }
             }
         }
     }
@@ -446,14 +465,16 @@ private fun LibraryPageContent(
  */
 @Composable
 private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean) {
+    val strings = LibraryStrings.current
+    val common = CommonStrings.current
     val vm = s.vm
     val ss = vm.scanSeat
     BackHandler(enabled = pageVisible && ss != null) { vm.scanSeat = null }
     RoundDialog(
         ss?.takeIf { s.source.canBook },
         onDismissRequest = { vm.scanSeat = null },
-        title = { if (s.hasActiveBooking) "确认换座" else "确认预约" },
-        summary = { vm.confirmSummary(SeatConfirm(it.qr.seat, it.qr.areaCode, atDesk = true)) },
+        title = { if (s.hasActiveBooking) strings.titleConfirmSwap else strings.titleConfirmBook },
+        summary = { vm.confirmSummary(SeatConfirm(it.qr.seat, it.qr.areaCode, atDesk = true), strings) },
     ) { shown ->
         val status = shown.status
         val blocked = status is LibrarySeatStatus.NotFound ||
@@ -461,11 +482,11 @@ private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean) {
         Column(Modifier.fillMaxWidth()) {
             Text(
                 text = when {
-                    shown.checking -> "正在查看座位状态…"
+                    shown.checking -> strings.checkingSeatStatus
                     status is LibrarySeatStatus.Known && status.isFree -> status.statusText
-                    status is LibrarySeatStatus.Known -> "${status.statusText}，可以关掉后在平面图里另选"
-                    status is LibrarySeatStatus.NotFound -> "图书馆系统里查不到这个座位，二维码可能已失效"
-                    else -> "暂时查不到座位状态，可以直接预约"
+                    status is LibrarySeatStatus.Known -> strings.seatTakenChooseOther(status.statusText)
+                    status is LibrarySeatStatus.NotFound -> strings.qrSeatNotFound
+                    else -> strings.seatStatusUnknownCanBook
                 },
                 style = DzhzTheme.type.small,
                 color = when {
@@ -476,10 +497,10 @@ private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean) {
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
             val confirm = SeatConfirm(shown.qr.seat, shown.qr.areaCode, atDesk = true)
-            s.swapNote(confirm.seatId)?.let { SwapNoteText(it) }
+            s.swapNote(confirm.seatId, strings)?.let { SwapNoteText(it) }
             Spacer(Modifier.height(8.dp))
             DialogButtons(
-                if (s.hasActiveBooking) "换座" else "预约",
+                if (s.hasActiveBooking) strings.actionSwap else strings.actionBook,
                 confirmScan@{
                         if (vm.scanSeat == null) return@confirmScan
                         vm.scanSeat = null
@@ -488,7 +509,7 @@ private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean) {
                             s.requestBook(confirm.seatId, confirm.areaCode, atDesk = true)
                         } else s.commitBook(confirm)
                     },
-                cancel = "取消",
+                cancel = common.cancel,
                 onCancel = { vm.scanSeat = null },
                 enabled = !blocked && !shown.checking && !vm.isBooking && !vm.campusSwitching,
             )
@@ -514,33 +535,35 @@ private fun SwapNoteText(note: String) {
  */
 @Composable
 private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean) {
+    val strings = LibraryStrings.current
+    val common = CommonStrings.current
     val vm = s.vm
     val c = vm.seatConfirm
     BackHandler(enabled = pageVisible && c != null) { vm.seatConfirm = null }
     RoundDialog(
         c,
         onDismissRequest = { vm.seatConfirm = null },
-        title = { if (s.hasActiveBooking) "确认换座" else "确认预约" },
-        summary = vm::confirmSummary,
+        title = { if (s.hasActiveBooking) strings.titleConfirmSwap else strings.titleConfirmBook },
+        summary = { vm.confirmSummary(it, strings) },
     ) { shown ->
         val state = vm.confirmState(shown)
         Column(Modifier.fillMaxWidth()) {
-            s.swapNote(shown.seatId)?.let { SwapNoteText(it) }
+            s.swapNote(shown.seatId, strings)?.let { SwapNoteText(it) }
             Text(
                 when (state) {
-                    ConfirmState.Checking -> "正在核对座位状态…"
-                    ConfirmState.Taken -> "这个座位刚被占了，换一个吧"
-                    ConfirmState.Ready -> "约上后请在 30 分钟内入馆签到"
-                    ConfirmState.Unverified -> "没核对到最新状态，提交后以学校为准"
+                    ConfirmState.Checking -> strings.confirmChecking
+                    ConfirmState.Taken -> strings.confirmTaken
+                    ConfirmState.Ready -> strings.confirmReady
+                    ConfirmState.Unverified -> strings.confirmUnverified
                 },
                 style = DzhzTheme.type.note,
                 color = if (state == ConfirmState.Taken) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 16.dp),
             )
             DialogButtons(
-                if (s.hasActiveBooking) "换座" else "预约",
+                if (s.hasActiveBooking) strings.actionSwap else strings.actionBook,
                 { if (vm.seatConfirm != null) s.commitBook(shown) },
-                cancel = "取消",
+                cancel = common.cancel,
                 onCancel = { vm.seatConfirm = null },
                 enabled = state == ConfirmState.Ready || state == ConfirmState.Unverified,
             )
@@ -550,6 +573,8 @@ private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean) {
 
 @Composable
 private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean) {
+    val strings = LibraryStrings.current
+    val common = CommonStrings.current
     val cd = s.confirmDialog
     BackHandler(enabled = pageVisible && cd != null) { s.confirmDialog = null }
     val leaveLabel = cd?.leaveLabel
@@ -575,14 +600,15 @@ private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean) {
     }
     fun summaryOf(dialog: ConfirmAction): String {
         val minutes = shownLeaveMinutes
-        if (dialog.leaveLabel == null || minutes == null) return dialog.text
+        val label = dialog.leaveLabel
+        if (label == null || minutes == null) return dialog.text
         val deadlineText = com.xjtu.toolbox.util.campusClockText(nowMs + minutes * 60_000L)
-        val note = if (reconfirmNotice) "\n时段已切换，可离座时长已更新，请再次确认。" else ""
-        return "确定要「${dialog.leaveLabel}」吗？\n本次可离座约 $minutes 分钟，最晚请在 $deadlineText 前回馆（以学校系统为准）。$note"
+        val note = if (reconfirmNotice) strings.confirmLeaveWindowUpdated else ""
+        return strings.confirmLeaveMessage(label, minutes, deadlineText) + note
     }
-    RoundDialog(cd?.let { it to summaryOf(it) }, onDismissRequest = { s.confirmDialog = null }, title = { it.first.title }, summary = { it.second }) { (shown, _) ->
+    RoundDialog(cd?.let { it to summaryOf(it) }, onDismissRequest = { s.confirmDialog = null }, title = { it.first.title ?: strings.confirmActionTitle }, summary = { it.second }) { (shown, _) ->
         DialogButtons(
-            shown.confirmLabel,
+            shown.confirmLabel ?: common.confirm,
             {
                 val current = cd ?: return@DialogButtons
                 if (current.leaveLabel != null) {
@@ -599,7 +625,7 @@ private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean) {
                 s.confirmDialog = null
                 act.invoke()
             },
-            cancel = "取消",
+            cancel = common.cancel,
             onCancel = { s.confirmDialog = null },
             danger = shown.destructive,
         )
@@ -699,6 +725,8 @@ private fun LibraryPlanArea(s: LibraryPageState, aside: Boolean) {
 /** 列表模式的内容区：下拉刷新 + 座位网格（第一行「可用 / 收藏 / 全部」），点空座选中，底部同一张卡。 */
 @Composable
 private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
+    val strings = LibraryStrings.current
+    val common = CommonStrings.current
     val vm = s.vm
     DockedContent(s, aside) { dockHeight ->
         DropRefresh(
@@ -725,12 +753,12 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
             ) {
                 if (hasScopes) fullSpan("scopes") {
                     val scopes = listOf(
-                        "可用" to s.availableCount,
-                        "收藏" to vm.seats.count { it.seatId in vm.favorites },
-                        "全部" to s.totalCount,
+                        Triple(SCOPE_AVAILABLE, strings.scopeAvailable, s.availableCount),
+                        Triple(SCOPE_FAVORITE, strings.scopeFavorite, vm.seats.count { it.seatId in vm.favorites }),
+                        Triple(SCOPE_ALL, common.all, s.totalCount),
                     )
                     AppSegmentedTabs(
-                        tabs = scopes.map { (label, count) -> "$label $count" },
+                        tabs = scopes.map { (_, label, count) -> "$label $count" },
                         selectedTabIndex = scopes.indexOfFirst { it.first == s.seatScope }.coerceAtLeast(0),
                         onTabSelected = { s.seatScope = scopes[it].first },
                         modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
@@ -738,10 +766,10 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
                 }
                 when {
                     vm.isLoading && vm.seats.isEmpty() -> fullSpan("loading") {
-                        LoadingState(message = "正在查询座位…", modifier = Modifier.heightIn(min = 280.dp))
+                        LoadingState(message = strings.loadingSeats, modifier = Modifier.heightIn(min = 280.dp))
                     }
                     vm.seats.isEmpty() -> fullSpan("empty") {
-                        EmptyState(title = "该区域暂无座位数据")
+                        EmptyState(title = strings.emptySeats)
                     }
                     // 切「可用 / 收藏 / 全部」：留下的座位挪到新位置，新出现的淡入、消失的淡出
                     else -> items(s.visibleSeats, key = { it.seatId }) { seat ->
@@ -750,8 +778,8 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
                             seat.seatId,
                             when {
                                 seat.seatId != s.mySeatId -> if (seat.available) SeatState.Free else SeatState.Taken
-                                vm.myBooking?.statusText == "暂离" -> SeatState.Away
-                                vm.myBooking?.statusText == "已预约" -> SeatState.Booked
+                                vm.myBooking?.statusText == "暂离" -> SeatState.Away // l10n-ignore
+                                vm.myBooking?.statusText == "已预约" -> SeatState.Booked // l10n-ignore
                                 else -> SeatState.Mine
                             },
                             onClick = {
@@ -787,7 +815,7 @@ private fun LibraryListPickEffect(
         if (vm.selectedAreaCode != pick.areaCode || seats.none { it.seatId == seatId }) return@LaunchedEffect
         val favorites = vm.favorites
         val list = if (s.visibleSeats.any { it.seatId == seatId }) s.visibleSeats
-        else { s.seatScope = "全部"; seats.sortedByDescending { it.seatId in favorites } }
+        else { s.seatScope = SCOPE_ALL; seats.sortedByDescending { it.seatId in favorites } }
         s.selectedSeat = seatId
         gridState.animateScrollToItem(header + list.indexOfFirst { it.seatId == seatId })
         vm.pendingPick = null
@@ -800,6 +828,7 @@ private fun LibraryListPickEffect(
  */
 @Composable
 private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modifier = Modifier) {
+    val strings = LibraryStrings.current
     val vm = s.vm
     val source = s.source
     val booking = vm.myBooking
@@ -807,17 +836,17 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
     val selectedId = s.selectedSeat
     val selected: DockSeat? = when {
         selectedId == null -> null
-        plan != null && !plan.fresh -> plan.selected?.let { DockSeat(it.seatId, "正在更新状态…", available = false, favorite = it.seatId in favorites) }
+        plan != null && !plan.fresh -> plan.selected?.let { DockSeat(it.seatId, strings.updatingStatus, available = false, favorite = it.seatId in favorites) }
         plan != null -> plan.selected?.let { seat ->
             val detail = listOfNotNull(
-                planStatusLabel(seat.status),
-                "有插座".takeIf { plan.hasSocket(seat) },
-                plan.comfort[seat.seatId]?.label?.takeIf { seat.available },
+                planStatusLabel(seat.status, strings),
+                strings.hasSocket.takeIf { plan.hasSocket(seat) },
+                plan.comfort[seat.seatId]?.localizedLabel(strings)?.takeIf { seat.available },
             ).joinToString(" · ")
             DockSeat(seat.seatId, detail, seat.available, seat.seatId in favorites)
         }
         else -> vm.seats.firstOrNull { it.seatId == selectedId }?.let { seat ->
-            DockSeat(seat.seatId, if (seat.available) "空闲" else "不可预约", seat.available, seat.seatId in favorites)
+            DockSeat(seat.seatId, if (seat.available) strings.listSeatFree else strings.listSeatUnavailable, seat.available, seat.seatId in favorites)
         }
     }
     val suggestions = rememberDockSuggestions(s, plan)
@@ -829,7 +858,7 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
         bookingFailed = !vm.myBookingKnown && vm.myBookingFailed,
         bookingLoading = vm.isLoadingBooking,
         onRetryBooking = vm::refreshMyBooking,
-        location = listOfNotNull(s.campus.floorLabel(vm.selectedFloorCode), area ?: "选个区域").joinToString(" · "),
+        location = listOfNotNull(s.campus.localizedFloorLabel(vm.selectedFloorCode, strings), area ?: strings.pickAreaPlaceholder).joinToString(" · "),
         freeText = s.freeText,
         onSwitchArea = { s.areaSheetOpen = true },
         selected = selected,
@@ -843,6 +872,7 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
             foreign = s.bookingIsForeign,
             canBook = source.canBook,
             planMode = plan != null,
+            strings = strings,
         ),
         busy = vm.isBooking,
         onAction = s::onDockAction,
@@ -857,6 +887,7 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
  */
 @Composable
 private fun rememberDockSuggestions(s: LibraryPageState, plan: PlanDockContext?): List<DockSuggestion> {
+    val strings = LibraryStrings.current
     val vm = s.vm
     val here = vm.selectedAreaCode
     val favorites = vm.favorites
@@ -869,30 +900,30 @@ private fun rememberDockSuggestions(s: LibraryPageState, plan: PlanDockContext?)
             // 自己已约的那个座不再推荐
             val free = plan.seats.filter { it.available && it.seatId != mine }
             val best = SeatComfort.best(free, plan.comfort, 1).firstOrNull()
-            best?.let { seat -> add(DockSuggestion("好坐 ${seat.seatId}", seat.seatId) { pick(seat.seatId) }) }
+            best?.let { seat -> add(DockSuggestion(strings.suggestionBest(seat.seatId), seat.seatId) { pick(seat.seatId) }) }
             free.filter { plan.hasSocket(it) && it.seatId != best?.seatId }
                 .maxByOrNull { plan.comfort[it.seatId]?.score ?: 0f }
-                ?.let { seat -> add(DockSuggestion("有插座 ${seat.seatId}", seat.seatId) { pick(seat.seatId) }) }
+                ?.let { seat -> add(DockSuggestion(strings.suggestionSocket(seat.seatId), seat.seatId) { pick(seat.seatId) }) }
         }
         // 这个区域的收藏全列：空的在前；被占的也列（灰），点了照样定位过去看看
-        val here = plan?.seats ?: vm.seats.map { PlanSeat(it.seatId, status = if (it.available) PlanSeat.FREE else PlanSeat.INSIDE) }
-        here.filter { it.seatId in favorites && it.seatId != mine }
+        val hereSeats = plan?.seats ?: vm.seats.map { PlanSeat(it.seatId, status = if (it.available) PlanSeat.FREE else PlanSeat.INSIDE) }
+        hereSeats.filter { it.seatId in favorites && it.seatId != mine }
             .sortedBy { if (it.available) 0 else 1 }
-            .forEach { seat -> add(DockSuggestion("收藏 ${seat.seatId}", seat.seatId, free = seat.available) { pick(seat.seatId) }) }
+            .forEach { seat -> add(DockSuggestion(strings.suggestionFavorite(seat.seatId), seat.seatId, free = seat.available) { pick(seat.seatId) }) }
         // 没有有效预约时才推「上次的座」：被占了也照样给（灰），旁边再给一个附近的空座
         if (!s.hasActiveBooking) when (val hint = vm.lastSeatHint) {
             is SeatSuggestion.Free -> {
                 // 在本区域时以当前数据为准：查的时候空着、后来被占了，胶囊要跟着变灰
                 val nowFree = hint.seat.areaCode != vm.selectedAreaCode ||
-                    here.firstOrNull { it.seatId == hint.seat.seatId }?.available != false
-                add(DockSuggestion("上次 ${hint.seat.seatId}", hint.seat.seatId, free = nowFree) { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
+                    hereSeats.firstOrNull { it.seatId == hint.seat.seatId }?.available != false
+                add(DockSuggestion(strings.suggestionLast(hint.seat.seatId), hint.seat.seatId, free = nowFree) { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
             }
             is SeatSuggestion.Taken -> {
                 // 在本区域时以当前数据为准：刚被占后又空出来，胶囊要跟着变回空座
                 val nowFree = hint.seat.areaCode == vm.selectedAreaCode &&
-                    here.firstOrNull { it.seatId == hint.seat.seatId }?.available == true
-                add(DockSuggestion("上次 ${hint.seat.seatId}", hint.seat.seatId, free = nowFree) { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
-                if (!nowFree) hint.nearby.firstOrNull()?.let { near -> add(DockSuggestion("附近 $near", near) { s.suggest(hint.seat.areaCode, near) }) }
+                    hereSeats.firstOrNull { it.seatId == hint.seat.seatId }?.available == true
+                add(DockSuggestion(strings.suggestionLast(hint.seat.seatId), hint.seat.seatId, free = nowFree) { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
+                if (!nowFree) hint.nearby.firstOrNull()?.let { near -> add(DockSuggestion(strings.suggestionNearby(near), near) { s.suggest(hint.seat.areaCode, near) }) }
             }
             else -> Unit
         }
@@ -902,11 +933,12 @@ private fun rememberDockSuggestions(s: LibraryPageState, plan: PlanDockContext?)
 /** 「切换区域」弹窗的数据：这一校区的楼层、各层开放的区域和空座、整层图（各层预取，弹窗里切楼层不动页面）。 */
 @Composable
 private fun LibraryAreaSheet(s: LibraryPageState, pageVisible: Boolean) {
+    val strings = LibraryStrings.current
     val vm = s.vm
     BackHandler(enabled = pageVisible && s.areaSheetOpen) { s.areaSheetOpen = false }
     LaunchedEffect(s.areaSheetOpen) { if (s.areaSheetOpen) vm.prefetchFloors() }
     val campus = s.campus
-    val floors = remember(campus) { campus.floorCodes.map { it to campus.floorLabel(it) } }
+    val floors = remember(campus, strings) { campus.floorCodes.map { it to campus.localizedFloorLabel(it, strings) } }
     fun rowsOf(floor: String): List<AreaRow>? {
         val names = if (floor == vm.selectedFloorCode && vm.floorAreas.isNotEmpty()) vm.floorAreas
         else vm.floorPreviews[floor]?.areas ?: return null
@@ -943,11 +975,12 @@ private fun LazyGridScope.fullSpan(key: String, content: @Composable () -> Unit)
 /** 座位加载出错：错误文案 + 重试，认证类错误再给「重新认证」。 */
 @Composable
 private fun LibraryErrorBlock(s: LibraryPageState, reAuthenticate: (suspend () -> Unit)?) {
+    val strings = LibraryStrings.current
     val vm = s.vm
     val error = vm.errorMessage.orEmpty()
     // 认证相关错误 → 提供重新认证。本端没有可重登的会话时（Web）这条不画：
     // 它只会让人点了看见同一个错误。
-    val reAuth = reAuthenticate?.takeIf { listOf("认证", "登录", "VPN").any { it in error } }
+    val reAuth = reAuthenticate?.takeIf { listOf("认证", "登录", "VPN", "sign in", "auth", "login").any { kw -> error.contains(kw, ignoreCase = true) } } // l10n-ignore
     var isReAuth by remember { mutableStateOf(false) }
     ErrorState(
         message = error,
@@ -956,7 +989,7 @@ private fun LibraryErrorBlock(s: LibraryPageState, reAuthenticate: (suspend () -
         secondaryAction = reAuth?.let {
             {
                 TextLink(
-                    text = if (isReAuth) "正在重新认证…" else "重新认证",
+                    text = if (isReAuth) strings.reAuthenticating else strings.reAuthenticate,
                     enabled = !isReAuth,
                     onClick = {
                         isReAuth = true
@@ -965,7 +998,7 @@ private fun LibraryErrorBlock(s: LibraryPageState, reAuthenticate: (suspend () -
                                 reAuth.invoke()
                                 vm.reload()
                             } catch (e: CancellationException) { throw e }
-                            catch (e: Exception) { vm.errorMessage = FriendlyError.of(e, "重新认证") }
+                            catch (e: Exception) { vm.errorText = FriendlyError.uiText(e) { LibraryStrings.of(it).actionReAuthenticate } }
                             isReAuth = false
                         }
                     },
@@ -978,13 +1011,14 @@ private fun LibraryErrorBlock(s: LibraryPageState, reAuthenticate: (suspend () -
 /** 首次使用提示：读过就不再出现。 */
 @Composable
 private fun LibraryFirstUseHint(s: LibraryPageState, onFirstUseHintRead: () -> Unit) {
+    val strings = LibraryStrings.current
     val hintTips = buildList {
-        if (s.source.canBook) add("预约成功后请在 30 分钟内入馆签到，否则当日将被禁止线上预约。")
-        if (s.source.hasSeatPlan) add("状态说明：使用中 = 已签到；已预约 = 待签到；暂离 = 保留中。")
+        if (s.source.canBook) add(strings.firstUseTipCheckin)
+        if (s.source.hasSeatPlan) add(strings.firstUseTipLegend)
     }
     NoticeBar(
         visible = s.showHint && hintTips.isNotEmpty(),
-        title = "图书馆使用提示",
+        title = strings.firstUseHintTitle,
         text = hintTips.joinToString("\n"),
         onClose = {
             s.showHint = false

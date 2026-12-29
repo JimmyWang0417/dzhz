@@ -56,6 +56,8 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.*
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundDialog
+import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 private data class SportsNavigationFrame(
     val destination: SportsDestination,
@@ -174,12 +176,12 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
         subtitle = com.xjtu.toolbox.cache.savedSubtitle(state.savedAt, updating = state.loading, normal = terms.firstOrNull { it.id == selectedTerm }?.name),
         actions = {
             if (target is SportsDestination.Run) GlassToolbarActionButton(onClick = { vm.open(SportsDestination.RunRules) }) {
-                Icon(Icons.Outlined.Info, contentDescription = "学校乐跑规则")
+                Icon(Icons.Outlined.Info, contentDescription = AppStrings.current.sportsRunRulesDesc)
             }
             if (terms.size > 1) {
                 var termMenuOpen by remember { mutableStateOf(false) }
                 GlassIconMenu(expanded = termMenuOpen, onExpandedChange = { termMenuOpen = it },
-                    icon = { Icon(Icons.Outlined.DateRange, contentDescription = "切换学期") }) {
+                    icon = { Icon(Icons.Outlined.DateRange, contentDescription = AppStrings.current.sportsSwitchTermDesc) }) {
                     terms.forEach { term ->
                         option(term.name, selected = term.id == selectedTerm, enabled = !vm.busy) {
                             if (term.id == selectedTerm) return@option
@@ -195,7 +197,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
         },
         bottomContent = if (target is SportsDestination.Run) {
             {
-                DockedPageTabs(listOf("乐跑成绩", "乐跑记录"), if (target.records) 1 else 0, {
+                DockedPageTabs(listOf(AppStrings.current.sportsTabRunScore, AppStrings.current.sportsTabRunRecords), if (target.records) 1 else 0, {
                     val records = it == 1
                     if (records != target.records) vm.open(target.copy(term = selectedTerm, records = records), replace = true)
                 })
@@ -216,10 +218,10 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
             ) {
                 if (vm.writeUncertain) item("pending-write") {
                     NoticeBar(
-                        if (vm.unknownWrite) "未能获取办理状态，学校可能仍在处理中，请以学校平台记录为准，勿重复提交。"
-                        else "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
-                        title = "上次操作结果尚未确认", tone = NoticeTone.Warning,
-                        trailing = vm.writeReleaseCandidate?.let { candidate -> { PillButton(if (vm.unknownWrite) "恢复日志" else "解除限制", { releaseCandidate = candidate }, small = true) } },
+                        if (vm.unknownWrite) AppStrings.current.sportsUnknownWriteBody
+                        else AppStrings.current.sportsPendingWriteBody,
+                        title = AppStrings.current.sportsPendingWriteTitle, tone = NoticeTone.Warning,
+                        trailing = vm.writeReleaseCandidate?.let { candidate -> { PillButton(if (vm.unknownWrite) AppStrings.current.sportsRecoverLog else AppStrings.current.sportsReleaseLimit, { releaseCandidate = candidate }, small = true) } },
                     )
                 }
                 if (target == SportsDestination.Home) {
@@ -231,7 +233,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                 }
                 if (target is SportsDestination.Courses) sportsCourseFilters(courseTerms?.termId.orEmpty(), target, vm)
                 if (state.loading && state.data == null) item("loading") {
-                    SkeletonList(Modifier.semantics { contentDescription = "正在加载体育栏目" }, rows = 4, rowHeight = 96.dp)
+                    SkeletonList(Modifier.semantics { contentDescription = AppStrings.current.sportsLoadingSection }, rows = 4, rowHeight = 96.dp)
                 }
                 state.error?.let { message ->
                     item { ErrorState(message, { vm.load(refresh = true) }) }
@@ -254,23 +256,23 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
             }
         }
         SportsConfirmationDialog(vm)
-        RoundDialog(show = releaseCandidate != null, title = "解除本机办理限制？",
+        RoundDialog(show = releaseCandidate != null, title = AppStrings.current.sportsReleaseDialogTitle,
             onDismissRequest = { releaseCandidate = null }) {
             Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (vm.unknownWrite) "原办理标识无法恢复，请在学校平台核对课程与收藏记录，必要时联系学校。"
-                    else "请先核对学校记录，必要时联系学校确认。")
-                Text("这只解除本机限制，不代表学校已确认结果或停止处理。再次办理可能重复提交；本次解除不会自动重试。")
-                ChoiceTile("已在学校平台核对相关记录，或联系学校核实", schoolRecordsChecked, multiple = true, onClick = { schoolRecordsChecked = !schoolRecordsChecked })
-                ChoiceTile("已了解学校可能仍在处理，再次办理可能重复", releaseRiskAccepted, multiple = true, onClick = { releaseRiskAccepted = !releaseRiskAccepted })
+                Text(if (vm.unknownWrite) AppStrings.current.sportsReleaseUnknownBody
+                    else AppStrings.current.sportsReleaseKnownBody)
+                Text(AppStrings.current.sportsReleaseRiskNote)
+                ChoiceTile(AppStrings.current.sportsReleaseCheck1, schoolRecordsChecked, multiple = true, onClick = { schoolRecordsChecked = !schoolRecordsChecked })
+                ChoiceTile(AppStrings.current.sportsReleaseCheck2, releaseRiskAccepted, multiple = true, onClick = { releaseRiskAccepted = !releaseRiskAccepted })
                 DialogButtons(
-                    "解除本机限制",
+                    AppStrings.current.sportsReleaseConfirm,
                     {
                         val candidate = releaseCandidate
                         releaseCandidate = null
                         vm.confirmReviewedWrite(candidate, recoverUnknown = candidate?.kind == "unknown")
                     },
-                    cancel = "继续核对",
+                    cancel = AppStrings.current.sportsReleaseCancel,
                     onCancel = { releaseCandidate = null },
                     danger = true,
                     enabled = schoolRecordsChecked && releaseRiskAccepted && !vm.busy,
@@ -303,7 +305,7 @@ internal fun SportsFields(fields: List<SportsField>, title: String = "") {
         if (title.isNotBlank()) SportsSectionTitle(title)
         SolidCard(Modifier.fillMaxWidth()) {
             Column {
-                if (fields.isEmpty()) Text("学校暂未返回可展示的信息", Modifier.padding(16.dp), style = DzhzTheme.type.small)
+                if (fields.isEmpty()) Text(AppStrings.current.sportsNoInfo, Modifier.padding(16.dp), style = DzhzTheme.type.small)
                 fields.forEach { FieldRow(it.label, it.value, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), stacked = true) }
             }
         }
@@ -314,7 +316,7 @@ internal fun SportsFields(fields: List<SportsField>, title: String = "") {
 private fun SportsConfirmationDialog(vm: CampusSportsViewModel) {
     val selected = vm.confirmation ?: return
     val favorite = selected.action == SportsCourseAction.FAVORITE
-    val title = if (favorite) { if (selected.detail.favorite) "取消收藏" else "收藏课程" } else selected.detail.buttonName
+    val title = if (favorite) { if (selected.detail.favorite) AppStrings.current.sportsUnfavorite else AppStrings.current.sportsFavoriteCourse } else selected.detail.buttonName
     var passCode by remember(selected) { mutableStateOf("") }
     RoundDialog(show = true, title = title, onDismissRequest = vm::dismissConfirmation) {
         Column(Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -323,18 +325,18 @@ private fun SportsConfirmationDialog(vm: CampusSportsViewModel) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(selected.detail.course.name)
                 if (!favorite) {
-                    Text(selected.detail.buttonDescription.ifBlank { "确认办理该课程？" }, style = DzhzTheme.type.small)
+                    Text(selected.detail.buttonDescription.ifBlank { AppStrings.current.sportsConfirmCourseFallback }, style = DzhzTheme.type.small)
                     if (selected.detail.requiresPassCode) TextField(
-                        value = passCode, onValueChange = { passCode = it }, label = "课程口令",
+                        value = passCode, onValueChange = { passCode = it }, label = AppStrings.current.sportsCoursePasscode,
                         singleLine = true, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 vm.confirmError?.let { Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.small) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton("取消", vm::dismissConfirmation, enabled = !vm.busy, modifier = Modifier.weight(1f))
+                PillButton(CommonStrings.current.cancel, vm::dismissConfirmation, enabled = !vm.busy, modifier = Modifier.weight(1f))
                 PillButton(
-                    if (vm.busy) "正在办理…" else "确认", { vm.submit(passCode) },
+                    if (vm.busy) AppStrings.current.sportsSubmitting else CommonStrings.current.confirm, { vm.submit(passCode) },
                     enabled = !vm.busy && !vm.writeUncertain,
                     modifier = Modifier.weight(1f), primary = true,
                 )
@@ -357,18 +359,18 @@ private fun SportsDestination.panelKey(): String = when (this) {
 }
 
 private fun SportsDestination.title(): String = when (this) {
-    SportsDestination.Home -> "校园体育"
-    SportsDestination.Fitness -> "体测成绩"
-    SportsDestination.Standards -> "体测评分标准"
-    is SportsDestination.Notices -> "体测公告"
-    is SportsDestination.Notice -> "公告详情"
-    SportsDestination.Graduation -> "毕业分数"
-    SportsDestination.QrCode -> "体测二维码"
-    is SportsDestination.FitnessItem -> "分项测试记录"
-    is SportsDestination.Courses -> "体育课程"
-    is SportsDestination.Course -> "课程详情"
-    is SportsDestination.CourseScore -> "课程成绩"
-    is SportsDestination.Run -> if (records) "乐跑记录" else "乐跑成绩"
-    is SportsDestination.RunRecord -> "乐跑记录"
-    SportsDestination.RunRules -> "乐跑规则与进度"
+    SportsDestination.Home -> AppStrings.current.sportsTitleHome
+    SportsDestination.Fitness -> AppStrings.current.sportsTitleFitness
+    SportsDestination.Standards -> AppStrings.current.sportsTitleStandards
+    is SportsDestination.Notices -> AppStrings.current.sportsTitleNotices
+    is SportsDestination.Notice -> AppStrings.current.sportsTitleNoticeDetail
+    SportsDestination.Graduation -> AppStrings.current.sportsTitleGraduation
+    SportsDestination.QrCode -> AppStrings.current.sportsTitleQrcode
+    is SportsDestination.FitnessItem -> AppStrings.current.sportsTitleFitnessItem
+    is SportsDestination.Courses -> AppStrings.current.sportsTitleCourses
+    is SportsDestination.Course -> AppStrings.current.sportsTitleCourseDetail
+    is SportsDestination.CourseScore -> AppStrings.current.sportsTitleCourseScore
+    is SportsDestination.Run -> if (records) AppStrings.current.sportsTabRunRecords else AppStrings.current.sportsTabRunScore
+    is SportsDestination.RunRecord -> AppStrings.current.sportsTabRunRecords
+    SportsDestination.RunRules -> AppStrings.current.sportsTitleRunRules
 }

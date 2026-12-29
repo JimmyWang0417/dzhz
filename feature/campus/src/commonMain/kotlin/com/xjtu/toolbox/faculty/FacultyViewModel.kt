@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.faculty
 
-import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.platform.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,7 +73,7 @@ internal class FacultyViewModel(val source: FacultySource) : ViewModel() {
     private fun loadFilters() = viewModelScope.launch {
         runCatching { source.filters() }
             .onSuccess { filters = it }
-            .onFailure { Log.w(TAG, "筛选项加载失败", it) }
+            .onFailure { Log.w(TAG, "筛选项加载失败", it) } // l10n-ignore
     }
 
     fun changeName(value: String) { nameQuery = value; search() }
@@ -104,8 +105,8 @@ internal class FacultyViewModel(val source: FacultySource) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 if (!isCurrent) return@restart
-                Log.w(TAG, "教师检索失败", e)
-                error = FriendlyError.of(e, "加载")
+                Log.w(TAG, "教师检索失败", e) // l10n-ignore
+                error = FriendlyError.of(e, CampusStrings.current.actionLoad)
             }
             loading = false
         }
@@ -128,7 +129,7 @@ internal class FacultyViewModel(val source: FacultySource) : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "加载下一页失败", e)
+                Log.w(TAG, "加载下一页失败", e) // l10n-ignore
             } finally {
                 if (isCurrent) loadingMore = false
             }

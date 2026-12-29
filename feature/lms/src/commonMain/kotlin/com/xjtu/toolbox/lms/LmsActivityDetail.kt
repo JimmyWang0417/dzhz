@@ -1,5 +1,13 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.L10nFormat
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.lms.l10n.LmsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
+import kotlinx.datetime.LocalDate
 import io.github.dzhz.ui.lists.StatItem
 import io.github.dzhz.ui.lists.StatTiles
 import androidx.compose.foundation.layout.PaddingValues
@@ -103,6 +111,8 @@ internal fun ActivityDetailPage(
     files: DownloadedFilesHost? = null,
     onPlayVideo: (VideoPlayRequest) -> Unit
 ) {
+    val strings = LmsStrings.current
+    val common = CommonStrings.current
     val authExpiry = LocalAuthExpiry.current
     val lmsRoute = LocalLmsRoute.current
     // 本端能不能把附件落下来（见 `LmsSource.supportsDownload` 的 KDoc）：serve 形态的附件只有
@@ -113,7 +123,7 @@ internal fun ActivityDetailPage(
     val detail = if (isClassroom) activity else cache.details[activity.id]
     var isLoading by remember { mutableStateOf(detail == null) }
     val listState = rememberRetainedLazyListState("lms_detail_${activity.id}")
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<UiText?>(null) }
     val scope = rememberCoroutineScope()
     var openExtra by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<LmsExtra?>(null) }
 
@@ -121,7 +131,7 @@ internal fun ActivityDetailPage(
     val categoryId = (detail?.topicCategoryId ?: activity.topicCategoryId)
     val forumTopics = categoryId?.let { cache.forumTopics[it] }
     var isForumLoading by remember { mutableStateOf(false) }
-    var forumErrorMsg by remember { mutableStateOf<String?>(null) }
+    var forumErrorText by remember { mutableStateOf<UiText?>(null) }
 
     // 讨论区按页拉：接口每页约 10 帖，只拉第 1 页的话后面的帖子看不到（#1008）
     val forumPaging = categoryId?.let { cache.forumPaging[it] }
@@ -130,7 +140,7 @@ internal fun ActivityDetailPage(
         val next = if (more) (cache.forumPaging[categoryId]?.first ?: 0) + 1 else 1
         scope.launch {
             isForumLoading = true
-            forumErrorMsg = null
+            forumErrorText = null
             try {
                 val res = source.forumCategoryTopics(categoryId, next)
                 val before = if (more) cache.forumTopics[categoryId].orEmpty() else emptyList()
@@ -140,7 +150,7 @@ internal fun ActivityDetailPage(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "loadForumTopics error", e)
-                forumErrorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载讨论区帖子失败")
+                forumErrorText = FriendlyError.uiText(e) { LmsStrings.of(it).actionLoadForumTopics }
             } finally {
                 isForumLoading = false
             }
@@ -168,8 +178,9 @@ internal fun ActivityDetailPage(
     // download_url 本身就是直链，不必再解析。
     // 直播流（HLS/m3u8）不提供下载——它不是单文件，按分片下载另属一套实现。
     fun enqueueDownload(video: LmsReplayVideo, title: String) {
+        val s = LmsStrings.of(AppLocale.current)
         if (video.fileDownloadUrl == null) {
-            showBriefMessage("该视频不支持下载")
+            showBriefMessage(s.videoDownloadUnsupported)
             return
         }
         scope.launch {
@@ -182,10 +193,10 @@ internal fun ActivityDetailPage(
                 )
             }.onSuccess { n ->
                 replayStatesTick++
-                showBriefMessage(if (n > 0) "已加入下载队列" else "本端不支持排队下载")
+                showBriefMessage(if (n > 0) s.queuedForDownload else s.videoQueueUnsupported)
             }.onFailure {
                 Log.e(TAG, "enqueue lms download failed", it)
-                showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "加入下载"))
+                showFailure(FriendlyError.of(it, s.actionAddDownload))
             }
         }
     }
@@ -197,7 +208,7 @@ internal fun ActivityDetailPage(
         if (detailJob?.isActive == true) return
         detailJob = scope.launch {
             if (!quiet) isLoading = true
-            errorMsg = null
+            errorText = null
             try {
                 // 详情接口不返回 deadline，得把列表里那条一起传进去（见 LmsApi.mergeBrief）
                 val loaded = source.activityDetail(activity.id, activity)
@@ -210,7 +221,7 @@ internal fun ActivityDetailPage(
                     if (!quiet) authExpiry.onAuthExpired(lmsRoute, onBack)
                 } else {
                     Log.e(TAG, "loadDetail error", e)
-                    if (!quiet) errorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载课程详情")
+                    if (!quiet) errorText = FriendlyError.uiText(e) { LmsStrings.of(it).actionLoadActivityDetail }
                 }
             } finally {
                 isLoading = false
@@ -269,13 +280,13 @@ internal fun ActivityDetailPage(
                     io.github.dzhz.ui.glass.GlassToolbarActionButton(onClick = onOpenCourse) {
                         io.github.dzhz.ui.controls.Icon(
                             Icons.AutoMirrored.Filled.MenuBook,
-                            contentDescription = "打开课程",
+                            contentDescription = strings.openCourse,
                             tint = io.github.dzhz.ui.theme.DzhzTheme.colors.ink,
                         )
                     }
                 }
                 if (onAskAgent != null) {
-                    com.xjtu.toolbox.ui.components.AskAgentAction(summary = "把这项${activity.type.displayName()}的标题和说明发给小岱") {
+                    com.xjtu.toolbox.ui.components.AskAgentAction(summary = strings.askAgentActivitySummary(activity.type.displayName())) {
                         // 详情加载完就带上说明，没加载完也能发（小岱可以自己查）
                         onAskAgent(com.xjtu.toolbox.agent.AgentForward.lmsActivity(course, detail ?: activity, activity.type.displayName()))
                     }
@@ -293,8 +304,8 @@ internal fun ActivityDetailPage(
             }
             val url = learningActivityUrl(current)
             if (url != null && onOpenTask != null) {
-                val title = if (extra == LmsExtra.UNPLAYED) "继续学习" else "课件小测"
-                ExtraAction(if (extra == LmsExtra.UNPLAYED) title else "查看课件与小测", Modifier.fillMaxWidth()) {
+                val title = if (extra == LmsExtra.UNPLAYED) strings.extraContinueLearning else strings.extraCoursewareQuizzes
+                ExtraAction(if (extra == LmsExtra.UNPLAYED) title else strings.extraViewCoursewareQuizzes, Modifier.fillMaxWidth()) {
                     onOpenTask(LmsClassroomTask(title, url))
                 }
             }
@@ -306,9 +317,9 @@ internal fun ActivityDetailPage(
                     Modifier.fillMaxSize().readableWidth().padding(start = 16.dp, end = 16.dp, top = page.top + 12.dp),
                 ) {
                     ActivityInfoCard(activity, course.name)
-                    Box(Modifier.fillMaxWidth().weight(1f)) { LoadingState("加载活动详情…", Modifier.align(Alignment.Center)) }
+                    Box(Modifier.fillMaxWidth().weight(1f)) { LoadingState(strings.loadingActivityDetail, Modifier.align(Alignment.Center)) }
                 }
-                errorMsg != null -> ErrorState(errorMsg!!, onRetry = { loadDetail() }, modifier = Modifier.align(Alignment.Center))
+                errorText != null -> ErrorState(errorText!!.resolve(), onRetry = { loadDetail() }, modifier = Modifier.align(Alignment.Center))
                 detail != null -> {
                     val d = detail
 
@@ -337,7 +348,7 @@ internal fun ActivityDetailPage(
                         if (desc.isNotBlank()) {
                             item(key = "desc") {
                                 // 正文（富文本 HTML 原生渲染；配图走 `LmsSource.imageBytes` 带登录态）
-                                SectionHeader(if (d.type == LmsActivityType.HOMEWORK) "作业描述" else "内容")
+                                SectionHeader(if (d.type == LmsActivityType.HOMEWORK) strings.homeworkDescription else strings.activityContent)
                                 SolidCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                     HtmlContent(
                                         html = desc,
@@ -357,7 +368,7 @@ internal fun ActivityDetailPage(
 
                         // 附件
                         if (d.uploads.isNotEmpty()) {
-                            item(key = "uploads_header") { SectionHeader("附件 (${d.uploads.size})") }
+                            item(key = "uploads_header") { SectionHeader(strings.attachmentsCount(d.uploads.size)) }
                             item(key = "uploads") {
                                 UploadList(d.uploads) { UploadRow(it, uploadSource, activityClosed = d.isClosed, files = files) }
                             }
@@ -372,16 +383,16 @@ internal fun ActivityDetailPage(
                             if (source.supportsLocalSubmission && !d.isClosed && d.userSubmitCount == 0) {
                                 item(key = "hw_submit") {
                                     var submitting by remember { mutableStateOf(false) }
-                                    PillButton("提交演示作业", enabled = !submitting, onClick = {
+                                    PillButton(strings.submitDemoHomework, enabled = !submitting, onClick = {
                                         submitting = true
                                         scope.launch {
                                             try {
                                                 cache.details[activity.id] = source.submitLocally(activity.id)
-                                                showBriefMessage("演示作业已提交")
+                                                showBriefMessage(strings.demoHomeworkSubmitted)
                                             } catch (e: kotlinx.coroutines.CancellationException) {
                                                 throw e
                                             } catch (e: Exception) {
-                                                showFailure(e.message ?: "提交失败")
+                                                showFailure(e.message ?: strings.submitFailed)
                                             } finally {
                                                 submitting = false
                                             }
@@ -391,7 +402,7 @@ internal fun ActivityDetailPage(
                             } else if (openUrl != null && !d.isClosed) {
                                 item(key = "hw_submit") {
                                     OpenOfficialPageButton(
-                                        text = if (d.userSubmitCount > 0) "再交一次（学堂网页）" else "去提交作业",
+                                        text = if (d.userSubmitCount > 0) strings.resubmitWeb else strings.submitWeb,
                                         source = source,
                                         activity = d,
                                         onOpenUrl = openUrl,
@@ -407,10 +418,10 @@ internal fun ActivityDetailPage(
                                 if (d.submissionList == null) {
                                     // null = 这次没拉到（空列表才是真没交），不能说成「还没有提交记录」（#1008）
                                     item(key = "sub_failed") {
-                                        ErrorState("提交记录没拉到", onRetry = { loadDetail(quiet = true) }, compact = true)
+                                        ErrorState(strings.submissionsLoadFailed, onRetry = { loadDetail(quiet = true) }, compact = true)
                                     }
                                 } else if (submissions.isNotEmpty()) {
-                                    item(key = "sub_header") { SectionHeader("提交记录 (${submissions.size})") }
+                                    item(key = "sub_header") { SectionHeader(strings.submissionsHeader(submissions.size)) }
                                     items(submissions, key = { "sub_${it.id}" }) { sub ->
                                         SubmissionCard(sub, uploadSource, activityClosed = d.isClosed, files = files)
                                     }
@@ -424,7 +435,7 @@ internal fun ActivityDetailPage(
 
                         // 课堂回放 (LESSON 类型)
                         if (d.type == LmsActivityType.LESSON && d.replayVideos.isNotEmpty()) {
-                            replayItems("replay", "课堂回放", d.title, d.replayVideos, lmsVideoHeaders, replayStates, enqueueReplay, onPlayVideo)
+                            replayItems("replay", strings.classReplay, d.title, d.replayVideos, lmsVideoHeaders, replayStates, enqueueReplay, onPlayVideo)
                         }
 
                         // 直播/录播信息 (LECTURE_LIVE 类型)
@@ -451,7 +462,7 @@ internal fun ActivityDetailPage(
                                     ) {
                                         Icon(Icons.Default.LiveTv, null, Modifier.size(18.dp), tint = DzhzTheme.colors.onAccent)
                                         Spacer(Modifier.width(6.dp))
-                                        Text("多机位观看直播", color = DzhzTheme.colors.onAccent)
+                                        Text(strings.watchLiveDual, color = DzhzTheme.colors.onAccent)
                                     }
                                 }
                                 // 单独的流列表
@@ -473,7 +484,7 @@ internal fun ActivityDetailPage(
                             val replays = d.liveReplayVideos.filter(LmsReplayPlayback::playable)
                                 .ifEmpty { siblingReplay?.liveReplayVideos?.filter(LmsReplayPlayback::playable).orEmpty() }
                             if (replays.isNotEmpty()) {
-                                replayItems("live_replay", "课堂录播", d.title, replays, lmsVideoHeaders, replayStates, enqueueReplay, onPlayVideo)
+                                replayItems("live_replay", strings.classRecording, d.title, replays, lmsVideoHeaders, replayStates, enqueueReplay, onPlayVideo)
                             } else {
                                 val lesson = lessonReplay
                                 if (lesson != null && onOpenActivity != null) {
@@ -486,22 +497,22 @@ internal fun ActivityDetailPage(
                         if (d.type == LmsActivityType.FORUM) {
                             val topics = forumTopics
                             item(key = "forum_topics_header") {
-                                SectionHeader(if (topics != null) "帖子列表 (${topics.size})" else "帖子列表")
+                                SectionHeader(if (topics != null) strings.forumTopicsHeaderCount(topics.size) else strings.forumTopicsHeader)
                             }
                             when {
                                 isForumLoading && topics == null -> {
                                     item(key = "forum_loading") {
-                                        LoadingState("加载帖子列表中…", compact = true)
+                                        LoadingState(strings.loadingForumTopics, compact = true)
                                     }
                                 }
-                                forumErrorMsg != null && topics == null -> {
+                                forumErrorText != null && topics == null -> {
                                     item(key = "forum_error") {
-                                        ErrorState(forumErrorMsg!!, onRetry = { loadForumTopics() }, compact = true)
+                                        ErrorState(forumErrorText!!.resolve(), onRetry = { loadForumTopics() }, compact = true)
                                     }
                                 }
                                 topics != null && topics.isEmpty() -> {
                                     item(key = "forum_empty") {
-                                        EmptyState("暂无帖子", "该分区还没有发布任何帖子", Icons.Default.Forum, compact = true)
+                                        EmptyState(strings.emptyForumTopics, strings.emptyForumTopicsDesc, Icons.Default.Forum, compact = true)
                                     }
                                 }
                                 topics != null -> {
@@ -512,9 +523,9 @@ internal fun ActivityDetailPage(
                                         item(key = "forum_more") {
                                             TextLink(
                                                 when {
-                                                    isForumLoading -> "加载中…"
-                                                    forumErrorMsg != null -> "没加载出来，点这里重试"
-                                                    else -> "加载更多帖子"
+                                                    isForumLoading -> common.loading
+                                                    forumErrorText != null -> strings.forumMoreRetry
+                                                    else -> strings.forumLoadMore
                                                 },
                                                 { loadForumTopics(more = true) },
                                                 Modifier.fillMaxWidth(),
@@ -569,9 +580,17 @@ private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
                     Tag(parts.rest)
                 }
             }
+            val strings = LmsStrings.current
+            val lang = AppLocale.current
             Text(
-                if (timed) "${parts.month} 月 ${parts.day} 日 · ${parts.range}"
-                else lmsShortTitle(activity.title, courseName, activity.type.displayName()),
+                if (timed) {
+                    val dateLabel = if (lang == ResolvedLanguage.ZH_CN) {
+                        "${parts.month} 月 ${parts.day} 日" // l10n-ignore
+                    } else {
+                        L10nFormat.monthDay(LocalDate(2000, parts.month!!, parts.day!!), lang)
+                    }
+                    strings.timedActivityTitle(dateLabel, parts.range!!)
+                } else lmsShortTitle(activity.title, courseName, activity.type.displayName()),
                 fontSize = TextSizes.Title, fontWeight = FontWeight.Bold, color = cs.ink,
                 // 活动卡上的标题飞到这里（一镜到底）
                 modifier = Modifier.sharedText(activityTitleKey(activity.id)),
@@ -588,15 +607,15 @@ private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
             val facts = listOfNotNull(
                 activity.liveRoomName?.takeIf { it.isNotBlank() },
                 activity.liveInstructorNames.takeIf { it.isNotEmpty() }?.joinToString("、"),
-                "小组提交".takeIf { activity.type == LmsActivityType.HOMEWORK && activity.submitByGroup },
+                strings.submitByGroup.takeIf { activity.type == LmsActivityType.HOMEWORK && activity.submitByGroup },
             )
             if (facts.isNotEmpty()) Text(facts.joinToString("，"), style = DzhzTheme.type.small, color = cs.muted)
             if (activity.type == LmsActivityType.HOMEWORK) {
                 val scores = listOfNotNull(
-                    activity.averageScore?.let { StatItem("平均", formatScore1f(it)) },
-                    activity.highestScore?.let { StatItem("最高", formatScore1f(it)) },
-                    activity.lowestScore?.let { StatItem("最低", formatScore1f(it)) },
-                    activity.hasScoreCount?.let { StatItem("已批阅", "$it 人") },
+                    activity.averageScore?.let { StatItem(strings.statAverage, formatScore1f(it)) },
+                    activity.highestScore?.let { StatItem(strings.statHighest, formatScore1f(it)) },
+                    activity.lowestScore?.let { StatItem(strings.statLowest, formatScore1f(it)) },
+                    activity.hasScoreCount?.let { StatItem(strings.statGraded, strings.statPeopleCount(it)) },
                 )
                 if (scores.isNotEmpty()) StatTiles(scores, Modifier.fillMaxWidth(), plain = true)
             }
@@ -608,6 +627,7 @@ private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
 @Composable
 private fun activityStatus(activity: LmsActivity): Pair<String, Color>? {
     val cs = DzhzTheme.colors
+    val strings = LmsStrings.current
     return when {
         activity.type == LmsActivityType.LECTURE_LIVE -> liveStatusText(activity)?.let { text ->
             text to when (activity.liveStatus) {
@@ -616,8 +636,8 @@ private fun activityStatus(activity: LmsActivity): Pair<String, Color>? {
                 else -> cs.muted
             }
         }
-        activity.type == LmsActivityType.HOMEWORK && activity.userSubmitCount > 0 -> "已提交" to Color(0xFF16A34A)
-        activity.isClosed -> "已结束" to cs.muted
+        activity.type == LmsActivityType.HOMEWORK && activity.userSubmitCount > 0 -> strings.tagSubmitted to Color(0xFF16A34A)
+        activity.isClosed -> strings.tagEnded to cs.muted
         else -> null
     }
 }
@@ -679,7 +699,8 @@ internal fun UploadRow(
         }
     }
 
-    fun save() = runOnce("下载") {
+    val strings = LmsStrings.current
+    fun save() = runOnce(strings.downloadAction) {
         val result = source!!.saveDownload(LmsDownloadJob(name = upload.name, mimeType = upload.type, folder = "", upload = upload))
         // 刚落盘这一份就记下来：再点一次应当打开它，而不是又下一份 (1)
         if (result == LmsDownloadResult.Ok) {
@@ -701,16 +722,16 @@ internal fun UploadRow(
     val done = SemanticColors.current.success.foreground
     ListRow(
         upload.name,
-        note = if (saved != null) "已下载" else upload.readableSize,
+        note = if (saved != null) strings.tagDownloaded else upload.readableSize,
         contentPadding = contentPadding,
         leading = { IconTile(fileTypeIcon(upload.type), DzhzTheme.colors.accent) },
         trailing = {
             when {
                 isDownloading || (!lookupDone && saved == null) -> LoadingArc(size = 20.dp, strokeWidth = 2.dp)
-                saved != null -> Icon(Icons.Default.OpenInNew, "打开", Modifier.size(20.dp), tint = done)
+                saved != null -> Icon(Icons.Default.OpenInNew, strings.actionOpen, Modifier.size(20.dp), tint = done)
                 // 只有真能取到文件时才画图标
                 source != null && (if (isImage) source.supportsImagePreview else source.supportsDownload) ->
-                    Icon(if (isImage) Icons.Default.ZoomIn else Icons.Default.Download, if (isImage) "预览" else "下载", Modifier.size(20.dp), tint = DzhzTheme.colors.accent)
+                    Icon(if (isImage) Icons.Default.ZoomIn else Icons.Default.Download, if (isImage) strings.actionPreview else strings.downloadAction, Modifier.size(20.dp), tint = DzhzTheme.colors.accent)
             }
         },
         onClick = click@{
@@ -721,15 +742,15 @@ internal fun UploadRow(
                 return@click
             }
             if (activityClosed) {
-                showBriefMessage("活动已结束，学堂已关闭下载")
+                showBriefMessage(strings.downloadForbidden)
                 return@click
             }
             if (isImage && source != null) {
                 val wantWidth = previewWidthPx
-                runOnce("预览") {
+                runOnce(strings.actionPreview) {
                     val bytes = source.uploadBytes(upload)
                     previewBitmap = bytes?.let { decodeImageForWidth(it, wantWidth) }
-                    if (previewBitmap == null) showFailure("无法预览")
+                    if (previewBitmap == null) showFailure(strings.previewFailed)
                 }
             } else if (source?.supportsDownload == true) {
                 save()
@@ -768,28 +789,31 @@ private fun UploadImagePreview(
 /** 作业的截止、剩余时间和还能交几次。 */
 @Composable
 private fun HomeworkDue(activity: LmsActivity) {
+    val strings = LmsStrings.current
     val deadline = activity.deadline
+    val expired = deadline?.let(::isDeadlineExpired) == true
     val remain = deadline?.let { remainingLabel(it) }
     val submitTimes = activity.submitTimes
     val times = listOfNotNull(
         when {
-            activity.nonSubmitTimes -> "提交次数不限"
-            submitTimes != null && submitTimes > 0 -> "最多提交 $submitTimes 次"
+            activity.nonSubmitTimes -> strings.submitTimesUnlimited
+            submitTimes != null && submitTimes > 0 -> strings.submitTimesMax(submitTimes)
             else -> null
         },
-        "已提交 ${activity.userSubmitCount} 次".takeIf { activity.userSubmitCount > 0 },
+        strings.submittedTimesCount(activity.userSubmitCount).takeIf { activity.userSubmitCount > 0 },
     )
     Text(
-        if (activity.isClosed) "已关闭" else remain ?: "未设置截止时间", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold,
-        color = if (activity.isClosed || remain == "已过期") DzhzTheme.colors.danger else DzhzTheme.colors.ink,
+        if (activity.isClosed) strings.statusClosed else remain ?: strings.deadlineNotSet, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold,
+        color = if (activity.isClosed || expired) DzhzTheme.colors.danger else DzhzTheme.colors.ink,
     )
-    if (!deadline.isNullOrBlank()) Text("截止 " + formatLmsTime(deadline), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small)
+    if (!deadline.isNullOrBlank()) Text(strings.duePrefixTime(formatLmsTime(deadline)), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small)
     if (times.isNotEmpty()) Text(times.joinToString("，"), color = DzhzTheme.colors.muted, style = DzhzTheme.type.note)
 }
 /** 没有任何提交记录时的明确说明，避免和「加载失败」混淆 */
 @Composable
 private fun NoSubmissionCard(closed: Boolean) {
-    EmptyState(if (closed) "这次作业没有提交记录" else "还没有提交记录", compact = true)
+    val strings = LmsStrings.current
+    EmptyState(if (closed) strings.noSubmissionClosed else strings.noSubmissionOpen, compact = true)
 }
 
 /**
@@ -847,16 +871,22 @@ private fun recordSubmission(a: LmsActivity, courseName: String) {
     }
 }
 
+private fun isDeadlineExpired(deadlineRaw: String): Boolean {
+    val deadline = lmsInstant(deadlineRaw) ?: return false
+    return deadline < Clock.System.now()
+}
+
 /** 距截止还剩多久；已过返回「已过期」。 */
 private fun remainingLabel(deadlineRaw: String): String? {
+    val s = LmsStrings.of(AppLocale.current)
     val deadline = lmsInstant(deadlineRaw) ?: return null
     val now = Clock.System.now()
-    if (deadline < now) return "已过期"
+    if (deadline < now) return s.deadlineExpired
     val minutes = (deadline - now).inWholeMinutes
     return when {
-        minutes < 60 -> "剩 " + minutes + " 分钟"
-        minutes < 60 * 24 -> "剩 " + (minutes / 60) + " 小时"
-        else -> "剩 " + (minutes / (60 * 24)) + " 天"
+        minutes < 60 -> s.remainingMinutes(minutes)
+        minutes < 60 * 24 -> s.remainingHours(minutes / 60)
+        else -> s.remainingDays(minutes / (60 * 24))
     }
 }
 @Composable
@@ -868,6 +898,7 @@ private fun SubmissionCard(
     files: DownloadedFilesHost? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val strings = LmsStrings.current
     SolidCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Column(Modifier.padding(16.dp)) {
             Row(
@@ -888,7 +919,7 @@ private fun SubmissionCard(
                     )
                     if (sub.isResubmitted) {
                         Spacer(Modifier.width(8.dp))
-                        Text("重新提交", fontSize = TextSizes.Note, color = DzhzTheme.colors.muted)
+                        Text(strings.resubmitted, fontSize = TextSizes.Note, color = DzhzTheme.colors.muted)
                     }
                 }
                 Text(sub.scoreDisplay, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
@@ -897,7 +928,7 @@ private fun SubmissionCard(
             val submittedAt = sub.submittedAt
             if (submittedAt != null) {
                 Spacer(Modifier.height(4.dp))
-                Text("提交于 ${formatLmsTime(submittedAt)}", fontSize = TextSizes.Note, color = DzhzTheme.colors.muted)
+                Text(strings.submittedAt(formatLmsTime(submittedAt)), fontSize = TextSizes.Note, color = DzhzTheme.colors.muted)
             }
 
             if (sub.content.isNotBlank()) {
@@ -907,14 +938,14 @@ private fun SubmissionCard(
 
             if (sub.instructorComment.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                QuoteBlock { Text("教师评语", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted); Text(sub.instructorComment, style = DzhzTheme.type.small) }
+                QuoteBlock { Text(strings.instructorComment, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted); Text(sub.instructorComment, style = DzhzTheme.type.small) }
             }
 
             // 批改附件
             val correctUploads = sub.submissionCorrect.uploads
             if (correctUploads.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                Text("批改附件", fontSize = TextSizes.Note, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.muted)
+                Text(strings.gradedAttachments, fontSize = TextSizes.Note, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.muted)
                 correctUploads.forEach { upload ->
                     UploadRow(upload, source, activityClosed = activityClosed, files = files, contentPadding = PaddingValues(vertical = 6.dp))
                 }
@@ -923,7 +954,7 @@ private fun SubmissionCard(
             // 提交附件
             if (sub.uploads.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                Text("提交附件", fontSize = TextSizes.Note, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.muted)
+                Text(strings.submittedAttachments, fontSize = TextSizes.Note, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.muted)
                 sub.uploads.forEach { upload ->
                     UploadRow(upload, source, activityClosed = activityClosed, files = files, contentPadding = PaddingValues(vertical = 6.dp))
                     // 「下载批改版」要真能把文件落下来（`attachmentUrl` 只有 `:data` 那条链给得出）：
@@ -932,22 +963,22 @@ private fun SubmissionCard(
                     if (upload.attachmentUrl.isNotEmpty() && jobSource != null) {
                         var downloadingMarked by remember { mutableStateOf(false) }
                         PillButton(
-                            text = "下载批改版", small = true, busyText = "正在下载…",
+                            text = strings.downloadMarked, small = true, busyText = strings.downloadingMarked,
                             phase = if (downloadingMarked) ButtonPhase.Busy else ButtonPhase.Idle,
                             onClick = {
                                 downloadingMarked = true
                                 scope.launch {
                                     val markedName = upload.name.substringBeforeLast('.', upload.name) +
-                                        "_批改版." + upload.name.substringAfterLast('.', "bin")
+                                        "_批改版." + upload.name.substringAfterLast('.', "bin") // l10n-ignore
                                     val result = jobSource.saveDownload(
                                         LmsDownloadJob(name = markedName, mimeType = upload.type, folder = "", url = upload.attachmentUrl)
                                     )
                                     downloadingMarked = false
                                     when (result) {
-                                        LmsDownloadResult.Ok -> showBriefMessage("批改版已保存到下载管理")
-                                        LmsDownloadResult.SavedWithoutRecord -> showBriefMessage("批改版已保存，但未能写入下载记录")
-                                        LmsDownloadResult.Forbidden -> showFailure("活动已结束，学堂已关闭下载")
-                                        LmsDownloadResult.Failed -> showFailure("批改版下载失败")
+                                        LmsDownloadResult.Ok -> showBriefMessage(strings.downloadMarkedSaved)
+                                        LmsDownloadResult.SavedWithoutRecord -> showBriefMessage(strings.downloadMarkedSavedWithoutRecord)
+                                        LmsDownloadResult.Forbidden -> showFailure(strings.downloadForbidden)
+                                        LmsDownloadResult.Failed -> showFailure(strings.downloadMarkedFailed)
                                     }
                                 }
                             },
@@ -974,6 +1005,7 @@ private fun LazyListScope.replayItems(
 ) {
     // 一节课的几路回放收在同一张卡里：卡头是「多机位播放」，下面每路一行，点整行播放、右边只留下载
     item(key = "${keyPrefix}_group") {
+        val strings = LmsStrings.current
         val dual = LmsReplayPlayback.dual(title, videos, headers)
         val cs = DzhzTheme.colors
         SolidCard(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -981,10 +1013,10 @@ private fun LazyListScope.replayItems(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("$heading · ${videos.size} 路", fontSize = TextSizes.Small, fontWeight = FontWeight.Bold, color = cs.ink,
+                Text(strings.replayGroupHeader(heading, videos.size), fontSize = TextSizes.Small, fontWeight = FontWeight.Bold, color = cs.ink,
                     modifier = Modifier.weight(1f))
                 if (dual != null) {
-                    PillButton("多机位播放", { onPlayVideo(dual) }, primary = true, small = true, icon = Icons.Default.PlayArrow)
+                    PillButton(strings.multiCamPlay, { onPlayVideo(dual) }, primary = true, small = true, icon = Icons.Default.PlayArrow)
                 }
             }
             videos.forEachIndexed { index, video ->
@@ -997,7 +1029,7 @@ private fun LazyListScope.replayItems(
                     },
                 ) {
                     val playback = LmsReplayPlayback.single(title, video, headers)
-                    if (playback != null) onPlayVideo(playback) else showBriefMessage("暂无可播放的回放地址")
+                    if (playback != null) onPlayVideo(playback) else showBriefMessage(strings.noPlayableReplay)
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -1016,7 +1048,8 @@ private fun ReplayVideoRow(
     onPlay: () -> Unit,
 ) {
     val cs = DzhzTheme.colors
-    val screen = "屏幕" in video.readableLabel || "电脑" in video.readableLabel
+    val strings = LmsStrings.current
+    val screen = "屏幕" in video.readableLabel || "电脑" in video.readableLabel // l10n-ignore
     ListRow(
         video.readableLabel,
         note = video.readableSize,
@@ -1026,18 +1059,18 @@ private fun ReplayVideoRow(
         },
         // 不要把 mute 显示成「静音」：mute 是「多机位同放时该路要静音」的播放提示（避免回声），
         // 单独播放这一路是有声音的。真正有信息量的是哪一路被标为推荐音源。
-        below = if (video.isBestAudio) ({ Text("主音源", fontSize = TextSizes.Note, color = cs.accent) }) else null,
+        below = if (video.isBestAudio) ({ Text(strings.bestAudioLabel, fontSize = TextSizes.Note, color = cs.accent) }) else null,
         trailing = {
             // 只有拿得到可直接 GET 的地址才给下载入口；已经在队列里的：下完了打勾，还在下的转圈
             when {
                 downloadState == "completed" -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.DownloadDone, contentDescription = "已下载", tint = cs.muted)
+                    Icon(Icons.Default.DownloadDone, contentDescription = strings.tagDownloaded, tint = cs.muted)
                 }
                 downloadState in ReplayActiveStates -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                     LoadingArc(size = 18.dp, strokeWidth = 2.dp)
                 }
                 onDownload != null -> AppIconButton(onClick = onDownload) {
-                    Icon(Icons.Default.Download, contentDescription = "下载", tint = cs.accent)
+                    Icon(Icons.Default.Download, contentDescription = strings.downloadAction, tint = cs.accent)
                 }
             }
         },
@@ -1047,6 +1080,7 @@ private fun ReplayVideoRow(
 /** HLS 直播流卡片 */
 @Composable
 private fun LiveStreamCard(stream: LmsLiveStream, onPlay: () -> Unit) {
+    val strings = LmsStrings.current
     SolidCard(
         onClick = onPlay,
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
@@ -1054,7 +1088,7 @@ private fun LiveStreamCard(stream: LmsLiveStream, onPlay: () -> Unit) {
     ) {
         ListRow(
             // 直播流的 mute 是多路同放时的静音提示，单独放这一路有声音
-            stream.readableLabel, note = if (stream.mute) "" else "含音频",
+            stream.readableLabel, note = if (stream.mute) "" else strings.streamWithAudio,
             leading = { IconTile(if (stream.isInstructor) Icons.Default.Videocam else Icons.AutoMirrored.Filled.ScreenShare, DzhzTheme.colors.accent, size = 40.dp) },
             trailing = { Icon(Icons.Default.PlayArrow, null, tint = DzhzTheme.colors.accent) },
         )
@@ -1067,20 +1101,23 @@ private val LiveNotEnded = setOf("live_unopened", "live_in_progress")
  * 直播状态的说法，口径同新站直播页（`resolveLectureLiveView`）。
  * `replay_unpublished` 是下课后的常态、录播照样能看，不是「未发布」；认不出的状态按新站当「加载失败」。
  */
-private fun liveStatusText(activity: LmsActivity): String? = when (activity.liveStatus) {
-    null, "" -> null
-    "live_unopened" -> "未开始"
-    "live_in_progress" -> "直播中"
-    "stopped", "replay_waiting_process" -> "已结束，录播等待转码"
-    "replay_processing" -> "已结束，录播转码中"
-    "replay_process_fail" -> "录播处理失败"
-    "replay_deleted" -> "录播已删除"
-    "replay_unpublished" -> when {
-        activity.liveReplayVideos.isEmpty() -> "录播已删除"
-        activity.liveReplayVideos.none(LmsReplayPlayback::playable) -> "已结束，这条直播没有录播地址"
-        else -> "已结束，可看录播"
+private fun liveStatusText(activity: LmsActivity): String? {
+    val s = LmsStrings.of(AppLocale.current)
+    return when (activity.liveStatus) {
+        null, "" -> null
+        "live_unopened" -> s.liveUnopened
+        "live_in_progress" -> s.liveInProgress
+        "stopped", "replay_waiting_process" -> s.liveWaitingTranscode
+        "replay_processing" -> s.liveTranscoding
+        "replay_process_fail" -> s.liveProcessFail
+        "replay_deleted" -> s.liveReplayDeleted
+        "replay_unpublished" -> when {
+            activity.liveReplayVideos.isEmpty() -> s.liveReplayDeleted
+            activity.liveReplayVideos.none(LmsReplayPlayback::playable) -> s.liveNoReplayUrl
+            else -> s.liveReplayReady
+        }
+        else -> s.liveLoadFail
     }
-    else -> "录播加载失败"
 }
 
 private fun String?.toInstantOrNull(): kotlin.time.Instant? =
@@ -1089,4 +1126,4 @@ private fun String?.toInstantOrNull(): kotlin.time.Instant? =
 /** 直播没有录播时，指向课件里同一节课的课堂录播。 */
 @Composable
 private fun LessonReplayCard(lesson: LmsActivity, onClick: () -> Unit) =
-    EntryCard("看这节课的录播", lesson.title, Icons.Default.PlayCircle, onClick, Modifier.padding(vertical = 4.dp))
+    EntryCard(LmsStrings.current.watchLessonReplay, lesson.title, Icons.Default.PlayCircle, onClick, Modifier.padding(vertical = 4.dp))

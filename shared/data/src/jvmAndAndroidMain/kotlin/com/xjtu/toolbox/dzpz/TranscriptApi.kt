@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.dzpz
 
 import com.xjtu.toolbox.auth.SiteSession

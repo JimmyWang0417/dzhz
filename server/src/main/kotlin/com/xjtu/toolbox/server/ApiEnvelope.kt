@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -24,11 +25,11 @@ object ApiErrors {
 
     /** 无令牌 / 令牌不对。消息要说清「怎么办」，不能只说「Unauthorized」。 */
     const val UNAUTHORIZED = 401
-    const val UNAUTHORIZED_MESSAGE = "访问令牌缺失或无效：请带 Authorization: Bearer <令牌>"
+    val UNAUTHORIZED_MESSAGE: String get() = ServerStrings.current.apiUnauthorized
 
     /** 端点不存在。 */
     const val NOT_FOUND = 404
-    const val NOT_FOUND_MESSAGE = "接口不存在"
+    val NOT_FOUND_MESSAGE: String get() = ServerStrings.current.apiNotFound
 
     /** 请求体不是这个端点要的形状（少了字段 / 不是 JSON）。 */
     const val BAD_REQUEST = 400
@@ -41,7 +42,7 @@ object ApiErrors {
 
     /** 另一次登录（含挂起的短信二验）还没跑完。 */
     const val LOGIN_BUSY = 409
-    const val LOGIN_BUSY_MESSAGE = "已有一次登录正在进行（可能在等短信验证码），请稍后再试或先取消它"
+    val LOGIN_BUSY_MESSAGE: String get() = ServerStrings.current.apiLoginBusy
 
     /** 上游明确说这次写动作不成（座位已被他人预约 / 已有别的预约 / 不在开放时间 / 当前预约上没有这个操作）。 */
     const val ACTION_REJECTED = 409
@@ -55,15 +56,11 @@ object ApiErrors {
     const val HTTPS_REQUIRED = 403
 
     /** 密码类写端点在明文 HTTP 上的拒绝文案：要说清怎么开 HTTPS / 怎么弄一张自签证书。 */
-    const val HTTPS_REQUIRED_MESSAGE =
-        "写账号必须在 HTTPS 下（明文 HTTP 上不收密码）：给 serve 加 --https 重启即会自动生成自签证书" +
-            "（<数据根>/tls/serve.p12）；想自己出一张就用 keytool -genkeypair -alias serve -keyalg RSA " +
-            "-keysize 2048 -validity 3650 -dname CN=localhost -ext SAN=dns:localhost,ip:127.0.0.1 " +
-            "-storetype PKCS12 -keystore serve.p12，再用 --https --cert serve.p12 指过去。读端点不受影响。"
+    val HTTPS_REQUIRED_MESSAGE: String get() = ServerStrings.current.apiHttpsRequired
 
-    const val LOGIN_BODY_MESSAGE = "请求体需要 JSON：{\"username\":\"…\",\"password\":\"…\"}"
+    val LOGIN_BODY_MESSAGE: String get() = ServerStrings.current.apiLoginBody
 
-    const val MFA_BODY_MESSAGE = "请求体需要 JSON：{\"code\":\"…\"} 或 {\"cancel\":true}"
+    val MFA_BODY_MESSAGE: String get() = ServerStrings.current.apiMfaBody
 
     fun unauthorized(): ApiEnvelope<Unit> = ApiEnvelope(UNAUTHORIZED, message = UNAUTHORIZED_MESSAGE)
 

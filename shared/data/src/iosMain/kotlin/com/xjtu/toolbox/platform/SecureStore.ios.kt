@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.auth.casSha256
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.alloc
@@ -87,7 +88,7 @@ private fun dropLeftoversOfPreviousInstall() {
 }
 
 private inline fun <R> withCfString(text: String, block: (CFStringRef) -> R): R {
-    val value = checkNotNull(CFStringCreateWithCString(null, text, kCFStringEncodingUTF8)) { "内存不足" }
+    val value = checkNotNull(CFStringCreateWithCString(null, text, kCFStringEncodingUTF8)) { SharedDataStrings.current.commonOutOfMemory }
     try {
         return block(value)
     } finally {
@@ -144,7 +145,7 @@ private class KeychainStore(private val item: String) : KeyValueStore {
     }
 
     private fun fallBackToMemory() {
-        if (!memoryOnly) Log.w("SecureStore", "当前环境没有钥匙串，登录状态只保留到退出应用")
+        if (!memoryOnly) Log.w("SecureStore", "当前环境没有钥匙串，登录状态只保留到退出应用") // l10n-ignore
         memoryOnly = true
     }
 

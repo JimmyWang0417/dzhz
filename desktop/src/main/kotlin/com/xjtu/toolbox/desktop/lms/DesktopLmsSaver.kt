@@ -24,7 +24,7 @@ object DesktopLmsSaver : LmsDownloadSink {
         var target: File? = null
         return try {
             val dir = dirFor(folder)
-            if (!dir.exists() && !dir.mkdirs()) error("下载目录不存在也建不出来：$dir")
+            if (!dir.exists() && !dir.mkdirs()) error("下载目录不存在也建不出来：$dir") // l10n-ignore
             // 同名不覆盖：先原子占一个「name (1).ext」式的空位（与学辅下载同一份 reserveUniqueFile；
             // Android 的 MediaStore 也是自动改名）。只取文件名最后一段，别把文件写到别处去。
             val file = reserveUniqueFile(dir, name.ifBlank { "file" })

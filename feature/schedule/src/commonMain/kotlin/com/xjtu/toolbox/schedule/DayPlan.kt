@@ -47,9 +47,12 @@ import io.github.dzhz.ui.lists.InsightTip
 import io.github.dzhz.ui.lists.InsightToken
 import com.xjtu.toolbox.ui.components.rememberInsight
 import kotlinx.coroutines.delay
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
+import com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.safeStringOrNull
-import com.xjtu.toolbox.util.weekdayZh
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
@@ -64,8 +67,8 @@ private val DAY_PLAN = InsightSpec(
     tools = setOf("get_schedule", "get_exam_schedule", "campus_map","get_empty_rooms", "get_library", "search_campus_guide", "get_card_info"),
     ttlMs = 2 * 60 * 60 * 1000L,
     thinking = true,
-    busyHint = "在排…",
-    instruction = """
+    busyHint = "在排…", // l10n-ignore
+    instruction = """ // l10n-ignore
 任务：整理用户明确要求的目标日期日程，保留原意、事项、时间、地点与约束，不自行扩展活动。
 - 固定安排以给定快照或工具结果为准；目标不是今天时，查询目标日期的课表和考试，不套用今日快照。
 - blocks 只包含已确认的课程、考试以及用户明确要求的事项。空闲时段保持空闲，不依据学籍、临近截止或生活惯例填满全天。
@@ -82,10 +85,10 @@ private val DAY_PLAN = InsightSpec(
 
 /** 交给小岱的今日快照（本地已有的数据，小岱就不必再查课表）。 */
 internal fun dayPlanSnapshot(today: LocalDate, entries: List<String>, upcoming: List<UpcomingItem>): String = buildString {
-    append("日期：$today\n今天的固定安排（开始–结束｜事项｜地点）：\n")
-    if (entries.isEmpty()) append("- 无\n") else entries.forEach { append("- $it\n") }
+    append("日期：$today\n今天的固定安排（开始–结束｜事项｜地点）：\n") // l10n-ignore
+    if (entries.isEmpty()) append("- 无\n") else entries.forEach { append("- $it\n") } // l10n-ignore
     if (upcoming.isNotEmpty()) {
-        append("接下来几天：\n")
+        append("接下来几天：\n") // l10n-ignore
         upcoming.take(8).forEach { append("- ${it.title}｜${it.subtitle}\n") }
     }
 }
@@ -133,6 +136,8 @@ internal fun DayPlanPanel(
     /** 把安排写进日程；null = 这一端不能写（只陈列）。 */
     onAdd: ((LocalDate, List<PlanItem>) -> Unit)? = null,
 ) {
+    val strings = ScheduleStrings.current
+    val lang = AppLocale.current
     var draft by rememberSaveable { mutableStateOf("") }
     var target by rememberSaveable(today.toString()) { mutableStateOf(today.toString()) }
     var asked by rememberSaveable(today.toString()) { mutableStateOf<String?>(null) }
@@ -143,9 +148,9 @@ internal fun DayPlanPanel(
         DAY_PLAN,
         asked?.let { said ->
             buildString {
-                append("目标日期：$targetDate ${dayLabel(targetDate, today)}\n")
-                append("用户说：${said.ifBlank { "（仅整理已确认的固定安排）" }}\n")
-                if (targetDate != today) append("（那天的课和考试请自己查；下面是今天的情况，供参考）\n")
+                append("目标日期：$targetDate ${dayLabel(targetDate, today)}\n") // l10n-ignore
+                append("用户说：${said.ifBlank { "（仅整理已确认的固定安排）" }}\n") // l10n-ignore
+                if (targetDate != today) append("（那天的课和考试请自己查；下面是今天的情况，供参考）\n") // l10n-ignore
                 append(snapshot)
             }
         },
@@ -155,7 +160,8 @@ internal fun DayPlanPanel(
         // 同一句话、同一天再点一次 = 重排（不然只会拿回缓存）
         if (text == asked) state.refresh() else asked = text
     }
-    val choices = remember(today) { dayChoices(today) }
+    val choices = remember(today, strings, lang) { dayChoices(today, strings, lang) }
+    val presets = remember(strings) { dayPlanPresets(strings) }
     // 占位轮播常用说法
     var hintAt by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(3500); hintAt++ } }
@@ -174,21 +180,21 @@ internal fun DayPlanPanel(
     // 排的是哪天，标题和输入框里的标记都跟着说
     val dayName = choices.firstOrNull { it.second == targetDate }?.first ?: target.substring(5).replace('-', '/')
     PidaiInsightPanel(
-        title = "排$dayName",
+        title = strings.dayPlanTitle(dayName),
         state = state,
-        hint = "说一句这天想怎么过，小岱照课表和考试排出时间和路线；不说也行，只整理已有的安排。",
+        hint = strings.dayPlanHint,
         trailing = scope.trailing,
         controls = {
             InsightComposer(
                 value = draft,
                 onValueChange = { draft = it },
-                placeholder = "试试：" + DAY_PLAN_PRESETS[hintAt % DAY_PLAN_PRESETS.size],
+                placeholder = strings.dayPlanPlaceholder(presets[hintAt % presets.size]),
                 onSubmit = { submit() },
                 busy = state.loading,
-                suggestions = DAY_PLAN_PRESETS,
+                suggestions = presets,
                 // 还没排过：常用说法直接摆出来，不用先点进输入框
                 showSuggestions = state.outcome == null && !state.loading,
-                submitLabel = "让小岱排",
+                submitLabel = strings.dayPlanSubmit,
                 leading = {
                     Box {
                         InsightToken(dayName) { choosingDay = true }
@@ -201,7 +207,7 @@ internal fun DayPlanPanel(
                             choices.forEach { (label, date) ->
                                 option(label, selected = date == targetDate) { target = date.toString() }
                             }
-                            option("选日期…", selected = choices.none { it.second == targetDate }) { picking = true }
+                            option(strings.dayPlanPickDate, selected = choices.none { it.second == targetDate }) { picking = true }
                         }
                     }
                 },
@@ -209,7 +215,7 @@ internal fun DayPlanPanel(
         },
         primary = { json ->
             val all = pending(json)
-            if (all.size > 1) PillButton("全部加入 ${all.size}", icon = Icons.Filled.EventAvailable, onClick = { add(all) }, small = true, primary = true)
+            if (all.size > 1) PillButton(strings.dayPlanAddAll(all.size.toString()), icon = Icons.Filled.EventAvailable, onClick = { add(all) }, small = true, primary = true)
         },
     ) { json ->
         InsightSummary(json["summary"].safeStringOrNull())
@@ -227,7 +233,7 @@ internal fun DayPlanPanel(
     }
     io.github.dzhz.ui.controls.AppDatePickerDialog(
         show = picking,
-        title = "排哪一天",
+        title = strings.dayPlanDatePickerTitle,
         date = targetDate,
         minDate = today,
         maxDate = today.plus(60, DateTimeUnit.DAY),
@@ -237,20 +243,20 @@ internal fun DayPlanPanel(
 }
 
 /** 今天、明天、后天，加上最近的周六周日（已在前三天里的不重复）。 */
-private fun dayChoices(today: LocalDate): List<Pair<String, LocalDate>> {
-    val base = listOf("今天" to today, "明天" to today.plus(1, DateTimeUnit.DAY), "后天" to today.plus(2, DateTimeUnit.DAY))
+private fun dayChoices(today: LocalDate, strings: ScheduleStringsTable, lang: ResolvedLanguage): List<Pair<String, LocalDate>> {
+    val base = listOf(strings.dayToday to today, strings.dayTomorrow to today.plus(1, DateTimeUnit.DAY), strings.dayAfterTomorrow to today.plus(2, DateTimeUnit.DAY))
     val weekend = (1..7).map { today.plus(it, DateTimeUnit.DAY) }
         .filter { it.dayOfWeek.isoDayNumber >= 6 && base.none { b -> b.second == it } }
         .take(2)
-        .map { weekdayZh(it.dayOfWeek.isoDayNumber) to it }
+        .map { localizedWeekdayShort(it.dayOfWeek.isoDayNumber, lang) to it }
     return base + weekend
 }
 
 private fun dayLabel(date: LocalDate, today: LocalDate): String = when (date) {
-    today -> "（今天）"
-    today.plus(1, DateTimeUnit.DAY) -> "（明天）"
-    today.plus(2, DateTimeUnit.DAY) -> "（后天）"
-    else -> "（${weekdayZh(date.dayOfWeek.isoDayNumber)}）"
+    today -> "（今天）" // l10n-ignore
+    today.plus(1, DateTimeUnit.DAY) -> "（明天）" // l10n-ignore
+    today.plus(2, DateTimeUnit.DAY) -> "（后天）" // l10n-ignore
+    else -> "（${localizedWeekdayShort(date.dayOfWeek.isoDayNumber, ResolvedLanguage.ZH_CN)}）"
 }
 
 private fun planBlocks(json: JsonObject): List<JsonObject> =
@@ -293,9 +299,10 @@ private fun PlanRow(block: JsonObject, first: Boolean, last: Boolean, todo: Bool
         }
         // 课和考试本来就在课表里；其余安排按小岱标的类型进日程或待办
         if (onAdd != null) {
+            val strings = ScheduleStrings.current
             InsightIconAction(
                 if (todo) Icons.Filled.AddTask else Icons.Filled.EventAvailable,
-                if (added) "已加入" else if (todo) "加入待办" else "加入日程",
+                if (added) strings.dayPlanAdded else if (todo) strings.dayPlanAddTodo else strings.dayPlanAddEvent,
                 onClick = onAdd, emphasized = true, done = added,
             )
         }
@@ -323,8 +330,9 @@ private fun DayPlanMap(blocks: List<JsonObject>) {
         CampusMapView(map, marks, route = true, height = 240.dp)
     }
     if (missing.isNotEmpty()) {
+        val strings = ScheduleStrings.current
         Text(
-            "地图上暂时没有：${missing.joinToString("、")}",
+            strings.dayPlanMissingPlaces(missing.joinToString(strings.weeksListSep)),
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted,
         )
@@ -332,4 +340,11 @@ private fun DayPlanMap(blocks: List<JsonObject>) {
 }
 
 /** 一键填进输入框的常用说法。 */
-private val DAY_PLAN_PRESETS = listOf("复习备考", "赶作业", "去图书馆自习", "运动一下", "早点睡", "约朋友吃饭")
+private fun dayPlanPresets(strings: ScheduleStringsTable) = listOf(
+    strings.dayPlanPreset1,
+    strings.dayPlanPreset2,
+    strings.dayPlanPreset3,
+    strings.dayPlanPreset4,
+    strings.dayPlanPreset5,
+    strings.dayPlanPreset6,
+)

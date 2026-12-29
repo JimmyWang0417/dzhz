@@ -9,6 +9,11 @@ import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.library.l10n.LibraryStrings
+import com.xjtu.toolbox.library.l10n.LibraryStringsTable
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import kotlin.concurrent.Volatile
@@ -37,8 +42,8 @@ private const val KEY_VIEW_MODE = "seat_view_mode"
 private const val KEY_LAST_CAMPUS = "seat_last_campus"
 private const val KEY_LAST_FLOOR = "seat_last_floor"
 private const val KEY_LAST_AREA = "seat_last_area"
-internal const val VIEW_LIST = "列表"
-internal const val VIEW_PLAN = "平面图"
+internal const val VIEW_LIST = "列表" // l10n-ignore
+internal const val VIEW_PLAN = "平面图" // l10n-ignore
 
 /** 每开一次座位页加一，旧页的切回只在没有新页接手时生效；只在主线程递增，切回回调在后台线程只读。 */
 @Volatile private var screenGeneration = 0
@@ -85,7 +90,10 @@ internal class LibraryViewModel(
     var areaStatsMap by mutableStateOf<Map<String, AreaStats>>(emptyMap()); private set
     // 初值 true：进页面先要问一次账号所在校区，免得先闪一下「暂无座位」
     var isLoading by mutableStateOf(true); private set
-    var errorMessage by mutableStateOf<String?>(null)
+    var errorText by mutableStateOf<UiText?>(null)
+    var errorMessage: String?
+        get() = errorText?.resolve()
+        set(value) { errorText = value?.let(UiText::raw) }
     private var seatGeneration = 0
     private var lastLoadedAreaCode: String? = null
 
@@ -221,8 +229,9 @@ internal class LibraryViewModel(
 
     /** 推荐里点了一个座位：切到它的区域等页面选中，预约仍要用户自己点；不切校区。 */
     fun pickSeat(areaCode: String, seatId: String) {
+        val strings = LibraryStrings.current
         pendingPick = LibraryFocus.Target(campus.id, areaCode, seatId, pick = true)
-        showBriefMessage("已选中 $seatId，请手动确认预约")
+        showBriefMessage(strings.seatSelectedManualConfirm(seatId))
         when {
             areaCode == selectedAreaCode -> Unit
             areaCode in floorAreas -> selectArea(areaCode)
@@ -233,7 +242,7 @@ internal class LibraryViewModel(
                     loadFloor(floor, preferArea = areaCode)
                 } else {
                     pendingPick = null
-                    bookingResult = BookResult(false, "没找到 $seatId 所在的区域，请手动切换")
+                    bookingResult = BookResult(false, LibraryStrings.current.seatAreaNotFound(seatId))
                     if (floorAreas.isEmpty()) loadFloor(campus.floorCodes.first(), remember = false)
                 }
             }
@@ -266,7 +275,8 @@ internal class LibraryViewModel(
      */
     var planStatusFresh by mutableStateOf(false); private set
     var planLoading by mutableStateOf(false); private set
-    var planError by mutableStateOf<String?>(null); private set
+    var planErrorText by mutableStateOf<UiText?>(null); private set
+    val planError: String? get() = planErrorText?.resolve()
     /** 平面图图片按区域缓存最近两个：来回切两个区域不重新下图。 */
     private val planImageCache = LinkedHashMap<String, PlanImages>()
     /** 各区域上次拉到的座位位置（位置基本不变）：再进这个区域时先画结构，不等网络。 */
@@ -340,7 +350,7 @@ internal class LibraryViewModel(
     /** 未预约时恢复上次的校区 / 楼层 / 区域；有预约或查不到则跟学校，用默认楼层。 */
     private suspend fun restoreLastView(home: LibraryCampus?) {
         loadMyBooking()
-        if (!myBookingKnown) bookingResult = BookResult(false, "未能确认预约，已跟随学校当前校区")
+        if (!myBookingKnown) bookingResult = BookResult(false, LibraryStrings.current.bookingUnconfirmedFollowCampus)
         val free = myBookingKnown && myBooking == null
         val last = LibraryCampus.byId(prefs.getString(KEY_LAST_CAMPUS + account))
         LibraryLastView.campusToRestore(free, last, campus)
@@ -412,7 +422,8 @@ internal class LibraryViewModel(
         // 扫码：预约只认账号当前校区，校区到位就能约；座位空不空另查一次，查到前按钮照样能点
         focus.seatId?.let { seatId ->
             if (target != null && target != campus) {
-                bookingResult = BookResult(false, "没能切换到${target.displayName}，请在上方校区标签里手动切换后再扫码")
+                val strings = LibraryStrings.current
+                bookingResult = BookResult(false, strings.scanSwitchCampusFailed(target.localizedName(strings)))
             } else {
                 val qr = LibrarySeatQr(seatId, focus.areaCode)
                 scanSeat = ScanSeatPrompt(qr)
@@ -486,7 +497,7 @@ internal class LibraryViewModel(
         val generation = ++seatGeneration
         if (!quiet) {
             isLoading = true
-            errorMessage = null
+            errorText = null
         }
         return viewModelScope.launch {
             try {
@@ -500,7 +511,7 @@ internal class LibraryViewModel(
                     authExpired()
                 } else if (generation == seatGeneration && !quiet) {
                     seats = emptyList()
-                    errorMessage = FriendlyError.of(e, "加载")
+                    errorText = FriendlyError.uiText(e) { LibraryStrings.of(it).actionLoadSeats }
                 }
             }
             if (generation == seatGeneration) isLoading = false
@@ -510,9 +521,9 @@ internal class LibraryViewModel(
     /** [quiet]：约座后的静默刷新。它失败只留着原列表，不把整页换成错误页（约座已经成了）。 */
     private fun applySeats(result: SeatResult, quiet: Boolean) {
         when (result) {
-            is SeatResult.Success -> { seats = result.seats; areaStatsMap = result.areaStatsMap; errorMessage = null; statusVersion++; listLanded++ }
-            is SeatResult.AuthError -> if (!quiet) { seats = emptyList(); errorMessage = result.message }
-            is SeatResult.Error -> if (!quiet) { seats = emptyList(); errorMessage = result.message }
+            is SeatResult.Success -> { seats = result.seats; areaStatsMap = result.areaStatsMap; errorText = null; statusVersion++; listLanded++ }
+            is SeatResult.AuthError -> if (!quiet) { seats = emptyList(); errorText = UiText.raw(result.message) }
+            is SeatResult.Error -> if (!quiet) { seats = emptyList(); errorText = UiText.raw(result.message) }
         }
     }
 
@@ -537,9 +548,9 @@ internal class LibraryViewModel(
         }
         planAreaCode = areaCode
         planLoading = true
-        planError = null
+        planErrorText = null
         // 平面图模式下页面优先画 errorMessage：切校区、拉楼层留下的那条不清掉，平面图加载成了也出不了错误页
-        if (!quiet) errorMessage = null
+        if (!quiet) errorText = null
         // 有标注的区域按标注重绘，不必等学校底图；底图照样拉（切原图、缩略图用）
         val redrawn = hasPlanMap(areaCode)
         return viewModelScope.launch {
@@ -562,8 +573,10 @@ internal class LibraryViewModel(
                     }
                     val imagesJob = async(Dispatchers.Default) {
                         planImageCache[areaCode] ?: runCatching {
-                            val base = source.planBase(areaCode) ?: throw RuntimeException("这个区域没有平面图")
-                            decodePlanImages(base, emptyMap()) ?: throw RuntimeException("平面图解码失败")
+                            val base = source.planBase(areaCode)
+                                ?: throw PlanLoadException(UiText.dynamic { LibraryStrings.of(it).noPlanForArea })
+                            decodePlanImages(base, emptyMap())
+                                ?: throw PlanLoadException(UiText.dynamic { LibraryStrings.of(it).planDecodeFailed })
                         }.let { r -> if (redrawn) r.getOrNull() else r.getOrThrow() }
                     }
                     val layout = withContext(Dispatchers.Default) { source.seatLayout(areaCode) }
@@ -578,7 +591,7 @@ internal class LibraryViewModel(
                     statusVersion++
                     planLanded++
                     areaStatsMap = source.areaStats()
-                    if (layout.seats.isEmpty()) planError = "这个区域的平面图上没有座位"
+                    if (layout.seats.isEmpty()) planErrorText = UiText.dynamic { LibraryStrings.of(it).planHasNoSeats }
                     if (redrawn) planLoading = false
                     val images = imagesJob.await() ?: return@coroutineScope
                     if (gen != planGeneration || selectedAreaCode != areaCode) return@coroutineScope
@@ -603,7 +616,7 @@ internal class LibraryViewModel(
                     authExpired()
                 } else if (gen == planGeneration && !quiet) {
                     planLayout = null; planImages = null
-                    planError = FriendlyError.of(e, "加载平面图")
+                    planErrorText = if (e is PlanLoadException) e.uiText else FriendlyError.uiText(e) { LibraryStrings.of(it).actionLoadPlan }
                 }
             }
             if (gen == planGeneration) planLoading = false
@@ -720,7 +733,7 @@ internal class LibraryViewModel(
                 }
                 if (stale()) return@launch
                 floorAreas = result
-                errorMessage = if (result.isEmpty()) "这一层没有可选区域" else null
+                errorText = if (result.isEmpty()) UiText.dynamic { LibraryStrings.of(it).noAreasOnFloor } else null
                 // 等区域列表时用户已经手动点了这一层的某个区域，就留在那儿
                 val picked = selectedAreaCode.takeIf { it != areaAtStart && it in result }
                 val code = picked ?: preferArea?.takeIf { it in result }
@@ -742,7 +755,7 @@ internal class LibraryViewModel(
                 } else if (!stale()) {
                     floorAreas = emptyMap()
                     seats = emptyList()
-                    errorMessage = FriendlyError.of(e, "加载楼层信息")
+                    errorText = FriendlyError.uiText(e) { LibraryStrings.of(it).actionLoadFloor }
                 }
                 if (!stale()) isLoading = false
             }
@@ -774,10 +787,12 @@ internal class LibraryViewModel(
             } else {
                 if (ok == false && wasHome) savePendingHome(null)
                 // 当前校区的数据还能用：只出提示条，不把整页换成错误页
+                val strings = LibraryStrings.current
+                val campusName = target.localizedName(strings)
                 bookingResult = BookResult(
                     false,
-                    if (ok == null) "没能确认是否已切换到" + target.displayName + "，请稍后再看"
-                    else "切换到" + target.displayName + "失败，请稍后重试",
+                    if (ok == null) strings.switchCampusUnconfirmed(campusName)
+                    else strings.switchCampusFailed(campusName),
                 )
             }
             campusSwitching = false
@@ -818,7 +833,7 @@ internal class LibraryViewModel(
         ?: selectedAreaCode.takeIf { it.isNotEmpty() }
         ?: guessAreaCode(seatId)
 
-    fun book(seatId: String, areaOverride: String? = null) = seatAction(seatId, areaOverride, "预约") { area ->
+    fun book(seatId: String, areaOverride: String? = null) = seatAction(seatId, areaOverride, { LibraryStrings.of(it).actionBookSeat }) { area ->
         source.bookSeat(seatId, area, autoSwap = true)
     }
 
@@ -830,13 +845,13 @@ internal class LibraryViewModel(
      * 约失败就作废——不然人还站在馆外，勿扰先挂上了。
      */
     fun bookAtDesk(seatId: String, areaOverride: String? = null) =
-        seatAction(seatId, areaOverride, "预约", atDesk = true) { area ->
+        seatAction(seatId, areaOverride, { LibraryStrings.of(it).actionBookSeat }, atDesk = true) { area ->
             source.bookSeat(seatId, area, autoSwap = true)
         }
 
     /** 已有预约时直接换座（/updateseat/），不走 /seat/ 的检测。[atDesk] 同 [bookAtDesk]：扫码换过来的，人就在座位前。 */
     fun swap(seatId: String, areaOverride: String? = null, atDesk: Boolean = false) =
-        seatAction(seatId, areaOverride, "换座", atDesk = atDesk) { area -> source.swapSeat(seatId, area) }
+        seatAction(seatId, areaOverride, { LibraryStrings.of(it).actionSwapSeat }, atDesk = atDesk) { area -> source.swapSeat(seatId, area) }
 
     /**
      * 确认框里这个座位核对到哪一步：要约的座位得在当前加载好的数据里对得上（区域一致、不在加载、座位还在且空闲）
@@ -855,23 +870,28 @@ internal class LibraryViewModel(
     }
 
     /** 确认框那一行：校区 · 楼层 · 区域 · 座号。 */
-    fun confirmSummary(c: SeatConfirm): String {
+    fun confirmSummary(c: SeatConfirm, strings: LibraryStringsTable = LibraryStrings.current): String {
         val floor = if (c.areaCode in floorAreas) selectedFloorCode
         else LibraryQrArea.byCode(c.areaCode)?.floorCode?.takeIf { it in campus.floorCodes }
         val area = floorAreas[c.areaCode] ?: source.areaNameOf(c.areaCode)
-        return listOfNotNull(campus.displayName, floor?.let(campus::floorLabel), area, c.seatId).joinToString(" · ")
+        return listOfNotNull(
+            campus.localizedName(strings),
+            floor?.let { campus.localizedFloorLabel(it, strings) },
+            area,
+            c.seatId,
+        ).joinToString(" · ")
     }
 
     private fun seatAction(
         seatId: String,
         areaOverride: String?,
-        label: String,
+        actionLabel: (ResolvedLanguage) -> String,
         atDesk: Boolean = false,
         call: suspend (String) -> BookResult,
     ) {
         // 上一单还没回来就不收第二单：刷新期间连点会变成连环换座
         if (isBooking) return
-        val area = areaFor(seatId, areaOverride) ?: run { bookingResult = BookResult(false, "无法确定区域"); return }
+        val area = areaFor(seatId, areaOverride) ?: run { bookingResult = BookResult(false, LibraryStrings.current.cannotDetermineArea); return }
         isBooking = true
         bookingResult = null
         viewModelScope.launch {
@@ -895,7 +915,7 @@ internal class LibraryViewModel(
                 throw e
             } catch (e: Exception) {
                 bookedAtDesk = false
-                bookingResult = BookResult(false, FriendlyError.of(e, label))
+                bookingResult = BookResult(false, FriendlyError.of(e, actionLabel(AppLocale.current)))
                 // 请求本身出错（断网、超时）也重拉一次：请求可能已经到了学校那边，界面要以学校为准
                 isBooking = false
                 refreshAfterSeatAction()
@@ -928,14 +948,14 @@ internal class LibraryViewModel(
                 bookingResult = BookResult(result.success, "$label: ${result.message}")
                 if (result.success && result.verified) {
                     when {
-                        label.contains("取消") || label.contains("退座") -> {
+                        label.contains("取消") || label.contains("退座") -> { // l10n-ignore
                             bookedAtDesk = false
                             updateTimer(null)
                         }
-                        label.contains("签到") || label.contains("返回") -> {
+                        label.contains("签到") || label.contains("返回") -> { // l10n-ignore
                             updateTimer(null)
                         }
-                        label.contains("离开") -> {
+                        label.contains("离开") -> { // l10n-ignore
                             myBooking?.seatId?.takeIf { it.isNotBlank() }?.let { seatId ->
                                 updateTimer(
                                     LibraryCountdownRules.timerForLocalLeave(
@@ -947,7 +967,7 @@ internal class LibraryViewModel(
                             }
                         }
                     }
-                } else if (result.success && !result.verified && (label.contains("取消") || label.contains("退座"))) {
+                } else if (result.success && !result.verified && (label.contains("取消") || label.contains("退座"))) { // l10n-ignore
                     bookedAtDesk = false
                 }
                 refreshAfterSeatAction()
@@ -960,6 +980,8 @@ internal class LibraryViewModel(
         }
     }
 }
+
+private class PlanLoadException(val uiText: UiText) : RuntimeException()
 
 /** 待确认的约座：座位、它所在的区域码，以及是不是在座位前扫码约的（见 [LibraryViewModel.bookAtDesk]）。 */
 internal data class SeatConfirm(val seatId: String, val areaCode: String, val atDesk: Boolean = false)

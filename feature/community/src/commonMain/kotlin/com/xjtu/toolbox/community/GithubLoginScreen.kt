@@ -30,6 +30,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.fields.TextField
 import okio.IOException
 
@@ -57,19 +59,22 @@ fun GithubLoginScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var showManualToken by remember { mutableStateOf(false) }
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
+    val common = CommonStrings.current
 
     val pending = authorization
     LaunchedEffect(pending) {
         if (pending == null) return@LaunchedEffect
         AwaitGithubDeviceAuthorizationUseCase(auth)(pending).fold(
             onSuccess = { token ->
-                account.signIn(token).onFailure { message = "授权成功了，但读取 GitHub 账号失败，请重试。" }
+                account.signIn(token).onFailure { message = CommunityStrings.current.githubAuthReadFailed }
             },
             onFailure = { error ->
+                val s = CommunityStrings.current
                 message = when (error) {
-                    is GithubDeviceAuthorizationDeniedException -> "你在 GitHub 上拒绝了授权。"
-                    is GithubDeviceAuthorizationExpiredException -> "验证码过期了，请重新获取。"
-                    else -> "连不上 GitHub，检查网络后重试。"
+                    is GithubDeviceAuthorizationDeniedException -> s.githubAuthDenied
+                    is GithubDeviceAuthorizationExpiredException -> s.githubAuthExpired
+                    else -> s.githubNetworkError
                 }
             },
         )
@@ -98,7 +103,7 @@ fun GithubLoginScreen(
             Spacer(Modifier.height(4.dp))
             when {
                 !auth.isConfigured && !auth.supportsManualToken ->
-                    ClosedState("GitHub 登录暂不可用", compact = true)
+                    ClosedState(strings.githubLoginUnavailable, compact = true)
 
                 // 手机端：用户点了灰色链接，主动切到 token 登录
                 showManualToken && pending == null -> ManualTokenLogin(
@@ -126,20 +131,20 @@ fun GithubLoginScreen(
                         scope.launch {
                             auth.start().fold(
                                 onSuccess = { authorization = it },
-                                onFailure = { message = "连不上 GitHub，检查网络后重试。" },
+                                onFailure = { message = CommunityStrings.current.githubNetworkError },
                             )
                             busy = false
                         }
                     },
-                    text = "用 GitHub 登录",
+                    text = strings.signInWithGithub,
                     primary = true,
                     modifier = Modifier.fillMaxWidth(),
                     phase = if (busy) ButtonPhase.Busy else ButtonPhase.Idle,
-                    busyText = "正在登录…",
+                    busyText = strings.signingIn,
                 )
                 else -> SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("在 GitHub 页面输入这个验证码", style = DzhzTheme.type.small, color = colors.muted)
+                        Text(strings.enterCodeOnGithub, style = DzhzTheme.type.small, color = colors.muted)
                         Text(
                             pending.userCode,
                             fontFamily = FontFamily.Monospace,
@@ -148,7 +153,7 @@ fun GithubLoginScreen(
                             letterSpacing = 3.sp,
                         )
                         PillButton(
-                            text = "复制验证码并打开 GitHub",
+                            text = strings.copyCodeAndOpenGithub,
                             onClick = {
                                 clipboard.setText(AnnotatedString(pending.userCode))
                                 uriHandler.openUri(pending.verificationUri)
@@ -159,21 +164,21 @@ fun GithubLoginScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             LoadingArc(size = 14.dp)
                             Spacer(Modifier.width(8.dp))
-                            Text("授权完成后会自动登录", style = DzhzTheme.type.note, color = colors.muted)
+                            Text(strings.autoSignInAfterAuth, style = DzhzTheme.type.note, color = colors.muted)
                         }
-                        TextLink(text = "取消", onClick = { authorization = null }, contentPadding = TextLinkDefaults.TouchPadding)
+                        TextLink(text = common.cancel, onClick = { authorization = null }, contentPadding = TextLinkDefaults.TouchPadding)
                     }
                 }
             }
             message?.let { Text(it, color = colors.danger, style = DzhzTheme.type.small, textAlign = TextAlign.Center) }
-            TextLink("没有 GitHub 账号？免费注册一个", { uriHandler.openUri("https://github.com/signup") })
+            TextLink(strings.noGithubAccountSignUp, { uriHandler.openUri("https://github.com/signup") })
 
             // 仅手机端：设备码 / token 两种方式互切，Web 端不显示
             if (!auth.supportsManualToken && pending == null) {
                 val (label, onClick) = if (showManualToken) {
-                    "改用设备码登录" to { showManualToken = false }
+                    strings.useDeviceCodeLogin to { showManualToken = false }
                 } else {
-                    "手动输入token登录" to { showManualToken = true }
+                    strings.useManualTokenLogin to { showManualToken = true }
                 }
                 TextLink(label, onClick, color = colors.muted)
             }
@@ -193,11 +198,12 @@ private fun ManualTokenLogin(
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
     var text by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            "粘贴一个有 discussions 写权限的 GitHub token 登录，只存在这台设备的浏览器里。",
+            strings.manualTokenIntro,
             style = DzhzTheme.type.small,
             color = colors.muted,
             textAlign = TextAlign.Center,
@@ -213,7 +219,7 @@ private fun ManualTokenLogin(
             onClick = {
                 val raw = text.trim()
                 if (raw.isEmpty()) {
-                    onMessage("先粘贴一个 token。")
+                    onMessage(strings.pasteTokenFirst)
                 } else {
                     onBusyChange(true)
                     onMessage(null)
@@ -232,11 +238,12 @@ private fun ManualTokenLogin(
                                 onMessage(null)
                             },
                             onFailure = { e ->
+                                val s = CommunityStrings.current
                                 onMessage(when {
-                                    e is IOException -> "连不上 GitHub，检查网络后重试。"
-                                    e.message?.contains("401") == true -> "token 无效或已过期，重新创建一个。"
-                                    e.message?.contains("403") == true -> "token 权限不足：需要 public_repo + write:discussion。"
-                                    else -> "登录失败：${e.message}"
+                                    e is IOException -> s.githubNetworkError
+                                    e.message?.contains("401") == true -> s.tokenInvalidOrExpired
+                                    e.message?.contains("403") == true -> s.tokenInsufficientScope
+                                    else -> s.signInFailedWithReason(e.message.orEmpty())
                                 })
                             }
                         )
@@ -244,14 +251,14 @@ private fun ManualTokenLogin(
                     }
                 }
             },
-            text = "用 token 登录",
+            text = strings.signInWithToken,
             primary = true,
             modifier = Modifier.fillMaxWidth(),
             phase = if (busy) ButtonPhase.Busy else ButtonPhase.Idle,
-            busyText = "正在登录…",
+            busyText = strings.signingIn,
         )
         PillButton(
-            text = "去 GitHub 创建一个 token",
+            text = strings.createGithubToken,
             onClick = { uriHandler.openUri(GITHUB_NEW_TOKEN_URL) },
             modifier = Modifier.fillMaxWidth(),
         )

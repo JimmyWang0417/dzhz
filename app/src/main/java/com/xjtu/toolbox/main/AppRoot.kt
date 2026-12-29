@@ -67,6 +67,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 应用的根：导航、启动时的登录恢复、前后台与网络变化、协议与公告。
@@ -590,16 +591,16 @@ private class SessionRestore(
                     try {
                         loginState.ensureCampusDetected()
                     } catch (e: Exception) {
-                        Log.w("Restore", "网络探测失败", e)
+                        Log.w("Restore", "网络探测失败", e) // l10n-ignore
                     }
                 }
                 try {
                     val startTime = System.currentTimeMillis()
-                    step = "正在认证…"
+                    step = AppStrings.current.mainRestoreAuthenticating
                     val jwxt = com.xjtu.toolbox.dev.DemoOptions.normalOperation { loginState.sessionManager?.ensureSite(LoginType.JWXT) }
-                    Log.d("Restore", "完成 ${System.currentTimeMillis() - startTime}ms: JWXT=${jwxt != null}, campus=${loginState.isOnCampus}")
+                    Log.d("Restore", "完成 ${System.currentTimeMillis() - startTime}ms: JWXT=${jwxt != null}, campus=${loginState.isOnCampus}") // l10n-ignore
                 } catch (e: Exception) {
-                    Log.e("Restore", "恢复失败", e)
+                    Log.e("Restore", "恢复失败", e) // l10n-ignore
                 }
             }
             isRestoring = false
@@ -647,7 +648,7 @@ private suspend fun prewarmJwxt(context: Context, loginState: AppLoginState) {
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w("Startup", "预登录教务失败，交给日程页处理: ${e.message}")
+        Log.w("Startup", "预登录教务失败，交给日程页处理: ${e.message}") // l10n-ignore
     }
 }
 
@@ -676,7 +677,7 @@ private fun CampusCardResumeRefresh(loginState: AppLoginState) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w("Lifecycle", "ON_RESUME: 校园卡缓存刷新失败: ${e.message}")
+                    Log.w("Lifecycle", "ON_RESUME: 校园卡缓存刷新失败: ${e.message}") // l10n-ignore
                 }
             }
         }

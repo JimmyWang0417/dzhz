@@ -2,6 +2,8 @@ package com.xjtu.toolbox.media
 
 import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.lms.l10n.LmsStrings
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -23,7 +25,8 @@ import kotlinx.coroutines.sync.withPermit
 private const val MAX_CONCURRENT_DOWNLOADS = 3
 
 /** 记录说下完了、本机却没有文件时写进失败原因的话。 */
-internal const val MISSING_FILE = "本机没有这个文件，可以重新下载"
+internal val MISSING_FILE: String
+    get() = LmsStrings.of(AppLocale.current).missingFile
 
 /**
  * 下载管理器：任务队列 / 状态机 / 进度广播。
@@ -149,8 +152,8 @@ class DownloadManager(
         courseName: String, activityTitle: String, activityId: Int, taken: HashMap<String, String>,
     ): DownloadTask {
         val cameraLabel = when (item.cameraType) {
-            "instructor" -> "教师直播"
-            "encoder" -> "电脑屏幕"
+            "instructor" -> "教师直播" // l10n-ignore
+            "encoder" -> "电脑屏幕" // l10n-ignore
             else -> sanitizeFileName(item.cameraType)
         }
         val base = "${sanitizeFileName(activityTitle)}_$cameraLabel"
@@ -234,7 +237,7 @@ class DownloadManager(
             // 暂停 / 取消：状态由发起方写（pause 写 paused，cancel 删记录），这里只把取消原样抛出去，绝不能落到「失败」
             throw e
         } catch (e: Exception) {
-            store.updateStatus(taskId, DownloadStatus.FAILED, FriendlyError.of(e, "下载"))
+            store.updateStatus(taskId, DownloadStatus.FAILED, FriendlyError.of(e, LmsStrings.of(AppLocale.current).actionDownload))
             emitProgress(taskId, task.downloadedSize, task.fileSize, DownloadStatus.FAILED)
         }
     }

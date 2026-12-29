@@ -12,6 +12,7 @@ import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.RequestCodes
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 把新教务通知落到系统通知栏。
@@ -61,7 +62,7 @@ internal object NoticeNotifier {
             .setOnlyAlertOnce(true)
             .setNumber(batch.count)
             .setContentIntent(pending)
-            .addAction(R.drawable.ic_notification_notice, "问小岱", askPidaiIntent(context, batch))
+            .addAction(R.drawable.ic_notification_notice, AppStrings.current.browserAskPidai, askPidaiIntent(context, batch))
             .build()
 
         NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)

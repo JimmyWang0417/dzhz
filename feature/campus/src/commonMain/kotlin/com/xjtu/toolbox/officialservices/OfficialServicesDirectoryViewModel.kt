@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -154,8 +155,8 @@ open class OfficialServicesDirectoryViewModel(
                                 directory = Directory(start, parsed)
                             }
                             // 空清单不覆盖已有目录（也没写缓存）
-                            categories != null -> toast = "刷新失败：学校返回的服务列表为空"
-                            else -> error = "学校暂时没有返回任何服务，请稍后重试"
+                            categories != null -> toast = CampusStrings.current.officialEmptyRefreshToast
+                            else -> error = CampusStrings.current.officialEmptyError
                         }
                     }
                 }.onFailure { e ->
@@ -163,8 +164,8 @@ open class OfficialServicesDirectoryViewModel(
                     if (!source.isAccountSwitch(e) && source.accountSnapshot() == start) {
                         // 已有目录时重认证仍失败：只提示、留在页面可手动重试；没数据时才退出重登（同 6.3.0）
                         if (source.isAuthExpired(e) && categories == null) expired.trySend(Unit)
-                        val message = e.message?.takeIf { it.isNotBlank() } ?: "服务列表加载失败"
-                        if (categories == null) error = message else toast = "刷新失败：$message"
+                        val message = e.message?.takeIf { it.isNotBlank() } ?: CampusStrings.current.officialLoadFailed
+                        if (categories == null) error = message else toast = CampusStrings.current.officialRefreshFailed(message)
                     }
                 }
             } finally {

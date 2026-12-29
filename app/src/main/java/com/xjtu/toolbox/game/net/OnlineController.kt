@@ -3,6 +3,7 @@ package com.xjtu.toolbox.game.net
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import java.util.UUID
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 联机对局的入口编排：房主「开房候人」、加入方「扫码连接」两条流程。
@@ -114,22 +115,22 @@ object OnlineController {
         onAttempt: (JoinAttempt) -> Unit,
     ) {
         if (payload.game != kind.wireId) {
-            onAttempt(JoinAttempt.Failed("这个二维码是「${payload.game}」的联机码，跟当前棋类对不上"))
+            onAttempt(JoinAttempt.Failed(AppStrings.current.gameOnlineWrongGameQr(payload.game)))
             return
         }
         if (!OnlinePermissions.hasAllBlePermissions(context)) {
-            onAttempt(JoinAttempt.Failed("联机走蓝牙，需要「附近设备」权限"))
+            onAttempt(JoinAttempt.Failed(AppStrings.current.gameOnlineNeedNearbyPerm))
             return
         }
         if (!bluetoothReady(context)) {
-            onAttempt(JoinAttempt.Failed("本机蓝牙没开。打开蓝牙后再扫一次码。"))
+            onAttempt(JoinAttempt.Failed(AppStrings.current.gameOnlineBtOffScan))
             return
         }
         onAttempt(JoinAttempt.Connecting)
         val uuid = payload.ble?.serviceUuid?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         val transport = uuid?.let { BleGattClientCentral(context).connect(it, JOIN_BLE_TIMEOUT_MS) }
         if (transport == null) {
-            onAttempt(JoinAttempt.Failed("蓝牙没连上。两台手机靠近一点、都打开蓝牙，让房主重新开房后再扫。"))
+            onAttempt(JoinAttempt.Failed(AppStrings.current.gameOnlineBtConnectFailed))
             return
         }
 
@@ -149,7 +150,7 @@ object OnlineController {
             onAttempt(JoinAttempt.Success(session))
         } else {
             val reason = (session.state.value as? OnlineConnState.Disconnected)?.reason
-            onAttempt(JoinAttempt.Failed(reason ?: "连上了对方，但握手没有完成，请让房主重新开一次房间"))
+            onAttempt(JoinAttempt.Failed(reason ?: AppStrings.current.gameOnlineHandshakeFailed))
         }
     }
 }
@@ -161,9 +162,9 @@ class BleOnlineLobbyHost(private val context: Context) : OnlineLobbyHost {
 
     override fun hostFailureReason(): String =
         if (!OnlinePermissions.hasAllBlePermissions(context)) {
-            "联机走蓝牙，需要「附近设备」权限"
+            AppStrings.current.gameOnlineNeedNearbyPerm
         } else {
-            "蓝牙没开。打开蓝牙后再创建房间。"
+            AppStrings.current.gameOnlineBtOffHost
         }
 
     override fun host(kind: GameKind, ruleParam: String?, hostFirst: Boolean, scope: CoroutineScope): HostedRoom? =

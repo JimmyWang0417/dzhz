@@ -57,6 +57,7 @@ import com.xjtu.toolbox.util.withXianAreaCode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.feedback.overScrollVertical
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 个人档案页（#857）。两个来源合成一份：hello.xjtu.edu.cn 给身份与老师，学工系统「基本信息」给其余字段（#721）。
@@ -93,21 +94,21 @@ fun StudentInfoScreen(
     val sections = remember(ss.doc, shown, p?.cardId) { ss.doc?.let { StudentInfoSections.of(it, shown, p?.cardId) } }
 
     // 给小岱：身份、老师和公开字段；个人与敏感级不进页面快照（要读走 student_info 工具，个人级逐次确认、敏感级不给）
-    com.xjtu.toolbox.ui.components.ReportToPidai(title = "个人档案", screenshotAllowed = { false }) {
+    com.xjtu.toolbox.ui.components.ReportToPidai(title = AppStrings.current.profileStudentInfoTitle, screenshotAllowed = { false }) {
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
             p?.let {
-                note("身份：" + listOf(it.departmentName, it.professionName, it.gradeLine(), it.className, it.academyName, it.campusName)
+                note("身份：" + listOf(it.departmentName, it.professionName, it.gradeLine(), it.className, it.academyName, it.campusName) // l10n-ignore
                     .filter(String::isNotBlank).joinToString("｜"))
                 it.mentorLines().forEach(::note)
             }
             sections?.public?.forEach { f -> filter(f.caption, f.value) }
-            note("个人与敏感信息不在页面快照里")
+            note("个人与敏感信息不在页面快照里") // l10n-ignore
         }
     }
 
     val glass = rememberPageGlass()
     val scroll = rememberGlassTopAppBarScrollBehavior()
-    AppPageScaffold(topBar = { GlassTopAppBar("个人档案", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
+    AppPageScaffold(topBar = { GlassTopAppBar(AppStrings.current.profileStudentInfoTitle, glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
@@ -126,14 +127,14 @@ fun StudentInfoScreen(
             when {
                 sections != null -> {
                     if (sections.public.isNotEmpty()) {
-                        InfoCard("学籍", Modifier.enterOnce()) { FieldGrid(sections.public, copyable = true) }
+                        InfoCard(AppStrings.current.profileEnrollmentSection, Modifier.enterOnce()) { FieldGrid(sections.public, copyable = true) }
                     }
                     if (sections.personal.isNotEmpty()) {
-                        InfoCard("联系方式", Modifier.enterOnce()) { sections.personal.forEach { MaskedLine(it) } }
+                        InfoCard(AppStrings.current.profileContactSection, Modifier.enterOnce()) { sections.personal.forEach { MaskedLine(it) } }
                     }
                     if (sections.hasSensitive) SensitiveCard(sections, ss, Modifier.enterOnce())
                 }
-                ss.loading -> InfoCard(null) { LoadingState("正在读取学工档案…", compact = true) }
+                ss.loading -> InfoCard(null) { LoadingState(AppStrings.current.profileLoadingStudentInfo, compact = true) }
                 ss.error != null -> InfoCard(null) {
                     ErrorState(ss.error.orEmpty(), onRetry = ss::load, compact = true)
                 }
@@ -149,13 +150,13 @@ private fun HelloProfile.shownValues(): Set<String> = listOf(
 ).filter(String::isNotBlank).toSet()
 
 private fun HelloProfile.gradeLine(): String = buildList {
-    if (grade > 0) add("$grade 级")
-    if (schoolingLen > 0) add("学制 $schoolingLen 年")
+    if (grade > 0) add(AppStrings.current.profileGradeFmt(grade))
+    if (schoolingLen > 0) add(AppStrings.current.profileSchoolingLen(schoolingLen))
 }.joinToString(" · ")
 
 private fun HelloProfile.mentorLines(): List<String> = buildList {
-    if (counselorName.isNotBlank()) add("辅导员：" + listOf(counselorName, counselorPhone, counselorOffice).filter(String::isNotBlank).joinToString("，"))
-    if (classTeacherName.isNotBlank()) add("班主任：" + listOf(classTeacherName, classTeacherPhone).filter(String::isNotBlank).joinToString("，"))
+    if (counselorName.isNotBlank()) add("辅导员：" + listOf(counselorName, counselorPhone, counselorOffice).filter(String::isNotBlank).joinToString("，")) // l10n-ignore
+    if (classTeacherName.isNotBlank()) add("班主任：" + listOf(classTeacherName, classTeacherPhone).filter(String::isNotBlank).joinToString("，")) // l10n-ignore
 }
 
 // ── 卡片 ────────────────────────────────────────────────────────────────
@@ -190,9 +191,9 @@ private fun IdentityCard(p: HelloProfile, modifier: Modifier) {
 }
 
 @Composable
-private fun MentorCard(p: HelloProfile, modifier: Modifier) = InfoCard("我的老师", modifier) {
-    if (p.counselorName.isNotBlank()) MentorRow("辅导员", p.counselorName, p.counselorOffice, p.counselorPhone)
-    if (p.classTeacherName.isNotBlank()) MentorRow("班主任", p.classTeacherName, "", p.classTeacherPhone)
+private fun MentorCard(p: HelloProfile, modifier: Modifier) = InfoCard(AppStrings.current.profileMyMentors, modifier) {
+    if (p.counselorName.isNotBlank()) MentorRow(AppStrings.current.profileCounselor, p.counselorName, p.counselorOffice, p.counselorPhone)
+    if (p.classTeacherName.isNotBlank()) MentorRow(AppStrings.current.profileClassTeacher, p.classTeacherName, "", p.classTeacherPhone)
 }
 
 /** 圆角卡片：可选的小标题，内容按 12dp 间距排；内容高度变化时平滑过渡。 */
@@ -312,10 +313,10 @@ private fun MentorRow(role: String, name: String, office: String, phone: String)
         }
         if (numbers.isNotEmpty()) {
             Box {
-                PillButton("拨打", { if (numbers.size == 1) dial(numbers[0]) else choosing = true }, small = true, tonal = true, icon = Icons.Default.Call, onLongClick = { copy(shownPhone) })
+                PillButton(AppStrings.current.profileDial, { if (numbers.size == 1) dial(numbers[0]) else choosing = true }, small = true, tonal = true, icon = Icons.Default.Call, onLongClick = { copy(shownPhone) })
                 AppDropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                     numbers.forEach { number ->
-                        option("拨打 $number") { dial(number) }
+                        option(AppStrings.current.profileDialNumber(number)) { dial(number) }
                     }
                 }
             }
@@ -358,10 +359,10 @@ private fun SensitiveCard(sections: StudentInfoSections, ss: StudentInfoState, m
     var keyguardMissing by remember { mutableStateOf(false) }
 
     InfoCard(
-        title = "敏感信息",
+        title = AppStrings.current.profileSensitiveTitle,
         modifier = modifier,
         trailing = {
-            if (revealed) Text("$left 秒后隐藏", style = DzhzTheme.type.note, color = cs.muted)
+            if (revealed) Text(AppStrings.current.profileHideAfterSeconds(left), style = DzhzTheme.type.note, color = cs.muted)
             else Icon(Icons.Default.Lock, contentDescription = null, tint = cs.muted, modifier = Modifier.size(16.dp))
         },
     ) {
@@ -374,25 +375,25 @@ private fun SensitiveCard(sections: StudentInfoSections, ss: StudentInfoState, m
                     SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(12.dp)) { FieldGrid(row, copyable = false) }
                 }
             }
-            Text("显示期间本页禁止截图", style = DzhzTheme.type.note, color = cs.muted)
+            Text(AppStrings.current.profileScreenshotBlocked, style = DzhzTheme.type.note, color = cs.muted)
         } else {
             Text(
-                "证件、出生与住址" + sections.restricted.joinToString("") { "、${it.title}" } + "，系统验证后显示 $REVEAL_SECONDS 秒",
+                AppStrings.current.profileSensitiveSummaryPrefix + sections.restricted.joinToString("") { "、${it.title}" } + AppStrings.current.profileSensitiveSummarySuffix(REVEAL_SECONDS),
                 style = DzhzTheme.type.note,
                 color = cs.muted,
             )
             ss.error?.let { NoticeBar(it, tone = NoticeTone.Danger) }
             if (keyguardMissing) {
-                NoticeBar("手机未设置锁屏密码或指纹，请先在系统设置中设置", tone = NoticeTone.Danger)
+                NoticeBar(AppStrings.current.profileNoScreenLock, tone = NoticeTone.Danger)
             }
             PillButton(
-                text = "验证后查看",
+                text = AppStrings.current.profileVerifyToView,
                 onClick = {
                     val km = context.getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
                     if (km == null || !km.isKeyguardSecure) {
                         keyguardMissing = true
                     } else {
-                        authLauncher.launch(km.createConfirmDeviceCredentialIntent("查看敏感信息", "验证后显示证件号、家庭成员等，$REVEAL_SECONDS 秒后自动隐藏"))
+                        authLauncher.launch(km.createConfirmDeviceCredentialIntent(AppStrings.current.profileAuthPromptTitle, AppStrings.current.profileAuthPromptDesc(REVEAL_SECONDS)))
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -434,12 +435,12 @@ private class StudentInfoState(
                     doc = fresh
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { save(fresh) }
                 } else if (doc == null) {
-                    error = "暂时取不到学工资料，可能没登录统一认证"
+                    error = AppStrings.current.profileStudentInfoUnavailableAuth
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (doc == null) error = e.message?.take(80) ?: "取数失败"
+                if (doc == null) error = e.message?.take(80) ?: AppStrings.current.profileFetchFailed
             } finally {
                 loading = false
             }
@@ -454,7 +455,7 @@ private class StudentInfoState(
                 doc = fresh
                 revealedAt = android.os.SystemClock.elapsedRealtime()
             } else {
-                error = "暂时取不到学工资料"
+                error = AppStrings.current.profileStudentInfoUnavailable
             }
         }
     }
@@ -496,7 +497,7 @@ private class StudentInfoSections(
             val base = doc.parts.filterNot { it.restricted }.flatMap { it.rows.flatten() }
                 .filter { seen.add(it.value) }
             val card = cardId?.takeIf { it.isNotBlank() }
-                ?.let { listOf(StudentInfoField("校园卡号", "cardId", it, StudentFieldLevel.PUBLIC)) }.orEmpty()
+                ?.let { listOf(StudentInfoField(AppStrings.current.profileCampusCardNo, "cardId", it, StudentFieldLevel.PUBLIC)) }.orEmpty()
             return StudentInfoSections(
                 public = base.filter { it.level == StudentFieldLevel.PUBLIC } + card,
                 personal = base.filter { it.level == StudentFieldLevel.PERSONAL },

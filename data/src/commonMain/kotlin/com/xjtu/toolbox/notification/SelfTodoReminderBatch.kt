@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.notification
 
 import androidx.compose.runtime.snapshotFlow
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.nav.AppRoute
@@ -58,9 +59,9 @@ class SelfTodoReminderBatch private constructor(
                 if (!current()) return null
                 commit(result.delivered)
                 // Empty snapshots have already exhausted the host's three cancellation attempts.
-                if (result.retry && requests.isEmpty()) return "未能确认撤销待办提醒，旧提醒仍可能出现"
+                if (result.retry && requests.isEmpty()) return DataStrings.current.selfTodoCancelUnconfirmed
                 if (!result.retry) {
-                    return if (result.limited) "部分待办未能登记定时提醒，应用在前台时会尝试提醒" else null
+                    return if (result.limited) DataStrings.current.selfTodoPartialScheduled else null
                 }
                 acknowledged.addAll(result.delivered)
             } catch (cancel: CancellationException) {
@@ -70,7 +71,7 @@ class SelfTodoReminderBatch private constructor(
             }
             if (attempt < 2) delay(200L * (attempt + 1))
         }
-        return if (current()) "待办提醒同步失败，请检查系统通知" else null
+        return if (current()) DataStrings.current.selfTodoSyncFailed else null
     }
 
     /** A future registration is not a delivery. Never acknowledge unknown slots. */

@@ -11,6 +11,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 装完新包重画桌面小组件。
@@ -51,14 +52,14 @@ internal fun refreshAllWidgets(
     context: Context,
     syncSwipe: (Context) -> Unit = { com.xjtu.toolbox.notification.SwipeReminders.requestSync(it) },
 ) {
-    requestRefresh("课表") {
+    requestRefresh(AppStrings.current.widgetRefreshSchedule) {
         ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false, refreshSmartWidget = false)
     }
-    requestRefresh("校园卡") { CampusCardWidgetUpdater.requestUpdate(context, refreshSmartWidget = false) }
-    requestRefresh("智能卡片") { SmartWidgetUpdater.requestUpdate(context) }
-    requestRefresh("刷卡提醒") { syncSwipe(context) }
-    requestRefresh("通知") { NoticeWidgetUpdater.requestUpdate(context) }
-    requestRefresh("待办") { TodoWidgetUpdater.requestUpdate(context) }
+    requestRefresh(AppStrings.current.widgetRefreshCard) { CampusCardWidgetUpdater.requestUpdate(context, refreshSmartWidget = false) }
+    requestRefresh(AppStrings.current.widgetRefreshSmart) { SmartWidgetUpdater.requestUpdate(context) }
+    requestRefresh(AppStrings.current.widgetRefreshSwipe) { syncSwipe(context) }
+    requestRefresh(AppStrings.current.widgetRefreshNotice) { NoticeWidgetUpdater.requestUpdate(context) }
+    requestRefresh(AppStrings.current.widgetRefreshTodo) { TodoWidgetUpdater.requestUpdate(context) }
 }
 
 // 单个组件发不出广播时，同批其他组件和提醒仍需刷新。
@@ -68,6 +69,6 @@ private inline fun requestRefresh(name: String, request: () -> Unit) {
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Exception) {
-        Log.w("WidgetRefresh", "${name}刷新请求失败", error)
+        Log.w("WidgetRefresh", "${name}刷新请求失败", error) // l10n-ignore
     }
 }

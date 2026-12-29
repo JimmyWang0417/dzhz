@@ -38,7 +38,7 @@ class WindowsToastNotifier(
         } catch (e: Throwable) {
             // 缺 combase 入口、JNA 加载失败等环境问题：这条通道以后都不试了
             broken = true
-            Log.w(TAG, "Toast 通道不可用：${e.javaClass.simpleName} ${e.message}")
+            Log.w(TAG, "Toast 通道不可用：${e.javaClass.simpleName} ${e.message}") // l10n-ignore // l10n-ignore
             false
         }
     }
@@ -101,7 +101,7 @@ class WindowsToastNotifier(
     }
 
     private fun fail(what: String, hr: Int): Boolean {
-        Log.w(TAG, "$what 失败：HRESULT 0x${Integer.toHexString(hr)}")
+        Log.w(TAG, "$what 失败：HRESULT 0x${Integer.toHexString(hr)}") // l10n-ignore // l10n-ignore
         return false
     }
 
@@ -150,7 +150,7 @@ class WindowsToastNotifier(
         const val AUMID = "XJTU.DaizongBox"
 
         /** 开始菜单里的快捷方式文件名。 */
-        const val SHORTCUT_NAME = "岱宗盒子.lnk"
+        const val SHORTCUT_NAME = "岱宗盒子.lnk" // l10n-ignore // l10n-ignore
 
         private const val RO_INIT_MULTITHREADED = 1
         private const val RPC_E_CHANGED_MODE = 0x80010106.toInt()

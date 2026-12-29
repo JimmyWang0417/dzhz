@@ -2,6 +2,7 @@ package com.xjtu.toolbox.desktop
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountCleanup
 import com.xjtu.toolbox.account.AccountContext
@@ -67,17 +68,17 @@ internal class DesktopAccounts(
         // 与 `:app` 的 `AccountManager.addAccountLocked` 同一判据：两个都按 `isBlank()`
         // （而不是 `isEmpty()`）—— 全是空格不算填了。
         if (user.isBlank() || password.isBlank()) {
-            return Result.failure(IllegalArgumentException("学号和密码不能为空"))
+            return Result.failure(IllegalArgumentException(DesktopStrings.current.accountEmptyCredentials))
         }
         if (store.get(user) != null) {
-            return Result.failure(IllegalArgumentException("该账号已存在"))
+            return Result.failure(IllegalArgumentException(DesktopStrings.current.accountAlreadyExists))
         }
 
         auth.addingAccount = true
         try {
             return verifyAndSaveAccount(user, password, accountType).onFailure {
                 // 验证期间账号页已卸载，失败改由窗口宿主提示。
-                com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "添加账号"))
+                com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, DesktopStrings.current.actionAddAccount))
             }
         } finally {
             auth.addingAccount = false
@@ -100,7 +101,7 @@ internal class DesktopAccounts(
         }
 
         if (probe.isFailure) {
-            val cause = probe.exceptionOrNull() ?: IllegalStateException("登录失败")
+            val cause = probe.exceptionOrNull() ?: IllegalStateException(DesktopStrings.current.loginFailed)
             rollback(previousActiveId)
             runCatching { SessionBackend.wipe(AccountContext.suffixFor(user)) }
             if (cause is CancellationException) throw cause
@@ -220,7 +221,7 @@ internal class DesktopAccounts(
         }
         // 对话、附件图、手账
         for (dir in listOf(File(dataRootDir(), "agent_sessions$suffix"), DesktopAgentImages.dir(suffix), File(dataRootDir(), "term_reports$suffix"))) {
-            cleanup.step { check(dir.deleteRecursively()) { "${dir.name} 没删干净" } }
+            cleanup.step { check(dir.deleteRecursively()) { DesktopStrings.current.cleanupDeleteFailed(dir.name) } }
         }
         cleanup.step {
             KeyValueCustomCourseStore(secureKeyValueStore(DesktopScheduleHost.CUSTOM_COURSE_STORE)).deleteByAccount(accountId)

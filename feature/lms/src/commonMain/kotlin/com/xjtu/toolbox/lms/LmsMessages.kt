@@ -27,6 +27,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.lms.l10n.LmsStrings
+import com.xjtu.toolbox.lms.l10n.LmsStringsTable
 import com.xjtu.toolbox.platform.Log
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
@@ -58,9 +62,11 @@ internal class LmsMessagesState(private val filterCompletedLms: () -> Boolean = 
     private var coursePage = 0
     var orgEnd by mutableStateOf(false)
     var courseEnd by mutableStateOf(false)
-    var bulletinError by mutableStateOf<String?>(null)
+    var bulletinErrorText by mutableStateOf<UiText?>(null)
+    val bulletinError: String? get() = bulletinErrorText?.resolve()
     var loadingMore by mutableStateOf(false)
-    var moreError by mutableStateOf<String?>(null)
+    var moreErrorText by mutableStateOf<UiText?>(null)
+    val moreError: String? get() = moreErrorText?.resolve()
     var unreadNotifications by mutableStateOf(0)
     /** 当前看的栏：放这里而不是页内 remember，点进公告再返回还停在原来那一栏。 */
     var tab by mutableStateOf(MessagesTab.Notifications)
@@ -202,7 +208,7 @@ internal class LmsMessagesState(private val filterCompletedLms: () -> Boolean = 
         // 又来了一轮重拉：这一轮作废，别拿旧结果盖新的
         if (gen != generation) return@coroutineScope
         // 消息先上屏，不等公告
-        moreError = null
+        moreErrorText = null
         filtering = filter
         applyNotifications(list, done, append = false)
         val orgResult = org.await()
@@ -221,7 +227,7 @@ internal class LmsMessagesState(private val filterCompletedLms: () -> Boolean = 
     suspend fun loadMore(source: LmsSource, tab: MessagesTab) {
         if (loadingMore || refreshing > 0) return
         loadingMore = true
-        moreError = null
+        moreErrorText = null
         val gen = generation
         try {
             when (tab) {
@@ -244,7 +250,7 @@ internal class LmsMessagesState(private val filterCompletedLms: () -> Boolean = 
         } catch (e: Exception) {
             if (gen != generation) return
             Log.w(TAG, "load more messages failed", e)
-            moreError = com.xjtu.toolbox.error.FriendlyError.of(e, "加载更多学堂消息")
+            moreErrorText = FriendlyError.uiText(e) { LmsStrings.of(it).actionLoadMoreMessages }
         } finally {
             loadingMore = false
         }
@@ -262,9 +268,9 @@ internal class LmsMessagesState(private val filterCompletedLms: () -> Boolean = 
             courseBulletins = (if (coursePage == 1) it else courseBulletins.orEmpty() + it).distinctBy { b -> b.id }
             courseEnd = it.size < LMS_MESSAGE_PAGE_SIZE
         }
-        bulletinError = (org?.exceptionOrNull() ?: course?.exceptionOrNull())?.let {
+        bulletinErrorText = (org?.exceptionOrNull() ?: course?.exceptionOrNull())?.let {
             Log.w(TAG, "load bulletins failed", it)
-            com.xjtu.toolbox.error.FriendlyError.of(it, "加载公告")
+            FriendlyError.uiText(it) { lang -> LmsStrings.of(lang).actionLoadBulletins }
         }
     }
 
@@ -309,9 +315,10 @@ private fun LmsBulletin.unreadKey() = if (courseId == 0) -id else id
 /** 课程列表顶上的入口：一行说清有几条没看。 */
 @Composable
 internal fun MessagesEntryCard(unread: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val strings = LmsStrings.current
     EntryCard(
-        "学堂消息与公告",
-        if (unread > 0) "$unread 条未读" else "作业、测试、讨论提醒和学校公告",
+        strings.messagesEntryTitle,
+        if (unread > 0) strings.unreadCount(unread) else strings.messagesEntrySubtitle,
         Icons.Default.Notifications,
         onClick,
         modifier,
@@ -320,7 +327,16 @@ internal fun MessagesEntryCard(unread: Int, onClick: () -> Unit, modifier: Modif
     )
 }
 
-internal enum class MessagesTab(val title: String) { Notifications("消息"), Bulletins("公告") }
+internal enum class MessagesTab {
+    Notifications,
+    Bulletins,
+    ;
+
+    fun title(strings: LmsStringsTable): String = when (this) {
+        Notifications -> strings.tabMessages
+        Bulletins -> strings.tabBulletin
+    }
+}
 
 /**
  * 学堂消息与公告。消息照新站分组的类型取；仅在应用内主动进入消息栏时批量确认已读。
@@ -335,9 +351,10 @@ internal fun LmsMessagesPage(
     onOpenBulletin: (LmsBulletin) -> Unit,
     onOpenNotification: (LmsNotification) -> Unit,
 ) {
+    val strings = LmsStrings.current
     val tab = state.tab
     var loading by remember { mutableStateOf(state.notifications == null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<UiText?>(null) }
     /** 这次进页后列表拉到过最新的：没拉到之前不标已读，免得把用户还没看见的新消息标掉。 */
     var fresh by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -361,14 +378,14 @@ internal fun LmsMessagesPage(
             }
             ensureActive()
             if (detail != null) onOpenBulletin(detail) else {
-                com.xjtu.toolbox.platform.showFailure("未能打开这条公告，请在公告列表中查找")
+                com.xjtu.toolbox.platform.showFailure(LmsStrings.current.openBulletinFailed)
                 state.tab = MessagesTab.Bulletins
             }
         }
     }
     fun load() = scope.launch {
         loading = true
-        error = null
+        errorText = null
         try {
             state.refresh(source)
             fresh = true
@@ -376,7 +393,7 @@ internal fun LmsMessagesPage(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "load messages failed", e)
-            error = com.xjtu.toolbox.error.FriendlyError.of(e, "加载学堂消息")
+            errorText = FriendlyError.uiText(e) { LmsStrings.of(it).actionLoadMessages }
         } finally {
             loading = false
         }
@@ -388,19 +405,21 @@ internal fun LmsMessagesPage(
     }
 
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
-    PageScaffold(title = "学堂消息", onBack = onBack, scrollBehavior = scrollBehavior, bottomContent = {
+    PageScaffold(title = strings.messagesPageTitle, onBack = onBack, scrollBehavior = scrollBehavior, bottomContent = {
         DockedPageTabs(
             MessagesTab.entries.map { t ->
                 val n = if (t == MessagesTab.Notifications) state.unreadNotifications else state.unreadBulletins.size
-                if (n > 0) "${t.title} $n" else t.title
+                val label = t.title(strings)
+                if (n > 0) "$label $n" else label
             },
             tab.ordinal, { opening?.cancel(); state.tab = MessagesTab.entries[it] },
         )
     }) { page ->
         Box(Modifier.fillMaxSize()) {
+            val error = errorText?.resolve()
             when {
-                loading && state.notifications == null -> LoadingState("加载学堂消息…", modifier = Modifier.align(Alignment.Center))
-                error != null && state.notifications == null -> ErrorState(error!!, onRetry = { load() }, modifier = Modifier.align(Alignment.Center))
+                loading && state.notifications == null -> LoadingState(strings.loadingMessages, modifier = Modifier.align(Alignment.Center))
+                error != null && state.notifications == null -> ErrorState(error, onRetry = { load() }, modifier = Modifier.align(Alignment.Center))
                 // 位置按栏分别记：从公告详情返回落回原处（见 ScrollMemory）
                 else -> PageList(
                     memory = "lms_messages_${tab.name}",
@@ -409,8 +428,8 @@ internal fun LmsMessagesPage(
                 ) {
                     val more = { scope.launch { state.loadMore(source, tab) }; Unit }
                     when (tab) {
-                        MessagesTab.Notifications -> notificationItems(state, more, ::openNotification)
-                        MessagesTab.Bulletins -> bulletinItems(state, more, onOpenBulletin)
+                        MessagesTab.Notifications -> notificationItems(state, strings, more, ::openNotification)
+                        MessagesTab.Bulletins -> bulletinItems(state, strings, more, onOpenBulletin)
                     }
                 }
             }
@@ -420,11 +439,12 @@ internal fun LmsMessagesPage(
 
 private fun androidx.compose.foundation.lazy.LazyListScope.notificationItems(
     state: LmsMessagesState,
+    strings: LmsStringsTable,
     onMore: () -> Unit,
     onOpen: (LmsNotification) -> Unit,
 ) {
     val list = state.notifications.orEmpty()
-    if (list.isEmpty() && state.notificationsEnd) item(key = "empty_n") { EmptyLine("暂时没有学堂消息") }
+    if (list.isEmpty() && state.notificationsEnd) item(key = "empty_n") { EmptyLine(strings.emptyMessages) }
     items(list, key = { "n_${it.id}" }) { n ->
         // 只有刚点开的那条挂键（见 LmsMessagesState.openedNotification）
         val sharedKey = if (n.id == state.openedNotification) state.sharedKeyOf(n) else null
@@ -437,11 +457,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.notificationItems(
 
 private fun androidx.compose.foundation.lazy.LazyListScope.bulletinItems(
     state: LmsMessagesState,
+    strings: LmsStringsTable,
     onMore: () -> Unit,
     onOpen: (LmsBulletin) -> Unit,
 ) {
     val list = state.bulletins.orEmpty()
-    if (list.isEmpty() && state.bulletinError == null) item(key = "empty_b") { EmptyLine("暂时没有公告") }
+    if (list.isEmpty() && state.bulletinError == null) item(key = "empty_b") { EmptyLine(strings.emptyBulletins) }
     // 公告栏里一条公告只有一行（按 unreadKey 去重过），每行都挂键
     items(list, key = { "b_${it.unreadKey()}" }) { b -> Box(Modifier.animateItem()) { BulletinRow(b, state.isUnread(b)) { onOpen(b) } } }
     // 某一路公告拉不下来：已有的照常显示，这里给重试
@@ -453,9 +474,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.bulletinItems(
 /** 列表底部：滑到这里自动翻下一页；失败了停下来，点一下重试。 */
 @Composable
 private fun MoreFooter(cursor: Int, loading: Boolean, error: String?, onLoad: () -> Unit) {
+    val strings = LmsStrings.current
     LaunchedEffect(cursor) { if (error == null) onLoad() }
     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), Alignment.Center) {
-        if (error != null) PillButton("$error，重试", onLoad, small = true, enabled = !loading) else LoadingArc(size = 20.dp)
+        if (error != null) PillButton(strings.errorRetryInline(error), onLoad, small = true, enabled = !loading) else LoadingArc(size = 20.dp)
     }
 }
 
@@ -491,18 +513,20 @@ private fun MessageRow(
 
 @Composable
 private fun NotificationRow(n: LmsNotification, sharedKey: String?, onClick: () -> Unit) {
+    val strings = LmsStrings.current
     val (icon, tint) = notificationVisual(n.type)
     val meta = listOfNotNull(
         n.courseName.ifBlank { null },
-        n.deadline?.let { "截止 ${formatLmsTime(it)}" },
-        n.score?.let { "得分 $it" },
+        n.deadline?.let { strings.duePrefixTime(formatLmsTime(it)) },
+        n.score?.let { strings.scoreLabel(it) },
         n.timestamp.takeIf { it > 0 }?.let { formatLmsTime(kotlin.time.Instant.fromEpochMilliseconds(it).toString()) },
     ).joinToString(" · ")
-    MessageRow(icon, tint, notificationHeadline(n.type), n.title, meta, n.unread, sharedKey, onClick)
+    MessageRow(icon, tint, notificationHeadline(n.type, strings), n.title, meta, n.unread, sharedKey, onClick)
 }
 
 @Composable
 private fun BulletinRow(b: LmsBulletin, unread: Boolean, onClick: () -> Unit) {
+    val strings = LmsStrings.current
     val org = b.courseId == 0
     val meta = listOfNotNull(
         b.classificationName,
@@ -512,7 +536,7 @@ private fun BulletinRow(b: LmsBulletin, unread: Boolean, onClick: () -> Unit) {
     MessageRow(
         icon = if (org) Icons.Default.Campaign else Icons.Default.Announcement,
         tint = if (org) Color(0xFFE65100) else DzhzTheme.colors.accent,
-        headline = if (org) "全校公告" else "课程公告",
+        headline = if (org) strings.orgBulletins else strings.courseBulletins,
         title = b.title,
         meta = meta,
         unread = unread,
@@ -522,34 +546,43 @@ private fun BulletinRow(b: LmsBulletin, unread: Boolean, onClick: () -> Unit) {
 }
 
 /** 消息类型的一句话说法；新站新增的类型按所在分组兜底。 */
-private fun notificationHeadline(type: String): String = when (type) {
-    "bulletin_created" -> "发布了公告"
-    "bulletin_updated" -> "更新了公告"
-    "homework_expiring" -> "作业即将截止"
-    "homework_opened_for_submission" -> "作业开始提交"
-    "homework_review_started", "course_homework_review_remind" -> "作业互评开始"
-    "homework_redo" -> "作业被退回重做"
-    "course_homework_make_up" -> "作业可以补交"
-    "course_homework_remind" -> "作业提醒"
-    "homework_score_updated" -> "作业成绩已更新"
-    "homework_submitted" -> "作业已提交"
-    "inter_score_ended", "intra_score_ended" -> "互评已结束"
-    "exam_submit_started" -> "测试开始作答"
-    "exam_expiring" -> "测试即将截止"
-    "exam_make_up" -> "测试补考"
-    "exam_score_updated", "exam_submission_info" -> "测试成绩已更新"
-    "discussion_create" -> "发起了讨论"
-    "topic_replies", "topic_secondary_replies" -> "讨论有新回复"
-    "topic_like" -> "有人赞了你的帖子"
-    "discussion_score_updated" -> "讨论成绩已更新"
-    "video_clipped", "video_generated" -> "录播已生成"
-    "book_live_will_begin" -> "预约的直播即将开始"
-    "activity_opened" -> "活动已开放"
-    "activity_expiring" -> "活动即将截止"
-    "questionnaire_remind" -> "问卷提醒"
-    "rollcall_alert" -> "签到提醒"
-    "course_deleted" -> "课程已删除"
-    else -> LmsNotificationGroups.of(type).let { if (it == LmsNotificationGroups.OTHER) "学堂消息" else it.title }
+private fun notificationHeadline(type: String, strings: LmsStringsTable): String = when (type) {
+    "bulletin_created" -> strings.notifBulletinCreated
+    "bulletin_updated" -> strings.notifBulletinUpdated
+    "homework_expiring" -> strings.notifHomeworkExpiring
+    "homework_opened_for_submission" -> strings.notifHomeworkOpened
+    "homework_review_started", "course_homework_review_remind" -> strings.notifHomeworkReview
+    "homework_redo" -> strings.notifHomeworkRedo
+    "course_homework_make_up" -> strings.notifHomeworkMakeup
+    "course_homework_remind" -> strings.notifHomeworkRemind
+    "homework_score_updated" -> strings.notifHomeworkScore
+    "homework_submitted" -> strings.notifHomeworkSubmitted
+    "inter_score_ended", "intra_score_ended" -> strings.notifReviewEnded
+    "exam_submit_started" -> strings.notifExamStarted
+    "exam_expiring" -> strings.notifExamExpiring
+    "exam_make_up" -> strings.notifExamMakeup
+    "exam_score_updated", "exam_submission_info" -> strings.notifExamScore
+    "discussion_create" -> strings.notifDiscussionCreate
+    "topic_replies", "topic_secondary_replies" -> strings.notifTopicReplies
+    "topic_like" -> strings.notifTopicLike
+    "discussion_score_updated" -> strings.notifDiscussionScore
+    "video_clipped", "video_generated" -> strings.notifVideoGenerated
+    "book_live_will_begin" -> strings.notifLiveWillBegin
+    "activity_opened" -> strings.notifActivityOpened
+    "activity_expiring" -> strings.notifActivityExpiring
+    "questionnaire_remind" -> strings.notifQuestionnaireRemind
+    "rollcall_alert" -> strings.notifRollcallAlert
+    "course_deleted" -> strings.notifCourseDeleted
+    else -> LmsNotificationGroups.of(type).let { group ->
+        when (group) {
+            LmsNotificationGroups.BULLETIN -> strings.tabBulletin
+            LmsNotificationGroups.HOMEWORK -> strings.categoryHomework
+            LmsNotificationGroups.EXAM -> strings.categoryExam
+            LmsNotificationGroups.FORUM -> strings.categoryForum
+            LmsNotificationGroups.LIVE -> strings.categoryLive
+            else -> strings.notifDefault
+        }
+    }
 }
 
 /** 图标与颜色按新站分组（[LmsNotificationGroups]）给，不按类型名猜。 */

@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.datetime.TimeZone
 import kotlin.time.Instant
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 读系统日历（各日历账户里的日程），合进日程页的今日和「接下来」。
@@ -91,7 +92,7 @@ object SystemCalendar {
                 "${CalendarContract.Calendars.ACCOUNT_NAME} ASC, ${CalendarContract.Calendars._ID} ASC",
             )?.use { c ->
                 buildList {
-                    while (c.moveToNext()) add(Source(c.getLong(0), c.getString(1).orEmpty().ifBlank { "未命名日历" }, c.getString(2).orEmpty()))
+                    while (c.moveToNext()) add(Source(c.getLong(0), c.getString(1).orEmpty().ifBlank { AppStrings.current.calendarUnnamed }, c.getString(2).orEmpty()))
                 }
             }.orEmpty()
         } catch (e: Exception) {

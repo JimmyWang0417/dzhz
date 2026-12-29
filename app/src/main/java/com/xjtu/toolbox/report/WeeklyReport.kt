@@ -10,6 +10,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.minus
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 小岱周报的数据部分：本周作业、未来一周 DDL、校园卡消费。只读本机缓存，缺的模块直接不写。
@@ -38,15 +39,15 @@ internal object WeeklyReport {
         val thisWeek = dues.filter { d -> deadlineMs(d)?.let { it in nowMs - 7 * DAY_MS..nowMs } == true }
         val overdue = thisWeek.count { !it.submitted }
         if (thisWeek.isNotEmpty()) {
-            lines += "作业：本周截止 ${thisWeek.size} 份，已交 ${thisWeek.size - overdue} 份" +
-                if (overdue > 0) "，没交 $overdue 份" else ""
+            lines += AppStrings.current.reportHomeworkSummary(thisWeek.size, thisWeek.size - overdue) +
+                if (overdue > 0) AppStrings.current.reportHomeworkOverdue(overdue) else ""
         }
 
         val ahead = dues.filter { d -> !d.submitted && deadlineMs(d)?.let { it in nowMs..nowMs + 7 * DAY_MS } == true }
             .sortedBy { deadlineMs(it) }
         if (ahead.isNotEmpty()) {
             val names = ahead.take(3).joinToString("、") { it.title.ifBlank { it.courseName } }
-            lines += "下周 DDL：$names" + if (ahead.size > 3) " 等 ${ahead.size} 项" else ""
+            lines += AppStrings.current.reportNextWeekDdl(names) + if (ahead.size > 3) " " + AppStrings.current.reportNextWeekMore(ahead.size) else ""
         }
 
         val tx = CampusCardCache.load(context, account)?.transactions.orEmpty()
@@ -61,16 +62,16 @@ internal object WeeklyReport {
         if (thisSpent > 0) {
             val compare = if (prevSpent > 0) {
                 val pct = ((thisSpent - prevSpent) / prevSpent * 100).roundToInt()
-                "，上周 ${money(prevSpent)} 元（${if (pct >= 0) "多" else "少"} ${abs(pct)}%）"
+                AppStrings.current.reportCardCompare(money(prevSpent), if (pct >= 0) AppStrings.current.reportCardMore else AppStrings.current.reportCardLess, abs(pct))
             } else ""
-            lines += "校园卡：本周花了 ${money(thisSpent)} 元$compare"
+            lines += AppStrings.current.reportCardSpent(money(thisSpent), compare)
         }
 
         if (lines.isEmpty()) return null
         val fallback = when {
-            overdue > 0 -> "有作业过了截止还没交上，能补交的话先看最近那份。"
-            ahead.isNotEmpty() -> "下周有 DDL，别拖到最后一晚。"
-            else -> "这周没什么压力，放松一下。"
+            overdue > 0 -> AppStrings.current.reportTipOverdue
+            ahead.isNotEmpty() -> AppStrings.current.reportTipUpcoming
+            else -> AppStrings.current.reportTipChill
         }
         return Facts(lines, fallback)
     }

@@ -62,7 +62,7 @@ class ReminderScheduler(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
-                    Log.w(TAG, "${task.name} 本轮失败：${e.message}")
+                    Log.w(TAG, "${task.name} round failed: ${e.message}")
                     false
                 }
                 failures = if (ok) 0 else failures + 1

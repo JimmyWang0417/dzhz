@@ -66,6 +66,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
+import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStrings
+import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStringsTable
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
@@ -102,8 +104,10 @@ fun Jiaocai1ReaderScreen(
     annotationStore: Jiaocai1AnnotationStore? = null,
     penPalette: Jiaocai1PenPalette? = null,
     onAskAgent: Jiaocai1AskAgent? = null,
-    askAgentLabel: String = "问小岱",
+    askAgentLabel: String = "",
 ) {
+    val strings = JiaocaiStrings.current
+    val resolvedAskAgentLabel = askAgentLabel.ifBlank { strings.askAgentDefault }
     val authExpiry = LocalAuthExpiry.current
     val vm: Jiaocai1ReaderViewModel = viewModel(key = "jiaocai1-reader-$ssno") {
         Jiaocai1ReaderViewModel(source, shelfStore)
@@ -120,13 +124,13 @@ fun Jiaocai1ReaderScreen(
         }
     }
 
-    val title = vm.handle?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle.ifBlank { "教材全文" }
+    val title = vm.handle?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle.ifBlank { strings.readerDefaultTitle }
     val images = vm.images
 
     when {
-        vm.loading -> ReaderShell(title, onBack) { LoadingState("正在准备阅读…") }
+        vm.loading -> ReaderShell(title, onBack) { LoadingState(strings.readerPreparing) }
         vm.error != null || vm.handle == null -> ReaderShell(title, onBack) {
-            ErrorState(vm.error ?: "打开失败", onRetry = { vm.retry() })
+            ErrorState(vm.error ?: strings.readerOpenFailed, onRetry = { vm.retry() })
         }
         else -> ReaderContent(
             vm = vm,
@@ -138,7 +142,7 @@ fun Jiaocai1ReaderScreen(
             annotationStore = annotationStore,
             penPalette = penPalette,
             onAskAgent = onAskAgent,
-            askAgentLabel = askAgentLabel,
+            askAgentLabel = resolvedAskAgentLabel,
         )
     }
 }
@@ -166,6 +170,7 @@ private fun ReaderContent(
     onAskAgent: Jiaocai1AskAgent?,
     askAgentLabel: String,
 ) {
+    val strings = JiaocaiStrings.current
     val scope = rememberCoroutineScope()
     val pages = handle.pages
 
@@ -242,11 +247,11 @@ private fun ReaderContent(
                     io.github.dzhz.ui.glass.GlassIconMenu(
                         expanded = showToc,
                         onExpandedChange = { showToc = it },
-                        icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "目录") },
+                        icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = strings.readerTocDesc) },
                     ) {
                         // COUI 菜单项没有 trailing 槽：页码并进标题（「章节 · 第 N 页」）
                         Jiaocai1Paging.sectionStarts(pages).forEach { (typeIndex, start) ->
-                            option("${Jiaocai1Paging.TYPE_NAMES[typeIndex]} · 第 ${start + 1} 页") {
+                            option(strings.tocSectionItem(localizedPageTypeName(typeIndex, strings), start + 1)) {
                                 jumpTo(start)
                             }
                         }
@@ -260,19 +265,23 @@ private fun ReaderContent(
                             icon = {
                                 Icon(
                                     Icons.Default.Edit,
-                                    contentDescription = pen.tool?.let { "触控笔 · ${it.label}" } ?: "触控笔批注",
+                                    contentDescription = pen.tool?.let { strings.stylusToolActiveDesc(it.localizedLabel(strings)) }
+                                        ?: strings.stylusAnnotationDesc,
                                     tint = if (pen.tool == null) DzhzTheme.colors.ink else DzhzTheme.colors.accent,
                                 )
                             },
                         ) {
                             TextbookPenTool.entries.forEach { candidate ->
-                                val label = if (candidate == TextbookPenTool.Highlight && penPalette == null) "矩形高亮"
-                                    else candidate.label
+                                val label = if (candidate == TextbookPenTool.Highlight && penPalette == null) {
+                                    strings.penToolRectHighlight
+                                } else {
+                                    candidate.localizedLabel(strings)
+                                }
                                 option(label, selected = pen.tool == candidate) {
                                     pen.tool = candidate
                                 }
                             }
-                            if (pen.tool != null) option("退出批注模式") { pen.tool = null }
+                            if (pen.tool != null) option(strings.exitAnnotationMode) { pen.tool = null }
                         }
                     }
                 }
@@ -285,23 +294,26 @@ private fun ReaderContent(
                             preparingPage = true
                             scope.launch {
                                 try {
-                                    onAskAgent(page.label) { vm.pageBytes(handle, page) }
+                                    onAskAgent(page.localizedLabel(strings)) { vm.pageBytes(handle, page) }
                                 } catch (failure: CancellationException) {
                                     throw failure
                                 } catch (_: Exception) {
-                                    com.xjtu.toolbox.platform.showFailure("当前页图读取失败，请稍后重试")
+                                    com.xjtu.toolbox.platform.showFailure(strings.pageImageReadFailed)
                                 } finally {
                                     preparingPage = false
                                 }
                             }
                         },
                     ) {
-                        Icon(Icons.Default.SmartToy, contentDescription = if (preparingPage) "正在准备页图" else askAgentLabel)
+                        Icon(
+                            Icons.Default.SmartToy,
+                            contentDescription = if (preparingPage) strings.preparingPageImage else askAgentLabel,
+                        )
                     }
                 }
                 if (onOpenPageTools != null && vm.pageIndex in pages.indices) {
                     GlassToolbarActionButton(onClick = { onOpenPageTools(title, vm.pageIndex) }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "教材助手")
+                        Icon(Icons.Default.MoreVert, contentDescription = strings.textbookAssistantDesc)
                     }
                 }
                 GlassToolbarActionButton(
@@ -312,7 +324,7 @@ private fun ReaderContent(
                 ) {
                     Icon(
                         if (vertical) Icons.Default.SwapHoriz else Icons.Default.SwapVert,
-                        contentDescription = if (vertical) "改为左右翻页" else "改为上下滚动",
+                        contentDescription = if (vertical) strings.switchToHorizontalPaging else strings.switchToVerticalScroll,
                     )
                 }
             }
@@ -399,7 +411,7 @@ private fun ReaderContent(
                 val previewIndex = sliderValue.toInt().coerceIn(0, pages.lastIndex)
                 val previewPage = pages[previewIndex]
                 ReaderBottomBar(
-                    label = previewPage.label,
+                    label = previewPage.localizedLabel(strings),
                     position = "${previewIndex + 1} / ${pages.size}",
                     pageValue = sliderValue,
                     pageCount = pages.size,
@@ -526,22 +538,24 @@ private fun PageImage(
             .background(DzhzTheme.colors.page),
         contentAlignment = Alignment.Center,
     ) {
+        val strings = JiaocaiStrings.current
+        val pageLabel = page.localizedLabel(strings)
         val bmp = bitmap
         when {
-            bmp != null && annotationStore != null -> AnnotatedTextbookPage(bmp, page.label, page.fileName, pen)
+            bmp != null && annotationStore != null -> AnnotatedTextbookPage(bmp, pageLabel, page.fileName, pen)
             bmp != null -> Image(
                 bitmap = bmp,
-                contentDescription = page.label,
+                contentDescription = pageLabel,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
             )
             failed -> ErrorState(
-                "${page.label} 加载失败", onRetry = { failed = false; attempt++ }, compact = true,
+                strings.pageLoadFailed(pageLabel), onRetry = { failed = false; attempt++ }, compact = true,
                 secondaryAction = if (attempt >= REOPEN_AFTER_FAILURES) {
-                    { io.github.dzhz.ui.controls.TextLink(text = "清缓存重新打开", onClick = onReopen) }
+                    { io.github.dzhz.ui.controls.TextLink(text = strings.clearCacheReopen, onClick = onReopen) }
                 } else null,
             )
-            else -> LoadingState(page.label)
+            else -> LoadingState(pageLabel)
         }
     }
 }
@@ -594,3 +608,24 @@ private fun ReaderBottomBar(
 
 /** 同一页连着失败几次后才提供整本清缓存重开。 */
 private const val REOPEN_AFTER_FAILURES = 2
+
+internal fun localizedPageTypeName(typeIndex: Int, strings: JiaocaiStringsTable): String = when (typeIndex) {
+    0 -> strings.pageTypeCover
+    1 -> strings.pageTypeTitle
+    2 -> strings.pageTypeCopyright
+    3 -> strings.pageTypePreface
+    4 -> strings.pageTypeToc
+    5 -> strings.pageTypeContent
+    6 -> strings.pageTypeAppendix
+    7 -> strings.pageTypeBackCover
+    else -> Jiaocai1Paging.TYPE_NAMES.getOrElse(typeIndex) { "" }
+}
+
+internal fun Jiaocai1Page.localizedLabel(strings: JiaocaiStringsTable): String = when {
+    typeIndex == Jiaocai1Paging.TYPE_CONTENT -> strings.pageContentLabel(numInType)
+    typeIndex in SINGLE_PAGE_TYPES -> localizedPageTypeName(typeIndex, strings)
+    else -> strings.pageTypedLabel(localizedPageTypeName(typeIndex, strings), numInType)
+}
+
+/** 与 [Jiaocai1Paging.pageCountHint] 保持一致：通常只有一页的页型，页标不必带编号。 */
+private val SINGLE_PAGE_TYPES = setOf(0, 1, 2, 7)

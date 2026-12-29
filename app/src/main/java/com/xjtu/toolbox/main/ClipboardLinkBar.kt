@@ -76,6 +76,7 @@ import kotlin.math.sign
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 剪贴板校园链接的底部消息条：**不在主界面时**（压栈子页、小岱页、大半屏小岱开着），
@@ -181,7 +182,7 @@ private fun ClipboardLinkBarContent(onOpen: (String) -> Unit, displaySerial: Int
         dockTopPx = dockTopPx,
         leadingIcon = Icons.Default.Language,
         text = displayText,
-        actionDescription = "打开剪贴板里的校园链接：$displayText",
+        actionDescription = AppStrings.current.mainClipboardOpenLinkDesc(displayText),
         closeDescription = CLIPBOARD_LINK_BAR_CLOSE_DESC,
         showChevron = true,
         onAction = { onOpen(link) },
@@ -369,4 +370,4 @@ private const val SWIPE_FLING_VELOCITY_DP = 700f
 private const val DOCK_GAP_DP = 12f
 
 /** 关闭按钮的无障碍描述（测试也按它找）。 */
-internal const val CLIPBOARD_LINK_BAR_CLOSE_DESC = "关闭提醒"
+internal val CLIPBOARD_LINK_BAR_CLOSE_DESC: String get() = AppStrings.current.mainClipboardCloseDesc

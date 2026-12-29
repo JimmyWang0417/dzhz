@@ -1,3 +1,4 @@
+// l10n-ignore-file: LLM tool schema and protocol definitions for get_campus_bus
 package com.xjtu.toolbox.bus
 
 import com.xjtu.toolbox.agent.AgentTools

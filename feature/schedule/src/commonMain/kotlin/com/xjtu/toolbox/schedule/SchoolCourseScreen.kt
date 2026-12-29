@@ -94,15 +94,16 @@ fun SchoolCourseScreen(
         if (selectedTermCode.isBlank() && vm.currentTermCode.isNotBlank()) selectedTermCode = vm.currentTermCode
     }
 
+    val strings = com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current
     var showAdvancedFilter by rememberSaveable { mutableStateOf(false) }
     var detailCourse by remember { mutableStateOf<SchoolCourse?>(null) }
-    com.xjtu.toolbox.ui.components.ReportToPidai("全校课程", hint = "要我帮你从这些课里挑一挑吗？") {
-        fun line(c: SchoolCourse) = "${c.courseName}（${c.courseCode}-${c.sectionNumber}）｜${c.teacher}｜${c.credit} 学分｜${c.scheduleLocation}｜${c.campus}" +
-            (c.capacity?.let { "｜${c.enrollCount ?: "?"}/$it 人" } ?: "")
-        detailCourse?.let { return@ReportToPidai "正在看：${line(it)}\n上课班级：${it.className}｜开课单位：${it.department}" }
+    com.xjtu.toolbox.ui.components.ReportToPidai(strings.scPidaiTitle, hint = strings.scPidaiHint) {
+        fun line(c: SchoolCourse) = "${c.courseName}（${c.courseCode}-${c.sectionNumber}）｜${c.teacher}｜${c.credit} 学分｜${c.scheduleLocation}｜${c.campus}" + // l10n-ignore
+            (c.capacity?.let { "｜${c.enrollCount ?: "?"}/$it 人" } ?: "") // l10n-ignore
+        detailCourse?.let { return@ReportToPidai "正在看：${line(it)}\n上课班级：${it.className}｜开课单位：${it.department}" } // l10n-ignore
         val r = vm.result ?: return@ReportToPidai null
         buildString {
-            append("学期 ${vm.currentTermCode}｜共 ${r.totalSize} 门，第 ${r.pageNumber} 页\n")
+            append("学期 ${vm.currentTermCode}｜共 ${r.totalSize} 门，第 ${r.pageNumber} 页\n") // l10n-ignore
             r.courses.take(25).forEach { append("- ${line(it)}\n") }
         }
     }
@@ -144,13 +145,13 @@ fun SchoolCourseScreen(
     // Scaffold 布局
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
-        title = "全校课程查询",
+        title = strings.scTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         // 收藏 / 加入课表的提示靠它弹出来
     ) { page ->
         if (vm.isInitializing) {
-            LoadingState("正在加载课程查询…", Modifier.fillMaxSize().padding(top = page.top))
+            LoadingState(strings.scLoadingInit, Modifier.fillMaxSize().padding(top = page.top))
             return@PageScaffold
         }
 
@@ -179,7 +180,7 @@ fun SchoolCourseScreen(
                         io.github.dzhz.ui.overlay.AppDropdownPreference(
                             items = termEntries,
                             selectedIndex = selectedIdx,
-                            title = "学期",
+                            title = strings.scTerm,
                             onSelectedIndexChange = { idx ->
                                 selectedTermCode = vm.termList.getOrNull(idx)?.code ?: ""
                             },
@@ -201,21 +202,21 @@ fun SchoolCourseScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("搜索条件", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
+                            Text(strings.scSearchCriteria, style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
                         }
                         Spacer(Modifier.height(12.dp))
 
                         TextField(
                             value = searchCourseName,
                             onValueChange = { searchCourseName = it },
-                            label = "课程名",
+                            label = strings.scCourseName,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(8.dp))
                         TextField(
                             value = searchTeacher,
                             onValueChange = { searchTeacher = it },
-                            label = "教师姓名",
+                            label = strings.scTeacher,
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -228,7 +229,7 @@ fun SchoolCourseScreen(
                             val filterCount = currentQuery().activeFilterCount
                             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    if (filterCount > 0) "已选 $filterCount 项筛选" else "未设置筛选",
+                                    if (filterCount > 0) strings.scFiltersCount(filterCount) else strings.scFiltersNone,
                                     style = DzhzTheme.type.note,
                                     color = DzhzTheme.colors.muted,
                                     maxLines = 1,
@@ -236,10 +237,10 @@ fun SchoolCourseScreen(
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (filterCount > 0) {
-                                    TextLink("清空筛选", { clearFilters() }, style = DzhzTheme.type.note)
+                                    TextLink(strings.scFiltersClear, { clearFilters() }, style = DzhzTheme.type.note)
                                 }
                             }
-                            TextLink(if (showAdvancedFilter) "收起高级筛选" else "展开高级筛选", { showAdvancedFilter = !showAdvancedFilter }, style = DzhzTheme.type.note, expanded = showAdvancedFilter)
+                            TextLink(if (showAdvancedFilter) strings.scFiltersCollapse else strings.scFiltersExpand, { showAdvancedFilter = !showAdvancedFilter }, style = DzhzTheme.type.note, expanded = showAdvancedFilter)
                         }
 
                         // ── 高级筛选内容 ──
@@ -250,14 +251,14 @@ fun SchoolCourseScreen(
                                 TextField(
                                     value = searchCourseCode,
                                     onValueChange = { searchCourseCode = it },
-                                    label = "课程号",
+                                    label = strings.scCourseCode,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 TextField(
                                     value = searchClassName,
                                     onValueChange = { searchClassName = it },
-                                    label = "上课班级",
+                                    label = strings.scClassName,
                                     modifier = Modifier.fillMaxWidth()
                                 )
 
@@ -267,7 +268,7 @@ fun SchoolCourseScreen(
                                 // 见 SchoolCourseSource 的能力开关）——比「出现了却筛不动」诚实。
                                 if (source.supportsDepartmentFilter) {
                                     val deptEntries = buildList {
-                                        add("不限")
+                                        add(strings.scUnlimited)
                                         vm.departmentList.forEach { add(it.name) }
                                     }
                                     val deptIdx = if (selectedDeptCode.isBlank()) 0
@@ -277,7 +278,7 @@ fun SchoolCourseScreen(
                                         io.github.dzhz.ui.overlay.AppDropdownPreference(
                                             items = deptEntries,
                                             selectedIndex = deptIdx,
-                                            title = "开课单位",
+                                            title = strings.scDepartment,
                                             onSelectedIndexChange = { idx ->
                                                 selectedDeptCode = if (idx == 0) "" else vm.departmentList.getOrNull(idx - 1)?.code ?: ""
                                             },
@@ -289,13 +290,13 @@ fun SchoolCourseScreen(
                                 if (source.supportsDepartmentFilter) Spacer(Modifier.height(12.dp))
 
                                 // 校区筛选
-                                Text("校区", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
+                                Text(strings.scCampus, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
                                 val campusNames = vm.campusList.associate { it.code to it.name }
                                 AppChipTabRow(
                                     options = listOf("") + campusNames.keys,
                                     selected = selectedCampusCode,
                                     onSelect = { selectedCampusCode = it },
-                                    label = { campusNames[it] ?: "全部" },
+                                    label = { campusNames[it] ?: strings.customWeeksTabAll },
                                     containerColor = AppCardColor,
                                     bleed = 16.dp,
                                 )
@@ -303,11 +304,11 @@ fun SchoolCourseScreen(
                                 Spacer(Modifier.height(6.dp))
 
                                 // 星期筛选
-                                Text("星期", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
+                                Text(strings.scWeekday, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(6.dp))
                                 // 再点一次选中的那天就是不限
                                 NumberGrid(
-                                    listOf("一", "二", "三", "四", "五", "六", "日"), { it + 1 == selectedWeekday },
+                                    weekdayChars(strings), { it + 1 == selectedWeekday },
                                     { selectedWeekday = if (it + 1 == selectedWeekday) 0 else it + 1 }, single = true,
                                 )
 
@@ -317,8 +318,8 @@ fun SchoolCourseScreen(
                                 val from = selectedStartSection.takeIf { it > 0 } ?: 1
                                 val to = selectedEndSection.takeIf { it > 0 } ?: 14
                                 Row {
-                                    Text("节次范围", Modifier.weight(1f), style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
-                                    Text(if (from == 1 && to == 14) "不限" else "第 $from–$to 节", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+                                    Text(strings.scSectionRange, Modifier.weight(1f), style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
+                                    Text(if (from == 1 && to == 14) strings.scUnlimited else strings.scSectionRangeVal(from.toString(), to.toString()), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                                 }
                                 AppRangeSlider(from.toFloat()..to.toFloat(), {
                                     val a = it.start.roundToInt(); val b = it.endInclusive.roundToInt()
@@ -331,11 +332,11 @@ fun SchoolCourseScreen(
                                 // 校公选课筛选。**这一端筛不了就整块不出现**
                                 // （campus-api 不放行这两个条件，见 SchoolCourseSource 的能力开关）
                                 if (source.supportsElectiveFilter) {
-                                Text("课程类型", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
+                                Text(strings.scCourseType, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(6.dp))
                                 val electiveChoices = listOf(null, true, false)
                                 AppSegmentedTabs(
-                                    tabs = listOf("全部", "校公选课", "非公选课"),
+                                    tabs = listOf(strings.customWeeksTabAll, strings.scElectivePublic, strings.scElectiveNonPublic),
                                     selectedTabIndex = electiveChoices.indexOf(isPublicElectiveFilter),
                                     onTabSelected = {
                                         isPublicElectiveFilter = electiveChoices[it]
@@ -348,13 +349,13 @@ fun SchoolCourseScreen(
                                 AnimatedVisibility(isPublicElectiveFilter == true) {
                                     Column {
                                         Spacer(Modifier.height(12.dp))
-                                        Text("公选课类别", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
+                                        Text(strings.scElectiveCategory, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
                                         val categoryNames = vm.electiveCategories.associate { it.code to it.name }
                                         AppChipTabRow(
                                             options = listOf("") + categoryNames.keys,
                                             selected = selectedElectiveCat,
                                             onSelect = { selectedElectiveCat = it },
-                                            label = { categoryNames[it] ?: "全部" },
+                                            label = { categoryNames[it] ?: strings.customWeeksTabAll },
                                             containerColor = AppCardColor,
                                             bleed = 16.dp,
                                         )
@@ -368,13 +369,13 @@ fun SchoolCourseScreen(
 
                         // 搜索按钮
                         PillButton(
-                            "搜索",
+                            strings.scActionSearch,
                             onClick = { doSearch() },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = selectedTermCode.isNotBlank(),
                             primary = true,
                             phase = if (vm.isSearching) ButtonPhase.Busy else ButtonPhase.Idle,
-                            busyText = "搜索中…",
+                            busyText = strings.scSearching,
                         )
                     }
                 }
@@ -384,7 +385,7 @@ fun SchoolCourseScreen(
             vm.result?.let { r ->
                 fullLineItem(key = "result_stats") {
                     Text(
-                        "共 ${r.totalSize} 条" + if (r.totalPages > 1) "，第 ${r.pageNumber}/${r.totalPages} 页" else "", Modifier.padding(horizontal = 4.dp),
+                        strings.scResultTotal(r.totalSize) + if (r.totalPages > 1) strings.scResultPages(r.pageNumber.toString(), r.totalPages.toString()) else "", Modifier.padding(horizontal = 4.dp),
                         DzhzTheme.colors.muted, style = DzhzTheme.type.note,
                     )
                 }
@@ -400,7 +401,7 @@ fun SchoolCourseScreen(
             // ── 搜索中/空状态 ──
             if (vm.isSearching && vm.result == null) {
                 fullLineItem(key = "loading") {
-                    LoadingState("正在查询…")
+                    LoadingState(strings.scQuerying)
                 }
             }
 
@@ -408,7 +409,7 @@ fun SchoolCourseScreen(
             vm.result?.let { r ->
                 if (r.courses.isEmpty() && !vm.isSearching) {
                     fullLineItem(key = "empty") {
-                        EmptyState("没有找到匹配的课程", "试试放宽搜索条件", Icons.Default.SearchOff)
+                        EmptyState(strings.scEmptyTitle, strings.scEmptySubtitle, Icons.Default.SearchOff)
                     }
                 }
 
@@ -452,6 +453,7 @@ fun SchoolCourseScreen(
 
 @Composable
 private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
+    val strings = com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current
     SolidCard(Modifier.fillMaxWidth(), onClick = onClick) {
         Column(Modifier.padding(16.dp)) {
             // 标题行
@@ -470,14 +472,14 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        "${course.courseCode} · 课序号 ${course.sectionNumber}",
+                        strings.scSectionNumber(course.courseCode, course.sectionNumber),
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 // 学分标签
-                Tag("${course.credit}学分")
+                Tag(strings.scCreditTag(course.credit.toString()))
             }
 
             Spacer(Modifier.height(10.dp))
@@ -487,7 +489,7 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
                 Icon(Icons.Default.Person, null, Modifier.size(14.dp), tint = DzhzTheme.colors.muted)
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    course.teacher.ifBlank { "未知" },
+                    course.teacher.ifBlank { strings.scUnknown },
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.ink,
                     maxLines = 1,
@@ -575,12 +577,13 @@ private fun PaginationBar(
             enabled = { visiblePages[it] != -1 && !isSearching },
         )
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(12.dp)) {
+            val strings = com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current
             PillButton(
-                "上一页", { if (currentPage > 1) onPageChange(currentPage - 1) }, Modifier.weight(1f),
+                strings.scPrevPage, { if (currentPage > 1) onPageChange(currentPage - 1) }, Modifier.weight(1f),
                 small = true, enabled = currentPage > 1 && !isSearching,
             )
             PillButton(
-                "下一页", { if (currentPage < totalPages) onPageChange(currentPage + 1) }, Modifier.weight(1f),
+                strings.scNextPage, { if (currentPage < totalPages) onPageChange(currentPage + 1) }, Modifier.weight(1f),
                 small = true, enabled = currentPage < totalPages && !isSearching,
             )
         }
@@ -633,13 +636,14 @@ private fun CourseDetailSheet(
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.height(4.dp))
+                    val strings = com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current
                     Text(
-                        "${course.courseCode} · 课序号 ${course.sectionNumber}",
+                        strings.scSectionNumber(course.courseCode, course.sectionNumber),
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted
                     )
                     Text(
-                        listOf(course.teacher.ifBlank { "教师未知" }, course.department).filter { it.isNotBlank() }.joinToString(" · "),
+                        listOf(course.teacher.ifBlank { strings.scTeacherUnknown }, course.department).filter { it.isNotBlank() }.joinToString(" · "),
                         style = DzhzTheme.type.small,
                         color = DzhzTheme.colors.ink,
                         modifier = Modifier.padding(top = 6.dp),
@@ -647,12 +651,12 @@ private fun CourseDetailSheet(
                     Spacer(Modifier.height(4.dp))
                     StatTiles(
                         listOfNotNull(
-                            StatItem("学分", "${course.credit}"),
-                            course.totalHours?.let { StatItem("总学时", "${it.toInt()}") },
+                            StatItem(strings.scStatCredit, "${course.credit}"),
+                            course.totalHours?.let { StatItem(strings.scStatTotalHours, "${it.toInt()}") },
                             // 容量/人数这一端不知道就不显示这一栏（campus-api 不投影人数类字段）
                             course.remaining?.let { remaining ->
                                 StatItem(
-                                    "剩余名额",
+                                    strings.scStatRemaining,
                                     "$remaining",
                                     when {
                                         remaining <= 0 -> DzhzTheme.colors.danger
@@ -671,13 +675,14 @@ private fun CourseDetailSheet(
 
             Spacer(Modifier.height(12.dp))
             DetailCard {
+                val strings = com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("时间地点", style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Text(course.campus.ifBlank { "校区未知" }, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+                    Text(strings.scTimeLocation, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text(course.campus.ifBlank { strings.scCampusUnknown }, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 }
                 Spacer(Modifier.height(4.dp))
                 if (course.scheduleLocation.isBlank()) {
-                    Text("没有排课信息", style = DzhzTheme.type.small, color = DzhzTheme.colors.muted, modifier = Modifier.padding(vertical = 5.dp))
+                    Text(strings.scNoScheduleInfo, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted, modifier = Modifier.padding(vertical = 5.dp))
                 }
                 course.scheduleLocation.split(",")
                         .map { it.trim() }
@@ -695,8 +700,9 @@ private fun CourseDetailSheet(
             }
 
             // 零碎信息收成一行标签 + 一行脚注，不再各占一个分区
+            val strings = com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current
             val tags = listOfNotNull(
-                if (course.isPublicElective) "校公选" + course.electiveCategory.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() else null,
+                if (course.isPublicElective) strings.scTagPublicElective + course.electiveCategory.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() else null,
                 course.className.takeIf { it.isNotBlank() },
             )
             if (tags.isNotEmpty()) {
@@ -708,7 +714,7 @@ private fun CourseDetailSheet(
             }
             if (course.teachingClassId.isNotBlank()) {
                 Text(
-                    "教学班 ID ${course.teachingClassId}",
+                    strings.scTeachingClassId(course.teachingClassId),
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                     modifier = Modifier.padding(start = 4.dp, top = 10.dp),
@@ -755,29 +761,31 @@ private fun CapacityBar(course: SchoolCourse) {
     }
     val male = course.maleEnrollCount
     val female = course.femaleEnrollCount
+    val strings = com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current
     val segments = if (male != null && female != null && male + female > 0) {
         listOf(
-            Triple("男", male.toFloat(), tight),
-            Triple("女", female.toFloat(), tight.copy(alpha = 0.45f)),
+            Triple(strings.scGenderMale, male.toFloat(), tight),
+            Triple(strings.scGenderFemale, female.toFloat(), tight.copy(alpha = 0.45f)),
         )
     } else {
-        listOf(Triple("已选", enrolled.toFloat(), tight))
+        listOf(Triple(strings.scEnrolled, enrolled.toFloat(), tight))
     }
-    SegmentBar("选课人数", "$enrolled / $capacity · ${(ratio * 100).toInt()}%", segments, maxOf(capacity, enrolled).toFloat())
+    SegmentBar(strings.scEnrollmentTitle, "$enrolled / $capacity · ${(ratio * 100).toInt()}%", segments, maxOf(capacity, enrolled).toFloat())
 }
 
 /** 学时构成：授课 / 实验 / 实践占总学时多少。只有一种时不画条，头部的总学时已经说清了。 */
 @Composable
 private fun HoursBar(course: SchoolCourse) {
+    val strings = com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current
     val primary = DzhzTheme.colors.accent
     val parts = listOf(
-        Triple("授课", (course.lectureHours ?: 0.0).toFloat(), primary),
-        Triple("实验", (course.labHours ?: 0.0).toFloat(), Color(0xFF26A69A)),
-        Triple("实践", (course.practiceHours ?: 0.0).toFloat(), Color(0xFFFFA726)),
+        Triple(strings.scHoursLecture, (course.lectureHours ?: 0.0).toFloat(), primary),
+        Triple(strings.scHoursLab, (course.labHours ?: 0.0).toFloat(), Color(0xFF26A69A)),
+        Triple(strings.scHoursPractice, (course.practiceHours ?: 0.0).toFloat(), Color(0xFFFFA726)),
     )
     if (parts.count { it.second > 0f } < 2) return
     val total = parts.sumOf { it.second.toDouble() }.toFloat()
-    SegmentBar("学时构成", course.weeklyHours?.takeIf { it > 0 }?.let { "周学时 $it" }.orEmpty(), parts, total)
+    SegmentBar(strings.scHoursTitle, course.weeklyHours?.takeIf { it > 0 }?.let { strings.scWeeklyHours(it.toString()) }.orEmpty(), parts, total)
 }
 
 @Composable

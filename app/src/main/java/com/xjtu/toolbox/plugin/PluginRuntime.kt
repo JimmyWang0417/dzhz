@@ -44,6 +44,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.util.zip.ZipFile
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 插件站点会话的 siteKey：前缀避开内置站点命名，三段都无 `:`，可整键对照回收（#631）。 */
 internal fun pluginSiteKey(pluginId: String, siteId: String): String = "plugin:$pluginId:$siteId"
@@ -359,13 +360,13 @@ internal class PluginRuntime(
         manager.createNotificationChannel(
             NotificationChannel(
                 id,
-                if (headsUp) "插件提醒（悬浮）" else "插件通知",
+                if (headsUp) AppStrings.current.pluginNotifChannelHeadsup else AppStrings.current.pluginNotifChannelNormal,
                 wanted,
             ).apply {
                 description = if (headsUp) {
-                    "需要你马上看一眼的插件提醒，会弹在屏幕上"
+                    AppStrings.current.pluginNotifChannelHeadsupDesc
                 } else {
-                    "插件给你的普通提醒，不弹窗"
+                    AppStrings.current.pluginNotifChannelNormalDesc
                 }
                 if (headsUp) enableVibration(true)
             },

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.shell
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.skin.AppSkins
@@ -48,8 +49,8 @@ val ShellTab.shownIcon: ImageVector
 class ShellTabs(val tabs: List<ShellTab>) {
 
     init {
-        require(tabs.isNotEmpty()) { "tab 集合不能为空：底栏至少要有能去的一格" }
-        require(tabs.map { it.id }.toSet().size == tabs.size) { "tab 的 id 不能重复" }
+        require(tabs.isNotEmpty()) { CoreStrings.current.shellTabsEmpty }
+        require(tabs.map { it.id }.toSet().size == tabs.size) { CoreStrings.current.shellTabsDuplicateId }
     }
 
     val ids: List<String> get() = tabs.map { it.id }

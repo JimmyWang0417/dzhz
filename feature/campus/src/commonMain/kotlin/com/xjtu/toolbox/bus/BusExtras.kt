@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.emptyroom.SeatReminderRequest
 import com.xjtu.toolbox.notification.TimedReminders
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -33,9 +34,9 @@ internal class BusRemindUi(private val account: String, private val request: Sea
         }
         request { granted ->
             when {
-                !granted -> showBriefMessage("没有通知权限，无法提醒")
+                !granted -> showBriefMessage(CampusStrings.current.busRemindNoPermission)
                 // 弹窗开着的时候过了点
-                reminder.at <= Clock.System.now().toEpochMilliseconds() -> showBriefMessage("这班车快发车了，来不及提醒")
+                reminder.at <= Clock.System.now().toEpochMilliseconds() -> showBriefMessage(CampusStrings.current.busRemindTooLate)
                 else -> TimedReminders.add(account, reminder)
             }
             revision++

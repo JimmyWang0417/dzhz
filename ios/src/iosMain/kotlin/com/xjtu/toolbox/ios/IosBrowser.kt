@@ -29,6 +29,7 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import io.github.dzhz.ui.controls.TextLink
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 触摸直接交给网页，不等 Compose 先判断是不是自己的手势，否则滚动、点击都会慢一拍。 */
 internal val iosWebInterop = UIKitInteropProperties(
@@ -51,7 +52,7 @@ internal fun IosBrowserPage(context: IosPageContext, route: AppRoute.Browser) {
 
     fun useLink(action: (String) -> Unit) {
         val link = page.currentPublicLink()
-        if (link != null) action(link) else showFailure("当前网页地址无法转发")
+        if (link != null) action(link) else showFailure(IosStrings.current.browserLinkNotForwardable)
     }
 
     Column(Modifier.fillMaxSize().background(DzhzTheme.colors.card)) {
@@ -71,7 +72,7 @@ internal fun IosBrowserPage(context: IosPageContext, route: AppRoute.Browser) {
             onAskAgent = {
                 useLink { link ->
                     val title = page.shareTitle(link)
-                    AgentPendingPrompt.set(if (title.isEmpty()) "关于这个网页：$link" else "关于这个网页：$title\n$link", draftOnly = true)
+                    AgentPendingPrompt.set(if (title.isEmpty()) IosStrings.current.browserAboutPage(link) else IosStrings.current.browserAboutPageTitled(title, link), draftOnly = true)
                     context.open(AppRoute.Agent)
                 }
             },
@@ -84,8 +85,8 @@ internal fun IosBrowserPage(context: IosPageContext, route: AppRoute.Browser) {
             when {
                 failure != null -> IosPageBox { IosBrowserProblem(page, failure) }
                 page.shown -> Unit
-                page.downloading -> IosPageBox { LoadingState("正在下载…", Modifier.fillMaxSize()) }
-                page.preparing -> IosPageBox { LoadingState("正在打开网页…", Modifier.fillMaxSize()) }
+                page.downloading -> IosPageBox { LoadingState(IosStrings.current.browserDownloading, Modifier.fillMaxSize()) }
+                page.preparing -> IosPageBox { LoadingState(IosStrings.current.browserOpening, Modifier.fillMaxSize()) }
             }
         }
     }
@@ -105,8 +106,8 @@ private fun IosBrowserProblem(page: IosBrowserModel, failure: IosBrowserFailure)
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (webVpn != null) TextLink(text = "通过 WebVPN 打开", onClick = { page.openInWebVpn(webVpn) })
-                    if (safari != null) TextLink(text = "在 Safari 打开", onClick = { openInSafari(safari) })
+                    if (webVpn != null) TextLink(text = IosStrings.current.browserOpenInWebvpn, onClick = { page.openInWebVpn(webVpn) })
+                    if (safari != null) TextLink(text = IosStrings.current.browserOpenInSafari, onClick = { openInSafari(safari) })
                 }
             }
         },

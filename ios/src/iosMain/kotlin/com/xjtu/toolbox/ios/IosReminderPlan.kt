@@ -41,6 +41,7 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 internal fun iosNowMs(): Long = Clock.System.now().toEpochMilliseconds()
 
@@ -119,7 +120,7 @@ internal object IosReminderPlan {
         return IosNotice(
             id = "class:$date:$index",
             // 自建日程没有节次，不一定是课
-            title = if (course.startSection > 0) "$ahead 分钟后上课：${course.name}" else "$ahead 分钟后：${course.name}",
+            title = if (course.startSection > 0) IosStrings.current.reminderClassTitle(ahead, course.name) else IosStrings.current.reminderEventTitle(ahead, course.name),
             body = listOfNotNull("${minuteOfDayText(course.startMinute)}–${minuteOfDayText(course.endMinute)}", course.location, rain)
                 .filter { it.isNotBlank() }.joinToString(" · "),
             link = SCHEDULE_LINK,
@@ -149,7 +150,7 @@ internal object IosReminderPlan {
             val start = ExamCountdown.startTimeOf(next.exam) ?: return@mapIndexedNotNull null
             IosNotice(
                 id = "exam:${next.date}:soon:$index",
-                title = "1 小时后考试：${next.exam.courseName}",
+                title = IosStrings.current.reminderExamTitle(next.exam.courseName),
                 body = ReminderRules.examDetail(next.exam),
                 link = SCHEDULE_LINK,
                 at = campusEpochMsOf(LocalDateTime(next.date, start)) - BEFORE_EXAM_MS,
@@ -248,7 +249,7 @@ internal object IosLibraryReminders {
 
     private fun noticesOf(item: LibraryReminderDeadline): List<IosNotice> {
         val title = LibraryReminderPlan.title(item.action)
-        val done = if (item.action == LibraryReminderPlan.CHECK_IN) "已签到请忽略" else "已返座请忽略"
+        val done = if (item.action == LibraryReminderPlan.CHECK_IN) IosStrings.current.reminderLibCheckedIn else IosStrings.current.reminderLibReturned
         val text = LibraryReminderPlan.text(item.action, item.seat) + "。$done"
         fun notice(id: String, at: Long) = IosNotice(id, title, text, "xjtu://library", at, "library")
         return if (item.action == LibraryReminderPlan.CHECK_IN) {

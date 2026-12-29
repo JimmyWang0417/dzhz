@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.media
 
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.lms.l10n.LmsStrings
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.serialization.Serializable
@@ -37,14 +39,17 @@ data class DownloadTask(
 
     /** 用户友好的状态标签。 */
     val statusLabel: String
-        get() = when (status) {
-            DownloadStatus.PENDING -> "等待中"
-            DownloadStatus.DOWNLOADING -> "下载中"
-            DownloadStatus.PAUSED -> "已暂停"
-            DownloadStatus.COMPLETED -> "已完成"
-            DownloadStatus.FAILED -> "失败"
-            DownloadStatus.CANCELLED -> "已取消"
-            else -> status
+        get() {
+            val s = LmsStrings.of(AppLocale.current)
+            return when (status) {
+                DownloadStatus.PENDING -> s.downloadStatusPending
+                DownloadStatus.DOWNLOADING -> s.downloadStatusDownloading
+                DownloadStatus.PAUSED -> s.downloadStatusPaused
+                DownloadStatus.COMPLETED -> s.downloadStatusCompleted
+                DownloadStatus.FAILED -> s.downloadStatusFailed
+                DownloadStatus.CANCELLED -> s.downloadStatusCancelled
+                else -> status
+            }
         }
 
     /** 是否活跃（正在下载、已暂停或等待中）。 */
@@ -118,12 +123,15 @@ data class DownloadedFile(
 ) {
     /** 屏上分组用的一行小字。 */
     val categoryLabel: String
-        get() = when (category) {
-            CATEGORY_TRANSCRIPT -> "成绩单"
-            CATEGORY_LMS -> "思源文件"
-            CATEGORY_ZYXF -> "仲英学辅"
-            CATEGORY_OTHER -> "其他"
-            else -> "已下载"
+        get() {
+            val s = LmsStrings.of(AppLocale.current)
+            return when (category) {
+                CATEGORY_TRANSCRIPT -> s.fileCategoryTranscript
+                CATEGORY_LMS -> s.fileCategoryLms
+                CATEGORY_ZYXF -> s.fileCategoryZyxf
+                CATEGORY_OTHER -> s.fileCategoryOther
+                else -> s.fileCategoryDownloaded
+            }
         }
 
     companion object {

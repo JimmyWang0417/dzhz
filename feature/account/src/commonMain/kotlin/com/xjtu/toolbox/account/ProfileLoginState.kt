@@ -3,7 +3,9 @@ package com.xjtu.toolbox.account
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.account.l10n.AccountStrings
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.l10n.UiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -14,7 +16,13 @@ import kotlinx.coroutines.launch
 class ProfileLoginState {
     var busy by mutableStateOf(false)
         private set
-    var error by mutableStateOf<String?>(null)
+    var errorText by mutableStateOf<UiText?>(null)
+        private set
+    var error: String?
+        get() = errorText?.resolve()
+        set(value) {
+            errorText = value?.let(UiText::raw)
+        }
     var progress by mutableStateOf(0f)
         private set
 
@@ -30,7 +38,7 @@ class ProfileLoginState {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             ensureActive()
             busy = true
-            error = null
+            errorText = null
             progress = 0.1f
             try {
                 authenticate()
@@ -40,8 +48,11 @@ class ProfileLoginState {
                 throw cancel
             } catch (failure: Exception) {
                 ensureActive()
-                error = if (rejected(failure)) "学号或密码错误，请检查后再试"
-                    else FriendlyError.of(failure, "登录")
+                errorText = if (rejected(failure)) {
+                    UiText.dynamic { AccountStrings.of(it).loginInvalidCredentials }
+                } else {
+                    FriendlyError.uiText(failure) { AccountStrings.of(it).actionLogin }
+                }
                 return@launch
             } finally {
                 busy = false

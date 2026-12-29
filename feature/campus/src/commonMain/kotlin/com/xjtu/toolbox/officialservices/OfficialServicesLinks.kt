@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.officialservices
 
 import com.xjtu.toolbox.browser.isWeChatMiniProgramHost
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import io.ktor.http.Url
 import io.ktor.http.decodeURLQueryComponent
 
@@ -19,7 +20,7 @@ internal fun OfficialServiceEntry.openIssue(
 ): String? = when {
     isZone -> null
     needsRefresh -> listOfNotNull(
-        offlineHint?.previous, "这是离线目录。联网刷新后，只有服务信息匹配时才会继续打开。",
+        offlineHint?.previous, CampusStrings.current.officialOfflineOpenIssue,
     ).joinToString("\n")
     else -> officialServiceOpenIssue(url, cleartextAllowed, parseUrl)
 }

@@ -5,6 +5,8 @@ package com.xjtu.toolbox.community
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+import com.xjtu.toolbox.l10n.UiText
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.AppJson
@@ -49,9 +51,11 @@ data class DiscussionsUiState(
     val viewerPermission: String? = null,
     /** 刚发布失败时 GitHub 给的原因（例如该分类只有维护者能发帖）。 */
     val submitMessage: String? = null,
+    val submitMessageText: UiText? = null,
     val composing: Boolean = false,
     val created: GithubDiscussion? = null
 ) {
+    val resolvedSubmitMessage: String? get() = submitMessageText?.resolve() ?: submitMessage
     /** 列表限定在哪些分类里，空为不限。 */
     internal fun scope(): List<GithubDiscussionCategory> {
         if (filter != null) return categories.filter { it.id == filter }
@@ -310,7 +314,7 @@ class DiscussionsViewModel(
 
     fun edit(title: String, body: String, categoryId: String?) {
         if (mutable.value.submitting || title.length > 256 || body.length > 65536) return
-        mutable.update { it.copy(title = title, body = body, categoryId = categoryId, submitError = false, submitMessage = null) }
+        mutable.update { it.copy(title = title, body = body, categoryId = categoryId, submitError = false, submitMessage = null, submitMessageText = null) }
         saveDraft()
     }
 
@@ -321,9 +325,16 @@ class DiscussionsViewModel(
         val category = postableCategories(current.categories, current.viewerPermission).firstOrNull { it.id == current.categoryId }
         if (category == null || current.title.isBlank() || current.body.isBlank()) {
             val denied = current.categories.any { it.id == current.categoryId } && category == null
-            mutable.update { it.copy(submitError = true, submitMessage = if (denied) "该分类仅管理员可发帖" else null) }; return
+            mutable.update {
+                it.copy(
+                    submitError = true,
+                    submitMessage = null,
+                    submitMessageText = if (denied) UiText.dynamic { lang -> CommunityStrings.of(lang).categoryAdminOnly } else null,
+                )
+            }
+            return
         }
-        mutable.update { it.copy(submitting = true, submitError = false, submitMessage = null) }
+        mutable.update { it.copy(submitting = true, submitError = false, submitMessage = null, submitMessageText = null) }
         createJob = viewModelScope.launch {
             val result = repository.create(repositoryId, category.id, current.title, current.body)
             if (!isActive) return@launch

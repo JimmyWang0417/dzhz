@@ -16,7 +16,7 @@ internal data class DynamicScheduleItem(
     val startMinute: Int,
     val endMinute: Int,
 ) {
-    val isAgenda: Boolean get() = course.courseType == "日程" && course.isUserCreated
+    val isAgenda: Boolean get() = course.courseType == "日程" && course.isUserCreated // l10n-ignore
 }
 
 internal data class DynamicSchedulePlan(

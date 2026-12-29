@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.error.CampusAuthenticationBlocked
 import com.xjtu.toolbox.error.SessionExpiredFailure
@@ -53,12 +54,13 @@ suspend fun loadLmsHome(
     val deadlinesOk = optionalRead { collectDeadlines() } != null
     if (!current()) return null
     // null 表示没有课程，会清除旧缓存。全失败必须走异常路径保留上一份摘要。
-    check(failed < inTerm.size) { "思源学堂课程活动全部获取失败" }
+    val strings = DataStrings.current
+    check(failed < inTerm.size) { strings.lmsHomeAllCoursesFailed }
     if (failed == 0 && deadlinesOk) return lmsHomeSummary(perCourse)
     val notice = when {
-        failed > 0 && !deadlinesOk -> "课程和待办同步不完整"
-        failed > 0 -> "部分课程未同步"
-        else -> "待办未同步"
+        failed > 0 && !deadlinesOk -> strings.lmsHomeNoticeCoursesAndTodosIncomplete
+        failed > 0 -> strings.lmsHomeNoticePartialCourses
+        else -> strings.lmsHomeNoticeTodosUnsynced
     }
     return lmsHomeSummary(perCourse, complete = false, notice = notice).copy(needsRetry = true)
 }
@@ -76,14 +78,15 @@ fun lmsHomeSummary(
     now: Instant = Clock.System.now(),
     notice: String? = null,
 ): HomeStat {
+    val strings = DataStrings.current
     val inTerm = perCourse.map { it.first }
     val wanted = setOf(LmsActivityType.HOMEWORK, LmsActivityType.MATERIAL)
     val all = perCourse.flatMap { (c, acts) -> acts.map { Triple(c.id, c.name, it) } }
     val acts = all.filter { it.third.type in wanted }
     if (acts.isEmpty()) {
         return HomeStat(
-            "${inTerm.size} 门课程",
-            notice ?: if (complete) "本学期暂无作业或资料" else "部分课程活动未缓存",
+            strings.lmsHomeCoursesCount(inTerm.size),
+            notice ?: if (complete) strings.lmsHomeEmptyTerm else strings.lmsHomePartialCached,
             inTerm.take(LMS_HOME_TILE_LINES).map { HomeLine(it.name, "app:${AppRoute.Lms(it.id).id}") },
         )
     }
@@ -96,11 +99,12 @@ fun lmsHomeSummary(
     }.take(LMS_HOME_TILE_LINES)
     val (_, course, newest) = latest[0]
     val homework = newest.type == LmsActivityType.HOMEWORK
+    val untitled = strings.lmsHomeUntitled
     return HomeStat(
-        newest.title.ifBlank { UNTITLED },
+        newest.title.ifBlank { untitled },
         // 提示放在课程名前，重算截止时间时仍保留它。
-        (notice?.let { "$it｜" } ?: "") + shortCourse(course) + if (homework) "" else "${SEPARATOR}资料",
-        latest.map { t -> HomeLine("${t.second.take(6)} · ${t.third.title.ifBlank { UNTITLED }}", "app:${AppRoute.Lms(t.first, t.third.id).id}") },
+        (notice?.let { "$it｜" } ?: "") + shortCourse(course, strings) + if (homework) "" else "$SEPARATOR${strings.lmsHomeMaterialLabel}",
+        latest.map { t -> HomeLine("${t.second.take(6)} · ${t.third.title.ifBlank { untitled }}", "app:${AppRoute.Lms(t.first, t.third.id).id}") },
         // 资料的结束时间不是截止
         dueAt = if (homework) newest.deadlineInstant()?.toEpochMilliseconds() else null,
     ).withLmsDue(now)
@@ -109,28 +113,29 @@ fun lmsHomeSummary(
 /** 按 [now] 重写小字里的截止时间：「数学物理方法 · 周日 23:59 截止」，过了就写「已截止」。没有截止的原样返回。 */
 fun HomeStat.withLmsDue(now: Instant = Clock.System.now()): HomeStat {
     val due = Instant.fromEpochMilliseconds(dueAt ?: return this)
+    val strings = DataStrings.current
     val course = detail.orEmpty().substringBefore(SEPARATOR)
-    val text = if (due <= now) "已截止" else "${dueLabel(due, now)} 截止"
+    val text = if (due <= now) strings.lmsHomeOverdue else strings.lmsHomeDueAt(dueLabel(due, now))
     return copy(detail = course + SEPARATOR + text)
 }
 
 /** 仅在读取时标记旧数据，不能把旧摘要写回去延长它的有效期。 */
 fun unavailableLmsHome(cached: HomeStat?, lastUpdate: Instant?): HomeStat {
-    if (cached == null) return HomeStat("思源同步失败", "下拉重试")
+    val strings = DataStrings.current
+    if (cached == null) return HomeStat(strings.lmsHomeSyncFailedTitle, strings.lmsHomePullToRetry)
     val time = lastUpdate?.toLocalDateTime(CampusTimeZone)
-    val stamp = if (time == null) "上次数据" else
+    val stamp = if (time == null) strings.lmsHomeLastData else
         "${time.month.ordinal + 1}/${time.day} ${time.hour.toString().padStart(2, '0')}:${time.minute.toString().padStart(2, '0')}"
-    return cached.copy(detail = "同步失败 · $stamp", dueAt = null)
+    return cached.copy(detail = strings.lmsHomeSyncFailedStamp(stamp), dueAt = null)
 }
 
-private const val UNTITLED = "未命名"
 private const val SEPARATOR = " · "
 
 /** 小字里的课程名最多这么多字，给后面的截止时间留位置；格子更窄时由卡面接着截课程名。 */
 private const val COURSE_MAX_CHARS = 10
 
 /** 课程名里自带的分隔符换掉、空名补上，[withLmsDue] 才总能把课程名和截止时间分开。 */
-private fun shortCourse(name: String): String {
-    val plain = name.trim().replace(SEPARATOR, " ").ifBlank { "未命名课程" }
+private fun shortCourse(name: String, strings: com.xjtu.toolbox.data.l10n.DataStringsTable = DataStrings.current): String {
+    val plain = name.trim().replace(SEPARATOR, " ").ifBlank { strings.lmsHomeUntitledCourse }
     return if (plain.length <= COURSE_MAX_CHARS) plain else plain.take(COURSE_MAX_CHARS - 1) + "…"
 }

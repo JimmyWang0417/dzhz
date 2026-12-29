@@ -47,6 +47,7 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLink
 import kotlinx.coroutines.launch
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 棋盘页开着期间的联机入口，离开时断开蓝牙。 */
 @Composable
@@ -85,7 +86,7 @@ private class IosOnlineLobby : OnlineLobby {
                     val granted = ble.requestPermission()
                     bluetoothDenied = !granted
                     if (state.stage != LobbyStage.CHOOSE) return@launch
-                    if (granted) action() else state.fail("联机需要使用蓝牙，请在「设置」中允许岱宗盒子使用蓝牙。")
+                    if (granted) action() else state.fail(IosStrings.current.lobbyBtPermission)
                 } finally {
                     asking = false
                 }
@@ -109,24 +110,24 @@ private class IosOnlineLobby : OnlineLobby {
                     LobbyStage.HOST_WAITING -> {
                         RoomCode(state.qrText)
                         Gap(12)
-                        Waiting(state.statusText, "取消等待", cancel)
+                        Waiting(state.statusText, IosStrings.current.lobbyCancelWaiting, cancel)
                     }
                     LobbyStage.JOIN_SCANNING -> {
-                        Text("扫描房主的二维码", style = DzhzTheme.type.title)
+                        Text(IosStrings.current.lobbyScanHostQr, style = DzhzTheme.type.title)
                         Gap(12)
-                        Scanner(active = state.stage == LobbyStage.JOIN_SCANNING, onCode = ::join) { state.fail("无法打开相机，请稍后重试。") }
+                        Scanner(active = state.stage == LobbyStage.JOIN_SCANNING, onCode = ::join) { state.fail(IosStrings.current.lobbyCameraOpenFailed) }
                         Gap(12)
-                        TextLink(text = "取消", onClick = cancel)
+                        TextLink(text = IosStrings.current.commonCancel, onClick = cancel)
                     }
-                    LobbyStage.JOIN_CONNECTING -> Waiting(state.statusText, "取消", cancel)
+                    LobbyStage.JOIN_CONNECTING -> Waiting(state.statusText, IosStrings.current.commonCancel, cancel)
                     LobbyStage.FAILED -> ErrorState(
-                        title = "连接失败",
+                        title = IosStrings.current.lobbyConnectFailed,
                         message = state.failReason,
                         onRetry = { state.reset() },
                         compact = true,
                         secondaryAction = {
-                            if (bluetoothDenied) TextLink(text = "去设置", onClick = IosCameraAccess::openSettings)
-                            else TextLink(text = "返回", onClick = cancel)
+                            if (bluetoothDenied) TextLink(text = IosStrings.current.commonOpenSettings, onClick = IosCameraAccess::openSettings)
+                            else TextLink(text = IosStrings.current.commonBack, onClick = cancel)
                         },
                     )
                 }
@@ -137,13 +138,13 @@ private class IosOnlineLobby : OnlineLobby {
 
 @Composable
 private fun Choose(state: OnlineLobbyState, hostOptions: (@Composable () -> Unit)?, onHost: () -> Unit, onJoin: () -> Unit) {
-    Text("联机对战", style = DzhzTheme.type.title)
+    Text(IosStrings.current.lobbyTitle, style = DzhzTheme.type.title)
     Gap(12)
-    Hint("两台手机通过蓝牙直接连接，无需联网。")
+    Hint(IosStrings.current.lobbyBtHint)
     Gap(12)
-    LobbyOptionRow("先后手") {
+    LobbyOptionRow(IosStrings.current.lobbyTurnOrder) {
         AppSegmentedTabs(
-            tabs = listOf("我先走", "对方先走"),
+            tabs = listOf(IosStrings.current.lobbyIGoFirst, IosStrings.current.lobbyOpponentFirst),
             selectedTabIndex = if (state.hostFirst) 0 else 1,
             onTabSelected = { state.hostFirst = it == 0 },
             compact = true,
@@ -154,11 +155,11 @@ private fun Choose(state: OnlineLobbyState, hostOptions: (@Composable () -> Unit
         hostOptions()
     }
     Gap(12)
-    PillButton("创建房间（显示二维码）", onClick = onHost, modifier = Modifier.fillMaxWidth(), primary = true)
+    PillButton(IosStrings.current.lobbyCreateRoom, onClick = onHost, modifier = Modifier.fillMaxWidth(), primary = true)
     Gap(8)
-    PillButton("加入房间（扫描二维码）", onClick = onJoin, modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
+    PillButton(IosStrings.current.lobbyJoinRoom, onClick = onJoin, modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
     Gap(8)
-    Hint("规则由创建房间的一方决定。")
+    Hint(IosStrings.current.lobbyHostRulesHint)
 }
 
 @Composable
@@ -176,9 +177,9 @@ private fun Scanner(active: Boolean, onCode: (String) -> Unit, onFailure: () -> 
     var granted by remember { mutableStateOf<Boolean?>(null) }
     IosQrCamera.RequestPermission { granted = it }
     if (granted == false) {
-        Hint("请在「设置」中允许岱宗盒子使用相机。")
+        Hint(IosStrings.current.cameraPermissionSettings)
         Gap(8)
-        TextLink(text = "去设置", onClick = IosCameraAccess::openSettings)
+        TextLink(text = IosStrings.current.commonOpenSettings, onClick = IosCameraAccess::openSettings)
         return
     }
     Box(Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black)) {
@@ -190,13 +191,13 @@ private fun Scanner(active: Boolean, onCode: (String) -> Unit, onFailure: () -> 
 private fun RoomCode(text: String?) {
     val matrix = remember(text) { text?.let(::qrCodeModules) }
     if (text != null && matrix == null) {
-        Text("二维码生成失败，请稍后重试。", style = DzhzTheme.type.small, color = DzhzTheme.colors.danger)
+        Text(IosStrings.current.lobbyQrFailed, style = DzhzTheme.type.small, color = DzhzTheme.colors.danger)
         return
     }
     CodeMatrixView(
         matrix = matrix,
         quietZoneModules = 4,
-        modifier = Modifier.size(232.dp).semantics { contentDescription = "联机对局二维码" }.clip(RoundedCornerShape(12.dp)),
+        modifier = Modifier.size(232.dp).semantics { contentDescription = IosStrings.current.lobbyQrDesc }.clip(RoundedCornerShape(12.dp)),
     )
 }
 

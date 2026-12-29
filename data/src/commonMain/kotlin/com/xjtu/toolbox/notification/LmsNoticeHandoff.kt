@@ -23,10 +23,10 @@ class LmsNoticeHandoff(
     data class Target(val route: AppRoute.Lms, val inboxIds: List<String>)
 
     fun save(route: AppRoute.Lms, inboxIds: List<String>, recipient: String?): String {
-        require(!recipient.isNullOrBlank()) { "學堂通知缺少收件账号" }
+        require(!recipient.isNullOrBlank()) { "LMS notice missing recipient account" }
         require(inboxIds.isNotEmpty() && inboxIds.size <= 64 && inboxIds.all {
             it.startsWith("lms:ntf:") && it.length <= 256
-        }) { "学堂通知缺少有效收纳条目" }
+        }) { "LMS notice missing valid inbox item" }
         val token = newToken().also { require(TOKEN.matches(it)) }
         val value = Json.encodeToString(Entry(route.id, inboxIds.distinct(), nowMs() + TTL_MS))
         store.withFreshSnapshot { store.putStringDurably(key(token), value) }

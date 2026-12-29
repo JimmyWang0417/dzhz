@@ -96,7 +96,7 @@ class SecureGithubSession internal constructor(private val store: KeyValueStore)
                     store.putStringDurably(KEY_LOGIN, name)
                 } catch (error: Exception) {
                     // 系统密钥库打不开时存不进磁盘：先登上，这次能用，重启后再登
-                    Log.w("SecureGithubSession", "登录没能存到本机：${error.message}")
+                    Log.w("SecureGithubSession", "登录没能存到本机：${error.message}") // l10n-ignore
                     store.putString(KEY_TOKEN, accessToken.accessToken)
                     store.putString(KEY_LOGIN, name)
                 }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 「官方服务」的数据层，与 6.3.0「移动交大」同一套：先出缓存再刷新；
@@ -86,7 +87,7 @@ internal class OfficialServicesViewModel(
                         val raw = api.fetchRaw(start.epoch)
                         val parsed = OfficialServicesApi.parse(raw)
                         synchronized(AccountContext) {
-                            if (AccountSnapshot.now(site) != start) throw AccountSwitchedException("官方服务")
+                            if (AccountSnapshot.now(site) != start) throw AccountSwitchedException(AppStrings.current.officialTitle)
                             if (parsed.isNotEmpty()) store.put(OfficialServicesApi.CACHE_KEY, raw)
                         }
                         parsed
@@ -98,8 +99,8 @@ internal class OfficialServicesViewModel(
                             AccountSnapshot.now(site) != start -> Unit
                             parsed.isNotEmpty() -> categories = parsed
                             // 空清单不覆盖已有目录（也没写缓存）
-                            categories != null -> toast = "刷新失败：学校返回的服务列表为空"
-                            else -> error = "学校暂时没有返回任何服务，请稍后重试"
+                            categories != null -> toast = AppStrings.current.officialRefreshEmpty
+                            else -> error = AppStrings.current.officialEmptyRetry
                         }
                     }
                 }.onFailure { e ->
@@ -107,8 +108,8 @@ internal class OfficialServicesViewModel(
                     if (e !is AccountSwitchedException && AccountSnapshot.now(site) == start) {
                         // 已有目录时重认证仍失败：只提示、留在页面可手动重试；没数据时才退出重登（同 6.3.0）
                         if (e is AuthExpiredException && categories == null) expired.trySend(Unit)
-                        val message = e.message?.takeIf { it.isNotBlank() } ?: "服务列表加载失败"
-                        if (categories == null) error = message else toast = "刷新失败：$message"
+                        val message = e.message?.takeIf { it.isNotBlank() } ?: AppStrings.current.officialLoadFailed
+                        if (categories == null) error = message else toast = AppStrings.current.officialRefreshFailed(message)
                     }
                 }
             } finally {

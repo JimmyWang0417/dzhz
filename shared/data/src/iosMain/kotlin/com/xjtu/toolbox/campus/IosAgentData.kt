@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.campus
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.account.KtorScores
 import com.xjtu.toolbox.account.coupons
 import com.xjtu.toolbox.account.venues
@@ -118,7 +119,7 @@ class IosAgentModel(current: () -> Boolean) : AgentTransport {
     ): AgentStreamResult = wire.stream(config, reqBody, onDelta, onReasoningDelta)
 
     suspend fun models(config: AgentConfig): List<String> {
-        check(config.apiKey.isNotBlank()) { "请先填写 API Key" }
+        check(config.apiKey.isNotBlank()) { SharedDataStrings.current.commonPleaseFillApiKey }
         return withContext(Dispatchers.IO) { wire.models(config) }
     }
 }
@@ -188,7 +189,7 @@ class IosAgentCampus(private val session: IosCampusSession) {
             is LoginCooldownException ->
                 ToolReply.loginFailed(type.label, "cooldown; retry_after_s: ${e.retryAfterSeconds}")
             is AuthExpiredException -> ToolReply.notLoggedIn(type.label)
-            else -> ToolReply.loginFailed(type.label, "connection", FriendlyError.of(e, "连接${type.label}"))
+            else -> ToolReply.loginFailed(type.label, "connection", FriendlyError.of(e, SharedDataStrings.current.commonConnectFailedPrefix(type.label)))
         }
     }
 
@@ -245,13 +246,13 @@ class IosAgentCampus(private val session: IosCampusSession) {
         val detail = api.detail(key)
         val refusal = when {
             action == "apply" -> detail.applyBlocker(nowOnCampus())
-            !detail.applied -> "还没报名"
-            !detail.canCancel -> "这个活动不允许取消报名"
+            !detail.applied -> SharedDataStrings.current.agentActivityNotApplied
+            !detail.canCancel -> SharedDataStrings.current.agentActivityCancelForbidden
             else -> null
         }
         if (refusal != null) return@withContext ToolReply.failed(action, refusal)
         if (!confirmed) {
-            val note = if (action == "apply" && detail.needReview) "报名后需审核" else ""
+            val note = if (action == "apply" && detail.needReview) SharedDataStrings.current.agentActivityNeedsReview else ""
             currentCoroutineContext()[AgentCallSink]?.widgets?.add(
                 ActivityConfirmWidget(
                     id = key, action = action, title = detail.base.title, start = detail.base.start, place = detail.place,
@@ -264,7 +265,7 @@ class IosAgentCampus(private val session: IosCampusSession) {
         ensureCurrent()
         if (action == "apply") {
             api.apply(key) { ensureCurrent() }
-            "ok: applied; ${detail.base.title}${if (detail.needReview) "; 需审核，结果看 mine" else ""}"
+            "ok: applied; ${detail.base.title}${if (detail.needReview) "; 需审核，结果看 mine" else ""}" // l10n-ignore
         } else {
             api.cancel(key)
             "ok: cancelled; ${detail.base.title}"
@@ -313,7 +314,7 @@ private class AgentLms(private val session: IosCampusSession) : LmsSource {
     override suspend fun myCourses() = overview.courses()
     override suspend fun todos() = overview.todos()
     override suspend fun courseActivities(courseId: Int): List<LmsActivity> =
-        catalog.activities(courseId) ?: error("课程活动响应不对")
+        catalog.activities(courseId) ?: error(SharedDataStrings.current.commonCourseActivityBadResponse)
     override suspend fun courseOutline(courseId: Int) = catalog.outline(courseId)
     override suspend fun activityDetail(activityId: Int, brief: LmsActivity?) = activities.detail(activityId, brief)
     override suspend fun userSubmitCount(activityId: Int) = activities.submitCount(activityId)

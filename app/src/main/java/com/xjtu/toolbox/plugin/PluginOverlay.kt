@@ -58,6 +58,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.feedback.overScrollVertical
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 全局"要打开哪个插件页"的信号；设置页写它，[PluginPageOverlayHost] 读它。 */
 internal object PluginOverlay {
@@ -207,7 +208,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
                     ?.manifest?.pages?.firstOrNull()?.id.orEmpty()
             }
         } else {
-            error = result.exceptionOrNull()?.message ?: "插件未启用，或页面不存在"
+            error = result.exceptionOrNull()?.message ?: AppStrings.current.pluginDisabledOrMissing
         }
     }
 
@@ -244,7 +245,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
     val tree: UiNode? = remember(page, tick) {
         page?.let { p ->
             runCatching { p.page.render() }.getOrElse {
-                UiEmptyNode("插件页面渲染失败", it.message ?: it.javaClass.simpleName)
+                UiEmptyNode(AppStrings.current.pluginRenderFailed, it.message ?: it.javaClass.simpleName)
             }
         }
     }
@@ -252,7 +253,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
     val title = page?.page?.title()?.takeIf { it.isNotBlank() }
         ?: page?.title
         ?: record?.manifest?.name
-        ?: "插件"
+        ?: AppStrings.current.pluginDefaultTitle
 
     val onAction: (String, String?) -> Unit = remember(page) {
         { actionId, value ->
@@ -279,19 +280,19 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
                             GlassToolbarActionButton(
                                 onClick = {
                                     if (onHome) HomeShortcuts.remove(context, service.route.id) else HomeShortcuts.add(context, service)
-                                    showBriefMessage(if (onHome) "已从主页移除" else "已加到主页")
+                                    showBriefMessage(if (onHome) AppStrings.current.pluginRemovedFromHome else AppStrings.current.pluginAddedToHome)
                                 },
                             ) {
                                 Icon(
                                     if (onHome) Icons.Default.Check else Icons.Default.Add,
-                                    contentDescription = if (onHome) "已在主页" else "加到主页",
+                                    contentDescription = if (onHome) AppStrings.current.pluginOnHome else AppStrings.current.pluginAddToHome,
                                 )
                             }
                         }
                         // 只有一个页面的插件没什么可导航的，不显示目录按钮
                         if (pages.size > 1) {
                             GlassToolbarActionButton(onClick = { navOpen = true }) {
-                                Icon(Icons.Default.Menu, contentDescription = "目录")
+                                Icon(Icons.Default.Menu, contentDescription = AppStrings.current.pluginMenuTitle)
                             }
                         }
                     },
@@ -327,8 +328,8 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
                     label = "pluginState",
                 ) { current ->
                     when (current) {
-                        "error" -> PluginUiTree(UiEmptyNode("插件加载失败", error.orEmpty()), onAction)
-                        "loading" -> PluginUiTree(UiLoadingNode("正在加载插件…"), onAction)
+                        "error" -> PluginUiTree(UiEmptyNode(AppStrings.current.pluginLoadFailed, error.orEmpty()), onAction)
+                        "loading" -> PluginUiTree(UiLoadingNode(AppStrings.current.pluginLoading), onAction)
                         // 根节点撑满可用宽度，插件根 Column 的 alignment 才是相对整页的
                         else -> tree?.let { PluginUiTree(it, onAction, Modifier.fillMaxWidth()) }
                     }
@@ -381,7 +382,7 @@ private fun PluginNavSheet(
 ) {
     // 一级分组默认展开；记住用户收起了哪几个
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
-    RoundSheet(show = open, title = "目录", halfFirst = false, onDismissRequest = onDismiss) {
+    RoundSheet(show = open, title = AppStrings.current.pluginMenuTitle, halfFirst = false, onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp), Arrangement.spacedBy(12.dp)) {
             pages.filter { it.group.isNotBlank() }.groupBy { it.group }.forEach { (group, items) ->
                 val shown = collapsed[group] != true
@@ -392,12 +393,12 @@ private fun PluginNavSheet(
             val single = pages.filter { it.group.isBlank() }
             if (single.isNotEmpty()) SolidCard(Modifier.fillMaxWidth()) { single.forEach { NavPageRow(it, it.id == selectedPageId) { onSelect(it.id) } } }
             Text(
-                "v$version · $pluginId\n作者：$author", Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                AppStrings.current.pluginMetaAuthor(version, pluginId, author), Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 style = DzhzTheme.type.note, color = DzhzTheme.colors.muted,
             )
             Row(Modifier.padding(horizontal = 6.dp)) {
-                if (projectUrl.isNotBlank()) TextLink("项目地址", onOpenProject)
-                TextLink("插件设置", onOpenSettings)
+                if (projectUrl.isNotBlank()) TextLink(AppStrings.current.pluginProjectUrl, onOpenProject)
+                TextLink(AppStrings.current.pluginSettingsLink, onOpenSettings)
             }
         }
     }

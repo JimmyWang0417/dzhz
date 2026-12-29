@@ -10,6 +10,7 @@ import com.xjtu.toolbox.degree.DegreeSource
 import com.xjtu.toolbox.degree.degreeCurrentCourses
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -39,7 +40,7 @@ internal fun Route.degreeRoutes(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载学业进度")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadDegreeProgress)
             }
         }
 
@@ -48,7 +49,7 @@ internal fun Route.degreeRoutes(
             val keyword = call.request.queryParameters[DEGREE_PARAM_KEYWORD]?.trim().orEmpty()
             val grade = call.request.queryParameters[DEGREE_PARAM_GRADE]?.trim().orEmpty()
             if (keyword.isEmpty() && grade.isEmpty()) {
-                return@get call.respondBadRequestMessage("keyword 和 grade 至少给一个")
+                return@get call.respondBadRequestMessage(ServerStrings.current.degreeKeywordOrGradeRequired)
             }
             try {
                 val page = sourceOf(session).searchPlans(keyword, grade)
@@ -56,7 +57,7 @@ internal fun Route.degreeRoutes(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "搜索培养方案")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionSearchDegreePlans)
             }
         }
 
@@ -65,7 +66,7 @@ internal fun Route.degreeRoutes(
             if (!session.authenticated) return@get call.respondLoginRequired()
             val params = call.request.queryParameters
             val code = params[DEGREE_PARAM_CODE]?.trim().orEmpty()
-            if (code.isEmpty()) return@get call.respondBadRequestMessage("code 必填（取自 plans 那一行）")
+            if (code.isEmpty()) return@get call.respondBadRequestMessage(ServerStrings.current.degreeCodeRequired)
             val plan = DegreePlanSummary(
                 code = code,
                 name = params[DEGREE_PARAM_NAME]?.trim().orEmpty(),
@@ -77,7 +78,7 @@ internal fun Route.degreeRoutes(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载培养方案")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadDegreePlan)
             }
         }
 
@@ -89,7 +90,7 @@ internal fun Route.degreeRoutes(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载在修课程")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadCurrentCourses)
             }
         }
 
@@ -101,7 +102,7 @@ internal fun Route.degreeRoutes(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "重新计算学业进度")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionRecalculateDegree)
             }
         }
     }

@@ -6,6 +6,7 @@ import com.xjtu.toolbox.dzpz.AppTranscriptSource
 import com.xjtu.toolbox.dzpz.DzpzDocuments
 import com.xjtu.toolbox.dzpz.FormContext
 import com.xjtu.toolbox.dzpz.SubmitResult
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -48,7 +49,7 @@ internal fun Route.dzpzRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载成绩单表单")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadTranscriptForm)
             }
         }
 
@@ -95,7 +96,7 @@ internal fun Route.dzpzRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "提交成绩单申请")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionSubmitTranscript)
             }
         }
 
@@ -128,7 +129,7 @@ internal fun Route.dzpzRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "生成成绩单")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionGenerateTranscript)
             }
         }
 
@@ -211,15 +212,15 @@ internal const val DZPZ_PENDING_TTL_MS = 10 * 60 * 1000L
 /** 下载响应的 ASCII 回退名（真实文件名走 `filename*=UTF-8''`）。 */
 internal const val DZPZ_DOWNLOAD_FALLBACK_NAME = "transcript.pdf"
 
-internal const val DZPZ_SUBMIT_BODY_MESSAGE = "请求体要是 {\"type\": 0}（或 {}\uff0c\u7528\u8868\u5355\u7b2c\u4e00\u9879）"
-internal const val DZPZ_SUBMIT_NO_TYPE_MESSAGE = "表单里没有可选成绩单类型"
-internal const val DZPZ_SUBMIT_TYPE_MESSAGE = "这个成绩单类型不在表单选项里"
-internal const val DZPZ_SUBMIT_CREATED_MESSAGE = "申请单已保存（下一步生成成绩单）"
-internal const val DZPZ_SUBMIT_REUSED_MESSAGE = "上一张申请单还在，直接用它（没有重复提交）"
-internal const val DZPZ_PREVIEW_NO_SUBMIT_MESSAGE = "还没有申请单：先 POST /api/dzpz/transcript/submit"
-internal const val DZPZ_PREVIEW_EMPTY_MESSAGE = "学校回了空文件"
-internal const val DZPZ_DOWNLOAD_TICKET_MESSAGE = "缺 ticket"
-internal const val DZPZ_DOWNLOAD_GONE_MESSAGE = "这张下载票据已经用过了（一次性）"
+internal val DZPZ_SUBMIT_BODY_MESSAGE: String get() = ServerStrings.current.dzpzSubmitBody
+internal val DZPZ_SUBMIT_NO_TYPE_MESSAGE: String get() = ServerStrings.current.dzpzSubmitNoType
+internal val DZPZ_SUBMIT_TYPE_MESSAGE: String get() = ServerStrings.current.dzpzSubmitInvalidType
+internal val DZPZ_SUBMIT_CREATED_MESSAGE: String get() = ServerStrings.current.dzpzSubmitCreated
+internal val DZPZ_SUBMIT_REUSED_MESSAGE: String get() = ServerStrings.current.dzpzSubmitReused
+internal val DZPZ_PREVIEW_NO_SUBMIT_MESSAGE: String get() = ServerStrings.current.dzpzPreviewNoSubmit
+internal val DZPZ_PREVIEW_EMPTY_MESSAGE: String get() = ServerStrings.current.dzpzPreviewEmpty
+internal val DZPZ_DOWNLOAD_TICKET_MESSAGE: String get() = ServerStrings.current.dzpzDownloadMissingTicket
+internal val DZPZ_DOWNLOAD_GONE_MESSAGE: String get() = ServerStrings.current.dzpzDownloadTicketGone
 
 // ── 进程内记忆 ───────────────────────────────────────────────────────
 

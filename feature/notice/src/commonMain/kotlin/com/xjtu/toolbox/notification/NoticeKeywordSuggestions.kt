@@ -1,3 +1,4 @@
+// l10n-ignore-file — Chinese campus notice keyword dictionary & boilerplate patterns
 package com.xjtu.toolbox.notification
 
 private val boilerplate = Regex("关于|开展|举办|组织|做好|进一步|有关|相关|工作安排|的通知|的公告|的公示")

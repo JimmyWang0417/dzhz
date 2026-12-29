@@ -11,6 +11,11 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+import com.xjtu.toolbox.community.l10n.CommunityStringsTable
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.l10n.UiText
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.classifyNetworkFailure
 
@@ -50,7 +55,13 @@ class DiscussionDetailViewModel(
         }
     }
 
-    private fun fail(action: String, error: Throwable) { message = failureText(action, error) }
+    private fun fail(action: (CommunityStringsTable) -> String, error: Throwable) {
+        message = failureText(action(CommunityStrings.current), error)
+    }
+
+    internal fun moderate(action: (CommunityStringsTable) -> String, call: suspend GithubDiscussionsRepository.() -> Result<Unit>) {
+        viewModelScope.launch { repo.call().fold(onSuccess = { reloadAll() }, onFailure = { fail(action, it) }) }
+    }
 
     /*
      * 回应、投票先改界面再发请求。失败时只撤回自己改的那一个字段，而且只在它还是自己改成的样子时撤：
@@ -69,7 +80,7 @@ class DiscussionDetailViewModel(
         viewModelScope.launch {
             repo.react(discussion.id, content, !before.mine(content)).onFailure {
                 if (discussion.reactions == optimistic) discussion = discussion.copy(reactions = before)
-                fail("回应", it)
+                fail(CommunityStringsTable::actionReact, it)
             }
             reacting -= key
         }
@@ -85,7 +96,7 @@ class DiscussionDetailViewModel(
         viewModelScope.launch {
             repo.react(comment.id, content, !before.mine(content)).onFailure {
                 findComment(comment.id)?.takeIf { it.reactions == optimistic }?.let { patchComment(it.copy(reactions = before)) }
-                fail("回应", it)
+                fail(CommunityStringsTable::actionReact, it)
             }
             reacting -= key
         }
@@ -98,7 +109,7 @@ class DiscussionDetailViewModel(
         viewModelScope.launch {
             repo.vote(option.id).onFailure {
                 if (discussion.poll == optimistic) discussion = discussion.copy(poll = before)
-                fail("投票", it)
+                fail(CommunityStringsTable::actionVote, it)
             }
         }
     }
@@ -124,20 +135,20 @@ class DiscussionDetailViewModel(
 
     /** 改帖子状态（关闭、锁定、采纳…），成功后整帖重拉拿最新权限。 */
     fun moderate(action: String, call: suspend GithubDiscussionsRepository.() -> Result<Unit>) {
-        viewModelScope.launch { repo.call().fold(onSuccess = { reloadAll() }, onFailure = { fail(action, it) }) }
+        viewModelScope.launch { repo.call().fold(onSuccess = { reloadAll() }, onFailure = { message = failureText(action, it) }) }
     }
 
     fun minimize(comment: GithubDiscussionComment, classifier: String) = viewModelScope.launch {
         repo.minimize(comment.id, classifier).fold(
             onSuccess = { patchComment(comment.copy(minimizedReason = classifier, canMinimize = false, canUnminimize = true)) },
-            onFailure = { fail("折叠", it) },
+            onFailure = { fail(CommunityStringsTable::actionMinimize, it) },
         )
     }
 
     fun unminimize(comment: GithubDiscussionComment) = viewModelScope.launch {
         repo.unminimize(comment.id).fold(
             onSuccess = { patchComment(comment.copy(minimizedReason = null, canMinimize = true, canUnminimize = false)) },
-            onFailure = { fail("取消折叠", it) },
+            onFailure = { fail(CommunityStringsTable::actionUnminimize, it) },
         )
     }
 
@@ -149,35 +160,42 @@ class DiscussionDetailViewModel(
                 if (topLevel) discussion = discussion.copy(comments = (discussion.comments - 1).coerceAtLeast(0))
                 else floorReplies.filter { (_, floor) -> floor.deleted(comment.id) }.keys.forEach { countReplies(it, -1) }
             },
-            onFailure = { fail("删除", it) },
+            onFailure = { fail(CommunityStringsTable::actionDelete, it) },
         )
     }
 
     fun deleteDiscussion() = viewModelScope.launch {
-        repo.deleteDiscussion(discussion.id).fold(onSuccess = { deletedChannel.send(Unit) }, onFailure = { fail("删除", it) })
+        repo.deleteDiscussion(discussion.id).fold(onSuccess = { deletedChannel.send(Unit) }, onFailure = { fail(CommunityStringsTable::actionDelete, it) })
     }
 
     /** 底部输入框正在发的正文（null = 没在发）。放在这里，页面重建后照样挡住重复发送。 */
     var sendingReply by mutableStateOf<String?>(null); private set
     /** 发成功、输入框还没清掉的那条正文。 */
     var sentReply by mutableStateOf<String?>(null); private set
-    var replyError by mutableStateOf<String?>(null); private set
+    var replyErrorText by mutableStateOf<UiText?>(null); private set
+    val replyError: String? get() = replyErrorText?.resolve()
 
     fun sendReply(target: EditorTarget, body: String) {
         if (sendingReply != null || body.isBlank()) return
         sendingReply = body
-        replyError = null
+        replyErrorText = null
         viewModelScope.launch {
             doSubmit(target, null, body).fold(
                 onSuccess = { sentReply = body },
-                onFailure = { e -> replyError = (e as? GithubDiscussionException)?.message?.let { "没成功：$it" } ?: "没成功，检查网络后重试" },
+                onFailure = { e ->
+                    val detail = (e as? GithubDiscussionException)?.message
+                    replyErrorText = UiText.dynamic { lang ->
+                        val s = CommunityStrings.of(lang)
+                        if (detail != null) s.submitFailedWithReason(detail) else s.submitFailedNetwork
+                    }
+                },
             )
             sendingReply = null
         }
     }
 
     fun consumeSentReply() { sentReply = null }
-    fun clearReplyError() { replyError = null }
+    fun clearReplyError() { replyErrorText = null }
 
     /** 编辑页提交：回帖、回复某楼、编辑回复、编辑主帖。在本作用域里跑，编辑页被重建也不会打断。 */
     suspend fun submit(target: EditorTarget, title: String?, body: String): Result<Unit> =
@@ -203,19 +221,20 @@ class DiscussionDetailViewModel(
 }
 
 /** 失败提示：带上 GitHub 返回的原因（权限 / 限流 / 网络），并写日志。 */
-fun failureText(action: String, error: Throwable): String {
+fun failureText(action: String, error: Throwable, language: ResolvedLanguage = AppLocale.current): String {
     Log.w("Community", "$action failed", error)
+    val strings = CommunityStrings.of(language)
     val reason = when (error) {
-        is GithubSignedOutException -> "请先登录 GitHub"
+        is GithubSignedOutException -> strings.errGithubSignedOut
         is GithubApiException -> when {
-            error.rateLimited -> "GitHub 请求太频繁，等一会儿再试"
-            error.statusCode == 401 -> "GitHub 登录已失效，请重新登录"
-            error.statusCode == 403 -> "GitHub 拒绝了这次操作（HTTP 403）"
-            else -> "GitHub 返回 HTTP ${error.statusCode}"
+            error.rateLimited -> strings.errGithubRateLimited
+            error.statusCode == 401 -> strings.errGithubUnauthorized
+            error.statusCode == 403 -> strings.errGithubForbidden
+            else -> strings.errGithubHttpStatus(error.statusCode)
         }
         is GithubDiscussionException -> error.message
         // 网络失败放最后：when 的 subject 是异常，条件分支放不进来。
-        else -> if (classifyNetworkFailure(error) != null) "网络不通，检查网络后重试" else null
+        else -> if (classifyNetworkFailure(error) != null) strings.errNetworkUnavailable else null
     }
-    return if (reason.isNullOrBlank()) "${action}没成功，稍后再试" else "${action}没成功：$reason"
+    return if (reason.isNullOrBlank()) strings.actionFailed(action) else strings.actionFailedWithReason(action, reason)
 }

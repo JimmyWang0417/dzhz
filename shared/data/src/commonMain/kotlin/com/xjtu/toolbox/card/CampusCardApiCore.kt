@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.card
 
 import com.xjtu.toolbox.util.isNumber

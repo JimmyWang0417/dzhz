@@ -32,6 +32,7 @@ import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.settings.SettingsScreen
 import io.github.dzhz.ui.controls.TextLink
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 没登录时：登录页、设置、已保存的账号，外加不联网的演示账号。 */
 @Composable
@@ -82,8 +83,8 @@ private fun IosLogin(accounts: IosAccounts, options: DemoAccountSettings, open: 
     val failure = login.error
     Box(Modifier.fillMaxSize()) {
         LoginScreen(
-            title = "岱宗盒子",
-            subtitle = "使用统一身份认证账号登录",
+            title = IosStrings.current.commonAppName,
+            subtitle = IosStrings.current.guestSubtitle,
             username = username,
             onUsernameChange = {
                 username = it
@@ -111,8 +112,8 @@ private fun IosLogin(accounts: IosAccounts, options: DemoAccountSettings, open: 
             onOpenAccounts = { open(AppRoute.Accounts) },
         )
         TextLink(
-            text = "进入演示账号",
-            onClick = { if (!options.add() || !options.select()) showFailure("保存失败，请重试") },
+            text = IosStrings.current.guestEnterDemo,
+            onClick = { if (!options.add() || !options.select()) showFailure(IosStrings.current.commonSaveFailedRetry) },
             enabled = !login.busy,
             modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
         )

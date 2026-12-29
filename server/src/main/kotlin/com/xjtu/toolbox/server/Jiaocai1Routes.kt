@@ -24,6 +24,7 @@ import io.ktor.server.routing.route
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.first
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import kotlinx.serialization.Serializable
 
 /**
@@ -172,7 +173,7 @@ internal fun Route.jiaocai1Routes(session: ServeSession) {
             val runtime = ServeJiaocai1Runtime.of(session)
             runCatching { runtime.source.classifyTree() }
                 .onSuccess { roots -> call.respond(ApiEnvelope.ok(Jiaocai1ClassifyData(roots))) }
-                .onFailure { call.respondUpstreamFailure(it, "取教材分类树") }
+                .onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionLoadTextbookClassify) }
         }
 
         // ── 检索（关键词 / 分类浏览）────────────────────────────────────
@@ -193,7 +194,7 @@ internal fun Route.jiaocai1Routes(session: ServeSession) {
                     ?: return@get call.respondBadRequestMessage(JIAOCAI1_FIELD_MESSAGE)
             }
             val page = params.positiveInt(JIAOCAI1_PARAM_PAGE, 1)
-                ?: return@get call.respondBadRequestMessage("page 需要是正整数（第几页，从 1 起）")
+                ?: return@get call.respondBadRequestMessage(ServerStrings.current.jiaocai1InvalidPage)
 
             val runtime = ServeJiaocai1Runtime.of(session)
             runCatching { runtime.source.search(keyword = keyword, field = field, cls = cls, page = page) }
@@ -214,7 +215,7 @@ internal fun Route.jiaocai1Routes(session: ServeSession) {
                         ),
                     )
                 }
-                .onFailure { call.respondUpstreamFailure(it, "检索教材全文库") }
+                .onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionSearchTextbookFulltext) }
         }
 
         // ── 打开一本书：只回页表那一半 ─────────────────────────────────
@@ -229,7 +230,7 @@ internal fun Route.jiaocai1Routes(session: ServeSession) {
                     // 与 `/api/lms/course-match` 的 `matched:false` 同一条：「没有」不是错误。
                     call.respond(ApiEnvelope.ok(Jiaocai1BookData(ssno = ssno, book = handle?.toDto())))
                 }
-                .onFailure { call.respondUpstreamFailure(it, "打开这本书") }
+                .onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionOpenTextbook) }
         }
 
         // ── 页图 / 封面（成功回字节，失败回信封）──────────────────────
@@ -239,24 +240,24 @@ internal fun Route.jiaocai1Routes(session: ServeSession) {
             if (ssno.isEmpty()) return@get call.respondBadRequestMessage(JIAOCAI1_SSNO_MESSAGE)
             val index = call.requireIntParam(
                 JIAOCAI1_PARAM_INDEX,
-                "阅读器页序，从 0 起（取自 /api/jiaocai1/book 的 pageCount 之内）",
+                ServerStrings.current.jiaocai1HintIndex,
                 min = 0,
             ) ?: return@get
             val runtime = ServeJiaocai1Runtime.of(session)
             runCatching {
                 val handle = runtime.handle(ssno)
-                    ?: return@runCatching call.respondImageUnavailable("这本书打不开")
+                    ?: return@runCatching call.respondImageUnavailable(ServerStrings.current.jiaocai1WhatBookUnavailable)
                 val pageCount = handle.pages.size
                 // 页序越界是**参数**错（不是上游故障）：这本书有多少页 serve 这一层知道
                 if (index >= pageCount) {
                     return@runCatching call.respondBadRequestMessage(
-                        "index 超出这本书的页数（这一本共 $pageCount 页，从 0 起）",
+                        ServerStrings.current.jiaocai1IndexOutOfBounds(pageCount),
                     )
                 }
                 val bytes = runtime.pageBytes(handle, index)
-                if (bytes == null) call.respondImageUnavailable("第 $index 页")
+                if (bytes == null) call.respondImageUnavailable(ServerStrings.current.jiaocai1WhatPage(index))
                 else call.respondBytes(bytes, ContentType.Image.JPEG)
-            }.onFailure { call.respondUpstreamFailure(it, "取教材页图") }
+            }.onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionFetchTextbookPage) }
         }
 
         get(JIAOCAI1_COVER) {
@@ -267,10 +268,10 @@ internal fun Route.jiaocai1Routes(session: ServeSession) {
             val runtime = ServeJiaocai1Runtime.of(session)
             runCatching { runtime.source.coverBytes(url) }
                 .onSuccess { bytes ->
-                    if (bytes == null) call.respondImageUnavailable("这张封面")
+                    if (bytes == null) call.respondImageUnavailable(ServerStrings.current.jiaocai1WhatCover)
                     else call.respondBytes(bytes, ContentType.Image.JPEG)
                 }
-                .onFailure { call.respondUpstreamFailure(it, "取教材封面") }
+                .onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionFetchTextbookCover) }
         }
 
         // ── 书架（serve 侧按账号落盘）──────────────────────────────────
@@ -280,7 +281,7 @@ internal fun Route.jiaocai1Routes(session: ServeSession) {
                 val runtime = ServeJiaocai1Runtime.of(session)
                 runCatching { runtime.shelf.snapshot() }
                     .onSuccess { call.respond(ApiEnvelope.ok(Jiaocai1ShelfData(it))) }
-                    .onFailure { call.respondUpstreamFailure(it, "读书架") }
+                    .onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionLoadBookshelf) }
             }
 
             post {
@@ -290,7 +291,7 @@ internal fun Route.jiaocai1Routes(session: ServeSession) {
                 val ssno = body.ssno.trim()
                 if (ssno.isEmpty()) return@post call.respondBadRequestMessage(JIAOCAI1_SSNO_MESSAGE)
                 if (body.totalPages < 0 || body.lastReadIndex < 0) {
-                    return@post call.respondBadRequestMessage("totalPages 与 lastReadIndex 都不能是负数")
+                    return@post call.respondBadRequestMessage(ServerStrings.current.jiaocai1NegativePagesUpsert)
                 }
                 val now = System.currentTimeMillis()
                 val runtime = ServeJiaocai1Runtime.of(session)
@@ -310,7 +311,7 @@ internal fun Route.jiaocai1Routes(session: ServeSession) {
                     runtime.shelf.snapshot()
                 }
                     .onSuccess { call.respond(ApiEnvelope.ok(Jiaocai1ShelfData(it))) }
-                    .onFailure { call.respondUpstreamFailure(it, "写书架") }
+                    .onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionSaveBookshelf) }
             }
 
             post(JIAOCAI1_SHELF_PROGRESS) {
@@ -320,7 +321,7 @@ internal fun Route.jiaocai1Routes(session: ServeSession) {
                 val ssno = body.ssno.trim()
                 if (ssno.isEmpty()) return@post call.respondBadRequestMessage(JIAOCAI1_SSNO_MESSAGE)
                 if (body.lastReadIndex < 0 || body.totalPages < 0) {
-                    return@post call.respondBadRequestMessage("lastReadIndex 与 totalPages 都不能是负数")
+                    return@post call.respondBadRequestMessage(ServerStrings.current.jiaocai1NegativePagesProgress)
                 }
                 val runtime = ServeJiaocai1Runtime.of(session)
                 runCatching {
@@ -334,7 +335,7 @@ internal fun Route.jiaocai1Routes(session: ServeSession) {
                     runtime.shelf.snapshot()
                 }
                     .onSuccess { call.respond(ApiEnvelope.ok(Jiaocai1ShelfData(it))) }
-                    .onFailure { call.respondUpstreamFailure(it, "写阅读进度") }
+                    .onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionSaveReadingProgress) }
             }
 
             delete("{ssno}") {
@@ -350,7 +351,7 @@ internal fun Route.jiaocai1Routes(session: ServeSession) {
                     runtime.shelf.snapshot()
                 }
                     .onSuccess { call.respond(ApiEnvelope.ok(Jiaocai1ShelfData(it))) }
-                    .onFailure { call.respondUpstreamFailure(it, "移出书架") }
+                    .onFailure { call.respondUpstreamFailure(it, ServerStrings.current.actionRemoveFromBookshelf) }
             }
         }
     }
@@ -380,7 +381,7 @@ private suspend fun ApplicationCall.respondImageUnavailable(what: String) = resp
     HttpStatusCode.BadGateway,
     ApiEnvelope<Unit>(
         ApiErrors.UPSTREAM_FAILED,
-        message = "$what 取不到：全文库那边可能换了会话（重新打开这本书再试一次）",
+        message = ServerStrings.current.jiaocai1ImageUnavailable(what),
     ),
 )
 
@@ -557,22 +558,16 @@ internal const val JIAOCAI1_PARAM_SSNO = "ssno"
 internal const val JIAOCAI1_PARAM_INDEX = "index"
 internal const val JIAOCAI1_PARAM_URL = "url"
 
-private const val JIAOCAI1_QUERY_MESSAGE =
-    "keyword 与 cls 至少给一个（keyword = 按词检索，cls = 按中图法分类浏览，两个都给就是在这个分类里搜这个词）"
+private val JIAOCAI1_QUERY_MESSAGE: String get() = ServerStrings.current.jiaocai1QueryRequired
 
-private const val JIAOCAI1_FIELD_MESSAGE =
-    "field 只认 bookName / bookAuthor / themeWord / bookCallno / bookISBN 五个（省略 = bookName）"
+private val JIAOCAI1_FIELD_MESSAGE: String get() = ServerStrings.current.jiaocai1FieldInvalid
 
-private const val JIAOCAI1_SSNO_MESSAGE = "ssno 必填（全文库书目号，取自 /api/jiaocai1/search 的那一行）"
+private val JIAOCAI1_SSNO_MESSAGE: String get() = ServerStrings.current.jiaocai1SsnoRequired
 
-private const val JIAOCAI1_COVER_MESSAGE = "url 必填（封面地址，取自 /api/jiaocai1/search 的 coverUrl）"
+private val JIAOCAI1_COVER_MESSAGE: String get() = ServerStrings.current.jiaocai1CoverUrlRequired
 
-private const val JIAOCAI1_COVER_HOST_MESSAGE =
-    "url 只认全文库自己的地址（$JIAOCAI1_HOST）：这一条不是通用取图代理"
+private val JIAOCAI1_COVER_HOST_MESSAGE: String get() = ServerStrings.current.jiaocai1CoverHostOnly(JIAOCAI1_HOST)
 
-private const val JIAOCAI1_SHELF_BODY_MESSAGE =
-    "请求体需要 JSON：{\"ssno\":\"…\",\"title\":\"…\",\"author\":\"…\",\"coverUrl\":\"…\"," +
-        "\"totalPages\":0,\"lastReadIndex\":0}（可选 \"lastReadAt\" / \"addedAt\"，省略 = 此刻）"
+private val JIAOCAI1_SHELF_BODY_MESSAGE: String get() = ServerStrings.current.jiaocai1ShelfBody
 
-private const val JIAOCAI1_SHELF_PROGRESS_BODY_MESSAGE =
-    "请求体需要 JSON：{\"ssno\":\"…\",\"lastReadIndex\":0,\"totalPages\":0}（可选 \"at\"，省略 = 此刻）"
+private val JIAOCAI1_SHELF_PROGRESS_BODY_MESSAGE: String get() = ServerStrings.current.jiaocai1ShelfProgressBody

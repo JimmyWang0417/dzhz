@@ -1,6 +1,11 @@
 package com.xjtu.toolbox.schedule
 
-internal data class ScheduleLoadProblem(val message: String, val loginRequired: Boolean = false)
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
+
+internal data class ScheduleLoadProblem(val messageText: UiText, val loginRequired: Boolean = false) {
+    val message: String get() = messageText.resolve()
+}
 
 /** 教务取数口暂不可用时，已保存凭据的账号仍可重试登录。空课表也算有效缓存。 */
 internal fun offlineScheduleProblem(
@@ -9,6 +14,9 @@ internal fun offlineScheduleProblem(
     hasCredentials: Boolean,
 ): ScheduleLoadProblem? = when {
     hasCachedCourses -> null
-    accountId.isEmpty() && !hasCredentials -> ScheduleLoadProblem("查看学校课表需要登录", loginRequired = true)
-    else -> ScheduleLoadProblem("所选学期暂无缓存课表，请联网后重试")
+    accountId.isEmpty() && !hasCredentials -> ScheduleLoadProblem(
+        UiText.dynamic { ScheduleStrings.of(it).errLoginRequiredSchedule },
+        loginRequired = true,
+    )
+    else -> ScheduleLoadProblem(UiText.dynamic { ScheduleStrings.of(it).errNoCachedScheduleRetry })
 }

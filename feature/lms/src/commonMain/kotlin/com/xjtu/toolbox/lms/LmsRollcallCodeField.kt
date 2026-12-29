@@ -33,6 +33,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import com.xjtu.toolbox.lms.l10n.LmsStrings
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -70,7 +71,7 @@ internal fun LmsRollcallCodeField(
     enabled: Boolean,
     errorMessage: String?,
 ) {
-    val label = "4 位签到码"
+    val label = LmsStrings.current.rollcallCodeLabel
     val colors = DzhzTheme.colors
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current

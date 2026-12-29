@@ -53,6 +53,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.LocalTabRoot
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.ui.markdown.IssueRefs
 import com.xjtu.toolbox.ui.markdown.issueNumbersIn
 import kotlin.time.Clock
@@ -284,7 +287,7 @@ fun CommunityTag(text: String, color: Color = Color.Unspecified) = Tag(text, col
 
 /** 仓库主人和协作者发的内容带这个标签。 */
 @Composable
-fun AdminTag() = CommunityTag("管理员")
+fun AdminTag() = CommunityTag(CommunityStrings.current.adminTag)
 
 /** 标题右侧尾随的灰色编号，方便引用。 */
 @Composable
@@ -294,20 +297,27 @@ fun DiscussionNumber(number: Int) {
 }
 
 /** 相对时间：刚刚 / N 分钟前 / N 小时前 / 昨天 HH:mm / MM-dd / yyyy-MM-dd。 */
-fun communityTime(iso: String): String =
-    communityTimeOf(iso, Clock.System.now(), CampusTimeZone)
+fun communityTime(iso: String, language: ResolvedLanguage = AppLocale.current): String =
+    communityTimeOf(iso, Clock.System.now(), CampusTimeZone, language)
 
 /** [communityTime] 的可注入版本：`now` / `zone` 由调用方给，测试才能固定「今天」与「哪个时区的今天」。 */
-internal fun communityTimeOf(iso: String, now: Instant, zone: TimeZone): String = runCatching {
+internal fun communityTimeOf(
+    iso: String,
+    now: Instant,
+    zone: TimeZone,
+    language: ResolvedLanguage = AppLocale.current,
+): String = runCatching {
+    val strings = CommunityStrings.of(language)
     val instant = Instant.parse(iso)
     val time = instant.toLocalDateTime(zone)
     val today = now.toLocalDateTime(zone).date
     val minutes = (now - instant).inWholeMinutes
     when {
-        minutes < 1 -> "刚刚"
-        minutes < 60 -> "$minutes 分钟前"
-        time.date.toEpochDays() == today.toEpochDays() -> "${minutes / 60} 小时前"
-        time.date.toEpochDays() == today.toEpochDays() - 1 -> "昨天 ${formatTwoDigits(time.hour)}:${formatTwoDigits(time.minute)}"
+        minutes < 1 -> strings.timeJustNow
+        minutes < 60 -> strings.timeMinutesAgo(minutes.toInt())
+        time.date.toEpochDays() == today.toEpochDays() -> strings.timeHoursAgo((minutes / 60).toInt())
+        time.date.toEpochDays() == today.toEpochDays() - 1 ->
+            strings.timeYesterday("${formatTwoDigits(time.hour)}:${formatTwoDigits(time.minute)}")
         time.year == today.year -> "${formatTwoDigits(time.month.ordinal + 1)}-${formatTwoDigits(time.day)}"
         else -> "${time.year}-${formatTwoDigits(time.month.ordinal + 1)}-${formatTwoDigits(time.day)}"
     }

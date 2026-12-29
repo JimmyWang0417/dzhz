@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.campus
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.attendance.AttendanceApi
 import com.xjtu.toolbox.attendance.attendanceSite
 import com.xjtu.toolbox.account.KtorScores
@@ -204,6 +205,6 @@ suspend fun schoolCalendarBytes(url: String, referer: String? = null): ByteArray
     }.execute { response ->
         if (response.status.value != 200) throw CampusHttpError(response.status.value)
         val bytes = response.bodyAsChannel().readRemaining(CALENDAR_FILE_LIMIT + 1).readByteArray()
-        if (bytes.isEmpty() || bytes.size > CALENDAR_FILE_LIMIT) throw IOException("数据为空或过大")
+        if (bytes.isEmpty() || bytes.size > CALENDAR_FILE_LIMIT) throw IOException(SharedDataStrings.current.commonDataEmptyOrTooLarge)
         bytes
     }

@@ -19,6 +19,7 @@ import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.agent.rememberAndroidAgentVoiceInput
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 小岱舞台在安卓上的那几件事：读界面文字、截图、语音 Key、闲话。 */
 private class AndroidPidaiStageEnv(
@@ -42,7 +43,7 @@ private class AndroidPidaiStageEnv(
     /** 从界面的无障碍语义树里读。 */
     override fun readPage(): PidaiPageText? = when (val read = PageTextReader.read(window())) {
         null -> null
-        PageTextReader.PASSWORD -> PidaiPageText("（这页有密码输入，内容没有读取）", password = true)
+        PageTextReader.PASSWORD -> PidaiPageText(AppStrings.current.mainPidaiPasswordPage, password = true)
         else -> PidaiPageText(read)
     }
 

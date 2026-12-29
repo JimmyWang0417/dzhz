@@ -3,6 +3,7 @@ package com.xjtu.toolbox.browser
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.VenueBrowserLinks
 import com.xjtu.toolbox.webvpn.WebVpnCodec
+import com.xjtu.toolbox.webvpn.l10n.WebVpnStrings
 import io.ktor.http.Url
 
 /** Choose one backend for the whole navigation, including the optional post-login destination. */
@@ -26,7 +27,7 @@ class BrowserDestination(private val initial: String, private val then: String) 
     }
 
     companion object {
-        const val CONVERSION_ERROR = "无法转换为 WebVPN 地址"
+        val CONVERSION_ERROR: String get() = WebVpnStrings.current.conversionError
     }
 
     // URLs can contain tickets. Keep them out of a generated data class toString().

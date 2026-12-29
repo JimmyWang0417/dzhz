@@ -2,6 +2,7 @@ package com.xjtu.toolbox.server
 
 import com.xjtu.toolbox.feedback.FeedbackApi
 import com.xjtu.toolbox.feedback.FeedbackPublicQa
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respond
@@ -24,7 +25,7 @@ internal fun Route.feedbackRoutes() {
                 .orEmpty()
             if (tickets.isEmpty()) {
                 return@get call.respondBadRequestMessage(
-                    "$FEEDBACK_PARAM_TICKETS 必填：逗号分隔的工单号（一次最多 $FEEDBACK_MAX_TICKETS 个）",
+                    ServerStrings.current.feedbackTicketsRequired(FEEDBACK_PARAM_TICKETS, FEEDBACK_MAX_TICKETS),
                 )
             }
             if (!FeedbackApi.isConfigured) return@get call.respondFeedbackUnconfigured()
@@ -36,7 +37,7 @@ internal fun Route.feedbackRoutes() {
                 }
                 call.respond(ApiEnvelope.ok(FeedbackRepliesData(tickets = tickets, count = rows.size, replies = rows)))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载反馈回复")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadFeedbackReplies)
             }
         }
 
@@ -51,7 +52,7 @@ internal fun Route.feedbackRoutes() {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载公开问答")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadPublicQa)
             }
         }
 
@@ -69,7 +70,7 @@ internal fun Route.feedbackRoutes() {
                 FEEDBACK_PARAM_CONTENT to body.content,
                 FEEDBACK_PARAM_ANON_ID to body.anonId,
             )) {
-                if (value.isBlank()) return@post call.respondBadRequestMessage("$name 必填（不能是空白）")
+                if (value.isBlank()) return@post call.respondBadRequestMessage(ServerStrings.current.paramRequiredNonBlank(name))
             }
             if (!FeedbackApi.isConfigured) return@post call.respondFeedbackUnconfigured()
             try {
@@ -82,7 +83,7 @@ internal fun Route.feedbackRoutes() {
                 )
                 call.respond(ApiEnvelope.ok(FeedbackSubmitData(ticket = ticket)))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "提交反馈")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionSubmitFeedback)
             }
         }
     }
@@ -150,11 +151,9 @@ internal const val FEEDBACK_PUBLIC_QA = "public-qa"
 /** 工单号的形状（同 `FeedbackApi.TICKET_RE`）。 */
 private val FEEDBACK_TICKET_RE = Regex("""T[A-Z0-9]{8,16}""")
 
-internal const val FEEDBACK_SUBMIT_BODY_MESSAGE =
-    "请求体需要 JSON：{\"ticket\":\"T…\",\"category\":\"…\",\"content\":\"…\",\"contact\":\"…\",\"anonId\":\"…\"}"
+internal val FEEDBACK_SUBMIT_BODY_MESSAGE: String get() = ServerStrings.current.feedbackSubmitBody
 
-internal const val FEEDBACK_TICKET_SHAPE_MESSAGE =
-    "ticket 需要形如 T 加 8~16 位大写字母或数字（= FeedbackStore.newTicket() 生成的那一串）"
+internal val FEEDBACK_TICKET_SHAPE_MESSAGE: String get() = ServerStrings.current.feedbackTicketShape
 internal const val FEEDBACK_PARAM_TICKETS = "tickets"
 internal const val FEEDBACK_PARAM_CATEGORY = "category"
 internal const val FEEDBACK_PARAM_CONTENT = "content"
@@ -164,5 +163,4 @@ internal const val FEEDBACK_PARAM_ANON_ID = "anonId"
 private const val FEEDBACK_MAX_TICKETS = 20
 
 /** 反馈后端未配置时那句话。 */
-internal const val FEEDBACK_UNCONFIGURED_MESSAGE =
-    "反馈后端未配置：若需开启请不要把 FEEDBACK_BASE_URL 置为空（默认指向 https://api.dzhz.top/feedback）"
+internal val FEEDBACK_UNCONFIGURED_MESSAGE: String get() = ServerStrings.current.feedbackUnconfigured

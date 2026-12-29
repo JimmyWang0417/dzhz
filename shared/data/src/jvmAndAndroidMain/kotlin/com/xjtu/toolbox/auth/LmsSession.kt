@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.auth
 
 // `LmsLogin` 留在原包（`com.xjtu.toolbox.lms`），文件与 `AttendanceLogin` 一样放在 `auth/` 下 —— 所以这里要显式导入。

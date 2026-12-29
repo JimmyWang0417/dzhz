@@ -12,6 +12,7 @@ import com.xjtu.toolbox.account.AccountContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 internal class WebViewCleanupUnsupportedException(message: String) : IllegalStateException(message)
 
@@ -80,7 +81,7 @@ internal class WebViewClearBarrier(
             }
             true
         } == true) {
-            "网页会话清理超时，请稍后重试或更新系统 WebView。"
+            AppStrings.current.utilWebviewClearTimeout
         }
     }
 }
@@ -117,7 +118,7 @@ internal class WebViewStorageGuard(
                 // 归属和「待清理」一起落盘：换身份后旧归属不再作数
                 val editor = intent.edit().putBoolean("required", true).remove(KEY_OWNER)
                 if (accountSwitchedInMemory) editor.putBoolean(KEY_ACCOUNT_SWITCHED, true)
-                check(editor.commit()) { "无法保存网页会话清理状态" }
+                check(editor.commit()) { AppStrings.current.utilWebviewClearStateSaveFailed }
                 null
             } catch (error: Exception) { error }
         }) {
@@ -126,7 +127,7 @@ internal class WebViewStorageGuard(
                     .putBoolean("required", false)
                     .putBoolean(KEY_ACCOUNT_SWITCHED, false)
                     .commit(),
-            ) { "无法确认网页会话清理状态" }
+            ) { AppStrings.current.utilWebviewClearStateUnconfirmed }
             markerFailure = null
             requiredInMemory = false
             accountSwitchedInMemory = false
@@ -219,9 +220,9 @@ internal class WebViewStorageGuard(
 
         internal fun defaultUnconfirmedWarning(requireConfirmed: Boolean): String =
             if (requireConfirmed) {
-                "当前系统 WebView 无法确认本地存储已清空，如遇登录状态异常请重新进入。（点击关闭）"
+                AppStrings.current.utilWebviewStorageUnconfirmedBanner
             } else {
-                "网页存储清理未确认，当前网页可能保留旧登录状态。（点击关闭）"
+                AppStrings.current.utilWebviewStorageUnconfirmedGeneric
             }
     }
 }
@@ -246,7 +247,7 @@ internal fun clearWebViewBrowsingData(
                     // 旧版系统 WebView 不支持带完成回调的 DELETE_BROWSING_DATA，仍调用旧接口尽力清理。
                     deleteAllDataLegacy()
                     throw WebViewCleanupUnsupportedException(
-                        "当前 Android 系统 WebView 不支持确认存储清理完成，请更新系统 WebView 后重试。",
+                        AppStrings.current.utilWebviewUnsupportedClear,
                     )
                 }
                 deleteBrowsingDataCompat(Runnable { complete(Result.success(Unit)) })

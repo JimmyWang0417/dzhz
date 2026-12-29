@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.home.Greeting
 import com.xjtu.toolbox.home.GreetingPeriod
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.util.singletonState
 import kotlinx.datetime.LocalTime
 
@@ -23,7 +24,7 @@ class BoxSkin(
     val fonts: SkinFonts = SkinFonts(),
 ) {
     val id: String get() = look.id
-    val name: String get() = look.name
+    val name: String get() = if (id == "cat") CommonStrings.current.skinCatName else look.name
 }
 
 /**

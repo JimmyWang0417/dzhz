@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.platform.base64UrlEncode
 import com.xjtu.toolbox.platform.secureRandomInt
@@ -54,8 +55,8 @@ class LmsLogin(
         val url = casPlainUrl(response.casUrl)
         val code = url.takeIf { isCallback(it, strictLocale = false) }
             ?.casParameter("code")
-            ?: throw RuntimeException("登录失败：思源学堂没有返回授权码")
-        if (url.casParameter("state") != pkce.state) throw RuntimeException("登录失败：思源学堂授权状态不一致")
+            ?: throw RuntimeException(SharedDataStrings.current.authLmsNoAuthCode)
+        if (url.casParameter("state") != pkce.state) throw RuntimeException(SharedDataStrings.current.authLmsStateMismatch)
 
         val tokenRequest = CasRequest(
             TOKEN_URL,
@@ -70,13 +71,13 @@ class LmsLogin(
         val accessToken = client.casCall(tokenRequest).casUse { result ->
             val body = result.casText()
             if (result.code !in 200..299) {
-                throw RuntimeException("登录失败：思源学堂换取令牌失败（HTTP ${result.code}）")
+                throw RuntimeException(SharedDataStrings.current.authLmsTokenHttpFailed(result.code))
             }
             // 解析异常可能带响应片段。只向 CAS 调用方报告固定错误。
             val json = runCatching { body.safeParseJsonObject() }.getOrNull()
-                ?: throw RuntimeException("登录失败：思源学堂令牌响应格式错误")
+                ?: throw RuntimeException(SharedDataStrings.current.authLmsTokenBadFormat)
             json["access_token"].safeString().ifBlank { null }
-        } ?: throw RuntimeException("登录失败：思源学堂没有返回令牌")
+        } ?: throw RuntimeException(SharedDataStrings.current.authLmsNoToken)
 
         val loginRequest = CasRequest(
             SESSION_URL,
@@ -85,10 +86,10 @@ class LmsLogin(
         )
         val sessionId = client.casCall(loginRequest).casUse { result ->
             if (result.code !in 200..299) {
-                throw RuntimeException("登录失败：思源学堂会话建立失败（HTTP ${result.code}）")
+                throw RuntimeException(SharedDataStrings.current.authLmsSessionHttpFailed(result.code))
             }
             result.casHeader(SESSION_HEADER)?.takeIf { it.isNotBlank() }
-        } ?: throw RuntimeException("登录失败：思源学堂没有返回会话")
+        } ?: throw RuntimeException(SharedDataStrings.current.authLmsNoSession)
 
         // 响应头里的会话即 `session` cookie；之后的 `/api/` 接口照旧带 cookie。
         client.casSaveSessionCookie(BASE_URL, sessionId)

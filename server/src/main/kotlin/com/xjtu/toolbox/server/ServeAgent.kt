@@ -26,6 +26,7 @@ import com.xjtu.toolbox.agent.toStored
 import com.xjtu.toolbox.agent.sanitizeAgentTitle
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.platform.protectedSecureKeyValueStore
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import com.xjtu.toolbox.calendar.SchoolCalendarApi
 import com.xjtu.toolbox.core.net.createToolboxClient
 import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
@@ -306,9 +307,9 @@ class ServeAgent(
                     toolLines.lastOrNull()?.let {
                         it.completed = true
                         it.success = success
-                        it.error = if (success) null else (err ?: "工具调用失败")
+                        it.error = if (success) null else (err ?: ServerStrings.current.agentToolCallFailed)
                     }
-                    emit(AgentStreamEvent.ToolResult(name, success, if (success) null else (err ?: "工具调用失败")))
+                    emit(AgentStreamEvent.ToolResult(name, success, if (success) null else (err ?: ServerStrings.current.agentToolCallFailed)))
                 },
                 onUsage = { tokens ->
                     totalTokens = tokens
@@ -322,11 +323,11 @@ class ServeAgent(
             if (currentSession()) finishInterrupted(sessionId, ui, toolLines, history, totalTokens, exhausted, partialReply.toString())
             throw e
         } catch (e: Exception) {
-            toolLines.filterNot { it.completed }.forEach { it.success = false; it.error = "已中断" }
+            toolLines.filterNot { it.completed }.forEach { it.success = false; it.error = ServerStrings.current.agentInterrupted }
             failure = if (e is SessionExpiredFailure) {
                 AgentStreamEvent.Error("session_expired", SESSION_EXPIRED_TEXT)
             } else {
-                AgentStreamEvent.Error("llm", e.message?.takeIf { it.isNotBlank() } ?: "未知错误")
+                AgentStreamEvent.Error("llm", e.message?.takeIf { it.isNotBlank() } ?: ServerStrings.current.agentUnknownError)
             }
         } finally {
             mfaJob.cancel()
@@ -339,12 +340,12 @@ class ServeAgent(
             if (history.lastOrNull()?.jsonObject?.get("role")?.stringValue == "user") {
                 history.add(buildJsonObject {
                     put("role", "assistant")
-                    put("content", if (failure!!.kind == "session_expired") "[登录中断]" else "[网络中断]")
+                    put("content", if (failure!!.kind == "session_expired") "[登录中断]" else "[网络中断]") // l10n-ignore
                 })
             }
             // 失败也要落盘（与 `AgentViewModel` 的 `finally` 里那份 persist 同一时机）：
             // 屏上看见的那句「出错了：…」下次进来还在，不会因为刷新就消失。
-            ui.add(StoredMessage(role = "assistant", content = partialReply.toString().let { if (it.isEmpty()) errorBubbleText(failure!!) else "$it\n\n[网络中断]" }, timestamp = now))
+            ui.add(StoredMessage(role = "assistant", content = partialReply.toString().let { if (it.isEmpty()) errorBubbleText(failure!!) else ServerStrings.current.agentNetworkInterruptedAppend(it) }, timestamp = now))
             persist(sessionId, ui, toolLines, null, null, null, history, totalTokens, exhausted, emptyList())
             emit(failure!!)
             return
@@ -388,12 +389,12 @@ class ServeAgent(
         exhausted: Boolean,
         partialReply: String,
     ) {
-        toolLines.filterNot { it.completed }.forEach { it.success = false; it.error = "已中断" }
+        toolLines.filterNot { it.completed }.forEach { it.success = false; it.error = ServerStrings.current.agentInterrupted }
         persist(
             sessionId = sessionId,
             ui = ui,
             toolLines = toolLines,
-            reply = partialReply.trimEnd().let { if (it.isEmpty()) "[用户打断]" else "$it\n\n[用户打断]" },
+            reply = partialReply.trimEnd().let { if (it.isEmpty()) ServerStrings.current.agentUserInterrupted else ServerStrings.current.agentUserInterruptedAppend(it) },
             nav = null,
             reasoning = null,
             history = history,
@@ -483,7 +484,7 @@ class ServeAgent(
 
     /** 那一轮失败落盘时写进气泡的那句话。 */
     private fun errorBubbleText(failure: AgentStreamEvent.Error): String =
-        if (failure.kind == "session_expired") failure.message else "出错了：${failure.message}"
+        if (failure.kind == "session_expired") failure.message else ServerStrings.current.agentErrorBubble(failure.message)
     /** 把校园会话的 MFA 挂起状态变成 `mfa` 事件（只有站名，没有手机号）。 */
     private suspend fun watchMfa(emit: (AgentStreamEvent) -> Unit) {
         var last: String? = null
@@ -512,7 +513,7 @@ class ServeAgent(
         private const val CUSTOM_COURSE_STORE = "custom_courses"
 
         /** 与 `AgentViewModel` 的那句完全一致（同一个标记接口、同一个文案）。 */
-        internal const val SESSION_EXPIRED_TEXT = "登录已失效，请返回并重新进入对应功能页面完成认证后再试。"
+        internal val SESSION_EXPIRED_TEXT: String get() = ServerStrings.current.agentSessionExpired
 
         /** serve 进程的默认装配。 */
         fun forServe(session: ServeSession): ServeAgent {
@@ -748,7 +749,7 @@ internal val AGENT_SSE_CONTENT_TYPE: ContentType = ContentType.Text.EventStream
 
 private object ServeDocBackend : com.xjtu.toolbox.agent.AgentDocBackend {
     override suspend fun pdf(name: String, bytes: ByteArray, options: com.xjtu.toolbox.agent.AgentDocReader.Options,
-        ocr: com.xjtu.toolbox.agent.DeepSeekOcr?) = com.xjtu.toolbox.agent.AgentDocReader.Doc("该服务不支持解析 PDF：$name")
+        ocr: com.xjtu.toolbox.agent.DeepSeekOcr?) = com.xjtu.toolbox.agent.AgentDocReader.Doc(ServerStrings.current.agentPdfUnsupported(name))
 
     override fun image(name: String, bytes: ByteArray): com.xjtu.toolbox.agent.AgentDocReader.Doc {
         val source = runCatching { javax.imageio.ImageIO.read(bytes.inputStream()) }.getOrNull()

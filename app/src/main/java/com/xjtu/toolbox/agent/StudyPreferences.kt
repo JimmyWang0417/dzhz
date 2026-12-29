@@ -15,6 +15,7 @@ import com.xjtu.toolbox.notification.AppNotificationChannels
 import com.xjtu.toolbox.platform.showBriefMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 private const val TARGETS = "targets"
 private val Context.studyPrefs get() = getSharedPreferences("pidai_study", Context.MODE_PRIVATE)
@@ -88,7 +89,7 @@ internal fun StudyPreferences() {
                 if (running) context.stopService(service)
                 else if (context.studyTargets() != selected) {
                     selection = context.studyTargets()
-                    showBriefMessage("提醒应用已变化，请核对名单后重新开始")
+                    showBriefMessage(AppStrings.current.agentStudyAppsChanged)
                 } else when (context.studyAccess(experimental)) {
                     StudyAccess.NOTIFICATIONS -> {
                         val manager = context.getSystemService(NotificationManager::class.java)
@@ -108,7 +109,7 @@ internal fun StudyPreferences() {
                             .putStringArrayListExtra(StudyReminderService.EXTRA_TARGETS, ArrayList(selected)),
                     )
                 }
-            }.onFailure { showBriefMessage("操作失败，请检查系统权限设置") }
+            }.onFailure { showBriefMessage(AppStrings.current.agentStudyOpFailed) }
         },
         experimental = experimental,
         onExperimentalChange = { if (!StudyReminderService.running) experimental = it },

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.notification
 
 import com.xjtu.toolbox.campusmap.CampusMaps
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 跨楼「该出发」提醒：上一节课与下一节课不在同一栋楼时，按校内步行时间算出出发时刻。
@@ -38,5 +39,5 @@ internal fun walkPlanFor(items: List<DynamicScheduleItem>, next: DynamicSchedule
 internal fun walkHintText(walk: WalkPlan, nowMs: Long): String? {
     if (nowMs < walk.leaveAt || nowMs >= walk.startAt) return null
     val leftMin = ((walk.startAt - nowMs) / 60_000L).coerceAtLeast(0L)
-    return "该去 ${walk.toBuilding} 了，步行约 ${walk.minutes} 分钟（$leftMin 分钟后上课）"
+    return AppStrings.current.notifWalkPrompt(walk.toBuilding, walk.minutes, leftMin)
 }

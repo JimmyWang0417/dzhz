@@ -2,6 +2,7 @@ package com.xjtu.toolbox.desktop
 
 import com.xjtu.toolbox.auth.SessionExpiredException
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.library.AreaStats
 import com.xjtu.toolbox.library.BookResult
 import com.xjtu.toolbox.library.LibraryApi
@@ -98,7 +99,7 @@ class DesktopLibrarySource(site: SiteSession) : LibrarySource {
 
     /** 二维码查单个座位：桌面端不支持。 */
     override suspend fun seatAvailability(qr: LibrarySeatQr): LibrarySeatStatus =
-        throw UnsupportedOperationException("桌面版不支持扫码查座位")
+        throw UnsupportedOperationException(DesktopStrings.current.libraryQrUnsupported)
 
     override fun areaStats(): Map<String, AreaStats> = api.cachedAreaStats
 

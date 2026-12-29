@@ -3,6 +3,7 @@ package com.xjtu.toolbox.server
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.iclassface.AppIclassfaceSource
 import com.xjtu.toolbox.iclassface.CheckinRecord
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import com.xjtu.toolbox.util.todayOnCampus
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -24,7 +25,7 @@ internal fun Route.iclassfaceRoutes(session: ServeSession) {
             } else {
                 runCatching { LocalDate.parse(raw) }.getOrNull()
                     ?: return@get call.respondBadRequestMessage(
-                        "$ICLASSFACE_PARAM_DATE 需要形如 2026-09-14（省略 = 今天）",
+                        ServerStrings.current.iclassfaceInvalidDate(ICLASSFACE_PARAM_DATE),
                     )
             }
             try {
@@ -35,7 +36,7 @@ internal fun Route.iclassfaceRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "查询签到记录")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadCheckinRecords)
             }
         }
     }

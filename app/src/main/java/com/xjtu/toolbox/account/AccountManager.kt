@@ -30,6 +30,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 多账号编排器。统一处理切换、新增、删除、登出。
@@ -187,7 +188,7 @@ class AccountManager(
         // 5) 通知 UI：避免在「我的」页面改信息时误以为是当前账号。
         // 显式切到 Main 线程：mutableStateOf 的写入对其他线程不可见，必须在主线程上 set。
         withContext(Dispatchers.Main) {
-            holder.switchNotice = "已切换到「${account.nickname ?: account.accountId}」"
+            holder.switchNotice = AppStrings.current.accountSwitchedTo(account.nickname ?: account.accountId)
         }
         return account
     }
@@ -204,10 +205,10 @@ class AccountManager(
         accountType: AccountType,
     ): Result<Account> {
         if (username.isBlank() || password.isBlank()) {
-            return Result.failure(IllegalArgumentException("学号和密码不能为空"))
+            return Result.failure(IllegalArgumentException(AppStrings.current.accountEmptyCredentials))
         }
         if (withContext(Dispatchers.IO) { accountStore.get(username) } != null) {
-            return Result.failure(IllegalArgumentException("该账号已存在"))
+            return Result.failure(IllegalArgumentException(AppStrings.current.accountAlreadyExists))
         }
         return changeIdentity {
             val result = AccountContext.verifying(username.trim()) {
@@ -216,7 +217,7 @@ class AccountManager(
             // 原发起页已卸载，失败结果由宿主显示，并提示外壳回到账号管理页。
             result.exceptionOrNull()?.let {
                 reopenAccountsAfterFailedAdd = true
-                com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "添加账号"))
+                com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, AppStrings.current.accountAddAction))
             }
             result
         }
@@ -230,10 +231,10 @@ class AccountManager(
         // 与桌面、serve 同一口径：学号两端的空白不算数（否则带空格的学号会被当成另一个账号）
         val user = username.trim()
         if (user.isBlank() || password.isBlank()) {
-            return Result.failure(IllegalArgumentException("学号和密码不能为空"))
+            return Result.failure(IllegalArgumentException(AppStrings.current.accountEmptyCredentials))
         }
         if (accountStore.get(user) != null) {
-            return Result.failure(IllegalArgumentException("该账号已存在"))
+            return Result.failure(IllegalArgumentException(AppStrings.current.accountAlreadyExists))
         }
 
         val previousActiveId = AccountContext.activeAccountId
@@ -264,7 +265,7 @@ class AccountManager(
 
         if (loginResult.isFailure) {
             // 回滚到原账号
-            val cause = loginResult.exceptionOrNull() ?: IllegalStateException("登录失败")
+            val cause = loginResult.exceptionOrNull() ?: IllegalStateException(AppStrings.current.accountLoginFailed)
             Log.w(TAG, "addAccount login failed: ${cause.message}")
             withContext(NonCancellable) {
                 rollbackTo(previousActiveId)
@@ -298,7 +299,7 @@ class AccountManager(
         refreshNotifications(context)
         Log.i(TAG, "addAccount ok: $user")
         withContext(Dispatchers.Main) {
-            holder.switchNotice = "已添加并切换到「${nickname ?: user}」"
+            holder.switchNotice = AppStrings.current.accountAddedAndSwitched(nickname ?: user)
         }
         return Result.success(persisted)
     }
@@ -352,7 +353,7 @@ class AccountManager(
     ) = withContext(Dispatchers.IO) {
         switchLock.withLock {
             val previous = AccountContext.activeAccountId
-            check(previous == null || previous == username) { "当前账号已切换，请重试" }
+            check(previous == null || previous == username) { AppStrings.current.accountSwitchedRetry }
             try {
                 state.prepareCredentialsForLogin(username, password)
                 state.ensureCampusDetected()
@@ -440,10 +441,10 @@ class AccountManager(
         }
         Log.i(TAG, "removeAccount(${accountId.redactUrl()}, deleteCache=$deleteCache) done")
         withContext(Dispatchers.Main) {
-            holder.switchNotice = if (deleteCache) "已彻底删除账号「${account.nickname ?: account.accountId}」及本地缓存"
-                else "已删除账号「${account.nickname ?: account.accountId}」（保留缓存）"
+            holder.switchNotice = if (deleteCache) AppStrings.current.accountDeletedWithCache(account.nickname ?: account.accountId)
+                else AppStrings.current.accountDeletedKeepCache(account.nickname ?: account.accountId)
             if (retainedSportsWrite) {
-                holder.switchNotice = "已删除账号及缓存；未核对的体育办理保护仍保留，重新添加该账号后可核对或恢复。"
+                holder.switchNotice = AppStrings.current.accountDeletedSportsGuard
             }
         }
         return true
@@ -502,7 +503,7 @@ class AccountManager(
         cleanup.step { com.xjtu.toolbox.archive.AppArchiveUx.forgetSyncBaseline(app) }
         if ("cache:data_cache" !in keep) {
             cleanup.step {
-                check(com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix"))) { "页面缓存没删干净" }
+                check(com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix"))) { "页面缓存没删干净" } // l10n-ignore
                 com.xjtu.toolbox.venue.VenueOrderCache.invalidate(accountId)
             }
         }
@@ -524,7 +525,7 @@ class AccountManager(
             for (key in doomedFriends) friends.remove(key)
             // 提交与时间戳清理放进同一把锁，避免并发写入的新值被误删时间戳
             com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
-                check(friends.commit()) { "清理好友课表失败" }
+                check(friends.commit()) { "清理好友课表失败" } // l10n-ignore
                 runCatching {
                     doomedFriends.forEach { com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove(app, "friend_timetables", it) }
                 }
@@ -542,7 +543,7 @@ class AccountManager(
                         val prefs = recordPreferences(app, key)
                         com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
                             // 提交失败或抛异常时保留时间戳，避免重启后数据丢失对应的写入时间
-                            check(prefs.edit().clear().commit()) { "清理账号记录失败" }
+                            check(prefs.edit().clear().commit()) { "清理账号记录失败" } // l10n-ignore
                             runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, key) }
                         }
                     }
@@ -555,7 +556,7 @@ class AccountManager(
                 val library = app.getSharedPreferences("library_favorites", Context.MODE_PRIVATE)
                 val doomed = library.all.keys.filter { it.endsWith(suffix) }
                 com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
-                    check(library.edit().apply { doomed.forEach(::remove) }.commit()) { "清理座位收藏失败" }
+                    check(library.edit().apply { doomed.forEach(::remove) }.commit()) { "清理座位收藏失败" } // l10n-ignore
                     runCatching {
                         doomed.forEach { com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove(app, "library_favorites", it) }
                     }
@@ -568,11 +569,11 @@ class AccountManager(
         if ("secure" !in keep && File(app.applicationInfo.dataDir, "shared_prefs/$secureName.xml").exists()) {
             // 密钥坏了会打不开，整个文件删掉也算清了
             val cleared = runCatching { SecurePrefs.open(app, secureName).edit().clear().commit() }.getOrDefault(false)
-            if (!cleared) cleanup.step { check(app.deleteSharedPreferences(secureName)) { "清理小岱设置失败" } }
+            if (!cleared) cleanup.step { check(app.deleteSharedPreferences(secureName)) { "清理小岱设置失败" } } // l10n-ignore
         }
         // 加密存储打不开时旧版会退回明文的 `<名>_fallback`，里面可能有 API Key（#1027）
         if ("secure" !in keep && File(app.applicationInfo.dataDir, "shared_prefs/${secureName}_fallback.xml").exists()) {
-            cleanup.step { check(app.getSharedPreferences("${secureName}_fallback", Context.MODE_PRIVATE).edit().clear().commit()) { "清理小岱设置失败" } }
+            cleanup.step { check(app.getSharedPreferences("${secureName}_fallback", Context.MODE_PRIVATE).edit().clear().commit()) { "清理小岱设置失败" } } // l10n-ignore
         }
         if ("room:custom_courses" !in keep) {
             cleanup.step { AppDatabase.getInstance(app).customCourseDao().deleteByAccount(accountId) }
@@ -583,7 +584,7 @@ class AccountManager(
         cleanup.finish()
     }
 
-    private fun deleteFile(file: File) = check(file.deleteRecursively()) { "${file.name} 没删干净" }
+    private fun deleteFile(file: File) = check(file.deleteRecursively()) { "${file.name} 没删干净" } // l10n-ignore
 
     /** [wipeAccountFiles] 会清的各项里，此刻已有内容的那些（键与 keep 参数同一口径）。 */
     private suspend fun existingAccountData(accountId: String): Set<String> {
@@ -644,7 +645,7 @@ class AccountManager(
                 com.xjtu.toolbox.notification.LmsDeadlineScheduler.apply(context)
                 com.xjtu.toolbox.notification.GradeWatchScheduler.apply(context)
                 com.xjtu.toolbox.notification.CampusCardWatchScheduler.apply(context)
-            }.onFailure { android.util.Log.w(TAG, "重排后台提醒失败", it) }
+            }.onFailure { android.util.Log.w(TAG, "重排后台提醒失败", it) } // l10n-ignore
         }
 
         private fun friendKeys(suffix: String) = listOf("list$suffix", "overlay$suffix")

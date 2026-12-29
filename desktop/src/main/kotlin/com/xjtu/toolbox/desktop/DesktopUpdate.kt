@@ -3,6 +3,7 @@ package com.xjtu.toolbox.desktop
 import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.bulletin.BulletinRules
 import com.xjtu.toolbox.desktop.jiaocai1.desktopCacheRoot
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
@@ -91,8 +92,8 @@ internal object DesktopUpdate {
         val body = try {
             fetch(RELEASES_API)
         } catch (e: Exception) {
-            return CheckResult.Failed("连不上发布页：${e.message ?: e::class.simpleName}")
-        } ?: return CheckResult.Failed("发布页没有返回内容")
+            return CheckResult.Failed(DesktopStrings.current.updateConnectFailed(e.message ?: e::class.simpleName.orEmpty()))
+        } ?: return CheckResult.Failed(DesktopStrings.current.updateEmptyResponse)
 
         return compare(body, currentVersion)
     }
@@ -100,12 +101,12 @@ internal object DesktopUpdate {
     /** 挑最新一个带本平台安装包的正式版，与 [currentVersion] 比。 */
     internal fun compare(body: String, currentVersion: String, windows: Boolean = onWindows, mac: Boolean = onMac): CheckResult {
         val releases = runCatching { AppJson.parseToJsonElement(body) as? JsonArray }.getOrNull()
-            ?: return CheckResult.Failed("发布页返回的内容无法识别")
+            ?: return CheckResult.Failed(DesktopStrings.current.updateInvalidResponse)
         val extension = packageExtension(windows, mac)
 
         val newest = releases.mapNotNull { it.takeIf { it.isObject }?.jsonObject?.let { obj -> parse(obj, extension) } }
             .maxWithOrNull { a, b -> BulletinRules.compareVersions(a.version, b.version) }
-            ?: return CheckResult.Failed("还没有适用于本系统的安装包（$extension）")
+            ?: return CheckResult.Failed(DesktopStrings.current.updateNoPackageForOs(extension))
         return if (BulletinRules.compareVersions(currentVersion, newest.version) < 0) {
             CheckResult.Available(newest)
         } else {
@@ -131,7 +132,8 @@ internal object DesktopUpdate {
 
     /** 下载安装程序并校验；校验不过就删掉并抛 [IOException]。已下好的同一个包直接用。 */
     suspend fun download(release: DesktopRelease, onProgress: (Float) -> Unit): File {
-        require(release.isVerifiable) { "发布页没有提供校验值" }
+        val strings = DesktopStrings.current
+        require(release.isVerifiable) { strings.updateMissingDigest }
         val dir = File(desktopCacheRoot(), "update").apply { mkdirs() }
         val target = File(dir, "xjtu-dzhz-${release.sha256.take(16)}.exe")
         if (target.isFile && sha256(target) == release.sha256) return target
@@ -141,8 +143,8 @@ internal object DesktopUpdate {
         val digest = MessageDigest.getInstance("SHA-256")
         try {
             client.newCall(Request.Builder().url(release.packageUrl).header("User-Agent", userAgent).build()).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("服务器响应 ${response.code}")
-                val body = response.body ?: throw IOException("服务器没有返回内容")
+                if (!response.isSuccessful) throw IOException(strings.updateServerStatus(response.code))
+                val body = response.body ?: throw IOException(strings.updateServerEmptyBody)
                 val total = body.contentLength()
                 body.byteStream().use { input ->
                     part.outputStream().use { output ->
@@ -160,8 +162,8 @@ internal object DesktopUpdate {
                     }
                 }
             }
-            if (digest.digest().toHex() != release.sha256) throw IOException("安装包校验不通过")
-            if (!part.renameTo(target)) throw IOException("安装包无法写入")
+            if (digest.digest().toHex() != release.sha256) throw IOException(strings.updateDigestMismatch)
+            if (!part.renameTo(target)) throw IOException(strings.updateWriteFailed)
             return target
         } finally {
             part.delete()
@@ -182,7 +184,7 @@ internal object DesktopUpdate {
             .header("User-Agent", userAgent)
             .build()
         return client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IllegalStateException("服务器响应 ${response.code}")
+            if (!response.isSuccessful) throw IllegalStateException(DesktopStrings.current.updateServerStatus(response.code))
             response.body?.string()
         }
     }

@@ -6,6 +6,7 @@ import com.xjtu.toolbox.zyxf.ZyxfApi.Sort
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO as platformIO
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 // 学辅页（:data 里能移植的那几个文件）按名字找取数和下载的入口。安卓、桌面的实现是 OkHttp 的，
 // 在 ZyxfJvm.kt 与 ZyxfDownloader.kt；这里是 iOS 走 Ktor 的同名版本。
@@ -25,7 +26,7 @@ fun interface ZyxfSaver {
 /** [ref] 是再次打开、分享要用的本地地址。 */
 class ZyxfSaved(val ref: String)
 
-private fun transfer(): ZyxfTransfer = checkNotNull(zyxfTransfer) { "学辅资料站的连接还没准备好" }
+private fun transfer(): ZyxfTransfer = checkNotNull(zyxfTransfer) { IosStrings.current.zyxfTransferNotReady }
 
 internal suspend fun ZyxfApi.search(keyword: String): SearchResult = transfer().fetch(searchQuery(keyword))
 

@@ -39,7 +39,7 @@ internal object NoticeAiTagger {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "打标签失败，照常推送：${e.message}")
+            Log.w(TAG, "打标签失败，照常推送：${e.message}") // l10n-ignore
             emptyMap()
         }
     }

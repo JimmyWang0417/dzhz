@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.degree
 
 import com.xjtu.toolbox.agent.AgentTools
@@ -6,6 +7,7 @@ import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.checkSessionGuard
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.score.l10n.ScoreStrings
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import com.xjtu.toolbox.util.AppJson
@@ -57,7 +59,7 @@ class DegreeAgentTools(
         } catch (e: Exception) {
             if (e is AccountSwitchedFailure || e is SessionExpiredFailure) throw e
             checkOwner()
-            ToolReply.failed(TOOL, com.xjtu.toolbox.error.FriendlyError.of(e, "查询培养方案"))
+            ToolReply.failed(TOOL, com.xjtu.toolbox.error.FriendlyError.of(e, ScoreStrings.current.actionQueryDegreePlan))
         }
     }
 
