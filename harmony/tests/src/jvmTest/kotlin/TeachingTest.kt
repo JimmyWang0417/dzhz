@@ -141,6 +141,7 @@ class TeachingTest {
         val schedule = source.schedule(TERM)
         assertEquals(listOf(Kind.MOVED, Kind.CANCELLED), schedule.changes.map { it.kind })
         assertEquals(schedule.changes, source.changes(TERM))
+        assertTrue(schedule.changes.all { it.courseName == "实验课" && it.fromLocation == "甲101" })
         assertEquals("2", source.unscheduled(TERM).single().credit)
         assertEquals(2, schedule.courses.size)
         val original = schedule.courses.single { it.dayOfWeek == 1 }

@@ -26,6 +26,8 @@ import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.card.CampusCardCache
+import com.xjtu.toolbox.card.CampusCardSnapshot
+import com.xjtu.toolbox.card.CardInfo
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
@@ -91,12 +93,20 @@ internal fun rememberAppHome(
         val first = remember(account, epoch) { HomeStats.snapshot(context, account) }
         val data = rememberMobileDashboard(
             owner = epoch, accountId = account, now = campusNow,
-            revision = revision, calendarRevision = campusNow, io = Dispatchers.IO,
+            revision = revision to amounts.balance, calendarRevision = campusNow, io = Dispatchers.IO,
             cache = { DataCache(context, account) },
             custom = { RoomCustomCourseStore(com.xjtu.toolbox.data.AppDatabase.getInstance(context).customCourseDao()) },
             calendar = { from, to -> com.xjtu.toolbox.calendar.SystemCalendar.events(context, from, to) },
             holidays = { HolidayApi.peekCached(it) },
-            snapshot = { CampusCardCache.load(context, account) },
+            snapshot = {
+                val cached = CampusCardCache.load(context, account)
+                val balance = amounts.balance?.takeIf { loginState.accountId == account }?.toDouble()
+                when {
+                    balance == null -> cached
+                    cached == null -> CampusCardSnapshot(CardInfo(balance = balance))
+                    else -> cached.copy(cardInfo = cached.cardInfo.copy(balance = balance))
+                }
+            },
             notices = { com.xjtu.toolbox.widget.NoticeWidgetStore.read(context).entries },
             shelf = { com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore(context).observeAll() },
             initialStats = { first },

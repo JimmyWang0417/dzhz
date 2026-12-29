@@ -89,6 +89,11 @@ internal class KtorScheduleHost(
     override val customCourses = files.customCourses
     private val store = KeyValueScheduleCacheStore(FileStore(), timetable = files)
 
+    override fun changeEvents(termCode: String): List<ScheduleChangeEvent> {
+        if (!isLoggedIn) return emptyList()
+        return MobileScheduleRouter.changeEvents(termCode, accountId).takeIf { isCurrent() }.orEmpty()
+    }
+
     override fun onScheduleSynced() {
         if (isCurrent()) onScheduleChanged()
     }

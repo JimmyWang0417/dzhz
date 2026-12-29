@@ -74,6 +74,13 @@ private class KtorCardMemory(
             override suspend fun persistCard(card: CardInfo, accountId: String?) =
                 this@KtorCardMemory.persistCard(card, accountId, unchanged)
 
+            override suspend fun persistTransactions(
+                transactions: List<Transaction>,
+                from: LocalDate,
+                to: LocalDate,
+                accountId: String?,
+            ) = this@KtorCardMemory.persistTransactions(transactions, from, to, accountId, unchanged)
+
             override suspend fun persist(
                 card: CardInfo,
                 transactions: List<Transaction>,
@@ -104,6 +111,29 @@ private class KtorCardMemory(
         to: LocalDate,
         accountId: String?,
     ) = persist(card, transactions, from, to, accountId) { true }
+
+    override suspend fun persistTransactions(
+        transactions: List<Transaction>,
+        from: LocalDate,
+        to: LocalDate,
+        accountId: String?,
+    ) = persistTransactions(transactions, from, to, accountId) { true }
+
+    private suspend fun persistTransactions(
+        transactions: List<Transaction>,
+        from: LocalDate,
+        to: LocalDate,
+        accountId: String?,
+        accept: () -> Boolean,
+    ) {
+        if (!coversCurrentCardPeriod(to)) return
+        lock.withLock {
+            val previous = current(accountId) ?: return@withLock
+            if (!accept()) return@withLock
+            // An unavailable balance must not acquire a new timestamp from a successful ledger request.
+            cached.value = previous.withTransactions(transactions.toList(), from, to)
+        }
+    }
 
     private suspend fun persist(
         card: CardInfo,

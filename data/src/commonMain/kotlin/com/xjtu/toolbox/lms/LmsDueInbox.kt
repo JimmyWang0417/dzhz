@@ -34,3 +34,18 @@ internal fun publishLmsDeadlines(items: List<LmsDue>, account: String) {
         InboxStore.setTodos(InboxCategories.LMS, OwnInbox.lmsTodos(merged), account.ifEmpty { null })
     }.onFailure { Log.w("LmsDueStore", "Failed to update LMS todo inbox", it) }
 }
+
+/** Caller owns the current account's identity lock. A quiz may share the same activity id. */
+internal fun confirmLmsHomework(account: String, courseId: Int, activityId: Int) {
+    val item = LmsDeadlineCache.find(account, courseId, activityId, exam = false) ?: return
+    val now = Clock.System.now().toEpochMilliseconds()
+    if (item.submitted || item.fetchedAt > now) return
+    val confirmed = item.copy(
+        submitted = true,
+        fetchedAt = maxOf(now, item.fetchedAt + 1),
+        deadlineConfirmedAt = item.deadlineConfirmedAt ?: item.fetchedAt.takeIf {
+            item.deadlineNotificationAt == null && lmsInstant(item.deadline) != null
+        },
+    )
+    publishLmsDeadlines(listOf(confirmed), account)
+}

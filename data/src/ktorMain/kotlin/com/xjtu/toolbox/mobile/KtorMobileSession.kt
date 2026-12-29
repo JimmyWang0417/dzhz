@@ -110,6 +110,7 @@ import com.xjtu.toolbox.lms.KtorLmsTransport
 import com.xjtu.toolbox.lms.MobileLmsPage
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.lms.collectLmsDeadlines
+import com.xjtu.toolbox.lms.confirmLmsHomework
 import com.xjtu.toolbox.lms.loadLmsHome
 import com.xjtu.toolbox.lms.readLmsReplay
 import com.xjtu.toolbox.main.AgentAppearancePreferences
@@ -1616,6 +1617,16 @@ private fun bindKtorAccount(
                                 },
                                 onAskAgent = ::forwardToAgent,
                                 videoPlayer = lmsPlayer, cacheStore = lmsCache, files = studyHost.files,
+                                homeworkScope = studyScope,
+                                onHomeworkSubmitted = { courseId, activityId ->
+                                    withContext(Dispatchers.IO) {
+                                        accounts.withIdentityLock {
+                                            if (active != null && accounts.ownsSession(epoch, active.accountId)) {
+                                                confirmLmsHomework(active.accountId, courseId, activityId)
+                                            }
+                                        }
+                                    }
+                                },
                                 warmUpSso = active?.accountId?.let { accountId ->
                                     suspend { accounts.prepareLmsBrowserSso(epoch, accountId) }
                                 },

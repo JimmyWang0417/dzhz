@@ -58,7 +58,8 @@ class DynamicSchedulePlanTest {
         val stale = AutoQuietPolicy.LIBRARY_STALE_MS
         assertEquals(at + refresh, AutoQuietPolicy.libraryRefreshAt(at, at, null))
         assertEquals(at + 2 * refresh, AutoQuietPolicy.libraryRefreshAt(at + refresh, at, at + refresh))
-        assertNull(AutoQuietPolicy.libraryRefreshAt(at + 2 * refresh, at, at + 2 * refresh))
+        assertEquals(at + 3 * refresh, AutoQuietPolicy.libraryRefreshAt(at + 2 * refresh, at, at + 2 * refresh))
+        assertNull(AutoQuietPolicy.libraryRefreshAt(at + 3 * refresh, at, at + 3 * refresh))
         assertEquals(at + stale, AutoQuietPolicy.libraryUntil(at + stale - 1, seat, false))
         val renewed = seat.copy(at = at + refresh)
         assertEquals(at + 2 * refresh, AutoQuietPolicy.libraryRefreshAt(renewed.at, renewed.at, at + refresh))
@@ -84,8 +85,11 @@ class DynamicSchedulePlanTest {
         val staleAt = now("18:30:00").toEpochMilliseconds()
         assertEquals(staleAt, AutoQuietPolicy.libraryUntil(staleAt - 1, evidence))
         assertNull(AutoQuietPolicy.libraryUntil(staleAt, evidence))
-        assertNull(AutoQuietPolicy.libraryRefreshAt(later.at, evidence, later.at))
-        assertNull(AutoQuietPolicy.libraryRefreshAt(staleAt, evidence, null))
+        // The old scan no longer silences notifications, but a fresh check is due until closing.
+        assertEquals(staleAt, AutoQuietPolicy.libraryRefreshAt(later.at, evidence, later.at))
+        assertTrue(AutoQuietPolicy.libraryRefreshDue(staleAt, evidence, null))
+        assertFalse(AutoQuietPolicy.libraryRefreshDue(staleAt, evidence, staleAt))
+        assertEquals(staleAt + AutoQuietPolicy.LIBRARY_REFRESH_MS, AutoQuietPolicy.libraryRefreshAt(staleAt, evidence, staleAt))
         assertNull(AutoQuietPolicy.retainedDeskConfirmation(booked, later.copy(area = "雁塔"), scanAt))
         assertNull(AutoQuietPolicy.retainedDeskConfirmation(booked, later.copy(seat = "2"), scanAt))
         assertNull(AutoQuietPolicy.retainedDeskConfirmation(booked, later.copy(status = "暂离"), scanAt))

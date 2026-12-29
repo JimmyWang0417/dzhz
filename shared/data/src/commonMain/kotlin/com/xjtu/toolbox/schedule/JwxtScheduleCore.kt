@@ -34,6 +34,7 @@ internal class JwxtScheduleCore(
     private val cacheLock = Any()
     private val names = mutableMapOf<String, String>()
     private val weeks = mutableMapOf<String, Int>()
+    private var lastCourseRows: Pair<String, List<JwxtRow>>? = null
     private var cachedTermCode: String? = null
 
     /** [cachedTermCode] 是哪天问到的：隔天重新问一次，App 一直开着跨了学期也能跟上。 */
@@ -112,12 +113,16 @@ internal class JwxtScheduleCore(
         val changes = async { rawChanges(code) }
         val rows = JwxtScheduleParser.scheduleRows(courseResponse(JwxtEndpoint.COURSES, code))
         val records = changes.await()
+        synchronizedBlock(cacheLock) { lastCourseRows = code to rows }
         JwxtChanges.apply(rows, records.orEmpty()).copy(changesMissing = records == null)
     }
 
     override suspend fun changes(term: String): List<ScheduleChangeEvent> {
         require(JwxtScheduleParser.isTermCode(term))
-        return JwxtChanges.apply(emptyList(), rawChanges(term).orEmpty()).changes
+        val records = rawChanges(term).orEmpty()
+        // The change endpoint can omit the original name and room. Only reuse rows from this term and session.
+        val rows = synchronizedBlock(cacheLock) { lastCourseRows?.takeIf { it.first == term }?.second }
+        return JwxtChanges.apply(rows.orEmpty(), records).changes
     }
 
     override suspend fun unscheduled(term: String) =

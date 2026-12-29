@@ -236,6 +236,14 @@ class KtorLmsAndCardTest {
         assertEquals(79.3f, BalanceCardStore(accountId).current(widgetDay).balance)
         assertEquals(12.5f, BalanceCardStore(accountId).current(widgetDay).todaySpend)
 
+        val previous = assertNotNull(card.homeSnapshot(accountId))
+        val ledger = listOf(tx.copy(description = "Updated"))
+        card.persistTransactions(ledger, widgetDay, widgetDay, accountId)
+        staleHome.persistTransactions(emptyList(), widgetDay, widgetDay, accountId)
+        card.persistTransactions(emptyList(), widgetDay, widgetDay, "other-account")
+        assertEquals(previous.copy(transactions = ledger), card.homeSnapshot(accountId))
+        assertEquals(2, widgetUpdates)
+
         // Switching epoch invalidates snapshot visibility and blocks stale writes.
         AccountContext.switchEpoch = epoch + 1
         assertNull(card.homeSnapshot(accountId))
