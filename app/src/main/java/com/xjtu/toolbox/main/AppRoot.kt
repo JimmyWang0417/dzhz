@@ -687,10 +687,10 @@ private fun CampusCardResumeRefresh(window: AppWindow, loginState: AppLoginState
                     if (site?.hasLogin == true && !manager.passwordInvalidated.value) {
                         refresh.tryRefresh(System.currentTimeMillis()) { afterPayment ->
                             try {
-                                val ok = com.xjtu.toolbox.auth.withSessionGuard(::valid) {
+                                // 余额由当前账号的偏好监听器发布。已命中冷却期时也无需重算整套首页摘要。
+                                com.xjtu.toolbox.auth.withSessionGuard(::valid) {
                                     refreshCampusCardCache(context, site, ::valid, afterPayment)
                                 }
-                                if (ok && valid()) loginState.campusCardCacheVersion++
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
