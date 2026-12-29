@@ -8,6 +8,7 @@ import com.xjtu.toolbox.card.CardInfo
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.allTransactions
 import com.xjtu.toolbox.card.coversCurrentCardPeriod
+import com.xjtu.toolbox.card.withTransactions
 import com.xjtu.toolbox.coupon.CouponPageSummary
 import com.xjtu.toolbox.coupon.CouponSummary
 import com.xjtu.toolbox.home.HomeStat
@@ -51,6 +52,22 @@ internal class IosCardCache(private val workspace: IosWorkspace) : CampusCardSto
         accountId: String?,
     ) {
         if (accountId == owner) save(card, transactions, from, to)
+    }
+
+    override suspend fun persistTransactions(
+        transactions: List<Transaction>,
+        from: LocalDate,
+        to: LocalDate,
+        accountId: String?,
+    ) {
+        if (accountId != owner || !coversCurrentCardPeriod(to)) return
+        lock.withLock {
+            workspace.publishIfCurrent {
+                val previous = current() ?: return@publishIfCurrent
+                // KEY_AT 和小组件的余额时间戳只在余额请求成功时更新。
+                store.putString(KEY, AppJson.encodeToString(previous.withTransactions(transactions, from, to)))
+            }
+        }
     }
 
     /** [transactions] 为 null、或查的是不含今天的旧区间时，只更新余额。[expected] 对不上说明有更新的一份，不写。 */

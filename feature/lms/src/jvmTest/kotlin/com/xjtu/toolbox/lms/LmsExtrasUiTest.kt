@@ -474,6 +474,34 @@ class LmsExtrasUiTest {
         assertEquals(2, source.requests.count { it == "interactionSubmission" })
     }
 
+    @Test
+    fun homeworkSubmissionUpdatesCourseAfterLeavingDetail() {
+        val homework = LmsActivity(21, 1, LmsActivityType.HOMEWORK, title = "矩阵作业")
+        screen(initialCourseId = 1, source = FixtureSource(homework = homework)) {
+            assertShown("待交 · 1 项")
+            click(homework.title)
+            click("去提交作业")
+            assertEquals(1, openedUrls.size)
+            source.visible.value = false
+            settle()
+            val result = CompletableDeferred<LmsActivity>()
+            source.homeworkResult = result
+            source.visible.value = true
+            settle()
+            back()
+            assertShown("待交 · 1 项")
+            result.complete(homework.copy(submissionList = LmsSubmissionListResponse(listOf(
+                LmsSubmissionItem(id = 101, activityId = 21, status = "submitted"),
+            ))))
+            settle()
+            assertHidden("待交 · 1 项")
+            assertShown("已交 · 1 项")
+            assertShown("已提交")
+            click(homework.title)
+            assertShown("再交一次（学堂网页）")
+        }
+    }
+
     // ── 驱动 ──
 
     private fun screen(
@@ -492,8 +520,13 @@ class LmsExtrasUiTest {
         val backOwner = object : NavigationEventDispatcherOwner {
             override val navigationEventDispatcher = NavigationEventDispatcher().apply { addInput(backInput) }
         }
+        val visible = io.github.dzhz.ui.page.PageSignal { source.visible.value }
         val scene = ImageComposeScene(width, 820, Density(1f)) {
-            CompositionLocalProvider(androidx.lifecycle.compose.LocalLifecycleOwner provides owner, LocalNavigationEventDispatcherOwner provides backOwner) {
+            CompositionLocalProvider(
+                androidx.lifecycle.compose.LocalLifecycleOwner provides owner,
+                LocalNavigationEventDispatcherOwner provides backOwner,
+                io.github.dzhz.ui.page.LocalPageVisible provides visible,
+            ) {
                 XJTUToolBoxTheme(darkModeOverride = "light") {
                     LmsScreen(
                         source = source,
@@ -603,7 +636,9 @@ class LmsExtrasUiTest {
     }
 
     /** 只记附加功能的请求。课程 2 没有任何内容。 */
-    private class FixtureSource(private val extras: Boolean = true) : LmsSource {
+    private class FixtureSource(private val extras: Boolean = true, homework: LmsActivity? = null) : LmsSource {
+        val visible = androidx.compose.runtime.mutableStateOf(true)
+        var homeworkResult: CompletableDeferred<LmsActivity>? = null
         val requests = mutableListOf<String>()
         val failing = mutableSetOf<String>()
         val empty = mutableSetOf<String>()
@@ -616,7 +651,7 @@ class LmsExtrasUiTest {
         private fun <T> replyList(name: String, vararg values: T): List<T> =
             reply(name, if (name in empty) emptyList() else values.toList())
 
-        private val activities = listOf(
+        private val activities = if (homework != null) listOf(homework) else listOf(
             LmsActivity(
                 14, 1, LmsActivityType.INTERACTION, title = "向量与线性组合", createdAt = "2026-09-01T00:00:00Z",
                 interactionMaterial = LmsInteractionMaterial(3, true, true, listOf(
@@ -630,7 +665,8 @@ class LmsExtrasUiTest {
         )
         override suspend fun myCourses() = listOf(LmsCourseSummary(id = 1, name = "线性代数"), LmsCourseSummary(id = 2, name = "军事理论"))
         override suspend fun courseActivities(courseId: Int) = activities.filter { it.courseId == courseId }
-        override suspend fun activityDetail(activityId: Int, brief: LmsActivity?) = activities.first { it.id == activityId }
+        override suspend fun activityDetail(activityId: Int, brief: LmsActivity?) =
+            homeworkResult?.await() ?: activities.first { it.id == activityId }
         override val supportsMessages = true
         override suspend fun unreadNotificationCount() = 3
         override suspend fun todos() = emptyList<LmsTodo>()

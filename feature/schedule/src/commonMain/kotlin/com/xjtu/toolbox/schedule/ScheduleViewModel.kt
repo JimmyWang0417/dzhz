@@ -302,6 +302,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     val totalWeeks by derivedStateOf { TermWeeks.total(termWeeks, courses) }
 
     private var loadJob: Job? = null
+    var initialLoadPending by mutableStateOf(false); private set
     private var loadGen = 0
     private var loadedAccount: String? = null
     private var loadedAt = 0L
@@ -764,6 +765,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     /** 初始加载：有缓存先上屏，课表接口一到就停转圈；考试 / 学期列表后台补。 */
     fun loadInitialData() {
         loadJob?.cancel()
+        initialLoadPending = true
         errorMessage = null
         if (!scheduleShown) isLoading = true
         isRefreshingFromNetwork = false
@@ -820,6 +822,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 else errorMessage = FriendlyError.of(e, ScheduleStrings.current.actionLoadSchedule)
             } finally {
                 if (gen == loadGen) {
+                    initialLoadPending = false
                     isLoading = false
                     isRefreshingFromNetwork = false
                     if (current()) {
@@ -1272,6 +1275,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         if (newTermCode == selectedTermCode) return
         if (byUser) userPickedTerm = true
         loadJob?.cancel()
+        initialLoadPending = false
         val gen = ++loadGen
         selectTerm(newTermCode)
         ScheduleCache.writeLastTerm(cache, newTermCode)

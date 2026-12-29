@@ -1,6 +1,14 @@
 package com.xjtu.toolbox.card
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.datetime.LocalDate
@@ -38,6 +46,37 @@ fun android.content.SharedPreferences.todayCardFloat(key: String): Float {
 }
 
 
+internal data class CardAmounts(val balance: Float? = null, val dailyRate: Float = -1f)
+
+private fun SharedPreferences.amounts() = CardAmounts(
+    getFloat("card_balance_cache", Float.NaN).takeIf { it.isFinite() },
+    getFloat("card_daily_rate_cache", -1f),
+)
+
+/** 首页和仍在栈内的校园卡页都直接观察当前账号的余额，不必等整段流水取完。 */
+@Composable
+internal fun rememberCardAmounts(accountId: String): CardAmounts {
+    if (accountId.isBlank()) return CardAmounts()
+    val context = LocalContext.current
+    val prefs = remember(context, accountId) { CampusCardCache.cardPrefs(context, accountId) }
+    var amounts by remember(prefs) { mutableStateOf(prefs.amounts()) }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == "card_balance_cache" || key == "card_daily_rate_cache") {
+                amounts = prefs.amounts()
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        amounts = prefs.amounts()
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return amounts
+}
+
+/** 余额独立更新，旧流水快照只提供明细。旧版没有独立缓存时仍能读快照。 */
+internal fun cardBalance(cached: Float?, snapshot: CampusCardSnapshot?): Double? =
+    cached?.takeIf { it.isFinite() }?.toDouble() ?: snapshot?.cardInfo?.balance
+
 object CampusCardCache {
     private const val PREFS_PREFIX = "campus_card_data_cache"
     private const val KEY = "snapshot"
@@ -51,9 +90,11 @@ object CampusCardCache {
         return runCatching { AppJson.decodeFromString<CampusCardSnapshot>(raw) }.getOrNull()
     }
 
+    /** 只更新流水时，在同一把锁内取最新卡面并写回，避免覆盖其他窗口刚保存的快照。 */
+    @Synchronized
     fun save(
         context: Context,
-        cardInfo: CardInfo,
+        cardInfo: CardInfo?,
         transactions: List<Transaction>,
         // kotlinx-datetime 的日期（端口与屏都用它）；这里只 `toString()` 存成 `yyyy-MM-dd`，
         // 与 java.time 的 `LocalDate.toString()` 同一格式 ⇒ 老数据照样能读。
@@ -61,14 +102,13 @@ object CampusCardCache {
         rangeEnd: LocalDate,
         accountId: String? = AccountContext.activeAccountId,
     ) {
-        val snapshot = CampusCardSnapshot(
-            cardInfo = cardInfo,
-            transactions = transactions,
-            rangeStart = rangeStart.toString(),
-            rangeEnd = rangeEnd.toString(),
-            savedAt = System.currentTimeMillis(),
-            transactionsComplete = true,
-        )
+        val base = if (cardInfo != null) {
+            CampusCardSnapshot(cardInfo, savedAt = System.currentTimeMillis())
+        } else {
+            // 无卡面时仅保留已独立写入的消费统计，不能凭空创建零余额。
+            load(context, accountId) ?: return
+        }
+        val snapshot = base.withTransactions(transactions, rangeStart, rangeEnd)
         context.getSharedPreferences(prefsName(accountId), Context.MODE_PRIVATE)
             .edit()
             .putString(KEY, AppJson.encodeToString(snapshot))
@@ -76,6 +116,7 @@ object CampusCardCache {
     }
 
     /** 删除指定账号（默认当前账号）的校园卡缓存。删除账号时传被删的那个。 */
+    @Synchronized
     fun clear(context: Context, accountId: String? = AccountContext.activeAccountId) {
         context.getSharedPreferences(prefsName(accountId), Context.MODE_PRIVATE).edit().clear().apply()
     }

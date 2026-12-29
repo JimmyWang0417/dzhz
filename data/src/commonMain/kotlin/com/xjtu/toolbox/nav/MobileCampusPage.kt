@@ -109,6 +109,7 @@ class MobileCard(
     val export: MealReportExport? = null,
     val cacheUpdated: () -> Unit = {},
     val balanceChanged: () -> Unit = {},
+    val cachedBalance: Double? = null,
 )
 
 class MobileJudge(
@@ -237,6 +238,7 @@ enum class MobileCampusPage(val route: AppRoute) {
                     mealReportExport = data.export,
                     onCacheUpdated = data.cacheUpdated,
                     onBalanceChanged = data.balanceChanged,
+                    cachedBalance = data.cachedBalance,
                     couponStat = data.couponStat,
                     savedState = savedState,
                 )

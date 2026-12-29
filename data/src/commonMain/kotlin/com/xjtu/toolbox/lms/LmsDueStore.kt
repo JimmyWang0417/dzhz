@@ -35,6 +35,7 @@ object LmsDueStore {
     /** 兼容已有缓存。旧版写回时会丢掉通知来源，因此新版单独写入，首次读取才回退到旧键。 */
     const val KEY = "lms_due_items"
     private const val WITH_SOURCE = "lms_due_items_v2"
+    private const val EARLY_CONFIRMATIONS = "lms_due_early_confirmations"
     private val writeLock = Any()
 
     /**
@@ -49,14 +50,56 @@ object LmsDueStore {
     /** 两处写入都成功才算采集完成。任一步失败都交给调用方重试，空列表也要同步清掉旧待办。 */
     fun save(items: List<LmsDue>, account: String): List<LmsDue> = synchronized(writeLock) {
         val kv = store(account)
-        val merged = mergeDue(readItems(kv), items)
+        val now = Instant.now()
+        val early = earlyConfirmations(kv, now)
+        val merged = mergeDue(readItems(kv), items, now).map { item ->
+            val at = early["${item.courseId}:${item.activityId}"]
+            if (at == null || item.exam) item else item.confirmed(at)
+        }
+        persist(kv, merged, account)
+        merged
+    }
+
+    /** 只更新这门课的这份作业，原截止与截止来源不变。与首页、提醒共用一把锁和待办发布路径。 */
+    fun confirmSubmitted(account: String, courseId: Int, activityId: Int) = synchronized(writeLock) {
+        val kv = store(account)
+        val current = readItems(kv)
+        val now = Instant.now()
+        if (current.none { it.courseId == courseId && it.activityId == activityId && !it.exam }) {
+            // 首次采集还没返回。只在本账号记下确认时间，不往日程或周报里插入空标题的作业。
+            val early = earlyConfirmations(kv, now) + ("$courseId:$activityId" to now.toEpochMilli())
+            kv.putStringDurably(EARLY_CONFIRMATIONS, AppJson.encodeToString(early))
+            return@synchronized
+        }
+        // 可能上次截止已落盘、收纳写入失败。即使状态未变也要重新发布。
+        persist(kv, confirmSubmitted(current, courseId, activityId, now.toEpochMilli()), account)
+    }
+
+    private fun earlyConfirmations(kv: KeyValueStore, now: Instant): Map<String, Long> {
+        val raw = kv.getString(EARLY_CONFIRMATIONS) ?: return emptyMap()
+        val valid = now.minus(EXPIRE_MARGIN).toEpochMilli()..now.toEpochMilli()
+        return runCatching { AppJson.decodeFromString<Map<String, Long>>(raw) }
+            .onFailure { Log.w(TAG, "Failed to parse LMS confirmations", it) }
+            .getOrNull().orEmpty().filterValues { it in valid }
+    }
+
+    internal fun confirmSubmitted(items: List<LmsDue>, courseId: Int, activityId: Int, observedAt: Long) =
+        items.map { item ->
+            if (item.courseId == courseId && item.activityId == activityId && !item.exam) item.confirmed(observedAt)
+            else item
+        }
+
+    // 再次确认也要推进提交时间，截止的原始观察时间不随之改变。更新的退回重交仍优先。
+    private fun LmsDue.confirmed(at: Long): LmsDue =
+        if (fetchedAt > at) this else copy(submitted = true, fetchedAt = at, deadlineConfirmedAt = confirmedAt)
+
+    private fun persist(kv: KeyValueStore, merged: List<LmsDue>, account: String) {
         kv.putStringDurably(WITH_SOURCE, AppJson.encodeToString(merged))
         InboxStore.setTodosDurably(
             InboxCategories.LMS,
             OwnInbox.lmsTodos(merged),
             account.ifEmpty { null },
         )
-        merged
     }
 
     fun load(account: String): List<LmsDue> = runCatching { readItems(store(account)) }.getOrDefault(emptyList())

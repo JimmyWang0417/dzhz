@@ -59,6 +59,15 @@ class ProactiveRulesTest {
     }
 
     @Test
+    fun `调课气泡截短后仍按完整摘要定位`() {
+        val summary = "高数换教室".repeat(8)
+        old("shown_schedule_change" to now - 61 * 60_000L)
+        val message = checkNotNull(ProactiveRules.pick(ProactiveSignals(scheduleChange = summary), source))
+        assertEquals(summary.take(ProactiveMessage.MAX_CHARS), message.text)
+        assertEquals(summary.hashCode(), message.scheduleChangeHash)
+    }
+
+    @Test
     fun `旧存档接着用：档位、冷却、划掉次数`() {
         val change = ProactiveSignals(scheduleChange = "高数换教室")
         old("level" to "OFF")

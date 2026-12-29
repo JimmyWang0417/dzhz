@@ -92,6 +92,8 @@ internal fun ActivityDetailPage(
     cache: LmsPageCache,
     course: LmsCourseSummary,
     activity: LmsActivity,
+    homeworkScope: kotlinx.coroutines.CoroutineScope,
+    onHomeworkSubmitted: suspend (Int, Int) -> Unit,
     onBack: () -> Unit,
     /** 从别处直达这项作业时去课程页的入口；null = 不显示。 */
     onOpenCourse: (() -> Unit)? = null,
@@ -204,22 +206,28 @@ internal fun ActivityDetailPage(
     val requests = remember(source, cache, activity.id, pageVisible) {
         LmsDetailRequests(scope) { pageVisible.value && session() }
     }
-    fun loadDetail(quiet: Boolean = false) {
-        requests.load { valid ->
+    fun loadDetail(quiet: Boolean = false, fromSubmission: Boolean = false) {
+        suspend fun fetch(valid: () -> Boolean) {
             isLoading = !quiet
             errorText = null
             try {
                 // 详情接口不返回 deadline，得把列表里那条一起传进去（见 LmsApi.mergeBrief）
-                val loaded = source.activityDetail(activity.id, activity)
-                if (!valid()) return@load
-                cache.details[activity.id] = loaded
+                val loaded = if (activity.type == LmsActivityType.HOMEWORK) {
+                    cache.refreshHomework(source, activity.copy(courseId = course.id), fromSubmission, onHomeworkSubmitted)
+                        ?: return
+                } else {
+                    source.activityDetail(activity.id, activity).also {
+                        if (valid()) cache.details[activity.id] = it
+                    }
+                }
+                if (!valid()) return
                 scope.launch(kotlinx.coroutines.Dispatchers.Default) {
                     if (requests.ownsAccount()) recordSubmission(loaded, course.name, requests.account)
                 }
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!valid()) return@load
+                if (!valid()) return
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
                     if (!quiet) authExpiry.onAuthExpired(lmsRoute, onBack)
                 } else {
@@ -230,11 +238,21 @@ internal fun ActivityDetailPage(
                 if (valid()) isLoading = false
             }
         }
+        if (fromSubmission) {
+            // 提交复查允许在离开详情后完成，页面状态仍只交给当前可见的账号。
+            homeworkScope.launch {
+                if (requests.ownsAccount()) fetch { requests.ownsAccount() && pageVisible.value && session() }
+            }
+        } else requests.load { valid -> fetch(valid) }
     }
 
     // 进页面：没缓存就正常加载，有缓存就后台刷新；从别的页面（如学堂网页）回到这里时也刷新一次
     androidx.compose.runtime.DisposableEffect(requests, pageVisible.value, sessionCurrent()) {
-        if (!isClassroom && pageVisible.value && sessionCurrent()) loadDetail(quiet = cache.details[activity.id] != null)
+        if (!isClassroom && pageVisible.value && sessionCurrent()) {
+            val submitted = cache.openedSubmission == activity.id
+            if (submitted) cache.openedSubmission = null
+            loadDetail(quiet = cache.details[activity.id] != null, fromSubmission = submitted)
+        }
         onDispose { requests.cancel() }
     }
 
@@ -367,7 +385,7 @@ internal fun ActivityDetailPage(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp),
                     ) {
                         // 基本信息卡
-                        item(key = "info") { ActivityInfoCard(d, course.name) }
+                        item(key = "info") { ActivityInfoCard(d, course.name, cache.submitted(d) == true) }
 
                         // 正文（HTML 去标签后展示）
                         // 跨模块无法 smart cast（`public API property declared in different module`）：
@@ -408,14 +426,16 @@ internal fun ActivityDetailPage(
                             // （选附件、填正文、点提交都在官方页里）。活动已结束时不给这个入口 ——
                             // 学堂自己在那一侧也会拒，画一个点了只会报错的按钮没有任何意义。
                             val openUrl = onOpenUrl
-                            if (source.supportsLocalSubmission && !d.isClosed && d.userSubmitCount == 0) {
+                            val submitted = cache.submitted(d) == true
+                            if (source.supportsLocalSubmission && !d.isClosed && !submitted) {
                                 item(key = "hw_submit") {
                                     var submitting by remember { mutableStateOf(false) }
                                     PillButton(strings.submitDemoHomework, enabled = !submitting, onClick = {
                                         submitting = true
                                         scope.launch {
                                             try {
-                                                cache.details[activity.id] = source.submitLocally(activity.id)
+                                                val result = source.submitLocally(activity.id)
+                                                cache.applyHomework(result, activity, onHomeworkSubmitted, confirmed = result.userSubmitCount > 0)
                                                 showBriefMessage(strings.demoHomeworkSubmitted)
                                             } catch (e: kotlinx.coroutines.CancellationException) {
                                                 throw e
@@ -430,10 +450,13 @@ internal fun ActivityDetailPage(
                             } else if (openUrl != null && !d.isClosed) {
                                 item(key = "hw_submit") {
                                     OpenOfficialPageButton(
-                                        text = if (d.userSubmitCount > 0) strings.resubmitWeb else strings.submitWeb,
+                                        text = if (submitted) strings.resubmitWeb else strings.submitWeb,
                                         source = source,
                                         activity = d,
-                                        onOpenUrl = openUrl,
+                                        onOpenUrl = { url ->
+                                            cache.openedSubmission = activity.id
+                                            openUrl(url)
+                                        },
                                     )
                                 }
                             }
@@ -567,7 +590,7 @@ internal fun ActivityDetailPage(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
+private fun ActivityInfoCard(activity: LmsActivity, courseName: String, submitted: Boolean = false) {
     val color = activityTypeVisual(activity.type).second
     val cs = DzhzTheme.colors
     SolidCard(
@@ -587,7 +610,7 @@ private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
             val timed = parts.range != null && parts.month != null && parts.day != null
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Tag(activity.type.displayName())
-                activityStatus(activity)?.let { (text, c) -> Tag(text, color = c) }
+                activityStatus(activity, submitted)?.let { (text, c) -> Tag(text, color = c) }
                 if (timed && parts.rest.isNotEmpty() && activity.liveRoomName.isNullOrBlank()) {
                     Tag(parts.rest)
                 }
@@ -637,7 +660,7 @@ private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
 
 /** 顶部状态标签：直播按学校口径（见 [liveStatusText]），作业看交没交，其余只说结束没有。 */
 @Composable
-private fun activityStatus(activity: LmsActivity): Pair<String, Color>? {
+private fun activityStatus(activity: LmsActivity, submitted: Boolean): Pair<String, Color>? {
     val cs = DzhzTheme.colors
     val strings = LmsStrings.current
     return when {
@@ -648,7 +671,7 @@ private fun activityStatus(activity: LmsActivity): Pair<String, Color>? {
                 else -> cs.muted
             }
         }
-        activity.type == LmsActivityType.HOMEWORK && activity.userSubmitCount > 0 -> strings.tagSubmitted to Color(0xFF16A34A)
+        activity.type == LmsActivityType.HOMEWORK && submitted -> strings.tagSubmitted to Color(0xFF16A34A)
         activity.isClosed -> strings.tagEnded to cs.muted
         else -> null
     }

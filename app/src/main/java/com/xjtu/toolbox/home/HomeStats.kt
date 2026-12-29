@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.app.l10n.AppStrings
 import com.xjtu.toolbox.notification.NotificationSource
 
 import android.content.Context
@@ -132,7 +133,7 @@ object HomeStats {
         snapshot(context)
     }
 
-    fun saveSnapshot(context: Context, stats: Map<String, HomeStat>, account: String? = AccountContext.activeAccountId) {
+    fun saveSnapshot(context: Context, stats: Map<String, HomeStat>, account: String?) {
         runCatching { DataCache(context, account).write(SNAPSHOT_KEY, stats) }
         held = Held(account, stats)
     }
@@ -251,7 +252,9 @@ object HomeStats {
 
     suspend fun collect(context: Context, termCode: String?, includeFailureNotices: Boolean = true): Map<String, HomeStat> =
         withContext(Dispatchers.IO) {
-            val cache = DataCache(context)
+            val account = AccountContext.activeAccountId
+            val cache = DataCache(context, account)
+            val snap = runCatching { com.xjtu.toolbox.card.CampusCardCache.load(context, account) }.getOrNull()
             val shelf = try {
                 com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore(context).observeAll().first()
             } catch (cancel: kotlinx.coroutines.CancellationException) {
@@ -262,7 +265,7 @@ object HomeStats {
             val out = MobileHomeSummaries.dashboard(
                 cache = cache,
                 termCode = termCode,
-                snapshot = runCatching { com.xjtu.toolbox.card.CampusCardCache.load(context) }.getOrNull(),
+                snapshot = snap,
                 notices = runCatching { com.xjtu.toolbox.widget.NoticeWidgetStore.read(context).entries }.getOrNull().orEmpty(),
                 shelf = shelf,
                 agenda = com.xjtu.toolbox.schedule.LocalAgenda.load(context),
@@ -291,6 +294,23 @@ object HomeStats {
                 }
                 out[AppRoute.Library.id] = HomeStat(fact.seat, detail)
             }
+
+            // 前台刷新只写独立余额；按月保存的流水快照可能还停在上次打开校园卡时。
+            val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(context, account)
+            com.xjtu.toolbox.card.cardBalance(prefs.getFloat("card_balance_cache", Float.NaN), snap)?.let { balance ->
+                val transactions = snap?.transactions.orEmpty()
+                val last = transactions.firstOrNull()
+                out[AppRoute.CampusCard.id] = HomeStat(
+                    "¥%.2f".format(balance),
+                    when {
+                        balance < 20.0 -> AppStrings.current.homeCardLowBalance
+                        last != null -> AppStrings.current.homeCardLastTx(last.merchant.take(8), "%+.2f".format(last.amount))
+                        else -> AppStrings.current.homeCardBalance
+                    },
+                    lines = transactions.take(4).map { t -> HomeLine("${t.merchant.take(10)}  ${"%+.2f".format(t.amount)}") },
+                )
+            }
+
             out
         }
 }

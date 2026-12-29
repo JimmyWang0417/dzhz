@@ -38,4 +38,19 @@ class MobileHomeRefreshTest {
         assertNull(control.pending)
         control.consume(first) { fail("already handled") }
     }
+
+    @Test fun remountDoesNotReplayAConsumedReturnOrDropTheNextOne() = runTest {
+        val requests = MobileHomeRefresh()
+        val refreshed = mutableListOf<AppRoute?>()
+        requests.request(false, AppRoute.Attendance)
+        val first = assertNotNull(requests.pending)
+        requests.consume(first) {
+            refreshed += it.from
+            requests.request(false, AppRoute.Library)
+        }
+        requests.consume(first) { fail("stale return") }
+        requests.consume(assertNotNull(requests.pending)) { refreshed += it.from }
+        assertNull(requests.pending)
+        assertEquals(listOf<AppRoute?>(AppRoute.Attendance, AppRoute.Library), refreshed)
+    }
 }

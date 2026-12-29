@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.DisposableEffect
+import kotlinx.coroutines.flow.first
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -40,6 +42,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import com.xjtu.toolbox.account.AccountManager
 import com.xjtu.toolbox.account.MobileAccountManagerScreen
 import com.xjtu.toolbox.account.AppAccountPhotoSource
@@ -146,7 +150,16 @@ class AppPageDeps(
     val demo: DemoScheduleHost? = null,
     /** WebVPN 转换页「用 WebVPN 打开」。 */
     val onOpenWithWebVpn: (String) -> Unit,
-)
+) {
+    // 离开学堂去网页提交时页面可能退出组合。返回同一账号须沿用原缓存实例才能恢复详情和复查标记。
+    private var lmsCache: Pair<Pair<String, Long>, StoreLmsCache>? = null
+    internal fun lmsCache(context: android.content.Context, account: String, epoch: Long): StoreLmsCache {
+        val owner = account to epoch
+        return lmsCache?.takeIf { it.first == owner }?.second
+            ?: StoreLmsCache(com.xjtu.toolbox.data.DataCache(context.applicationContext, account.ifEmpty { null }), Dispatchers.IO)
+                .also { lmsCache = owner to it }
+    }
+}
 
 /**
  * 这一层页面的「返回」。凡是用 [appPageEntries] 挂页面的宿主都要提供（主导航、挂到底栏的子页、一镜到底的独立窗口），
@@ -468,7 +481,8 @@ private class PageEnv(
                             androidCouponSummary(context, loginState.accountId.takeIf { it.isNotBlank() })
                         }
                         render(MobileCard(
-                            source = remember(site) { AppCampusCardSource(site, appCampusCardStore(context)) },
+                            source = remember(site, loginState.retrySession()) { AppCampusCardSource(site, appCampusCardStore(context)) },
+                            cachedBalance = com.xjtu.toolbox.card.rememberCardAmounts(loginState.accountId).balance?.toDouble(),
                             couponStat = { withContext(Dispatchers.IO) { couponPage.entry() } },
                             export = remember(context) { com.xjtu.toolbox.card.appMealReportExport(context) },
                             cacheUpdated = { loginState.campusCardCacheVersion++ },
@@ -583,8 +597,15 @@ private class PageEnv(
                         )
                     },
                     onBack = back,
-                    cacheStore = remember(accountId) {
-                        StoreLmsCache(com.xjtu.toolbox.data.DataCache(lmsContext, accountId.ifEmpty { null }), Dispatchers.IO)
+                    cacheStore = deps.lmsCache(lmsContext, accountId, lmsEpoch),
+                    // 导航条目退出时会销毁自己的 LifecycleOwner，提交复查要能继续到宿主 Activity 结束。
+                    homeworkScope = (LocalActivity.current as? LifecycleOwner)?.lifecycleScope,
+                    onHomeworkSubmitted = { course, activity ->
+                        withContext(Dispatchers.IO) {
+                            if (accountId.isNotEmpty() && accountId == com.xjtu.toolbox.account.AccountContext.activeAccountId &&
+                                lmsEpoch == com.xjtu.toolbox.account.AccountContext.switchEpoch
+                            ) com.xjtu.toolbox.lms.LmsDueStore.confirmSubmitted(accountId, course, activity)
+                        }
                     },
                     videoPlayer = AndroidVideoPlayerHost,
                     onAskAgent = { sendToPidai(it, router::open) },

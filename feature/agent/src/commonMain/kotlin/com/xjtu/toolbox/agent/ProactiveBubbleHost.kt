@@ -41,6 +41,8 @@ data class ProactiveMessage(
      */
     val inboxIds: List<String> = emptyList(),
     val inboxCategory: String? = null,
+    /** 气泡文字截短前的完整调课摘要哈希。 */
+    val scheduleChangeHash: Int? = null,
 ) {
     companion object {
         const val MAX_CHARS = 24

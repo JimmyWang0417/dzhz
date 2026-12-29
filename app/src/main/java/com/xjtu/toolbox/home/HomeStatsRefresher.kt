@@ -47,9 +47,12 @@ object HomeStatsRefresher {
     /** 这一轮拉数据期间没有切过账号。 */
     private var roundEpoch = 0L
     private var roundGeneration = 0L
+    private var roundRequests: MobileHomeRefresh? = null
 
     private fun roundIsCurrent() =
-        com.xjtu.toolbox.account.AccountContext.activeAccountId == roundAccount &&
+        // 切号会先清首页信号，再切会话。清空后上一轮就不能继续发布。
+        HomeSignals.refreshes === roundRequests &&
+            com.xjtu.toolbox.account.AccountContext.activeAccountId == roundAccount &&
             com.xjtu.toolbox.account.AccountContext.switchEpoch == roundEpoch &&
             com.xjtu.toolbox.dev.DemoOptions.generation == roundGeneration &&
             !com.xjtu.toolbox.dev.DemoOptions.isActive()
@@ -205,7 +208,7 @@ object HomeStatsRefresher {
             withContext(Dispatchers.IO) {
                 val ok = com.xjtu.toolbox.card.refreshCampusCardCache(ctx, site, ::roundIsCurrent)
                 if (!ok) return@withContext null
-                val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(ctx)
+                val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(ctx, roundAccount)
                 val balance = prefs.getFloat("card_balance_cache", -1f)
                 if (balance < 0f) return@withContext null
                 val spend = prefs.todayCardFloat("card_today_spend_cache")
@@ -295,34 +298,59 @@ object HomeStatsRefresher {
         /** 刚从这一页回到首页（#951）：只有这一个源当作到期。 */
         focus: AppRoute? = null,
     ) {
-        if (force) {
+        // 等锁和切到 IO 的过程中都可能切换账号。始终使用请求发起时的身份。
+        val requests = HomeSignals.refreshes
+        val owner = com.xjtu.toolbox.account.AccountContext.activeAccountId
+        val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
+        // 返回事件已经被消费，不能让同时到达的前台自动刷新吞掉它。等待后仍按各源的 TTL 判断。
+        if (force || focus != null) {
             runLock.lock()
         } else if (!runLock.tryLock()) {
             Log.d(TAG, "skip: another refresh in flight")
             return
         }
         try {
-            // 认证退避只影响需登录的源，公开信息照常刷新。
-            val canLogin = manager?.credentials != null && manager.passwordInvalidated.value.not() &&
-                com.xjtu.toolbox.auth.CasGate.blockedReason(manager.credentials) == null
-            // 整轮绑定发起时的账号。SessionManager 切账号是原地重配而不是换实例，
-            // 一轮十几秒里若切了账号，后面拉到的是新账号的数据；此时整轮作废、什么都不写。
-            val roundAccount = com.xjtu.toolbox.account.AccountContext.activeAccountId
-            this.roundAccount = roundAccount
-            roundEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
-            roundGeneration = com.xjtu.toolbox.dev.DemoOptions.generation
-            if (!roundIsCurrent()) return
-            fun accountChanged() = !roundIsCurrent()
-            val stamps = HomeStats.stamps(context, sources(manager).map { it.route }, roundAccount)
-            val now = System.currentTimeMillis()
-            // 上一个源是否可能刚和统一认证打过交道（登录成功算；取站点出异常时保守地也算），是的话下一个源前留间隔
-            var justLoggedIn = false
-            val coldStart = firstRunInProcess
-            firstRunInProcess = false
-            // 失败占位卡不是缓存内容，冷启动仍要重试。
-            val existing = HomeStats.collect(context, null, includeFailureNotices = false).keys
-            Log.d(TAG, "start; coldStart=$coldStart 已有内容=$existing stamps=${stamps.mapValues { (now - it.value) / 60000 }} (分钟前)") // l10n-ignore — 内部诊断
-            for (s in MobileHomeFeed.ordered(sources(manager))) {
+            roundRequests = requests
+            roundAccount = owner
+            roundEpoch = epoch
+            roundGeneration = generation
+            // 从 Compose 返回事件和网络回调进入时，首个挂起点前就会逐个打开缓存文件。
+            // 整轮在 IO 上跑，覆盖 TTL 判断、摘要、退避时间戳及各源的本机缓存。
+            withContext(Dispatchers.IO) {
+                if (roundIsCurrent()) refreshLocked(context, manager, accountType, force, focus)
+            }
+        } finally {
+            roundRequests = null
+            runLock.unlock()
+        }
+    }
+
+    private suspend fun refreshLocked(
+        context: Context,
+        manager: SessionManager?,
+        accountType: AccountType,
+        force: Boolean,
+        focus: AppRoute?,
+    ) {
+        // 认证退避只影响需登录的源，公开信息照常刷新。
+        val canLogin = manager?.credentials != null && manager.passwordInvalidated.value.not() &&
+            com.xjtu.toolbox.auth.CasGate.blockedReason(manager.credentials) == null
+        fun accountChanged() = !roundIsCurrent()
+        val sources = sources(manager)
+        val stamps = HomeStats.stamps(context, sources.map { it.route }, roundAccount)
+        val now = System.currentTimeMillis()
+        // 上一个源是否可能刚和统一认证打过交道（登录成功算；取站点出异常时保守地也算），是的话下一个源前留间隔
+        var justLoggedIn = false
+        val coldStart = firstRunInProcess
+        // 只有冷启动才会根据内容决定是否忽略退避。日常返回不用在 TTL 判断前再汇总一次首页。
+        val existing = if (coldStart) {
+            HomeStats.collect(context, null, includeFailureNotices = false).keys
+        } else emptySet()
+        if (accountChanged()) return
+        firstRunInProcess = false
+        Log.d(TAG, "start; coldStart=$coldStart 已有内容=$existing stamps=${stamps.mapValues { (now - it.value) / 60000 }} (分钟前)") // l10n-ignore
+        for (s in MobileHomeFeed.ordered(sources)) {
                 if (s.loginType != null && !canLogin) continue
                 if (!s.appliesTo(accountType)) continue
                 val last = stamps[s.route.id] ?: 0L
@@ -366,7 +394,7 @@ object HomeStatsRefresher {
                         stat.needsRetry -> HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
                         else -> HomeStats.markFetched(context, s.route, roundAccount)
                     }
-                    HomeSignals.bumpStatsVersion()
+                    publishStatsChanged()
                     Log.d(TAG, "${s.route.id} -> ${stat?.value ?: "无数据（1 小时后重试）"}") // l10n-ignore — 内部诊断
                 } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
                     return
@@ -388,7 +416,7 @@ object HomeStatsRefresher {
                     val online = isOnline(context)
                     if (s.route.id == AppRoute.Lms().id && !accountChanged()) {
                         HomeStats.markLmsUnavailable(context, roundAccount, online)
-                        HomeSignals.bumpStatsVersion()
+                        publishStatsChanged()
                     }
                     // 手机这会儿没网（切网、进电梯）不是源的问题：不写失败戳、整轮停下，网络回来时再跑
                     if (!online) {
@@ -403,30 +431,35 @@ object HomeStatsRefresher {
             }
             // 学校消息、事务中心待办、预约：都挂在一网通办上，30 分钟一次
             val inboxSource = com.xjtu.toolbox.inbox.AppInboxSource(manager, silent = true, publishIfCurrent = { publish ->
-                com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
-                    if (roundIsCurrent()) publish()
-                }
-            })
-            if (!accountChanged() && canLogin && inboxSource.isDue(roundAccount, System.currentTimeMillis())) {
-                try {
-                    com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) { inboxSource.refresh(roundAccount) }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.d(TAG, "inbox: ${e.message}")
-                }
+            com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
+                if (roundIsCurrent()) publish()
             }
-            // 学籍档案：缓存新鲜时不发请求
-            if (!accountChanged() && canLogin) {
-                val accounts = com.xjtu.toolbox.auth.ProcessLoginState.get(context).accountManager
-                val activation = accounts.captureActivation()
-                if (manager === accounts.sessionManager && activation != null && activation.accountId == roundAccount) {
-                    com.xjtu.toolbox.hello.HelloProfileStore.ensure(context, accounts, silent = true, expected = activation)
-                }
+        })
+        if (!accountChanged() && canLogin && inboxSource.isDue(roundAccount, System.currentTimeMillis())) {
+            try {
+                com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) { inboxSource.refresh(roundAccount) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.d(TAG, "inbox: ${e.message}")
             }
-        } finally {
-            runLock.unlock()
         }
+        // 学籍档案：缓存新鲜时不发请求
+        if (!accountChanged() && canLogin) {
+            val accounts = withContext(Dispatchers.Main.immediate) {
+                com.xjtu.toolbox.auth.ProcessLoginState.get(context).accountManager
+            }
+            if (accountChanged()) return
+            val activation = accounts.captureActivation()
+            if (manager === accounts.sessionManager && activation != null && activation.accountId == roundAccount) {
+                com.xjtu.toolbox.hello.HelloProfileStore.ensure(context, accounts, silent = true, expected = activation)
+            }
+        }
+    }
+
+    // Compose 信号是读改写，和页面及网络回调的更新在主线程串行。
+    private suspend fun publishStatsChanged() = withContext(Dispatchers.Main.immediate) {
+        if (roundIsCurrent()) HomeSignals.bumpStatsVersion()
     }
 
 

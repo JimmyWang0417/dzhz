@@ -12,6 +12,8 @@ import com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.time.Clock
+import kotlinx.datetime.toLocalDateTime
+import com.xjtu.toolbox.util.CampusTimeZone
 
 private const val TAG = "ScheduleDiff"
 
@@ -108,7 +110,24 @@ object ScheduleDiff {
     }
 
     @Serializable
-    data class Record(val time: Long, val term: String, val source: String, val changes: List<Change>)
+    data class Record(val time: Long, val term: String, val source: String, val changes: List<Change>) {
+        /** 收纳按校园日期和明细去重，系统通知与气泡使用摘要。 */
+        fun matches(key: String): Boolean {
+            val inbox = key.startsWith("schedule:")
+            val day = kotlin.time.Instant.fromEpochMilliseconds(time).toLocalDateTime(CampusTimeZone).date
+            if (inbox && !key.startsWith("schedule:$day:")) return false
+            // 点旧消息时，界面语言可能已经切换。
+            return ResolvedLanguage.entries.any { language ->
+                val strings = ScheduleStrings.of(language)
+                if (inbox) {
+                    val body = changes.joinToString("\n") { it.line(strings) }
+                    key == "schedule:$day:${body.hashCode()}"
+                } else {
+                    ScheduleDiff.summarize(changes, strings)?.hashCode()?.toString() == key
+                }
+            }
+        }
+    }
 
     private val lock = Any()
     // 放在 snap* 集合键之外，备份时按完整 JSON 字符串处理。

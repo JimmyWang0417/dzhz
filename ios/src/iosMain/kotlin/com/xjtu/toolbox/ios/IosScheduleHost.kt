@@ -4,6 +4,7 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.campus.IosCampusSession
 import com.xjtu.toolbox.campus.courseLinks
 import com.xjtu.toolbox.campus.fetchSchedule
+import com.xjtu.toolbox.campus.scheduleChanges
 import com.xjtu.toolbox.campus.iosHolidays
 import com.xjtu.toolbox.campus.iosRoomTable
 import com.xjtu.toolbox.campus.openTeaching
@@ -110,6 +111,8 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
             opened = true
             return timetable
         }
+
+        override fun changeEvents(termCode: String) = campus.scheduleChanges(termCode)
 
         override suspend fun fetchSchedule(
             source: JwxtScheduleSource,

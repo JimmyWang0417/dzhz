@@ -91,6 +91,9 @@ suspend fun IosCampusSession.reopenTeaching(interactive: Boolean) = call { owner
     }
 }
 
+fun IosCampusSession.scheduleChanges(termCode: String) =
+    com.xjtu.toolbox.schedule.MobileScheduleRouter.changeEvents(termCode, accountId)
+
 /** 按用户在设置里选的来源取整学期课表。 */
 suspend fun IosCampusSession.fetchSchedule(
     source: JwxtScheduleSource,

@@ -318,7 +318,10 @@ object ProactiveRules {
             // 课表变更排最前：调课停课换教室不知道就会白跑一趟，
             // 而学校改课表是不通知的，App 是唯一可能告诉他的地方。
             if (scheduleChange != null) {
-                add(ProactiveMessage("schedule_change", scheduleChange, openRoute = AppRoute.Schedule, inboxCategory = InboxCategories.SCHEDULE))
+                add(ProactiveMessage(
+                    "schedule_change", scheduleChange, openRoute = AppRoute.Schedule,
+                    inboxCategory = InboxCategories.SCHEDULE, scheduleChangeHash = scheduleChange.hashCode(),
+                ))
             }
             // 只在异常**新增**时才有值（见 HomeStatsRefresher），所以到这里就直接报。
             // 措辞保持中性——按用户要求，成绩、体测、考勤这类事一律不调侃。

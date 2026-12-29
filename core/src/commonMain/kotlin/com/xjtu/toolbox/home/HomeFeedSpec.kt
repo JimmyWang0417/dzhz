@@ -20,7 +20,7 @@ enum class HomeFeedSpec(
     CALENDAR(AppRoute.SchoolCalendar, PublicHomeCards.CALENDAR_MS),
     TERM_REPORT(AppRoute.TermReport, DAY),
     COMMUNITY(AppRoute.Community, CommunityHome.TTL_MS),
-    CAMPUS_CARD(AppRoute.CampusCard, 30 * MINUTE, LoginType.CAMPUS_CARD),
+    CAMPUS_CARD(AppRoute.CampusCard, 5 * MINUTE, LoginType.CAMPUS_CARD),
     ATTENDANCE(AppRoute.Attendance, 2 * DAY, LoginType.ATTENDANCE),
     FITNESS(AppRoute.Fitness, 120 * MINUTE, LoginType.FITNESS),
     SCORES(AppRoute.JwappScore, DAY, LoginType.JWAPP),

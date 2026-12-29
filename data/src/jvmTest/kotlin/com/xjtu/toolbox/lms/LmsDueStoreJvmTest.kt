@@ -129,6 +129,66 @@ class LmsDueStoreJvmTest {
     }
 
     @Test
+    fun repeatedConfirmationRejectsAnOlderPendingResponseWithoutChangingTheDeadlineSource() {
+        for (item in listOf(due(submitted = true, fetchedAt = 10), due(submitted = true, fetchedAt = 10).copy(deadlineNotificationAt = 5))) {
+            val updated = LmsDueStore.confirmSubmitted(listOf(item), 1, 1, 30)
+            val expected = item.copy(fetchedAt = 30, deadlineConfirmedAt = item.confirmedAt)
+            assertEquals(expected, updated.single())
+            val pending = item.copy(submitted = false, fetchedAt = 20, deadline = "", deadlineNotificationAt = null)
+            assertEquals(expected, LmsDueStore.mergeDue(updated, listOf(pending), now).single())
+            val returned = pending.copy(fetchedAt = 40)
+            assertEquals(returned, LmsDueStore.confirmSubmitted(listOf(returned), 1, 1, 30).single())
+        }
+    }
+
+    @Test
+    fun confirmationBeforeFirstCollectionOnlyAppliesToTheSameAccountsHomework() = withSubmissionStore { _, account ->
+        val item = due(deadline = Instant.now().plusSeconds(3600).toString(), fetchedAt = 10)
+        LmsDueStore.confirmSubmitted(account, 1, 1)
+        assertTrue(LmsDueStore.load(account).isEmpty())
+        assertEquals(listOf(item), LmsDueStore.save(listOf(item), account + "Other"))
+        val others = listOf(item.copy(courseId = 2), item.copy(activityId = 2), item.copy(exam = true))
+        assertEquals(others, LmsDueStore.save(others, account))
+        val saved = LmsDueStore.save(listOf(item), account)
+        val confirmed = saved.last()
+        assertTrue(confirmed.fetchedAt > item.fetchedAt)
+        assertEquals(item.copy(submitted = true, fetchedAt = confirmed.fetchedAt, deadlineConfirmedAt = 10), confirmed)
+        assertEquals(others, saved.dropLast(1))
+        assertEquals(setOf("lms:2:1", "lms:1:2", "lms:exam:1:1"),
+            InboxStore.load(account).todos.getValue(InboxCategories.LMS).map { it.id }.toSet())
+        // 确认后的新请求看到退回重交，仍须恢复待办。
+        val returned = item.copy(fetchedAt = confirmed.fetchedAt + 1)
+        assertEquals(returned, LmsDueStore.save(listOf(returned), account).last())
+    }
+
+    @Test
+    fun confirmingAgainRepairsAPartialInboxWrite() = withSubmissionStore { root, account ->
+        val item = due(deadline = Instant.now().plusSeconds(3600).toString())
+        LmsDueStore.save(listOf(item), account)
+        val target = root.resolve("${InboxStore.accountStoreName(account)}.properties")
+        assertTrue(target.delete())
+        assertTrue(target.mkdir())
+        kotlin.test.assertFailsWith<java.io.IOException> { LmsDueStore.confirmSubmitted(account, 1, 1) }
+        assertTrue(LmsDueStore.load(account).single().submitted)
+        assertEquals(item.title, InboxStore.load(account).todos.getValue(InboxCategories.LMS).single().title)
+        assertTrue(target.delete())
+        LmsDueStore.confirmSubmitted(account, 1, 1)
+        assertTrue(InboxStore.load(account).todos[InboxCategories.LMS].isNullOrEmpty())
+    }
+
+    private fun withSubmissionStore(test: (java.io.File, String) -> Unit) {
+        val priorRoot = keyValueStoreRootOverride
+        val root = kotlin.io.path.createTempDirectory("lms-submission").toFile()
+        try {
+            keyValueStoreRootOverride = root
+            test(root, root.name)
+        } finally {
+            keyValueStoreRootOverride = priorRoot
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun reminderUsesCorrectionSavedInsidePublishWindow() {
         val priorRoot = keyValueStoreRootOverride
         val root = kotlin.io.path.createTempDirectory("lms-publish").toFile()

@@ -774,8 +774,9 @@ private fun RevealOverlay(
 @Composable
 private fun MainSessionRefresh(loginState: AppLoginState) {
     val context = LocalContext.current
-    // 首页数据拉取挂在这里而不是 MobileHomePage：tab 懒加载，默认启动 tab 不是首页时也要拉
-    LaunchedEffect(loginState.accountId, loginState.campusCardCacheVersion) {
+    // 首页数据拉取挂在这里而不是 HomeTab：tab 懒加载，默认启动 tab 不是首页时也要拉
+    // 校园卡余额变更只让界面重读缓存，避免打断正在拉取的其他首页数据源。
+    LaunchedEffect(loginState.accountId, loginState.isLoggedIn) {
         launch { refreshHomeStats(context, loginState) }
         if (loginState.accountId.isEmpty()) return@LaunchedEffect
         // 校内外判定和刷新并行：跟随全局模式的站点在 SessionManager 里等判定落定，直连站点（教务等）不必等
@@ -818,9 +819,10 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
 
     // 首页下拉（#950）、从某页回到首页（#951）：一条一条按顺序处理
     com.xjtu.toolbox.home.ConsumeHomeRefresh(
-        requests = HomeSignals.refresh,
-        onError = { android.util.Log.w("MainScreen", "首页刷新失败", it) }, // l10n-ignore — 内部诊断
+        requests = HomeSignals.refreshes,
+        onError = { android.util.Log.w("MainScreen", "首页刷新失败", it) }, // l10n-ignore
     ) { req ->
+        // 不清那张卡的时间戳：失败退避要留着，提前取不取由刷新器按会话状态定
         refreshHomeStats(context, loginState, force = req.force, focus = req.from)
     }
 

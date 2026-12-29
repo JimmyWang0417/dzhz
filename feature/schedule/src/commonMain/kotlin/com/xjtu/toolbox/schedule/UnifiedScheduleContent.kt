@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.schedule
 
 import androidx.compose.ui.graphics.Brush
+import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.lists.PageList
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import io.github.dzhz.ui.theme.strong
@@ -44,6 +45,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -829,6 +831,10 @@ fun SemesterCourseList(
     exams: List<ExamItem> = emptyList(),
     /** 本周是第几周；0 = 不看本学期，不判断哪些已经上完。 */
     currentWeek: Int = 0,
+    term: String = "",
+    changes: List<ScheduleChangeEvent> = emptyList(),
+    focus: Boolean = false,
+    onFocused: () -> Unit = {},
 ) {
     // 同一门课一周上两次会有两条记录，按课程号合并，周次取并集。
     val merged = remember(courses) {
@@ -859,7 +865,7 @@ fun SemesterCourseList(
     val examData = remember(exams) { sortExamsForList(exams) }
     var examsEndedExpanded by rememberSaveable { mutableStateOf(false) }
 
-    if (merged.isEmpty() && examData.total == 0) {
+    if (merged.isEmpty() && examData.total == 0 && changes.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding)) {
           header?.invoke()
           Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
@@ -870,6 +876,15 @@ fun SemesterCourseList(
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     io.github.dzhz.ui.glass.ReportScrollPosition(listState)
+    var expanded by rememberSaveable(term) { mutableStateOf(false) }
+    LaunchedEffect(focus, changes) {
+        if (!focus || changes.isEmpty()) return@LaunchedEffect
+        expanded = true
+        // 调课卡始终在末尾，考试和已结束分组的数量不影响定位。
+        androidx.compose.runtime.withFrameNanos { }
+        listState.scrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+        onFocused()
+    }
     // 卡片长成详情弹层时只接手露在外面的那截：顶栏、底栏压着的那截仍由卡片自己画（见 MorphSheet）
     val viewport = rememberMorphViewport()
     CompositionLocalProvider(LocalMorphViewport provides viewport) {
@@ -905,6 +920,69 @@ fun SemesterCourseList(
                     }
                 }
             }
+            if (changes.isNotEmpty()) item(key = "semester_changes") {
+                SolidCard(Modifier.fillMaxWidth(), corner = Corners.Card) {
+                    ExpandRow(
+                        ScheduleStrings.current.semesterChangesLabel(changes.size), expanded,
+                        onToggle = { expanded = !expanded },
+                        summary = if (expanded) null else changes.first().changeSummary(),
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp), Arrangement.spacedBy(14.dp)) {
+                            changes.forEach { ChangeDetails(it) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun ScheduleChangeEvent.changeTitle(): String {
+    val strings = ScheduleStrings.current
+    val kindLabel = when (kind) {
+        ScheduleChangeEvent.Kind.CANCELLED -> strings.semesterChangesCancelled
+        ScheduleChangeEvent.Kind.ADDED -> strings.semesterChangesAdded
+        ScheduleChangeEvent.Kind.MOVED -> if (fromDay == toDay && fromStartSection == toStartSection &&
+            fromEndSection == toEndSection && weeks == toWeeks && toLocation.isNotBlank() && fromLocation != toLocation
+        ) strings.semesterChangesRoom else strings.semesterChangesMoved
+    }
+    return "${courseName.ifBlank { courseCode.ifBlank { strings.examUnknownCourse } }} · $kindLabel"
+}
+
+private fun ScheduleChangeEvent.changeSummary(): String {
+    val strings = ScheduleStrings.current
+    val affected = toWeeks.ifEmpty { weeks }
+    return listOfNotNull(
+        changeTitle(),
+        affected.takeIf { it.isNotEmpty() }?.let { strings.weekRangeShort(TermWeeks.formatRanges(it)) },
+        toLocation.takeIf { it.isNotBlank() && kind != ScheduleChangeEvent.Kind.CANCELLED },
+    ).joinToString(" · ")
+}
+
+@Composable
+private fun ChangeDetails(event: ScheduleChangeEvent) {
+    val strings = ScheduleStrings.current
+    fun slot(weeks: List<Int>, day: Int, start: Int, end: Int, room: String): String {
+        val time = if (day in 1..7 && start > 0 && end >= start) {
+            strings.semesterSlotItem(localizedWeekdayShort(day, AppLocale.current), start.toString(), end.toString())
+        } else strings.diffTimeUnknown
+        return listOfNotNull(
+            weeks.takeIf { it.isNotEmpty() }?.let {
+                val ranges = TermWeeks.formatRanges(it)
+                if (it.size == 1) strings.weekSingle(ranges) else strings.weeksList(ranges)
+            },
+            time, room.ifBlank { strings.semesterChangesUnknownRoom },
+        ).joinToString(" · ")
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(event.changeTitle(), style = DzhzTheme.type.body, fontWeight = FontWeight.Bold)
+        if (event.kind != ScheduleChangeEvent.Kind.ADDED) {
+            val before = slot(event.weeks, event.fromDay, event.fromStartSection, event.fromEndSection, event.fromLocation)
+            Text("${strings.semesterChangesBefore}  $before", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+        }
+        if (event.kind != ScheduleChangeEvent.Kind.CANCELLED) {
+            val after = slot(event.toWeeks.ifEmpty { event.weeks }, event.toDay, event.toStartSection, event.toEndSection, event.toLocation)
+            Text("${strings.semesterChangesAfter}  $after", style = DzhzTheme.type.note, color = DzhzTheme.colors.ink)
         }
     }
 }

@@ -76,6 +76,7 @@ object HomeSignals {
         libraryUrgentAction = null
         attendanceAlert = null
         couponAlert = null
+        refreshes = MobileHomeRefresh()
     }
 
     /** 提醒只需要课程名和开始时间，不必把首页那个完整模型搬过来。 */
@@ -84,8 +85,13 @@ object HomeSignals {
         val startAt: java.time.LocalDateTime,
     )
 
-    val refresh = MobileHomeRefresh()
+    // 复用移动端的一次性消费逻辑，避免主页重新挂载时重放已处理的返回或下拉请求。
+    var refreshes by singletonState { mutableStateOf(MobileHomeRefresh()) }
+        private set
 
-    fun requestRefresh(force: Boolean, from: com.xjtu.toolbox.nav.AppRoute? = null) =
-        refresh.request(force, from)
+    val pullRefreshing: Boolean get() = refreshes.refreshing
+
+    fun requestRefresh(force: Boolean, from: com.xjtu.toolbox.nav.AppRoute? = null) {
+        refreshes.request(force, from)
+    }
 }

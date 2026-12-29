@@ -44,8 +44,9 @@ object LmsDueCollector {
         isCurrent: () -> Boolean,
     ): List<LmsDue> {
         if (!isCurrent()) return emptyList()
-        val todos = api.getTodos()
+        // 请求发出后详情可能已经确认提交，晚到的旧待办不能把它重新置为未交。
         val now = Instant.now()
+        val todos = api.getTodos()
         val items = merge(todos, LmsDueStore.load(account), now, notifications)
         Log.d(TAG, "LMS todos: ${todos.size} fetched, ${items.size} merged")
         if (!isCurrent()) return emptyList()

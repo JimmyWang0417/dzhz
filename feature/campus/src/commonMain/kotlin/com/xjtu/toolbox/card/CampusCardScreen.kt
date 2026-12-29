@@ -133,15 +133,20 @@ fun CampusCardScreen(
     savedState: CreationExtras.() -> SavedStateHandle = { SavedStateHandle() },
     /** 「干饭人账单」海报怎么存图（Android 分享、桌面存 PNG）；null（Web）就不显示这个入口。 */
     mealReportExport: MealReportExport? = null,
+    /** 宿主前台刷新得到的实时余额，保留本页当前的流水范围、分页位置与卡面状态。 */
+    cachedBalance: Double? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
     val strings = CampusStrings.current
     val common = CommonStrings.current
-    val vm: CampusCardViewModel = viewModel {
-        CampusCardViewModel(source, savedState(), onBalanceChanged)
+    val owner = CardPageOwner()
+    val vm: CampusCardViewModel = viewModel(key = owner.key) {
+        CampusCardViewModel(source, savedState(), onBalanceChanged, owner = owner)
     }
+    if (!owner.isCurrent()) return
+    val cardInfo = vm.cardInfo?.let { if (cachedBalance == null) it else it.copy(balance = cachedBalance) }
     com.xjtu.toolbox.ui.components.ReportToPidai(strings.cardTitle, hint = strings.cardPidaiHint) {
-        val info = vm.cardInfo ?: return@ReportToPidai null
+        val info = cardInfo ?: return@ReportToPidai null
         val list = vm.transactions
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
             filter(strings.cardPidaiFilterRange, vm.timeRange.localizedLabel(strings))
@@ -159,6 +164,7 @@ fun CampusCardScreen(
     }
     LaunchedEffect(vm) {
         vm.events.collect { event ->
+            if (!owner.isCurrent()) return@collect
             when (event) {
                 // 会话失效：与校历/体测/成绩同一条缝（:app 注入 AppLoginState.handleAuthExpired）
                 CampusCardEvent.AuthExpired -> authExpiry.onAuthExpired(AppRoute.CampusCard, onBack)
@@ -168,7 +174,6 @@ fun CampusCardScreen(
         }
     }
     val transactions = vm.transactions
-    val cardInfo = vm.cardInfo
     val stats = vm.stats
     // 选的范围不含今天（上月、上学期）时，这段流水说不出今天刷没刷
     val todaySummary = remember(transactions, vm.shown) {
@@ -176,9 +181,9 @@ fun CampusCardScreen(
     }
 
     // 选项卡: 0=概览 1=流水 2=分析
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable(vm) { mutableIntStateOf(0) }
     var showCustomRange by remember { mutableStateOf(false) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchQuery by rememberSaveable(vm) { mutableStateOf("") }
 
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     var showRangeMenu by remember { mutableStateOf(false) }
@@ -193,7 +198,7 @@ fun CampusCardScreen(
     val rangeLabel = shown?.localizedLabel(strings).orEmpty()
     // 宽屏「流水 / 分析」两栏的选中项。标签行在顶栏里，所以提到 Scaffold 外面
     val isWideTop = io.github.dzhz.ui.adaptive.isWideLayout()
-    var wideTab by rememberSaveable { mutableIntStateOf(0) }
+    var wideTab by rememberSaveable(vm) { mutableIntStateOf(0) }
     PageScaffold(
         title = strings.cardTitle,
         largeTitle = strings.cardTitle,
@@ -207,7 +212,7 @@ fun CampusCardScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (couponStat != null) {
-                    val stat by produceState<CouponEntryStat?>(null) { value = couponStat.invoke() }
+                    val stat by produceState<CouponEntryStat?>(null, vm) { value = couponStat.invoke() }
                     CouponTopAction(badge = stat?.badge ?: 0, onOpen = onOpenCoupon)
                 }
                 Box {

@@ -66,15 +66,14 @@ internal fun rememberAppHome(
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     val account = AccountContext.activeAccountId
     val epoch = AccountContext.switchEpoch
-    val cardPrefs = if (demo == null) remember(account) { CampusCardCache.cardPrefs(context, account) } else null
+    val amounts = if (demo == null) com.xjtu.toolbox.card.rememberCardAmounts(loginState.accountId)
+    else com.xjtu.toolbox.card.CardAmounts(demo.student.cardInfo.balance.toFloat())
     val revision = Triple(HomeSignals.scheduleVersion, HomeSignals.statsVersion, loginState.campusCardCacheVersion)
-    val card = remember(cardPrefs, demo, revision, campusNow) {
-        MobileHomeCardCache(
-            cardPrefs?.getFloat("card_balance_cache", -1f) ?: demo?.student?.cardInfo?.balance?.toFloat() ?: -1f,
-            cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f,
-            hasBalance = demo != null || cardPrefs?.contains("card_balance_cache") == true,
-        )
-    }
+    val card = MobileHomeCardCache(
+        amounts.balance ?: -1f,
+        amounts.dailyRate,
+        hasBalance = amounts.balance != null,
+    )
     val dashboard = if (demo != null) {
         val booking = demo.library.currentBooking.collectAsState(initial = demo.library.bookingInfo()).value
         var next by remember(demo) { mutableStateOf<HomeNextUp?>(null) }
@@ -124,7 +123,7 @@ internal fun rememberAppHome(
 
     val mobile = key(context, loginState, demo) {
         rememberMobileHome(
-            refresh = HomeSignals.refresh,
+            refresh = HomeSignals.refreshes,
             pluginServices = rememberPluginServices(),
             paymentCode = {
                 loginState.sessionManager?.let { manager ->

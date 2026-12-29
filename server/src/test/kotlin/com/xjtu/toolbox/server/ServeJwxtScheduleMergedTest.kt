@@ -88,10 +88,10 @@ class ServeJwxtScheduleMergedTest {
             assertEquals(
                 setOf(
                     "courseName", "courseCode", "kind", "fromDay", "fromStartSection", "fromEndSection",
-                    "toDay", "toStartSection", "toEndSection", "toLocation", "weeks", "toWeeks",
+                    "toDay", "toStartSection", "toEndSection", "toLocation", "weeks", "toWeeks", "fromLocation",
                 ),
                 change.keys,
-                "`ScheduleChangeEvent` 的十二格",
+                "`ScheduleChangeEvent` 的十三格",
             )
             assertEquals("MOVED", change.optString("kind"))
 

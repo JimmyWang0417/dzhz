@@ -95,7 +95,7 @@ object LibraryStatus {
         val keep = if (seatedAtDesk) current else null
         if (keep == null) p.edit().remove(KEY_DESK_SEAT).apply()
         else if (keep != remembered) p.edit().putString(KEY_DESK_SEAT, keep).apply()
-        if (!AutoDndScheduler.recordLibraryPresence(context, isSeatedInside(booking?.statusText, seatedAtDesk))) return null
+        if (!AutoDndScheduler.recordLibraryPresence(context, isSeatedInside(booking?.statusText, seatedAtDesk), owner = account)) return null
         // 记录与提交刷新之间不能挂起。任务交给应用作用域，Worker 只等待它，取消时不连带取消刷新。
         return requestRefresh(context)
     }

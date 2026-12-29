@@ -54,14 +54,15 @@ internal class LmsCourseCatalog(private val get: suspend (String) -> JsonObject?
             .keys
     }
 
-    private fun JsonObject.confirmsSubmission(courseId: Int): Boolean {
+    private fun JsonObject.confirmsSubmission(courseId: Int, allowCount: Boolean = false): Boolean {
         if ("course_id" in this && get("course_id").safeInt() != courseId) return false
         if ("type" in this && get("type").safeString() != "homework") return false
         if (get("is_draft").safeBoolean() || get("is_redo").safeBoolean()) return false
         val status = (get("submission_status") ?: get("status")).safeString()
         if (status in setOf("returned", "redo", "draft", "not_submitted")) return false
         if ("submitted" in this) return get("submitted").safeBoolean()
-        return status in setOf("submitted", "pending_review", "graded")
+        return status in setOf("submitted", "pending_review", "graded") ||
+            (allowCount && get("user_submit_count").safeInt() > 0)
     }
 
     suspend fun outline(courseId: Int): LmsCourseOutline {
@@ -111,7 +112,7 @@ internal class LmsCourseCatalog(private val get: suspend (String) -> JsonObject?
             claimed[key]?.filter { it in ids }?.distinct()?.takeIf { it.isNotEmpty() }?.let { LmsCategory(key, it) }
         }
         val submitted = homeworks.orEmpty().associate { o ->
-            o.get("id").safeInt() to (o.get("submitted").safeBoolean() || o.get("user_submit_count").safeInt() > 0)
+            o.get("id").safeInt() to o.confirmsSubmission(courseId, allowCount = true)
         }
         // 活动列表和作业栏都没拿到：作业可能一条都没收进来，标出来，别让上面当成「都交了」
         return LmsCourseOutline(all, categories, submitted, homeworkComplete = fetched != null || homeworks != null)
