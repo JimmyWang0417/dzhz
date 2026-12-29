@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.attendance.AttendanceScreen
+import com.xjtu.toolbox.attendance.faceCheckInLauncher
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AuthExpiryHandler
 import com.xjtu.toolbox.auth.LocalAuthExpiry
@@ -227,6 +228,7 @@ internal fun IosAttendancePage(context: IosPageContext) {
             source = remember(session) { session.attendanceRecords(onChanged = IosSignals::scheduleChanged) },
             onBack = context.back,
             onOpenIclassface = openCheckins,
+            onOpenFaceCheckIn = faceCheckInLauncher(session.accountType) { context.open(AppRoute.FaceCheckIn) },
         )
     }
 }

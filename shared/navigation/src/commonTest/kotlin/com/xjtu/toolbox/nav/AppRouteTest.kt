@@ -12,6 +12,14 @@ import kotlin.test.Test
  */
 class AppRouteTest {
     @Test
+    fun faceCheckInHasItsOwnAuthenticatedRoute() {
+        assertEquals(AppRoute.FaceCheckIn, appRouteOf("face_check_in"))
+        assertEquals(com.xjtu.toolbox.auth.LoginType.ATTENDANCE, AppRoute.FaceCheckIn.loginType)
+        assertNull(XjtuDeepLink.linkFor(AppRoute.FaceCheckIn))
+        assertNull(appRouteOf("face_check_in?url=https://example.org"))
+    }
+
+    @Test
     fun lmsInternalNotificationTargetsRoundTrip() {
         listOf(
             AppRoute.Lms(7, -42), AppRoute.Lms(7, bulletinId = 42),

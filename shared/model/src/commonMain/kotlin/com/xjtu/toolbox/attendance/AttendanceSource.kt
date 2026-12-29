@@ -31,6 +31,9 @@ interface AttendanceSource {
 
     suspend fun getStreams(startDate: String, endDate: String): List<AttendanceStream>
 
+    /** 按需读取学校今天开放的签到入口。取不到时仍可在学校页面查看。 */
+    suspend fun getFaceCheckIn(): FaceCheckInInfo = FaceCheckInInfo()
+
     /**
      * 按课程统计那一栏。
      *
@@ -43,3 +46,20 @@ interface AttendanceSource {
      */
     suspend fun computeCourseStatsFromRecords(records: List<AttendanceWaterRecord>): List<CourseAttendanceStat>
 }
+
+/** 课程和通用人脸服务独立开放，null 表示学校没有给出可用结果。 */
+data class FaceCheckInInfo(
+    val courses: List<FaceCheckInCourse>? = null,
+    val serviceAvailable: Boolean? = null,
+)
+
+data class FaceCheckInCourse(
+    val name: String,
+    val classroom: String,
+    val hours: String,
+    val normalWindow: String,
+    val lateWindow: String,
+    val status: FaceCheckInStatus,
+)
+
+enum class FaceCheckInStatus { ENABLED, DISABLED, RECORDED, NOT_REQUIRED, ENDED, UNKNOWN }

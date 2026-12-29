@@ -13,6 +13,7 @@ import com.xjtu.toolbox.attendance.l10n.AttendanceStringsTable
 import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.GlassToolbarTextButton
 import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.FullPageState
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
@@ -52,6 +53,8 @@ import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.theme.SemanticColors
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -63,6 +66,8 @@ fun AttendanceScreen(
     onBack: () -> Unit,
     /** 「快速考勤流水」（`AppRoute.Iclassface`）那一屏的入口。 */
     onOpenIclassface: (() -> Unit)? = null,
+    /** 本科生正式账号才提供，进入应用内的专用核验页。 */
+    onOpenFaceCheckIn: (() -> Unit)? = null,
     /** 宿主的 saved state（「上次选的学期」在进程被回收后要还在）。 */
     savedState: CreationExtras.() -> SavedStateHandle = { SavedStateHandle() },
 ) {
@@ -73,6 +78,20 @@ fun AttendanceScreen(
     val state by vm.state.collectAsStateWithLifecycle()
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showCheckIn by remember(source) { mutableStateOf(false) }
+    if (onOpenFaceCheckIn != null) {
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onCheckInResume() }
+        FaceCheckInSheet(
+            show = showCheckIn,
+            source = source,
+            onDismiss = { showCheckIn = false },
+            onOpen = {
+                showCheckIn = false
+                vm.leavingForCheckIn()
+                onOpenFaceCheckIn()
+            },
+        )
+    }
 
     fun expired() = authExpiry.onAuthExpired(AppRoute.Attendance, onBack)
     LaunchedEffect(vm) {
@@ -105,6 +124,9 @@ fun AttendanceScreen(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (onOpenFaceCheckIn != null) {
+                    GlassToolbarTextButton(strings.faceTitle, onClick = { showCheckIn = true })
+                }
                 // 快速考勤流水（电子班牌刷卡、人脸签到）：另一个系统的打卡记录，
                 // 首页不再单独放入口，改从这里进去，做法照搬成绩页右上角的「成绩报表」。
                 // 少了这一档（`onOpenIclassface == null`）就不画这个图标：点了会落到降级页的

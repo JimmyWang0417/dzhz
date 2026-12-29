@@ -37,6 +37,8 @@ import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.AppAccountPhotoSource
 import com.xjtu.toolbox.attendance.AttendanceScreen
 import com.xjtu.toolbox.attendance.AppAttendanceSource
+import com.xjtu.toolbox.attendance.FaceCheckInScreen
+import com.xjtu.toolbox.attendance.faceCheckInLauncher
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureLmsWebSso
@@ -176,7 +178,7 @@ fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
 
 /** [appPageEntries] 里以 data object 形式注册过的页面（带参数的上面单独判断）。 */
 private val standaloneHostedRoutes: Set<AppRoute> = setOf(
-    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
+    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.FaceCheckIn, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
     AppRoute.Transcript, AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Venue, AppRoute.Jiaocai,
     AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress,
@@ -381,8 +383,16 @@ private class PageEnv(
                     },
                     onBack = back,
                     onOpenIclassface = { router.open(AppRoute.Iclassface) },
+                    onOpenFaceCheckIn = faceCheckInLauncher(loginState.accountType) { router.open(AppRoute.FaceCheckIn) },
                     savedState = { createSavedStateHandle() },
                 )
+            }
+        }
+        page<AppRoute.FaceCheckIn> {
+            if (demo != null || loginState.accountType != AccountType.UNDERGRADUATE || loginState.accountId.isBlank()) {
+                LaunchedEffect(Unit) { back() }
+            } else WithSite("new_attendance") { site ->
+                FaceCheckInScreen(site, loginState.accountId, onBack = back)
             }
         }
         page<AppRoute.JwappScore> {

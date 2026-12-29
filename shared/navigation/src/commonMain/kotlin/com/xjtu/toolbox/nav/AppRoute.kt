@@ -71,6 +71,11 @@ sealed interface AppRoute : PageRoute {
         override val id get() = "new_attendance"
         override val loginType get() = LoginType.ATTENDANCE
     }
+    /** 本科生人脸签到。固定的校方学生页，不接受外部传入的网址。 */
+    @Serializable data object FaceCheckIn : AppRoute {
+        override val id get() = "face_check_in"
+        override val loginType get() = LoginType.ATTENDANCE
+    }
     @Serializable data object Judge : AppRoute {
         override val id get() = "judge"
         override val loginType get() = LoginType.QMS
@@ -320,7 +325,7 @@ sealed interface AppRoute : PageRoute {
 /** 不带参数的路由：字符串和对象一一对应。 */
 private val simpleRoutes: Map<String, AppRoute> = listOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.Zyxf, AppRoute.PaymentCode,
-    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
+    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.FaceCheckIn, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
     AppRoute.Transcript, AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Venue, AppRoute.DownloadManager(),
     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
