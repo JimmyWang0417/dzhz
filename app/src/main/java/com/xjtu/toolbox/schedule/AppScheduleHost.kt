@@ -116,8 +116,9 @@ internal class AppScheduleHost(
         }
     }
 
-    override fun postScheduleChange(message: String) {
-        InboxStore.post(OwnInbox.scheduleChange(message))
+    override fun postScheduleChange(message: String, owner: String?) {
+        if (owner.isNullOrBlank() || owner != login.accountId) return
+        InboxStore.post(OwnInbox.scheduleChange(message), owner)
     }
 }
 

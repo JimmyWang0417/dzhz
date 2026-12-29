@@ -128,11 +128,13 @@ class ScheduleReminder(
                 publish {
                     if (!current()) return@publish
                     val prefs = scheduleDiffStore(account)
-                    val summary = prefs.withFreshSnapshot {
-                        ScheduleDiff.summarize(ScheduleDiff.diffAndStore(prefs, term, served.courses, served.sourceKey))
-                    } ?: return@publish
-                    InboxStore.post(OwnInbox.scheduleChange(summary), account)
-                    send(ReminderMessage(ReminderMessage.SCHEDULE, DataStrings.current.scheduleReminderChangedTitle, summary, AppRoute.Schedule))
+                    val changes = ScheduleDiff.diffAndStore(
+                        prefs, term, served.courses, served.sourceKey, clock().toEpochMilliseconds(),
+                    )
+                    val summary = ScheduleDiff.summarize(changes) ?: return@publish
+                    val lines = changes.map { it.line() }
+                    InboxStore.post(OwnInbox.scheduleChange(lines.joinToString("\n")), account)
+                    send(ReminderMessage(ReminderMessage.SCHEDULE, DataStrings.current.scheduleReminderChangedTitle, summary, AppRoute.Schedule, lines = lines, recipient = account))
                     scheduleChanged()
                 }
             }
