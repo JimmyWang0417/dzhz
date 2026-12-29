@@ -70,7 +70,8 @@ class TermReportNavigationTest {
                 if (uri?.scheme == "https" && uri.host == "workflow.xjtu.edu.cn" &&
                     (uri.path == "/" || uri.path == "/selectpage/site/calendar/getData")
                 ) {
-                    throw IOException("offline calendar fixture")
+                    // 选代理时抛 IOException 会让 OkHttp 5 重试同一路由。让 knownTerms 直接使用预置学期。
+                    error("offline calendar fixture")
                 }
                 return previous?.select(uri) ?: listOf(Proxy.NO_PROXY)
             }
