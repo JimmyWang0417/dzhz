@@ -197,7 +197,7 @@ class AgentViewModel internal constructor(
     override var currentSessionId by mutableStateOf<String?>(null)
         private set
     private class SessionBinding(val source: AgentSessionPersistence, val current: () -> Boolean) {
-        val store = source.forCurrentAccount()
+        val store = source.pinned()
 
         // Written only by the serial disk queue. IDs such as the push log repeat across accounts.
         @kotlin.concurrent.Volatile

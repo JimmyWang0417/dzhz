@@ -33,7 +33,8 @@ class AppLibrarySession(private val site: SiteSession) : LibrarySession {
 object LibraryPageLog {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    fun record(html: String, finalUrl: String, booking: MyBookingInfo?, account: String = AccountContext.activeAccountId) {
+    fun record(html: String, finalUrl: String, booking: MyBookingInfo?, account: String? = AccountContext.activeAccountId) {
+        if (account.isNullOrBlank()) return
         scope.launch {
             runCatching {
                 LibraryLog.recordCards(account, LibraryPages.parseCards(html, finalUrl))

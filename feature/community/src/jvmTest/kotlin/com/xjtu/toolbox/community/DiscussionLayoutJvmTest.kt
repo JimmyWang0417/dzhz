@@ -104,7 +104,11 @@ class DiscussionLayoutJvmTest {
                         ) { opened ->
                             if (opened) {
                                 Box(Modifier.fillMaxSize().sharedPage(PostShared.card(post.id), 16.dp)) {
-                                    DiscussionDetailScreen(post, repo, {}, {}, {})
+                                    DiscussionDetailScreen(
+                                        initial = post, fetched = true, viewer = GithubViewer("Demo"),
+                                        repo = repo, current = { true }, onChanged = {}, onRemoved = {},
+                                        onDeleted = {}, onOpenInBrowser = {}, onBack = {},
+                                    )
                                 }
                             } else DiscussionsScreen(
                                 home, {}, {}, {}, {}, { detail.value = true }, onFilter = {}, onSections = {},

@@ -27,12 +27,6 @@ class AgentSessionStore(
     private val extraImageDirsOf: () -> List<File> = { emptyList() },
     private val suffixOf: () -> String = AccountContext::safeSuffix,
 ) : AgentSessionPersistence {
-    override fun pinned(): AgentSessionPersistence {
-        val suffix = suffixOf()
-        val images = extraImageDirsOf()
-        return AgentSessionStore(rootDirOf, { images }, { suffix })
-    }
-
     /** 当前账号命名空间下的会话目录，每次调用动态解析以响应账号切换。 */
     private val dir: File
         get() = File(rootDirOf(), "agent_sessions" + suffixOf()).apply { mkdirs() }
@@ -41,7 +35,7 @@ class AgentSessionStore(
     private val allowedImageDirs: List<File>
         get() = listOf(File(rootDirOf(), "agent_images" + suffixOf())) + extraImageDirsOf()
 
-    override fun forCurrentAccount(): AgentSessionPersistence {
+    override fun pinned(): AgentSessionPersistence {
         val root = rootDirOf()
         val suffix = suffixOf()
         val images = extraImageDirsOf().toList()

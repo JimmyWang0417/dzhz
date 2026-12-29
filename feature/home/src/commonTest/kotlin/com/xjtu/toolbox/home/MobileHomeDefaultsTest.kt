@@ -30,13 +30,13 @@ class MobileHomeDefaultsTest {
             assertEquals<List<AppRoute>>(defaults, quick)
             val groups = layouts.load(type, quick).groups
             assertEquals(listOf("quick", "CLASS", "STUDY", "LIFE", "TOOL", "PLAY"), groups.map { it.id })
-            assertEquals(defaults.map { it.id }, groups.first().tiles.map { it.routeId })
+            assertEquals(defaults.map { it.id }, groups.first().tiles.map { it.faceKey })
             assertEquals(listOf(0f, 1f, 2f), groups.first().tiles.map { it.x })
             assertTrue(groups.first().tiles.all { it.y == 0f && it.w == 1f && it.h == 1f })
             assertEquals(listOf(AppRoute.Schedule.id, AppRoute.Lms().id, AppRoute.SchoolCourse.id, AppRoute.Attendance.id),
-                groups[1].tiles.take(4).map { it.routeId })
+                groups[1].tiles.take(4).map { it.faceKey })
             assertEquals(listOf(AppRoute.Notification.id, AppRoute.CampusCard.id, AppRoute.PaymentCode.id),
-                groups[3].tiles.take(3).map { it.routeId })
+                groups[3].tiles.take(3).map { it.faceKey })
             assertEquals(listOf("LIFE", "CLASS", "STUDY", "TOOL", "PLAY"),
                 HomeCards.groups(type, emptyMap()).map { it.category.name })
             assertNull(layouts.saved)
@@ -52,7 +52,7 @@ class MobileHomeDefaultsTest {
         assertEquals<List<AppRoute>>(listOf(AppRoute.Agent, AppRoute.PaymentCode), pinned)
         val defaults = layouts.load(type, pinned)
         val quick = defaults.groups.first().copy(title = "我的常用")
-        val reordered = HomeLayout(defaults.groups.drop(1).reversed() + quick)
+        val reordered = defaults.copy(groups = defaults.groups.drop(1).reversed() + quick)
         layouts.save(reordered)
         host(type).onQuickRoutesChange(emptyList())
         assertTrue(host(type).quickRoutes.isEmpty())
