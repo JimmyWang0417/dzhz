@@ -301,31 +301,53 @@ private fun PlanChooser(name: String, onClick: () -> Unit) {
     }
 }
 
+/** 标题只算已修学分，图例的灰色段还扣除了在修学分。 */
+internal class DegreeCreditSummary(p: DegreeProgress, browsing: Boolean) {
+    private val current = (p.required - p.counted).coerceAtLeast(0.0)
+    // 图例保留实际在修学分，只有进度条的色段受剩余长度限制。
+    val pending = p.inProgressCredits.coerceAtLeast(0.0)
+    private val afterPending = (current - pending).coerceAtLeast(0.0)
+
+    val headline = when {
+        current > 0 -> if (browsing) "当前预计还差 ${credits(current)}" else "当前还差 ${credits(current)}"
+        browsing -> "预计已修满"
+        else -> {
+            val unmet = p.nodes.count { !it.satisfied }
+            if (unmet > 0) "$unmet 组没达标" else "已修满"
+        }
+    }
+    val remainingLegend = when {
+        current <= 0 -> null
+        pending > 0 -> "计入在修后还差 ${credits(afterPending)}"
+        else -> "待修"
+    }
+}
+
 /** 首屏共用部分：方案名、总学分、三段条与图例、各大类环形概览。 */
 @Composable
-private fun HeroCore(p: DegreeProgress, headline: String, onChoose: () -> Unit, onJump: (DegreeNode) -> Unit) {
+private fun HeroCore(p: DegreeProgress, browsing: Boolean, onChoose: () -> Unit, onJump: (DegreeNode) -> Unit) {
     val cs = DzhzTheme.colors
-    val pending = p.inProgressCredits.coerceAtMost((p.required - p.counted).coerceAtLeast(0.0))
-    val remaining = (p.required - p.counted - pending).coerceAtLeast(0.0)
+    val summary = DegreeCreditSummary(p, browsing)
     PlanChooser(p.planName, onChoose)
-    Row(verticalAlignment = Alignment.Bottom) {
-        io.github.dzhz.ui.motion.RollingNumberText(
-            value = p.counted,
-            format = { credits(it.toDouble()) },
-            style = DzhzTheme.type.large,
-            fontWeight = FontWeight.Bold,
-            color = cs.ink,
-        )
-        Text(" / ${credits(p.required)} 学分", style = DzhzTheme.type.small, color = cs.muted, modifier = Modifier.padding(bottom = 4.dp))
-        Spacer(Modifier.weight(1f))
-        Text(headline, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink, modifier = Modifier.padding(bottom = 4.dp))
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.Bottom) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            io.github.dzhz.ui.motion.RollingNumberText(
+                value = p.counted,
+                format = { credits(it.toDouble()) },
+                style = DzhzTheme.type.large,
+                fontWeight = FontWeight.Bold,
+                color = cs.ink,
+            )
+            Text(" / ${credits(p.required)} 学分", style = DzhzTheme.type.small, color = cs.muted, modifier = Modifier.padding(bottom = 4.dp))
+        }
+        Text(summary.headline, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink, modifier = Modifier.padding(bottom = 4.dp))
     }
-    SegmentBar(p.counted, pending, p.required, height = 10.dp)
+    SegmentBar(p.counted, summary.pending, p.required, height = 10.dp)
     Legend(
         listOfNotNull(
             LegendItem("已修 ${credits(p.counted)}", cs.accent),
-            LegendItem("在修 ${credits(pending)}", cs.accent.copy(alpha = 0.35f)).takeIf { pending > 0 },
-            LegendItem("还差 ${credits(remaining)}", cs.ink.copy(alpha = 0.12f)).takeIf { remaining > 0 },
+            LegendItem("在修 ${credits(summary.pending)}", cs.accent.copy(alpha = 0.35f)).takeIf { summary.pending > 0 },
+            summary.remainingLegend?.let { LegendItem(it, cs.ink.copy(alpha = 0.12f)) },
         ),
     )
     val rings = p.nodes.filter { it.required > 0 }
@@ -342,20 +364,9 @@ private fun HeroCore(p: DegreeProgress, headline: String, onChoose: () -> Unit, 
 @Composable
 private fun ProgressHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () -> Unit, onReconcile: () -> Unit, onJump: (DegreeNode) -> Unit) {
     val cs = DzhzTheme.colors
-    val remaining = (p.required - p.counted).coerceAtLeast(0.0)
-    val unmet = p.nodes.count { !it.satisfied }
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            HeroCore(
-                p,
-                headline = when {
-                    remaining > 0 -> "还差 ${credits(remaining)}"
-                    unmet > 0 -> "$unmet 组没达标"
-                    else -> "已修满"
-                },
-                onChoose = onChoose,
-                onJump = onJump,
-            )
+            HeroCore(p, browsing = false, onChoose = onChoose, onJump = onJump)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     p.officialTaken?.let { "教务显示 ${credits(it)}" + (p.calculatedAt?.let { at -> " · ${at.take(10)}" } ?: "") } ?: "暂无教务报告",
@@ -376,14 +387,13 @@ private fun ProgressHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () ->
 @Composable
 private fun BrowseHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () -> Unit, onJump: (DegreeNode) -> Unit) {
     val cs = DzhzTheme.colors
-    val remaining = (p.required - p.counted).coerceAtLeast(0.0)
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (vm.gradesMissing) {
                 PlanChooser(p.planName, onChoose)
                 NoticeBar("暂时没取到成绩，无法准确估算。请下拉刷新。", tone = NoticeTone.Danger)
             } else {
-                HeroCore(p, headline = if (remaining > 0) "预计还差 ${credits(remaining)}" else "预计已修满", onChoose = onChoose, onJump = onJump)
+                HeroCore(p, browsing = true, onChoose = onChoose, onJump = onJump)
             }
             val status = if (vm.isDefaultPlan) "已设为账号默认" else "临时预览"
             val detail = if (vm.gradesMissing) "仅供查看课程要求" else "按个人成绩估算，不更改教务记录"

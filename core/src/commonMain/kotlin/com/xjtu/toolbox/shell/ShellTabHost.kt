@@ -48,7 +48,8 @@ fun ShellTabHost(
         TabPageHost(
             pageCount = tabs.size,
             selected = selected,
-            onSelect = { nav.onSelect(tabs[it]) },
+            canSelect = { nav.canSelect(tabs[it]) },
+            onSelect = { nav.selectApproved(tabs[it]) },
             modifier = base,
             animated = animated,
             swipeEnabled = swipeEnabled,

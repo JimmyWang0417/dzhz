@@ -99,6 +99,22 @@ class ShellModelTest {
         assertEquals("PIDAI", nav.selected?.id)
     }
 
+    @Test
+    fun `点按时只判断一次，拒绝后不执行切页回调`() {
+        val checked = mutableListOf<String>()
+        val selected = mutableListOf<String>()
+        val nav = ShellNavState(
+            tabs = tabs,
+            target = tabs.first.target,
+            canSelect = { checked += it.id; it.id != "TOOLS" },
+            onSelect = { selected += it.id },
+        )
+        nav.onSelect(tabs[3])
+        nav.onSelect(tabs[1])
+        assertEquals(listOf("TOOLS", "COURSES"), checked)
+        assertEquals(listOf("COURSES"), selected)
+    }
+
     // ── 账号角标（没登录时一个红点）──
 
     @Test
