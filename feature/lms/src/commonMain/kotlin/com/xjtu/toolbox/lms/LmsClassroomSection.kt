@@ -5,9 +5,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -34,6 +34,9 @@ internal fun LmsClassroomSection(source: LmsSource, courseId: Int, attendance: B
         val sending = remember { mutableStateOf(false) }
         var success by remember { mutableStateOf<String?>(null) }
         key(revision) {
+            // 表单可能因异步结果重排而暂时移出前五条。提交任务和结果保留到本轮刷新结束。
+            val scope = rememberCoroutineScope()
+            val outcomes = remember { mutableStateMapOf<LmsNumberRollcall, LmsRollcallResult>() }
             val current = classroomRows {
                 if (attendance) classroom.currentRollcalls(courseId) else classroom.ongoingInteractions(courseId)
             }
@@ -60,10 +63,32 @@ internal fun LmsClassroomSection(source: LmsSource, courseId: Int, attendance: B
                     action = { item ->
                         openItem(item)
                         item.numberRollcall?.let { target ->
-                            key(target) {
-                                NumberRollcallForm(classroom, target, sending) {
-                                    success = it
-                                    revision++
+                            val submit = classroom.submitNumberRollcall
+                            if (submit == null) {
+                                val url = classroomActionUrl(courseId, LmsClassroomAction("number_rollcall", target.id))
+                                if (onOpenUrl != null && url != null) {
+                                    TextLink("去学堂签到", { onOpenUrl(url) }, contentPadding = TextLinkDefaults.TouchPadding)
+                                }
+                            } else key(target) {
+                                NumberRollcallForm(sending.value, outcomes[target]) { digits ->
+                                    if (sending.value || !outcomes[target].canSubmit()) return@NumberRollcallForm
+                                    sending.value = true
+                                    scope.launch {
+                                        try {
+                                            val result = submit(target, digits)
+                                            outcomes[target] = result
+                                            if (result == LmsRollcallResult.SUCCESS || result == LmsRollcallResult.ALREADY_ANSWERED) {
+                                                success = if (result == LmsRollcallResult.SUCCESS) "签到成功" else "你已签到"
+                                                revision++
+                                            }
+                                        } catch (cancel: CancellationException) {
+                                            throw cancel
+                                        } catch (_: Exception) {
+                                            outcomes[target] = LmsRollcallResult.UNKNOWN
+                                        } finally {
+                                            sending.value = false
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -105,23 +130,21 @@ internal fun classroomActionUrl(courseId: Int, action: LmsClassroomAction): Stri
     return "$LMS_H5_BASE_URL/course/$courseId/$path"
 }
 
+private fun LmsRollcallResult?.canSubmit() = this == null || this == LmsRollcallResult.WRONG_CODE
+
 @Composable
 private fun NumberRollcallForm(
-    classroom: LmsClassroomSource,
-    target: LmsNumberRollcall,
-    sending: MutableState<Boolean>,
-    onComplete: (String) -> Unit,
+    sending: Boolean,
+    result: LmsRollcallResult?,
+    onConfirm: (String) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     var code by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf<LmsRollcallResult?>(null) }
-    val canEdit = !sending.value && (result == null || result == LmsRollcallResult.WRONG_CODE)
+    val canEdit = !sending && result.canSubmit()
     TextField(
         value = code,
         onValueChange = { input ->
             if (input.length <= 4 && input.all { it in '0'..'9' }) {
                 code = input
-                result = null
             }
         },
         label = "4 位签到码",
@@ -132,7 +155,7 @@ private fun NumberRollcallForm(
     )
     RecordLine(
         when (result) {
-            LmsRollcallResult.WRONG_CODE -> "签到码有误，请重新输入。"
+            LmsRollcallResult.WRONG_CODE if code.isEmpty() -> "签到码有误，请重新输入。"
             LmsRollcallResult.DEVICE_IN_USE -> "此设备已用于本次签到，请联系老师。"
             LmsRollcallResult.EXPIRED -> "签到已结束，请刷新记录。"
             LmsRollcallResult.UNKNOWN -> "暂时无法确认签到结果，请先刷新记录。"
@@ -141,31 +164,15 @@ private fun NumberRollcallForm(
         DzhzTheme.colors.muted,
     )
     PillButton(
-        text = if (sending.value) "正在签到…" else "确认签到",
+        text = if (sending) "正在签到…" else "确认签到",
         modifier = Modifier.fillMaxWidth(),
         primary = true,
         enabled = canEdit && code.length == 4,
         onClick = {
-            val digits = code
-            if (!sending.value && digits.length == 4) {
-                sending.value = true
+            if (canEdit && code.length == 4) {
+                val digits = code
                 code = ""
-                scope.launch {
-                    try {
-                        result = classroom.answerNumberRollcall(target, digits)
-                        when (result) {
-                            LmsRollcallResult.SUCCESS -> onComplete("签到成功")
-                            LmsRollcallResult.ALREADY_ANSWERED -> onComplete("你已签到")
-                            else -> Unit
-                        }
-                    } catch (cancel: CancellationException) {
-                        throw cancel
-                    } catch (_: Exception) {
-                        result = LmsRollcallResult.UNKNOWN
-                    } finally {
-                        sending.value = false
-                    }
-                }
+                onConfirm(digits)
             }
         },
     )

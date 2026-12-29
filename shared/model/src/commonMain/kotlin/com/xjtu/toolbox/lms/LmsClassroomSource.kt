@@ -8,8 +8,8 @@ interface LmsClassroomSource {
     suspend fun classroomQuizzes(courseId: Int): List<LmsClassroomItem>
     suspend fun interactionSubmission(activityId: Int): LmsInteractionSubmission?
 
-    /** 仅由本人输入四位数字后明确点击提交。 */
-    suspend fun answerNumberRollcall(target: LmsNumberRollcall, code: String): LmsRollcallResult
+    /** 只有能保证一次提交不被自动重发的宿主才提供，其他宿主打开学堂确认页。 */
+    val submitNumberRollcall: (suspend (LmsNumberRollcall, String) -> LmsRollcallResult)? get() = null
 }
 
 data class LmsClassroomItem(

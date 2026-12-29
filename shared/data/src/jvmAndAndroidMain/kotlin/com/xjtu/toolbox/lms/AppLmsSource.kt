@@ -35,7 +35,7 @@ class AppLmsSource private constructor(
         return api
     }
 
-    private suspend fun <T> withClassroom(block: suspend (LmsClassroomSource) -> T): T =
+    private suspend fun <T> withClassroom(block: suspend (LmsClassroomApi) -> T): T =
         withContext(Dispatchers.IO) {
             val current = api()
             block(LmsClassroomApi(current::readJsonValue, { current.getUserInfo().id }, current::putRollcallAnswer))
@@ -47,8 +47,8 @@ class AppLmsSource private constructor(
         override suspend fun ongoingInteractions(courseId: Int) = withClassroom { it.ongoingInteractions(courseId) }
         override suspend fun classroomQuizzes(courseId: Int) = withClassroom { it.classroomQuizzes(courseId) }
         override suspend fun interactionSubmission(activityId: Int) = withClassroom { it.interactionSubmission(activityId) }
-        override suspend fun answerNumberRollcall(target: LmsNumberRollcall, code: String) =
-            withClassroom { it.answerNumberRollcall(target, code) }
+        override val submitNumberRollcall: suspend (LmsNumberRollcall, String) -> LmsRollcallResult =
+            { target, code -> withClassroom { it.answerNumberRollcall(target, code) } }
         override suspend fun interactions(courseId: Int) = withClassroom { it.interactions(courseId) }
     }
 

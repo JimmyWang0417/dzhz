@@ -20,6 +20,7 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import javax.swing.SwingUtilities
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -219,6 +220,42 @@ class LmsExtrasUiTest {
     }
 
     @Test
+    fun unknownSubmissionStaysLockedWhenLateRowsPushTheFormOffScreen() = screen(initialCourseId = 1) {
+        val gate = CompletableDeferred<Unit>()
+        source.waitCurrent = gate
+        source.history = listOf(LmsClassroomItem("数字签到", numberRollcall = LmsNumberRollcall(1, 9, 7)))
+        source.pending = List(5) { LmsClassroomItem("其他点名 $it") }
+        source.submissionResult = LmsRollcallResult.UNKNOWN
+        openExtra("课堂签到")
+        enterCode("0123")
+        click("确认签到")
+        assertShown("暂时无法确认签到结果，请先刷新记录。")
+        gate.complete(Unit)
+        settle()
+        assertHidden("确认签到")
+        click("显示更多")
+        assertTrue(hasLabel("暂时无法确认签到结果，请先刷新记录。"))
+        assertFalse(canClick("确认签到"))
+        assertEquals(1, source.requests.count { it == "answer" })
+        source.pending = emptyList()
+        click("刷新")
+        enterCode("0123")
+        assertTrue(canClick("确认签到"))
+    }
+
+    @Test
+    fun readOnlyTransportOpensTheSchoolConfirmationWithoutSendingACode() = screen(initialCourseId = 1) {
+        source.nativeSubmission = false
+        source.pending = listOf(LmsClassroomItem("数字签到", numberRollcall = LmsNumberRollcall(1, 9, 7)))
+        openExtra("课堂签到")
+        assertHidden("确认签到")
+        assertTrue(openedUrls.isEmpty())
+        click("去学堂签到")
+        assertEquals(listOf("$LMS_H5_BASE_URL/course/1/number-rollcall/9/answer"), openedUrls)
+        assertFalse("answer" in source.requests)
+    }
+
+    @Test
     fun classroomExamDoesNotOpenTheVideoWithTheSameId() = screen(initialCourseId = 1) {
         openExtra("课堂互动")
         assertShown("课堂练习")
@@ -291,6 +328,7 @@ class LmsExtrasUiTest {
         private fun nodes() = scene.semanticsOwners.flatMap { descendants(it.rootSemanticsNode) }
         private fun shown(label: String) = nodes().any { label in it.labels() && it.boundsInRoot.height > 0f }
 
+        fun hasLabel(label: String) = nodes().any { label in it.labels() }
         fun assertShown(label: String) = assertTrue(shown(label), "没有显示「$label」，现有 ${nodes().flatMap { it.labels() }}")
         fun assertHidden(label: String) = assertFalse(shown(label), "不该显示「$label」")
 
@@ -372,18 +410,25 @@ class LmsExtrasUiTest {
 
         var history = emptyList<LmsClassroomItem>()
         var pending = emptyList<LmsClassroomItem>()
+        var waitCurrent: CompletableDeferred<Unit>? = null
+        var submissionResult = LmsRollcallResult.SUCCESS
+        var nativeSubmission = true
         override val classroom = if (!extras) null else object : LmsClassroomSource {
-            override suspend fun currentRollcalls(courseId: Int) = reply("currentRollcalls", pending)
+            override suspend fun currentRollcalls(courseId: Int): List<LmsClassroomItem> {
+                waitCurrent?.await()
+                return reply("currentRollcalls", pending)
+            }
             override suspend fun classroomQuizzes(courseId: Int) =
                 replyList("classroomQuizzes", LmsClassroomItem("课堂练习", action = LmsClassroomAction("classroom", 12)))
             override suspend fun interactionSubmission(activityId: Int) =
                 reply("interactionSubmission", LmsInteractionSubmission(finished = true, score = 5.0))
-            override suspend fun answerNumberRollcall(target: LmsNumberRollcall, code: String): LmsRollcallResult {
-                assertEquals(pending.single().numberRollcall, target)
-                assertEquals("0123", code)
-                pending = emptyList()
-                return reply("answer", LmsRollcallResult.SUCCESS)
-            }
+            override val submitNumberRollcall: (suspend (LmsNumberRollcall, String) -> LmsRollcallResult)?
+                get() = if (!nativeSubmission) null else { target, code ->
+                    assertTrue((pending + history).any { it.numberRollcall == target })
+                    assertEquals("0123", code)
+                    if (submissionResult == LmsRollcallResult.SUCCESS) pending = emptyList()
+                    reply("answer", submissionResult)
+                }
             override suspend fun rollcalls(courseId: Int) = replyList("rollcalls", LmsClassroomItem("第三周点名", status = "已签到")) + history
             override suspend fun ongoingInteractions(courseId: Int) = replyList<LmsClassroomItem>("ongoingInteractions")
             override suspend fun interactions(courseId: Int) = replyList("interactions", LmsClassroomItem("随堂投票"))

@@ -95,13 +95,18 @@ class LmsLearningRecordsTest {
             json("""{"submission":{"id":31,"submission_data":{"subjects_answers":[
                 {"subject_id":22,"answers":[{"content":"<p>文字</p>"}]}]}}}""")
         }
-        assertEquals(listOf("第 1 题 · 文字"), api.quizSubmission(7, false)?.subjectAnswers)
+        assertEquals(listOf("文字"), api.quizSubmission(7, false)?.subjectAnswers)
+    }
+
+    @Test fun partialSubjectListDoesNotRenumberMissingQuestions() {
+        val result = assertNotNull(parseQuizSubmission(submission, json("""{"subjects":[null,{"id":22}]}""")))
+        assertEquals(listOf("第 2 题 · A、B", "已选 2 项（选项内容暂不可用）"), result.subjectAnswers)
     }
 
     @Test fun optionLookupFailureKeepsOtherAnswersAndCancellationPropagates() = runTest {
         val api = LmsLearningRecordsApi { if (it.endsWith("/subjects")) error("暂时不可用") else submission }
         val result = assertNotNull(api.quizSubmission(7, false))
-        assertEquals(listOf("第 1 题 · 已选 2 项（选项内容暂不可用）", "第 2 题 · A、B"), result.subjectAnswers)
+        assertEquals(listOf("已选 2 项（选项内容暂不可用）", "A、B"), result.subjectAnswers)
         val cancelled = LmsLearningRecordsApi {
             if (it.endsWith("/subjects")) throw kotlin.coroutines.cancellation.CancellationException()
             submission

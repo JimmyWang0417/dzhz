@@ -16,7 +16,7 @@ import kotlinx.serialization.json.intOrNull
 internal class LmsClassroomApi(
     private val get: suspend (String) -> JsonElement,
     private val userId: suspend () -> Int?,
-    private val putAnswer: suspend (Int, String) -> Pair<Int, String>,
+    private val putAnswer: (suspend (Int, String) -> Pair<Int, String>)? = null,
     private val deviceId: () -> String = { rollcallDeviceId },
 ) : LmsClassroomSource {
     private suspend fun student() = checkNotNull(userId()?.takeIf { it > 0 }) { "未取得学堂用户编号" }
@@ -55,13 +55,16 @@ internal class LmsClassroomApi(
 
     override suspend fun interactionSubmission(activityId: Int) = readInteractionSubmission(activityId, get)
 
-    override suspend fun answerNumberRollcall(target: LmsNumberRollcall, code: String): LmsRollcallResult {
+    override val submitNumberRollcall = if (putAnswer != null) ::answerNumberRollcall else null
+
+    suspend fun answerNumberRollcall(target: LmsNumberRollcall, code: String): LmsRollcallResult {
+        val send = checkNotNull(putAnswer)
         require(code.length == 4 && code.all { it in '0'..'9' })
         require(target.courseId > 0 && target.id > 0 && target.studentId == student())
         val detail = get(LmsPath.ROLLCALL_DETAIL.path(target.id))
         checkRollcall(detail, target)?.let { return it }
         currentCoroutineContext().ensureActive()
-        return sendRollcallAnswer(target.id, code, deviceId(), putAnswer)
+        return sendRollcallAnswer(target.id, code, deviceId(), send)
     }
 
     override suspend fun ongoingInteractions(courseId: Int): List<LmsClassroomItem> {

@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.util.AppJson
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.serialization.json.*
@@ -50,15 +49,25 @@ internal suspend fun sendRollcallAnswer(
         put("deviceId", deviceId)
     }
     val (status, response) = send(id, body.toString())
-    val result = runCatching { AppJson.parseToJsonElement(response) }.getOrNull()
-    return when {
-        status == 404 -> LmsRollcallResult.EXPIRED
-        response.contains("rollcall_device_already_in_use") -> LmsRollcallResult.DEVICE_IN_USE
-        response.contains("wrong_number_code") -> LmsRollcallResult.WRONG_CODE
-        status != 200 -> LmsRollcallResult.UNKNOWN
-        response.isBlank() || result == JsonPrimitive(true) -> LmsRollcallResult.SUCCESS
-        result is JsonObject && "error" !in result && "errors" !in result &&
-            result["success"] != JsonPrimitive(false) && "message" !in result -> LmsRollcallResult.SUCCESS
+    if (status == 404) return LmsRollcallResult.EXPIRED
+    if (status != 200 && status != 400) return LmsRollcallResult.UNKNOWN
+    if (status == 200 && response.isBlank()) return LmsRollcallResult.SUCCESS
+    val result = try {
+        Json.parseToJsonElement(response)
+    } catch (_: IllegalArgumentException) {
+        return LmsRollcallResult.UNKNOWN
+    }
+    if (status == 400) {
+        return when ((result as? JsonObject)?.get("error")) {
+            JsonPrimitive("wrong_number_code") -> LmsRollcallResult.WRONG_CODE
+            JsonPrimitive("rollcall_device_already_in_use") -> LmsRollcallResult.DEVICE_IN_USE
+            else -> LmsRollcallResult.UNKNOWN
+        }
+    }
+    // 学堂会用 HTTP 200 返回登录失效等错误。仅接受明确的成功回执。
+    return when (result) {
+        JsonPrimitive(true), JsonObject(emptyMap()), JsonObject(mapOf("success" to JsonPrimitive(true))) ->
+            LmsRollcallResult.SUCCESS
         else -> LmsRollcallResult.UNKNOWN
     }
 }

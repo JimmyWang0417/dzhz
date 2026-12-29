@@ -98,11 +98,17 @@ internal fun parseQuizSubmission(data: JsonElement, subjects: JsonElement? = nul
     val answer = obj.text("answer", "content")?.let(::htmlToPlainText)?.takeIf(String::isNotBlank)
     val times = obj.number("submitted_times")?.takeIf { it > 0 }
     val rows = (subjects as? JsonObject)?.get("subjects") as? JsonArray ?: subjects as? JsonArray
-    val byId = rows.orEmpty().filterIsInstance<JsonObject>().withIndex().associateBy { it.value.number("id") }
-    val replies = obj.answers().mapIndexedNotNull { index, row ->
+    // 提交数组可乱序或缺题。只有题目列表里的位置可以作题号，未匹配时只显示答案。
+    val byId = rows.orEmpty().mapIndexedNotNull { index, item ->
+        val subject = item as? JsonObject ?: return@mapIndexedNotNull null
+        subject.number("id")?.let { it to IndexedValue(index, subject) }
+    }.toMap()
+    val replies = obj.answers().mapNotNull { row ->
         val subject = row.number("subject_id")?.let(byId::get)
-        row.answerText(subject?.value)?.let { (subject?.index ?: index) to it }
-    }.sortedBy { it.first }.map { (index, text) -> "第 ${index + 1} 题 · $text" }
+        row.answerText(subject?.value)?.let { subject?.index to it }
+    }.sortedBy { it.first ?: Int.MAX_VALUE }.map { (index, text) ->
+        if (index == null) text else "第 ${index + 1} 题 · $text"
+    }
     if (submitted == null && score == null && answer == null && times == null &&
         replies.isEmpty() && (obj.number("id") ?: 0) <= 0
     ) invalidRecord()
