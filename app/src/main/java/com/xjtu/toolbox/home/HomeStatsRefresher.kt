@@ -56,9 +56,12 @@ object HomeStatsRefresher {
     /** 这一轮拉数据期间没有切过账号。 */
     private var roundEpoch = 0L
     private var roundGeneration = 0L
+    private var roundRequests: MobileHomeRefresh? = null
 
     private fun roundIsCurrent() =
-        com.xjtu.toolbox.account.AccountContext.activeAccountId == roundAccount &&
+        // 切号会先清首页信号，再切会话。清空后上一轮就不能继续发布。
+        HomeSignals.refreshes === roundRequests &&
+            com.xjtu.toolbox.account.AccountContext.activeAccountId == roundAccount &&
             com.xjtu.toolbox.account.AccountContext.switchEpoch == roundEpoch &&
             com.xjtu.toolbox.dev.DemoOptions.generation == roundGeneration &&
             !com.xjtu.toolbox.dev.DemoOptions.isActive()
@@ -471,17 +474,20 @@ object HomeStatsRefresher {
         /** 刚从这一页回到首页（#951）：只有这一个源当作到期。 */
         focus: AppRoute? = null,
     ) {
-        // 等待下拉刷新锁、切到 IO 的过程中都可能切换账号。始终使用请求发起时的身份。
+        // 等锁和切到 IO 的过程中都可能切换账号。始终使用请求发起时的身份。
+        val requests = HomeSignals.refreshes
         val owner = com.xjtu.toolbox.account.AccountContext.activeAccountId
         val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
         val generation = com.xjtu.toolbox.dev.DemoOptions.generation
-        if (force) {
+        // 返回事件已经被消费，不能让同时到达的前台自动刷新吞掉它。等待后仍按各源的 TTL 判断。
+        if (force || focus != null) {
             runLock.lock()
         } else if (!runLock.tryLock()) {
             Log.d(TAG, "skip: another refresh in flight")
             return
         }
         try {
+            roundRequests = requests
             roundAccount = owner
             roundEpoch = epoch
             roundGeneration = generation
@@ -491,6 +497,7 @@ object HomeStatsRefresher {
                 if (roundIsCurrent()) refreshLocked(context, manager, accountType, force, focus)
             }
         } finally {
+            roundRequests = null
             runLock.unlock()
         }
     }

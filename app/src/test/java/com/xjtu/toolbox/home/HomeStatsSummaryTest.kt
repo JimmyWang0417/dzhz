@@ -4,6 +4,11 @@ import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.data.DataCache
@@ -108,6 +113,49 @@ class HomeRefreshThreadTest {
         // 每次都能重新进入说明取消后没有留住刷新锁。
         assertEquals(3, access.size)
         assertTrue(access.none { it === caller })
+    }
+
+    @Test fun focusedReturnWaitsForForegroundRefreshAndDropsStaleAccount() = runBlocking {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val reads = AtomicInteger()
+        val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getApplicationContext(): Context = this
+            override fun getCacheDir(): File {
+                if (reads.incrementAndGet() == 1) {
+                    started.countDown()
+                    check(release.await(15, TimeUnit.SECONDS))
+                }
+                throw CancellationException("cache probe")
+            }
+        }
+        fun start(focus: AppRoute? = null) = async(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                HomeStatsRefresher.refreshDue(context, manager = null, focus = focus)
+                false
+            } catch (e: CancellationException) {
+                if (e.message != "cache probe") throw e
+                true
+            }
+        }
+        val foreground = start()
+        try {
+            assertTrue(started.await(10, TimeUnit.SECONDS))
+            assertFalse(start().await()) // 另一轮定时刷新仍可跳过
+            val old = start(AppRoute.Library)
+            assertFalse(old.isCompleted)
+            HomeSignals.clearAccountSignals()
+            val current = start(AppRoute.Attendance)
+            assertFalse(current.isCompleted)
+            release.countDown()
+            assertTrue(foreground.await())
+            assertFalse(old.await())
+            assertTrue(current.await())
+            assertEquals(2, reads.get())
+        } finally {
+            release.countDown()
+            HomeSignals.clearAccountSignals()
+        }
     }
 
     @Test fun changingAccountsDetachesOldRefreshQueueAndSpinner() {
