@@ -446,8 +446,13 @@ internal fun previousRegularTerm(terms: List<KnownTerm>, term: KnownTerm): Known
     terms.filter { !it.code.endsWith("-3") && it.code < term.code && it.endDate < term.startDate }
         .maxByOrNull { it.startDate }
 
-private suspend fun previousTermStats(env: TermReportEnv, account: String?, term: KnownTerm): PreviousTerm? {
-    val prev = previousRegularTerm(knownTerms(), term) ?: return null
+private suspend fun previousTermStats(
+    env: TermReportEnv,
+    account: String?,
+    term: KnownTerm,
+    calendar: List<KnownTerm>,
+): PreviousTerm? {
+    val prev = previousRegularTerm(calendar, term) ?: return null
     // 金额只在上学期的流水确定是整学期的时候才比：补齐过整学期，或校园卡页那份快照明确覆盖了开学到期末。
     // 只查过开学一周的快照也能过 isPartial（首笔在开学两周内），按整学期周数一折算就错了
     // 覆盖检查和统计用同一次读到的快照：分两次读，中间校园卡页存了一份更短的，统计出来的就是部分流水
@@ -474,7 +479,12 @@ internal fun companionTermCount(all: List<KnownTerm>, term: KnownTerm, installed
 }
 
 /** 按日期范围逐块读缓存，所以学期结束后过一阵再生成也一样准（成绩出得晚，刷新一下就有）。 */
-suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectStory: Boolean = true): TermReport = withContext(Dispatchers.IO) {
+suspend fun loadTermReport(
+    env: TermReportEnv,
+    term: KnownTerm,
+    refreshProjectStory: Boolean = true,
+    refreshCalendar: Boolean = true,
+): TermReport = withContext(Dispatchers.IO) {
     val account = AccountContext.activeAccountId
     val start = term.startDate
     val end = term.endDate
@@ -485,6 +495,11 @@ suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectSt
     val card = runCatching { cardStats(env, account, term.code, start, end) }.getOrNull()
     val library = runCatching { libraryStats(account, start, end) }.getOrNull()
     val study = runCatching { studyStats(env, account, term.code, start, end) }.getOrNull()?.takeUnless { it.isEmpty }
+    val calendar = if (refreshCalendar) {
+        runCatching { knownTerms() }.getOrElse { rememberedTerms() }
+    } else {
+        rememberedTerms()
+    }
     TermReport(
         term = term,
         courses = courses,
@@ -499,7 +514,11 @@ suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectSt
         daily = runCatching { dailyActivity(env, account, term.code, start, end) }.getOrDefault(emptyList()),
         project = runCatching { loadProjectStory(refreshProjectStory) }.getOrNull(),
         installedOn = env.installDate(),
-        companionTerms = env.installDate()?.let { d -> runCatching { companionTermCount(knownTermsWithHistory(), term, d) }.getOrNull() },
+        companionTerms = env.installDate()?.let { d ->
+            runCatching {
+                companionTermCount(knownTermsWithHistory(calendar), term, d)
+            }.getOrNull()
+        },
         library = library,
         study = study,
         major = runCatching { majorChange(env, account, term) }.getOrNull(),
@@ -507,7 +526,7 @@ suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectSt
         zodiac = runCatching { zodiacOfBirth(env.birthday(account)) }.getOrNull(),
         taste = runCatching { termTaste(env, account, term) }.getOrNull(),
         insights = runCatching { crossInsights(env, account, term, courses, card, study) }.getOrDefault(emptyList()),
-        previous = runCatching { previousTermStats(env, account, term) }.getOrNull(),
+        previous = runCatching { previousTermStats(env, account, term, calendar) }.getOrNull(),
         farewell = runCatching { farewellOf(env, account, term) }.getOrNull(),
     )
 }
