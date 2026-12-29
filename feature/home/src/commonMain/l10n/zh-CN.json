@@ -1,6 +1,7 @@
 {
   "translation_banner_title": "帮忙完善翻译",
   "translation_banner_prompt": "发现翻译问题或有更好的译法？点这里告诉我们。",
-  "translation_banner_tbd_note": "带“(?)”的是尚未确认的译文，欢迎点这里帮忙核对。",
+  "translation_banner_tbd_note": "像「{sample}」这样标记的是尚未确认的译文，欢迎点这里帮忙核对。",
+  "translation_banner_tbd_sample": "待定术语",
   "translation_banner_close": "关闭"
 }

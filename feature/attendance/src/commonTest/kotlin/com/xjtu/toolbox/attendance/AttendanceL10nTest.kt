@@ -3,7 +3,9 @@ package com.xjtu.toolbox.attendance
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.L10nTbdMarkers
 import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.l10n.TbdRange
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,11 +42,14 @@ class AttendanceL10nTest {
     }
 
     @Test
-    fun tbdEntriesAreCountedPerLanguageAndKeepMarker() {
+    fun tbdEntriesAreCountedPerLanguageAndEmitInvisibleRanges() {
         assertEquals(0, AttendanceStrings.tbdCount(ResolvedLanguage.ZH_CN))
         assertEquals(4, AttendanceStrings.tbdCount(ResolvedLanguage.EN))
         assertTrue(AttendanceStrings.hasTbd(ResolvedLanguage.EN))
-        assertTrue(AttendanceStrings.of(ResolvedLanguage.EN).tabStreams.endsWith("(?)"))
-        assertEquals("Check-ins(?)", AttendanceStrings.of(ResolvedLanguage.EN).tabStreams)
+        val raw = AttendanceStrings.of(ResolvedLanguage.EN).tabStreams
+        assertTrue(L10nTbdMarkers.containsTbdMarkers(raw))
+        val parsed = L10nTbdMarkers.parse(raw)
+        assertEquals("Check-ins", parsed.plainText)
+        assertEquals(listOf(TbdRange(0, "Check-ins".length)), parsed.ranges)
     }
 }

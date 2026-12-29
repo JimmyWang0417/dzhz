@@ -42,11 +42,17 @@ class HomeTranslationBannerTest {
 
     @Test
     fun bannerStringsAreLocalized() {
+        assertEquals(0, HomeStrings.tbdCount(ResolvedLanguage.ZH_CN))
+        assertEquals(0, HomeStrings.tbdCount(ResolvedLanguage.EN))
         AppLocale.overrideForTest(ResolvedLanguage.EN)
         val en = HomeStrings.current
-        assertTrue("(?)" in en.translationBannerTbdNote)
+        assertEquals("like this", en.translationBannerTbdSample)
+        assertTrue("like this" in en.translationBannerTbdNote(en.translationBannerTbdSample))
         assertEquals("Dismiss", en.translationBannerClose)
         AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
-        assertEquals("关闭", HomeStrings.current.translationBannerClose)
+        val zh = HomeStrings.current
+        assertEquals("待定术语", zh.translationBannerTbdSample)
+        assertTrue("待定术语" in zh.translationBannerTbdNote(zh.translationBannerTbdSample))
+        assertEquals("关闭", zh.translationBannerClose)
     }
 }
