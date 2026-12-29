@@ -78,19 +78,8 @@ fun AttendanceScreen(
     val state by vm.state.collectAsStateWithLifecycle()
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var showCheckIn by remember(source) { mutableStateOf(false) }
     if (onOpenFaceCheckIn != null) {
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onCheckInResume() }
-        FaceCheckInSheet(
-            show = showCheckIn,
-            source = source,
-            onDismiss = { showCheckIn = false },
-            onOpen = {
-                showCheckIn = false
-                vm.leavingForCheckIn()
-                onOpenFaceCheckIn()
-            },
-        )
     }
 
     fun expired() = authExpiry.onAuthExpired(AppRoute.Attendance, onBack)
@@ -125,7 +114,10 @@ fun AttendanceScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onOpenFaceCheckIn != null) {
-                    GlassToolbarTextButton(strings.faceTitle, onClick = { showCheckIn = true })
+                    GlassToolbarTextButton(strings.faceTitle, onClick = {
+                        vm.leavingForCheckIn()
+                        onOpenFaceCheckIn()
+                    })
                 }
                 // 快速考勤流水（电子班牌刷卡、人脸签到）：另一个系统的打卡记录，
                 // 首页不再单独放入口，改从这里进去，做法照搬成绩页右上角的「成绩报表」。

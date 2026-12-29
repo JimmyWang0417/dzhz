@@ -34,6 +34,9 @@ interface AttendanceSource {
     /** 按需读取学校今天开放的签到入口。取不到时仍可在学校页面查看。 */
     suspend fun getFaceCheckIn(): FaceCheckInInfo = FaceCheckInInfo()
 
+    /** 按当前教室网络查询学校的定位结果。null 课程号表示通用签到。 */
+    suspend fun getFaceCheckInLocation(courseId: String?): FaceCheckInLocation? = null
+
     /**
      * 按课程统计那一栏。
      *
@@ -51,6 +54,13 @@ interface AttendanceSource {
 data class FaceCheckInInfo(
     val courses: List<FaceCheckInCourse>? = null,
     val serviceAvailable: Boolean? = null,
+    val courseServiceAvailable: Boolean? = null,
+)
+
+data class FaceCheckInLocation(
+    val classroom: String,
+    val message: String,
+    val blocked: Boolean,
 )
 
 data class FaceCheckInCourse(
@@ -60,6 +70,9 @@ data class FaceCheckInCourse(
     val normalWindow: String,
     val lateWindow: String,
     val status: FaceCheckInStatus,
+    val courseId: String? = null,
+    val teacher: String = "",
+    val courseCode: String = "",
 )
 
 enum class FaceCheckInStatus { ENABLED, DISABLED, RECORDED, NOT_REQUIRED, ENDED, UNKNOWN }

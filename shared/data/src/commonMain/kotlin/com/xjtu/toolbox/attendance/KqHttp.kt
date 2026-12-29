@@ -43,7 +43,7 @@ internal object KqHttp {
             } catch (e: IOException) {
                 // 取消短信验证、登录冷却、密码失效、切了账号这类不是网络抖动：重试只会再弹一次验证或白等
                 if (e is UserFacingFailure) throw e
-                Log.w(TAG, "REQUEST ${endpoint.path} attempt ${attempt + 1} failed")
+                Log.w(TAG, "REQUEST ${endpoint.logPath} attempt ${attempt + 1} failed")
                 lastError = e
             }
         }

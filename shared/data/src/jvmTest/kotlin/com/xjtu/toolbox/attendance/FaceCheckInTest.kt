@@ -7,6 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 
@@ -63,6 +64,105 @@ class FaceCheckInTest {
             """{"data":{"available":true,"faceCompareAvailable":"false"}}""".safeParseJsonObject()
         }
         assertNull(ambiguous.serviceAvailable)
+    }
+
+    @Test
+    fun onlySelectableCoursesQueryTheirOwnCapability() = runBlocking {
+        val paths = mutableListOf<String>()
+        val info = readFaceCheckIn { endpoint ->
+            paths += endpoint.path
+            assertFalse(endpoint.paged)
+            when (endpoint) {
+                AttendanceRead.HOME -> """{"data":{"todayCourses":[
+                    {"courseName":"甲","courseId":9007199254740993,"teacherName":" 张老师 ","courseCode":" CS01 ","faceCheckInEnabled":true},
+                    {"courseName":"乙","courseId":"abc_A-1","faceCheckInEnabled":true}
+                ]}}"""
+                AttendanceRead.FACE_CAPABILITY -> """{"data":{"available":true}}"""
+                AttendanceRead.COURSE_FACE_CAPABILITY -> """{"data":{"faceCompareAvailable":false,"available":true}}"""
+                else -> throw AssertionError(endpoint.path)
+            }.safeParseJsonObject()
+        }
+        assertEquals(listOf("/student/face-check-in/capability", "/student/home", "/student/home/face-check-in/capability"), paths.sorted())
+        assertEquals(true, info.serviceAvailable)
+        assertEquals(false, info.courseServiceAvailable)
+        val courses = requireNotNull(info.courses)
+        assertEquals(listOf("9007199254740993", "abc_A-1"), courses.map { it.courseId })
+        assertEquals("张老师", courses.first().teacher)
+        assertEquals("CS01", courses.first().courseCode)
+    }
+
+    @Test
+    fun unselectableCoursesDoNotRequestCourseCapability() = runBlocking {
+        val info = readFaceCheckIn { endpoint ->
+            when (endpoint) {
+                AttendanceRead.HOME -> """{"data":{"todayCourses":[
+                    {"courseName":"甲","id":5,"faceCheckInEnabled":true},
+                    {"courseName":"乙","courseId":"../bad","faceCheckInEnabled":true},
+                    {"courseName":"丙","courseId":false,"faceCheckInEnabled":true},
+                    {"courseName":"丁","courseId":1.5,"faceCheckInEnabled":true},
+                    {"courseName":"戊","courseId":3,"faceCheckInEnabled":true,"teachingState":"ENDED"},
+                    {"courseName":"己","courseId":4,"faceCheckInEnabled":true},
+                    {"courseName":"庚","courseId":"4","faceCheckInEnabled":true}
+                ]}}"""
+                AttendanceRead.FACE_CAPABILITY -> """{"data":{"available":true}}"""
+                else -> throw AssertionError(endpoint.path)
+            }.safeParseJsonObject()
+        }
+        assertNull(info.courseServiceAvailable)
+        assertEquals(listOf(null, null, null, null, "3", "4", "4"), info.courses?.map { it.courseId })
+    }
+
+    @Test
+    fun genericLocationDoesNotRequireAnIdentifiedClassroom() = runBlocking {
+        val found = readFaceCheckInLocation(null) {
+            assertEquals("/student/face-check-in/location", it.path)
+            assertFalse(it.paged)
+            """{"data":{"located":false,"message":" 未识别 ","allowed":false}}""".safeParseJsonObject()
+        }
+        assertEquals(FaceCheckInLocation("", "未识别", blocked = false), found)
+        assertNull(readFaceCheckInLocation(null) { """{"data":{}}""".safeParseJsonObject() })
+        assertNull(readFaceCheckInLocation(null) { error("offline") })
+    }
+
+    @Test
+    fun courseLocationHonoursTheSchoolNetworkCheck() = runBlocking {
+        suspend fun location(body: String) = requireNotNull(readFaceCheckInLocation("C_12-A") { endpoint ->
+            assertEquals("/student/home/courses/C_12-A/ap-location", endpoint.path)
+            assertTrue(AttendanceRead.isCourseLocation(endpoint.path))
+            assertFalse(endpoint.paged)
+            body.safeParseJsonObject()
+        })
+        assertEquals(FaceCheckInLocation("A102", "", blocked = false), location(
+            """{"data":{"classroomName":"A102","checkRequired":true,"located":true,"matched":true}}""",
+        ))
+        assertTrue(location("""{"checkRequired":true,"located":true,"matched":true,"allowed":false}""").blocked)
+        assertTrue(location("""{"checkRequired":true,"located":false,"matched":true}""").blocked)
+        assertTrue(location("""{"checkRequired":true,"located":true,"matched":false}""").blocked)
+        assertTrue(location("""{"checkRequired":true,"located":true}""").blocked)
+        assertTrue(location("""{"checkRequired":true,"located":"true","matched":true}""").blocked)
+        assertFalse(location("""{"checkRequired":false,"matched":false,"allowed":false}""").blocked)
+    }
+
+    @Test
+    fun invalidIdentifiersNeverOpenTheGenericOrAnotherRoute() = runBlocking {
+        for (id in listOf("", "0", "00", "-1", "1.5", "true", "null", "../a", "a/b", "A%2Fb", "a?b", "a#b",
+            " 1", "1 ", "1\n", "https://example.com", "a".repeat(65))) {
+            assertNull(readFaceCheckInLocation(id) { throw AssertionError(it.path) })
+            assertFalse(AttendanceRead.isCourseLocation("/student/home/courses/$id/ap-location"))
+        }
+        assertFalse(AttendanceRead.isCourseLocation("/student/home/courses/12/ap-location/extra"))
+        assertFalse(AttendanceRead.isCourseLocation("/student/home/courses/12"))
+        assertTrue(AttendanceRead.isCourseLocation("/student/home/courses/12/ap-location"))
+    }
+
+    @Test
+    fun locationDoesNotSwallowCancellationOrAccountChanges() {
+        assertFailsWith<CancellationException> {
+            runBlocking { readFaceCheckInLocation("7") { throw CancellationException() } }
+        }
+        assertFailsWith<AccountSwitchedException> {
+            runBlocking { readFaceCheckInLocation(null) { throw AccountSwitchedException("考勤") } }
+        }
     }
 
     @Test

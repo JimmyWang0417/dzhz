@@ -51,12 +51,12 @@ class AttendanceL10nTest {
     }
 
     @Test
-    fun faceCheckInOpensOnlyTheOfficialUndergraduatePage() {
-        val urls = mutableListOf<String>()
+    fun faceCheckInOnlyLaunchesForUndergraduates() {
+        var launches = 0
         for (type in listOf(null, AccountType.POSTGRADUATE, AccountType.UNDERGRADUATE)) {
-            faceCheckInLauncher(type) { urls += it }?.invoke()
+            faceCheckInLauncher(type) { launches++ }?.invoke()
         }
-        assertEquals(listOf("https://bk-kq.xjtu.edu.cn/studenth5/student/home"), urls)
+        assertEquals(1, launches)
     }
 
     @Test

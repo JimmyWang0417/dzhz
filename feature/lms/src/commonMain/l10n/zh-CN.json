@@ -407,6 +407,7 @@
   "rollcall_device_hint": "确认后将向学堂发送签到码和本次安装的随机设备标识。",
   "rollcall_submitting": "正在签到…",
   "rollcall_confirm": "确认签到",
+  "classroom_open_web": "打开网页版",
   "classroom_load_failed_retry": "暂时无法读取，请刷新重试。",
   "quiz_submitted_times": "已提交 {times} 次",
   "quiz_submitted_times_limit": "已提交 {times} / {limit} 次",

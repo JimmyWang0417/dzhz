@@ -48,6 +48,8 @@ class FaceCheckInPageTest {
                         },
                         login = { _, _ -> logins++ },
                         onRetry = { attempt++ },
+                        target = FaceCheckInTarget(),
+                        close = {},
                     )
                 }
             }
@@ -71,6 +73,8 @@ class FaceCheckInPageTest {
                     prepare = { FaceStorage.CONFIRMED },
                     login = { _, _ -> cookie.await() },
                     onRetry = {},
+                    target = FaceCheckInTarget(web = true),
+                    close = {},
                 )
             }
         }

@@ -18,7 +18,10 @@ internal class AttendanceOrigins(vpn: WebVpnCodec) : RestrictedCasOrigins(vpn) {
             checkinHost -> path == callback || path == detect || path == checkin
             AttendanceLogin.HOST -> acceptsPortalPath(path)
             AttendanceLogin.UNDERGRAD_HOST, AttendanceLogin.GRADUATE_HOST ->
-                AttendanceLogin.isLandingPath(path) || path == AttendanceLogin.EXCHANGE_PATH || path in reads
+                AttendanceLogin.isLandingPath(path) || path == AttendanceLogin.EXCHANGE_PATH || path in reads ||
+                    (url.host.equals(AttendanceLogin.UNDERGRAD_HOST, ignoreCase = true) &&
+                        path.startsWith(AttendanceLogin.ROOT) &&
+                        AttendanceRead.isCourseLocation(path.removePrefix(AttendanceLogin.ROOT)))
             else -> false
         }
     }
@@ -60,6 +63,6 @@ internal class AttendanceOrigins(vpn: WebVpnCodec) : RestrictedCasOrigins(vpn) {
             require(target.isHttps && target.port == 443 && target.host == checkinHost)
             target.encodedPath
         }
-        val reads = AttendanceRead.entries.associateBy { AttendanceLogin.ROOT + it.path }
+        val reads = AttendanceRead.fixed.associateBy { AttendanceLogin.ROOT + it.path }
     }
 }

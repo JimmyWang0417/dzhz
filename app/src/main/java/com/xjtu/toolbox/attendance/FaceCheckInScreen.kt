@@ -16,13 +16,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -40,14 +35,10 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.util.WebViewAccountStorage
 import com.xjtu.toolbox.util.releaseSafely
-import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.ProgressLine
-import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.RoundDialog
-import io.github.dzhz.ui.platform.BackHandler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -87,36 +78,20 @@ internal fun FaceCheckInScreen(site: SiteSession, accountId: String, onBack: () 
     fun active() = !WebViewAccountStorage.isClearing && AccountContext.switchEpoch == epoch &&
         AccountContext.activeAccountId == owner && AccountContext.activeAccountType == AccountType.UNDERGRADUATE
 
-    var attempt by remember { mutableIntStateOf(0) }
-    var closing by remember { mutableStateOf(false) }
-    fun close() {
-        if (closing) return
-        closing = true
-        onBack()
-    }
-    LaunchedEffect(accountId) { if (accountId != owner) close() }
-    BackHandler { close() }
-    val strings = AppStrings.current
-    PageScaffold(
-        title = strings.faceCheckInTitle,
-        subtitle = FACE_HOST,
-        onBack = ::close,
-        actions = {
-            GlassToolbarActionButton(onClick = { attempt++ }) {
-                Icon(Icons.Default.Refresh, contentDescription = strings.faceCheckInReload)
-            }
-        },
-    ) { page ->
-        if (!closing) key(attempt) {
-            Box(Modifier.fillMaxSize().padding(top = page.top).imePadding()) {
-                val context = LocalContext.current
-                FaceCheckInPage(
-                    owner, epoch, ::active,
-                    prepare = { prepareFaceStorage(context, owner) },
-                    login = { manager, valid -> prepareFaceLogin(site, manager, valid) },
-                    onRetry = { attempt++ },
-                )
-            }
+    LaunchedEffect(accountId) { if (accountId != owner) onBack() }
+    val source = remember(site, owner) { AppAttendanceSource(site) }
+    FaceCheckInContent(source, onBack) { target, close ->
+        var attempt by remember { mutableIntStateOf(0) }
+        key(attempt) {
+            val context = LocalContext.current
+            FaceCheckInPage(
+                owner, epoch, ::active,
+                prepare = { prepareFaceStorage(context, owner) },
+                login = { manager, valid -> prepareFaceLogin(site, manager, valid) },
+                onRetry = { attempt++ },
+                target = target,
+                close = close,
+            )
         }
     }
 }
@@ -130,6 +105,8 @@ internal fun FaceCheckInPage(
     prepare: suspend () -> FaceStorage,
     login: suspend (CookieManager, () -> Boolean) -> Unit,
     onRetry: () -> Unit,
+    target: FaceCheckInTarget,
+    close: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -141,10 +118,12 @@ internal fun FaceCheckInPage(
     var webProgress by remember { mutableIntStateOf(0) }
     var currentWebView by remember { mutableStateOf<WebView?>(null) }
     var loaded by remember { mutableStateOf<String?>(null) }
+    var accountChecked by remember { mutableStateOf(false) }
     val camera = remember {
         FaceCameraRequests {
             loaded?.takeIf {
-                active() && failure == null && lifecycle.currentState == Lifecycle.State.RESUMED &&
+                (target.web || storage != FaceStorage.SINGLE_ACCOUNT || accountChecked) &&
+                    active() && failure == null && lifecycle.currentState == Lifecycle.State.RESUMED &&
                     currentWebView?.isAttachedToWindow == true && currentWebView?.url == it
             }
         }
@@ -218,89 +197,110 @@ internal fun FaceCheckInPage(
             if (currentWebView === web) failure = strings.faceCheckInPrepareFailed
         }
     }
-    if (mode != null) AndroidView(
-        modifier = Modifier.fillMaxSize(),
-        factory = { ctx ->
-            WebView(ctx).apply {
-                currentWebView = this
-                if (!active()) {
-                    failure = strings.faceCheckInAccountSwitched
-                    return@apply
-                }
-                val manager = try {
-                    bindFaceStorage(this, mode, owner, epoch)
-                } catch (_: Exception) {
-                    failure = strings.faceCheckInPrepareFailed
-                    return@apply
-                }
-                // 统一认证会话与登录时的移动 UA 绑定。
-                settings.userAgentString = com.xjtu.toolbox.network.APP_UA
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.mediaPlaybackRequiresUserGesture = false
-                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                settings.setGeolocationEnabled(false)
-                manager.setAcceptThirdPartyCookies(this, false)
-                webChromeClient = object : WebChromeClient() {
-                    override fun onProgressChanged(web: WebView, newProgress: Int) { webProgress = newProgress }
-                    override fun onPermissionRequest(request: PermissionRequest) = camera.request(request)
-                    override fun onPermissionRequestCanceled(request: PermissionRequest) = camera.withdrawn(request)
-                }
-                webViewClient = object : WebViewClient() {
-                    override fun shouldInterceptRequest(web: WebView, request: WebResourceRequest): WebResourceResponse? {
-                        if (active() && (!request.isForMainFrame || faceNavigationAllowed(request.url.toString()))) return null
-                        return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), null)
-                    }
-
-                    override fun shouldOverrideUrlLoading(web: WebView, request: WebResourceRequest): Boolean {
-                        if (!active()) return true
-                        if (!request.isForMainFrame) return false
-                        if (faceNavigationAllowed(request.url.toString())) {
-                            camera.cancel()
-                            return false
-                        }
-                        showBriefMessage(strings.faceCheckInOnlyCampus)
-                        return true
-                    }
-
-                    override fun onPageStarted(web: WebView, url: String?, favicon: Bitmap?) {
-                        camera.cancel()
-                        loaded = null
-                        if (!active() || !faceNavigationAllowed(url)) {
-                            web.stopLoading()
-                            failure = strings.faceCheckInOpenBlocked
-                        }
-                    }
-
-                    override fun doUpdateVisitedHistory(web: WebView, url: String?, isReload: Boolean) {
-                        if (loaded != null && loaded != url) {
-                            camera.cancel()
-                            loaded = url
-                            if (camera.used || !faceNavigationAllowed(url)) failure = strings.faceCheckInPageSwitched
-                        }
-                    }
-
-                    override fun onPageFinished(web: WebView, url: String?) {
-                        if (url == web.url && faceNavigationAllowed(url)) loaded = url
-                    }
-
-                    override fun onReceivedError(web: WebView, request: WebResourceRequest, error: WebResourceError) {
-                        if (request.isForMainFrame) failure = strings.faceCheckInLoadFailed
-                    }
-
-                    override fun onRenderProcessGone(web: WebView, detail: RenderProcessGoneDetail): Boolean {
-                        failure = strings.faceCheckInPageClosed
-                        release(web)
-                        return true
+    if (mode != null) FaceVerificationFrame(
+        target = target,
+        onClose = close,
+        onRetry = onRetry,
+        onAccountChecked = if (mode == FaceStorage.SINGLE_ACCOUNT) ({ accountChecked = true }) else null,
+        pageUrl = { currentWebView?.url },
+        evaluate = { script ->
+            val web = currentWebView
+            if (web == null || loaded != web.url || !active() ||
+                lifecycle.currentState != Lifecycle.State.RESUMED || !faceCameraAllowed("https://$FACE_HOST", web.url)
+            ) null else suspendCancellableCoroutine { waiting ->
+                web.evaluateJavascript(script) { raw ->
+                    if (waiting.isActive) {
+                        val valid = currentWebView === web && loaded == web.url && active()
+                        waiting.resume(if (valid) raw?.removeSurrounding("\"") else null)
                     }
                 }
-                cookies = manager
             }
         },
-        onRelease = ::release,
-    )
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    currentWebView = this
+                    if (!active()) {
+                        failure = strings.faceCheckInAccountSwitched
+                        return@apply
+                    }
+                    val manager = try {
+                        bindFaceStorage(this, mode, owner, epoch)
+                    } catch (_: Exception) {
+                        failure = strings.faceCheckInPrepareFailed
+                        return@apply
+                    }
+                    // 统一认证会话与登录时的移动 UA 绑定。
+                    settings.userAgentString = com.xjtu.toolbox.network.APP_UA
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    settings.setGeolocationEnabled(false)
+                    manager.setAcceptThirdPartyCookies(this, false)
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onProgressChanged(web: WebView, newProgress: Int) { webProgress = newProgress }
+                        override fun onPermissionRequest(request: PermissionRequest) = camera.request(request)
+                        override fun onPermissionRequestCanceled(request: PermissionRequest) = camera.withdrawn(request)
+                    }
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(web: WebView, request: WebResourceRequest): WebResourceResponse? {
+                            if (active() && (!request.isForMainFrame || faceNavigationAllowed(request.url.toString()))) return null
+                            return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), null)
+                        }
+
+                        override fun shouldOverrideUrlLoading(web: WebView, request: WebResourceRequest): Boolean {
+                            if (!active()) return true
+                            if (!request.isForMainFrame) return false
+                            if (faceNavigationAllowed(request.url.toString())) {
+                                camera.cancel()
+                                return false
+                            }
+                            showBriefMessage(strings.faceCheckInOnlyCampus)
+                            return true
+                        }
+
+                        override fun onPageStarted(web: WebView, url: String?, favicon: Bitmap?) {
+                            camera.cancel()
+                            loaded = null
+                            if (!active() || !faceNavigationAllowed(url)) {
+                                web.stopLoading()
+                                failure = strings.faceCheckInOpenBlocked
+                            }
+                        }
+
+                        override fun doUpdateVisitedHistory(web: WebView, url: String?, isReload: Boolean) {
+                            if (loaded != null && loaded != url) {
+                                camera.cancel()
+                                loaded = url
+                                if (camera.used || !faceNavigationAllowed(url)) failure = strings.faceCheckInPageSwitched
+                            }
+                        }
+
+                        override fun onPageFinished(web: WebView, url: String?) {
+                            if (url == web.url && faceNavigationAllowed(url)) loaded = url
+                        }
+
+                        override fun onReceivedError(web: WebView, request: WebResourceRequest, error: WebResourceError) {
+                            if (request.isForMainFrame) failure = strings.faceCheckInLoadFailed
+                        }
+
+                        override fun onRenderProcessGone(web: WebView, detail: RenderProcessGoneDetail): Boolean {
+                            failure = strings.faceCheckInPageClosed
+                            release(web)
+                            return true
+                        }
+                    }
+                    cookies = manager
+                }
+            },
+            onRelease = ::release,
+        )
+    }
     if (webProgress < 100) ProgressLine(webProgress.takeIf { it > 0 }?.div(100f), Modifier.fillMaxWidth())
     RoundDialog(
         show = camera.confirming,

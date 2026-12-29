@@ -407,6 +407,7 @@
   "rollcall_device_hint": "Confirming sends the code and this installation's random device ID to LMS.",
   "rollcall_submitting": "Checking in…",
   "rollcall_confirm": "Confirm check-in",
+  "classroom_open_web": "Open web version",
   "classroom_load_failed_retry": "Unable to load. Please refresh and retry.",
   "quiz_submitted_times": "Submitted {times} time(s)",
   "quiz_submitted_times_limit": "Submitted {times} / {limit} time(s)",
