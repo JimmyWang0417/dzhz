@@ -14,6 +14,8 @@ class MobilePages(
     val agent: @Composable () -> Unit,
     val study: @Composable () -> Unit,
     val campus: @Composable (AppRoute) -> Unit,
+    val campusMap: @Composable (AppRoute.CampusMap) -> Unit,
+    val faceCheckIn: @Composable () -> Unit,
     val downloads: @Composable (AppRoute.DownloadManager) -> Unit,
     val lms: @Composable (AppRoute.Lms) -> Unit,
     val textbooks: @Composable (AppRoute) -> Unit,
@@ -75,6 +77,8 @@ object MobilePageCatalog {
         page<AppRoute.Schedule> { schedule() }
         page<AppRoute.Agent> { agent() }
         page<AppRoute.Zyxf> { study() }
+        page<AppRoute.CampusMap> { campusMap(it) }
+        page<AppRoute.FaceCheckIn>(disableSwipe = true) { faceCheckIn() }
         page<AppRoute.Attendance> { campus(it) }
         page<AppRoute.JwappScore> { campus(it) }
         page<AppRoute.Judge> { campus(it) }

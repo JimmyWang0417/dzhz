@@ -35,6 +35,7 @@ import com.xjtu.toolbox.agent.PidaiRigDriver
 import com.xjtu.toolbox.agent.PidaiRigInputs
 import com.xjtu.toolbox.agent.PidaiRigRenderer
 import com.xjtu.toolbox.agent.PidaiRigSink
+import com.xjtu.toolbox.agent.rive.l10n.AgentRiveStrings
 import io.github.dzhz.ui.page.LocalPageSettling
 import io.github.dzhz.ui.page.LocalPageVisible
 import kotlinx.coroutines.CancellationException
@@ -63,7 +64,7 @@ class PidaiRiveRenderer(private val source: RiveFileSource, @param:DrawableRes p
             is Result.Loading -> return
             is Result.Error -> {
                 LaunchedEffect(fileResult) {
-                    Log.w(TAG, "素材加载失败", fileResult.throwable)
+                    Log.w(TAG, AgentRiveStrings.current.assetLoadFailed, fileResult.throwable)
                     fail()
                 }
                 return
@@ -82,13 +83,13 @@ class PidaiRiveRenderer(private val source: RiveFileSource, @param:DrawableRes p
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "读取素材属性失败", e)
+                Log.w(TAG, AgentRiveStrings.current.assetReadPropertiesFailed, e)
                 PidaiRigContract.properties.keys
             }
             if (missing.isEmpty()) {
                 checked = true
             } else {
-                Log.w(TAG, "素材缺少属性：$missing")
+                Log.w(TAG, AgentRiveStrings.current.rigMissingProperties(missing))
                 fail()
             }
         }
@@ -115,7 +116,7 @@ class PidaiRiveRenderer(private val source: RiveFileSource, @param:DrawableRes p
             is Result.Loading -> return
             is Result.Error -> {
                 LaunchedEffect(result) {
-                    Log.w(TAG, "素材没有可用的状态机", result.throwable)
+                    Log.w(TAG, AgentRiveStrings.current.assetMissingStateMachine, result.throwable)
                     fail()
                 }
                 return
@@ -206,7 +207,7 @@ private object SharedWorker {
             RiveWorker().also { worker = it }
         } catch (e: Throwable) {
             // 缺 so 是 UnsatisfiedLinkError，不是 Exception
-            Log.w(TAG, "Rive 初始化失败", e)
+            Log.w(TAG, AgentRiveStrings.current.riveInitFailed, e)
             return null
         }
         users++
@@ -215,7 +216,7 @@ private object SharedWorker {
 
     fun release() {
         if (--users > 0) return
-        worker?.release(TAG, "没有小岱在用")
+        worker?.release(TAG, AgentRiveStrings.current.riveWorkerIdleRelease)
         worker = null
     }
 }

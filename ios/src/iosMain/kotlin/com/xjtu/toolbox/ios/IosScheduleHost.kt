@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /**
  * 自建日程的存储名，与桌面一致，数据存档按它认。所有账号放在一份里，每条自带账号；
@@ -56,7 +57,7 @@ private const val DUE_REFRESH_MS = 15 * 60 * 1000L
 
 /** 真实账号的日程宿主。演示账号用 `DemoScheduleHost`，不会走到这里。 */
 internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHost {
-    private val campus: IosCampusSession = requireNotNull(workspace.session) { "演示账号没有学校会话" }
+    private val campus: IosCampusSession = requireNotNull(workspace.session) { IosStrings.current.schedHostDemoNoSession }
 
     /**
      * 只缺「上课自动勿扰」：iOS 不允许应用改勿扰模式，菜单里不出现这一项。
@@ -98,7 +99,7 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
         override val isLoggedIn: Boolean get() = source != null
 
         override suspend fun ensureLogin(userInitiated: Boolean): JwxtScheduleSource {
-            check(userInitiated || campus.canRefreshSilently()) { "暂不自动登录教务" }
+            check(userInitiated || campus.canRefreshSilently()) { IosStrings.current.schedHostNoAutoLogin }
             campus.openTeaching(interactive = userInitiated)
             opened = true
             return timetable
@@ -146,7 +147,7 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (e: Exception) {
-                Log.w("LmsDue", "作业截止没有更新", e)
+                Log.w("LmsDue", "作业截止没有更新", e) // l10n-ignore
             }
         }
         return LmsDeadlineCache.load(accountId)
@@ -162,7 +163,7 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
     /** 弹系统分享面板，里面有「存储到文件」和其他日历应用。返回 true 只表示已经交给系统。 */
     override fun shareFile(content: String, fileName: String, mimeType: String): Boolean {
         workspace.scope.launch {
-            if (!shareIosBytes(fileName, content.encodeToByteArray())) showFailure("导出失败")
+            if (!shareIosBytes(fileName, content.encodeToByteArray())) showFailure(IosStrings.current.commonExportFailed)
         }
         return true
     }

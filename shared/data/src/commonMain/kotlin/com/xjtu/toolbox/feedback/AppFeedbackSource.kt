@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.feedback
 
 import com.xjtu.toolbox.account.AccountStore

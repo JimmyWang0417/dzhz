@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import com.xjtu.toolbox.main.rememberMobilePageOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.HomeScheduleStats
@@ -23,7 +24,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import com.xjtu.toolbox.ui.components.LocalReportToPidaiEnabled
 
-const val DEMO_UNAVAILABLE = "演示模式下该功能暂不可用"
+val DEMO_UNAVAILABLE: String get() = CoreStrings.current.demoUnavailable
 
 private val demoRoutes = setOf<AppRoute>(
     AppRoute.Main, AppRoute.Schedule, AppRoute.JwappScore, AppRoute.CampusCard,
@@ -32,7 +33,7 @@ private val demoRoutes = setOf<AppRoute>(
     AppRoute.Library, AppRoute.SchoolCalendar, AppRoute.CampusBus, AppRoute.EmptyRoom, AppRoute.DegreeProgress,
 )
 
-fun AppRoute.isAvailableInDemo(): Boolean = this in demoRoutes || this is AppRoute.Lms || this is AppRoute.NoticeDetail
+fun AppRoute.isAvailableInDemo(): Boolean = this in demoRoutes || this is AppRoute.Lms || this is AppRoute.NoticeDetail || this is AppRoute.CampusMap
 
 class DemoTextbooks(private val host: DemoScheduleHost) : JiaocaiSource, JiaocaiTermTextbooks {
     private suspend fun books() = checkNotNull(host.session.source).textbooks(host.student.studentId)
@@ -57,14 +58,18 @@ class DemoScoreSupplement(private val student: DemoStudent) : JwxtScoreSupplemen
 fun DemoScheduleHost.homeStats(today: LocalDate = todayOnCampus()): Map<String, HomeStat> {
     val term = schoolCalendar.currentTerm
     val stats = HomeScheduleStats.of(cache(student.studentId), term.id, today, rememberCourseNames).toMutableMap()
+    val strings = CoreStrings.current
     val week = term.currentWeek(today)
-    if (week > 0) stats[AppRoute.SchoolCalendar.id] = HomeStat("第 $week 周", "${term.id} 学期")
+    if (week > 0) stats[AppRoute.SchoolCalendar.id] = HomeStat(strings.demoWeekLabel(week), strings.demoTermLabel(term.id))
     else stats.remove(AppRoute.SchoolCalendar.id)
     stats[AppRoute.CampusCard.id] = HomeStat("¥${formatTwoDecimals(student.cardInfo.balance)}")
     // 和真实账号一样只报座位预约；没有预约就不出这张卡（不编「在借」，#949）
     val booking = library.bookingInfo()
-    if (booking != null) stats[AppRoute.Library.id] = HomeStat("已预约 ${booking.seatId.orEmpty()}", booking.area)
-    else stats.remove(AppRoute.Library.id)
+    if (booking != null) {
+        val seat = booking.seatId.orEmpty()
+        val label = if (seat.isEmpty()) strings.demoBooked else strings.demoSeatBooked(seat)
+        stats[AppRoute.Library.id] = HomeStat(label, booking.area)
+    } else stats.remove(AppRoute.Library.id)
     return stats
 }
 

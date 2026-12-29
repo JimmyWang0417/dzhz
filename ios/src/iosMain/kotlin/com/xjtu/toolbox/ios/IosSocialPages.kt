@@ -26,12 +26,13 @@ import io.github.dzhz.ui.feedback.ErrorState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 社区在 GitHub 上，与学校账号无关。[postNumber] 不为空时直接打开那一帖。 */
 @Composable
 internal fun IosCommunityPage(context: IosPageContext, postNumber: Int?) {
     if (context.demo != null) {
-        IosPageBox { ErrorState(message = "演示账号不能使用社区", modifier = Modifier.fillMaxSize()) }
+        IosPageBox { ErrorState(message = IosStrings.current.commonDemoUnsupported, modifier = Modifier.fillMaxSize()) }
         return
     }
     var attempt by remember { mutableIntStateOf(0) }
@@ -39,8 +40,8 @@ internal fun IosCommunityPage(context: IosPageContext, postNumber: Int?) {
     if (session == null) {
         IosPageBox {
             ErrorState(
-                title = "读不到 GitHub 登录信息",
-                message = "请解锁手机后重试",
+                title = IosStrings.current.socialGithubReadFailed,
+                message = IosStrings.current.commonKeychainUnlockRetry,
                 onRetry = { attempt++ },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -79,7 +80,7 @@ internal fun IosMatchPage(context: IosPageContext) {
             val photo = readQrFromPhoto()
             when {
                 !photo.picked -> MatchScanOutcome()
-                photo.code == null -> MatchScanOutcome(reason = "图片中没有识别到二维码")
+                photo.code == null -> MatchScanOutcome(reason = IosStrings.current.socialQrNotFoundInImage)
                 else -> MatchScanOutcome(code = photo.code)
             }
         },

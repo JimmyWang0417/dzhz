@@ -37,7 +37,7 @@ class ScheduleWatchWorker(context: Context, params: WorkerParameters) : Coroutin
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w("ScheduleWatch", "本轮检查失败：${e.message}")
+        Log.w("ScheduleWatch", "本轮检查失败：${e.message}") // l10n-ignore
         Result.retry()
     }
 }

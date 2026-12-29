@@ -6,6 +6,7 @@ import com.xjtu.toolbox.dzpz.TranscriptSaveSink
 import com.xjtu.toolbox.platform.base64UrlEncode
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.web.l10n.WebStrings
 
 /**
  * 「把这份成绩单 PDF 存到本端该存的地方」在浏览器这一端的实现：**交回给浏览器自己下**
@@ -20,16 +21,16 @@ import com.xjtu.toolbox.platform.showFailure
  */
 internal object WebTranscriptSaveSink : TranscriptSaveSink {
 
-    override val actionLabel: String = "下载到本机"
+    override val actionLabel: String get() = WebStrings.current.transcriptActionLabel
 
-    override val hint: String = "浏览器会把它存到你自己的下载目录（文件名就是上面那个）。"
+    override val hint: String get() = WebStrings.current.transcriptHint
 
     /** 空串 = 不画「将保存到 X」那一行（见类 KDoc 第 1 条）。 */
     override val locationLabel: String = ""
 
     override suspend fun save(filename: String, bytes: ByteArray) {
         val error = saveBase64File(filename.ifBlank { "transcript.pdf" }, PDF_MIME, base64UrlEncode(bytes))
-        if (error.isNotEmpty()) showFailure("保存成绩单失败：$error")
+        if (error.isNotEmpty()) showFailure(WebStrings.current.transcriptSaveFailed(error))
     }
 
     private const val PDF_MIME = "application/pdf"

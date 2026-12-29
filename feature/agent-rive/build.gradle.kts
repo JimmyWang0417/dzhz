@@ -3,6 +3,12 @@
 plugins {
     id("toolbox.kmp.library")
     id("toolbox.kmp.compose")
+    id("toolbox.kmp.l10n")
+}
+
+toolboxL10n {
+    packageName.set("com.xjtu.toolbox.agent.rive.l10n")
+    objectName.set("AgentRiveStrings")
 }
 
 /** Rive-CMP 的本机运行时按系统分包。安装包都在目标系统上打（jpackage 不能交叉构建），只带本机这一份。 */

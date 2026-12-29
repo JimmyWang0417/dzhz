@@ -41,6 +41,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.auth.LocalAuthExpiry
+import com.xjtu.toolbox.campus.l10n.CampusStrings
+import com.xjtu.toolbox.campus.l10n.CampusStringsTable
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -70,14 +73,16 @@ fun CouponScreen(
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val selectedFilter = vm.filter
 
+    val strings = CampusStrings.current
+    val common = CommonStrings.current
     PageScaffold(
-        title = "加餐券",
+        title = strings.couponTitle,
         subtitle = com.xjtu.toolbox.cache.savedSubtitle(vm.savedAt, updating = vm.isLoading || vm.isRefreshing),
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         bottomContent = {
             io.github.dzhz.ui.page.DockedPageTabs(
-                tabs = CouponFilter.entries.map { it.label },
+                tabs = CouponFilter.entries.map { it.localizedLabel(strings) },
                 selectedTabIndex = CouponFilter.entries.indexOf(selectedFilter),
                 onTabSelected = { vm.selectFilter(CouponFilter.entries[it]) },
             )
@@ -88,8 +93,8 @@ fun CouponScreen(
         // 宽屏不再整页限宽 720：券卡分两三列铺开，只有标签行还限宽居中
         Column(
             Modifier
-                
-                
+
+
                 .fillMaxSize()
         ) {
             DropRefresh(
@@ -117,7 +122,7 @@ fun CouponScreen(
                     }
                     vm.errorMessage != null && vm.savedAt == null -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) {
                         ErrorState(
-                            message = vm.errorMessage ?: "加载失败",
+                            message = vm.errorMessage ?: common.loadFailed,
                             onRetry = { vm.load() },
                             modifier = Modifier.fillMaxSize(),
                             icon = Icons.Default.ErrorOutline
@@ -125,8 +130,8 @@ fun CouponScreen(
                     }
                     vm.records.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) {
                         EmptyState(
-                            title = selectedFilter.emptyTitle,
-                            subtitle = "下拉可刷新重试",
+                            title = selectedFilter.localizedEmptyTitle(strings),
+                            subtitle = strings.couponEmptySubtitle,
                             icon = Icons.Outlined.ConfirmationNumber,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -244,7 +249,7 @@ private fun CouponList(
                         color = DzhzTheme.colors.muted
                     )
                     Spacer(Modifier.height(8.dp))
-                    PillButton("重试", onClick = onLoadMore, enabled = !isLoadingMore, primary = true)
+                    PillButton(CommonStrings.current.retry, onClick = onLoadMore, enabled = !isLoadingMore, primary = true)
                 }
             }
         }
@@ -258,8 +263,9 @@ private fun CouponSummaryCard(
     leftAmountFen: Long,
     statusMessage: String?
 ) {
+    val strings = CampusStrings.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        StatTiles(listOf(StatItem("张数", "$total"), StatItem("剩余面额", formatYuan(leftAmountFen))))
+        StatTiles(listOf(StatItem(strings.couponStatCount, "$total"), StatItem(strings.couponStatLeftAmount, formatYuan(leftAmountFen))))
         if (!statusMessage.isNullOrBlank()) Text(statusMessage, Modifier.padding(horizontal = 4.dp), DzhzTheme.colors.muted, style = DzhzTheme.type.note)
     }
 }
@@ -274,6 +280,7 @@ private fun CouponRecordCard(
     isReceiving: Boolean,
     onReceive: (CouponRecord) -> Unit
 ) {
+    val strings = CampusStrings.current
     SolidCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier
@@ -310,14 +317,14 @@ private fun CouponRecordCard(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        "剩余 / 面额 ${formatYuan(coupon.amountFen)}",
+                        strings.couponLeftOfTotal(formatYuan(coupon.amountFen)),
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted
                     )
                 }
                 Spacer(Modifier.height(5.dp))
                 Text(
-                    "${coupon.startDate} 至 ${coupon.endDate}",
+                    strings.couponValidRange(coupon.startDate, coupon.endDate),
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                     maxLines = 1,
@@ -356,4 +363,18 @@ internal fun formatYuan(fen: Long): String {
     val sign = if (fen < 0) "-" else ""
     val abs = if (fen < 0) -fen else fen
     return "$sign¥${abs / 100}.${(abs % 100).toString().padStart(2, '0')}"
+}
+
+private fun CouponFilter.localizedLabel(strings: CampusStringsTable): String = when (this) {
+    CouponFilter.AVAILABLE -> strings.couponFilterAvailable
+    CouponFilter.USABLE -> strings.couponFilterUsable
+    CouponFilter.USED_UP -> strings.couponFilterUsedUp
+    CouponFilter.EXPIRED -> strings.couponFilterExpired
+}
+
+private fun CouponFilter.localizedEmptyTitle(strings: CampusStringsTable): String = when (this) {
+    CouponFilter.AVAILABLE -> strings.couponEmptyAvailable
+    CouponFilter.USABLE -> strings.couponEmptyUsable
+    CouponFilter.USED_UP -> strings.couponEmptyUsedUp
+    CouponFilter.EXPIRED -> strings.couponEmptyExpired
 }

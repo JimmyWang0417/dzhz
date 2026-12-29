@@ -25,6 +25,10 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.shape.CircleShape
+import io.github.dzhz.ui.motion.sharedContainer
+import io.github.dzhz.ui.motion.sharedReveal
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Spacer
@@ -47,6 +51,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.LocalTabRoot
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.ui.markdown.IssueRefs
 import com.xjtu.toolbox.ui.markdown.issueNumbersIn
 import kotlin.time.Clock
@@ -141,12 +148,19 @@ internal object PostShared {
     fun tag(id: String) = "community-post-tag-$id"
     /** 列表里的缩略图 ↔ 详情正文里同一张图（按图片地址配对）。 */
     fun image(id: String, url: String) = "community-post-image-$id-$url"
-    /** 列表卡片的摘要 ↔ 详情页的整篇正文（展开 / 收起，见 sharedReveal）。 */
-    fun body(id: String) = "community-post-body-$id"
-    /** 赞的胶囊：列表卡片底部 ↔ 详情主帖的互动栏。 */
-    fun like(id: String) = "community-post-like-$id"
-    /** 某个表情回应的胶囊（「🎉 2」）：列表卡片底部 ↔ 详情主帖的互动栏。 */
-    fun reaction(id: String, content: String) = "community-post-reaction-$id-$content"
+    // 图片加载后正文会重新排版。让正文、互动栏和评论跟随同一次测量结果，避免共享
+    // 转场先用新高度放置按钮、却仍按旧高度绘制行内图和文字（#1397）。整卡和缩略图照常过渡。
+    class Body(private val id: String, private val hasImages: Boolean) {
+        @Composable
+        fun reveal() = if (hasImages) Modifier else Modifier.sharedReveal("community-post-body-$id")
+
+        @Composable
+        fun like() = if (hasImages) Modifier else Modifier.sharedContainer("community-post-like-$id", CircleShape)
+
+        @Composable
+        fun reaction(content: String) =
+            if (hasImages) Modifier else Modifier.sharedContainer("community-post-reaction-$id-$content", CircleShape)
+    }
 }
 
 /**
@@ -270,7 +284,7 @@ fun CommunityTag(text: String, color: Color = Color.Unspecified) = Tag(text, col
 
 /** 仓库主人和协作者发的内容带这个标签。 */
 @Composable
-fun AdminTag() = CommunityTag("管理员")
+fun AdminTag() = CommunityTag(CommunityStrings.current.adminTag)
 
 /** 标题右侧尾随的灰色编号，方便引用。 */
 @Composable
@@ -280,20 +294,27 @@ fun DiscussionNumber(number: Int) {
 }
 
 /** 相对时间：刚刚 / N 分钟前 / N 小时前 / 昨天 HH:mm / MM-dd / yyyy-MM-dd。 */
-fun communityTime(iso: String): String =
-    communityTimeOf(iso, Clock.System.now(), CampusTimeZone)
+fun communityTime(iso: String, language: ResolvedLanguage = AppLocale.current): String =
+    communityTimeOf(iso, Clock.System.now(), CampusTimeZone, language)
 
 /** [communityTime] 的可注入版本：`now` / `zone` 由调用方给，测试才能固定「今天」与「哪个时区的今天」。 */
-internal fun communityTimeOf(iso: String, now: Instant, zone: TimeZone): String = runCatching {
+internal fun communityTimeOf(
+    iso: String,
+    now: Instant,
+    zone: TimeZone,
+    language: ResolvedLanguage = AppLocale.current,
+): String = runCatching {
+    val strings = CommunityStrings.of(language)
     val instant = Instant.parse(iso)
     val time = instant.toLocalDateTime(zone)
     val today = now.toLocalDateTime(zone).date
     val minutes = (now - instant).inWholeMinutes
     when {
-        minutes < 1 -> "刚刚"
-        minutes < 60 -> "$minutes 分钟前"
-        time.date.toEpochDays() == today.toEpochDays() -> "${minutes / 60} 小时前"
-        time.date.toEpochDays() == today.toEpochDays() - 1 -> "昨天 ${formatTwoDigits(time.hour)}:${formatTwoDigits(time.minute)}"
+        minutes < 1 -> strings.timeJustNow
+        minutes < 60 -> strings.timeMinutesAgo(minutes.toInt())
+        time.date.toEpochDays() == today.toEpochDays() -> strings.timeHoursAgo((minutes / 60).toInt())
+        time.date.toEpochDays() == today.toEpochDays() - 1 ->
+            strings.timeYesterday("${formatTwoDigits(time.hour)}:${formatTwoDigits(time.minute)}")
         time.year == today.year -> "${formatTwoDigits(time.month.ordinal + 1)}-${formatTwoDigits(time.day)}"
         else -> "${time.year}-${formatTwoDigits(time.month.ordinal + 1)}-${formatTwoDigits(time.day)}"
     }

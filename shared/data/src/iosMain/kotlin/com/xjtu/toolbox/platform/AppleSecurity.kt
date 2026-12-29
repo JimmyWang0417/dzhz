@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -33,7 +34,7 @@ internal inline fun <R> useCfData(bytes: ByteArray, block: (CFDataRef) -> R): R 
     val source = if (bytes.isEmpty()) ByteArray(1) else bytes
     val data = checkNotNull(
         source.usePinned { CFDataCreate(null, it.addressOf(0).reinterpret(), bytes.size.convert()) },
-    ) { "内存不足" }
+    ) { SharedDataStrings.current.commonOutOfMemory }
     try {
         return block(data)
     } finally {
@@ -53,7 +54,7 @@ internal fun CFDataRef.toByteArrayAndRelease(): ByteArray = try {
 internal inline fun <R> useCfDictionary(vararg entries: Pair<CFStringRef?, CFTypeRef?>, block: (CFMutableDictionaryRef) -> R): R {
     val dictionary = checkNotNull(
         CFDictionaryCreateMutable(null, 0, kCFTypeDictionaryKeyCallBacks.ptr, kCFTypeDictionaryValueCallBacks.ptr),
-    ) { "内存不足" }
+    ) { SharedDataStrings.current.commonOutOfMemory }
     try {
         entries.forEach { (key, value) -> CFDictionaryAddValue(dictionary, key, value) }
         return block(dictionary)

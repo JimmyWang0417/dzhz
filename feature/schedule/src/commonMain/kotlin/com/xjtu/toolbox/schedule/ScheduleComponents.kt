@@ -23,13 +23,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
+import com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable
 import io.github.dzhz.ui.glass.GlassMenuScope
 
 // 周表本身（排版、课格、翻页、长按、当前时间线）在组件库的 `WeekGrid`；这里只把课变成它认的样子。
 //
 // ⚠️ 小时常量与课程色在 schedule/CourseItems.kt、schedule/CourseColorMap.kt，别在本文件再声明一份。
 
-val DAY_HEADERS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+val DAY_HEADERS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日") // l10n-ignore
 
 /** 平时画到第几节。第 11 节（夏令 21:40–22:30）几乎不排课，有条目落到那里才加上。 */
 private const val GRID_LAST_SECTION = 10
@@ -77,12 +81,12 @@ internal fun sectionRows(summer: Boolean): List<WeekRow> = XjtuTime.getAllTimes(
  * 左轴标哪一套作息：默认跟这一周自己的令时；这一周跨了令时切换（5/1 起夏秋、10/1 起冬春）就按今天所在令时标，
  * 另一套当成换季的那几天。[weekDates] 为空是总览，按今天的。
  */
-internal class WeekSeasons(weekDates: List<LocalDate>?, todaySummer: Boolean) {
+internal class WeekSeasons(weekDates: List<LocalDate>?, todaySummer: Boolean, strings: ScheduleStringsTable = ScheduleStrings.current) {
     private val days = weekDates?.map { XjtuTime.isSummerTime(it.monthNumber) }
     private val mixed = days != null && days.distinct().size > 1
     val summer: Boolean = if (mixed) todaySummer else days?.firstOrNull() ?: todaySummer
     val shift: WeekShift? = if (!mixed) null else
-        WeekShift(sectionRows(!summer), days!!.indices.filter { days[it] != summer }.toSet(), mark = if (summer) "冬" else "夏")
+        WeekShift(sectionRows(!summer), days!!.indices.filter { days[it] != summer }.toSet(), mark = if (summer) strings.seasonWinterShort else strings.seasonSummerShort)
 
     /** 星期几（1–7）那天按哪套作息。 */
     fun summerOn(dayOfWeek: Int): Boolean = days?.getOrNull(dayOfWeek - 1) ?: summer
@@ -120,10 +124,12 @@ fun ScheduleGrid(
     onSlotClick: (ScheduleSlot) -> Unit = {},
 ) {
     val scheme = DzhzTheme.colors
+    val strings = ScheduleStrings.current
+    val lang = AppLocale.current
     val courseColors = rememberCourseColors(allCourseNames)
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     val todaySummer = XjtuTime.isSummerTime()
-    val seasons = remember(weekDates, todaySummer) { WeekSeasons(weekDates, todaySummer) }
+    val seasons = remember(weekDates, todaySummer, strings) { WeekSeasons(weekDates, todaySummer, strings) }
     val rows = remember(seasons) { sectionRows(seasons.summer) }
 
     // 按课认格子（不是按排在第几个）：数据刷新后按压、长出来的详情不会落到别的格子上
@@ -142,18 +148,19 @@ fun ScheduleGrid(
                 else -> courseColors.colorOf(slot.slotName)
             },
             note = slot.slotLocation.let { if (it.isBlank() || friend) it else "@$it" },
-            detail = formatWeekInfo(slot, showWeeks),
-            tag = slotTag(slot).orEmpty(),
+            detail = formatWeekInfo(slot, showWeeks, strings),
+            tag = slotTag(slot, strings).orEmpty(),
             // 没给颜色是正常出勤：跟着格子上的字走
             dot = mark?.let { it.color ?: Color.Unspecified },
             ghost = friend,
         )
     }
 
-    val days = DAY_HEADERS.mapIndexed { i, day ->
+    val days = (1..7).map { isoDay ->
+        val i = isoDay - 1
         val date = weekDates?.getOrNull(i)
         val holiday = date?.let(holidayNames::get)
-        WeekDay(day, holiday ?: date?.let { "${it.monthNumber}/${it.dayOfMonth}" }.orEmpty(), special = holiday != null)
+        WeekDay(localizedWeekdayShort(isoDay, lang), holiday ?: date?.let { "${it.monthNumber}/${it.dayOfMonth}" }.orEmpty(), special = holiday != null)
     }
     val spans = remember(weekDates, allDayEvents, scheme.danger) {
         weekDates?.let { allDayBars(it, allDayEvents) }.orEmpty().map { bar ->
@@ -174,14 +181,14 @@ fun ScheduleGrid(
     )
 }
 
-private fun formatWeekInfo(slot: ScheduleSlot, showWeeks: Boolean): String {
+private fun formatWeekInfo(slot: ScheduleSlot, showWeeks: Boolean, strings: ScheduleStringsTable): String {
     if (!showWeeks) return ""
     val weeks = (slot as? CourseItem)?.getWeeks().orEmpty()
-    return if (weeks.isEmpty()) "" else TermWeeks.formatRanges(weeks) + "周"
+    return if (weeks.isEmpty()) "" else strings.weekRangeShort(TermWeeks.formatRanges(weeks))
 }
 
-private fun slotTag(slot: ScheduleSlot): String? = (slot as? CourseItem)?.let {
-    if (it.isExam) "考试" else if (it.isSystemCalendar) "日历" else null
+private fun slotTag(slot: ScheduleSlot, strings: ScheduleStringsTable): String? = (slot as? CourseItem)?.let {
+    if (it.isExam) strings.tagExam else if (it.isSystemCalendar) strings.tagCalendar else null
 }
 
 /**

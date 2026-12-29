@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
 import kotlinx.coroutines.CancellationException
@@ -107,7 +108,7 @@ class AccountTransactions(
         try {
             enter(account)
             store.setActive(accountId)
-            checkNotNull(store.update(accountId) { it.copy(lastUsedAt = now()) }) { "账号已失效" }
+            checkNotNull(store.update(accountId) { it.copy(lastUsedAt = now()) }) { SharedDataStrings.current.accountInvalidated }
         } catch (failure: Throwable) {
             rollback(previous, failure)
             throw failure
@@ -120,11 +121,11 @@ class AccountTransactions(
     suspend fun addAccount(username: String, password: String, accountType: AccountType): Result<Account> {
         val user = username.trim()
         if (user.isEmpty() || password.isBlank()) {
-            return Result.failure(IllegalArgumentException("学号和密码不能为空"))
+            return Result.failure(IllegalArgumentException(SharedDataStrings.current.accountCredentialsRequired))
         }
         return lock.withLock {
             if (withContext(io) { store.get(user) } != null) {
-                return@withLock Result.failure(IllegalArgumentException("该账号已存在"))
+                return@withLock Result.failure(IllegalArgumentException(SharedDataStrings.current.accountAlreadyExists))
             }
             changingIdentity {
                 val result = AccountContext.verifying(user) {
@@ -188,9 +189,9 @@ class AccountTransactions(
         discardPreparedCredentials: () -> Unit,
         onCommitted: (Account) -> T,
     ): T = lock.withLock {
-        require(username.isNotBlank() && password.isNotBlank()) { "学号和密码不能为空" }
+        require(username.isNotBlank() && password.isNotBlank()) { SharedDataStrings.current.accountCredentialsRequired }
         val previous = AccountContext.activeAccountId
-        check(previous == null || previous == username) { "当前账号已切换，请重试" }
+        check(previous == null || previous == username) { SharedDataStrings.current.accountSwitchedRetry }
         try {
             val proof = verify()
             currentCoroutineContext().ensureActive()

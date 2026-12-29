@@ -17,6 +17,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 
 /**
  * 用户协议与隐私政策的**唯一正文**。
@@ -33,68 +34,67 @@ object Eula {
 
     @Composable
     fun sections(): List<Section> {
+        val strings = SettingsStrings.current
         val boldStyle = SpanStyle(
             fontWeight = FontWeight.Bold,
             color = DzhzTheme.colors.accent,
         )
         return listOf(
             Section(
-                "一、应用性质",
+                strings.eulaS1Title,
                 buildAnnotatedString {
-                    append("本应用（「岱宗盒子」）是西安交通大学学生自主开发的非官方校园工具，")
-                    pushStyle(boldStyle); append("完全开源、无毒无害"); pop()
-                    append("，通过模拟浏览器行为访问学校现有的 Web 服务接口，为学生提供统一便捷的校园信息查询体验。本应用不隶属于、不代表西安交通大学或其任何部门。")
+                    append(strings.eulaS1P1)
+                    pushStyle(boldStyle); append(strings.eulaS1Bold); pop()
+                    append(strings.eulaS1P2)
                 }
             ),
             Section(
-                "二、数据来源与使用",
+                strings.eulaS2Title,
                 buildAnnotatedString {
-                    append("本应用通过 HTTPS 协议访问学校各业务系统接口获取数据，校园系统请求均在您的设备上发起。您的账号凭据（用户名和密码）仅加密存储在本地设备中，不会上传至开发者服务器。")
-                    append("应用闪退时，会在下次启动后匿名上报崩溃日志（异常堆栈、应用版本、机型与系统版本，其中的网址参数、长串数字和令牌已预先脱敏），仅用于定位和修复问题，可在「设置 → 数据与隐私 → 自动上报崩溃日志」中关闭。")
-                    append("Android 客户端会询问是否允许匿名使用统计，「允许」选项默认勾选，但需您点「继续」确认。允许后应用会上传随机生成的安装标识、应用版本、平台和每个自然日的活跃记录，用于统计活跃设备与版本分布；若您取消勾选或点「暂不开启」，应用仍会上传该随机安装标识和「暂不开启」状态，仅用于统计选择人数，不会上传活跃或版本统计。之后在「设置 → 数据与隐私 → 匿名使用统计」重新开启会沿用同一标识并转入正常统计，关闭则回到暂不开启状态。该统计不采集学号、账号、成绩、课表、聊天或公告正文。")
-                    pushStyle(boldStyle); append("请勿将账号、验证码、API Key 等敏感信息交给不可信来源。"); pop()
+                    append(strings.eulaS2P1)
+                    pushStyle(boldStyle); append(strings.eulaS2Bold); pop()
                 }
             ),
             Section(
-                "三、AI 与第三方服务",
+                strings.eulaS3Title,
                 buildAnnotatedString {
-                    append("小岱等 AI 功能由用户自行配置模型服务与 API Key。使用这些功能时，您的问题、上下文、工具查询结果、上传附件摘要等内容可能会发送给您选择的模型服务商或中转服务。")
-                    pushStyle(boldStyle); append("请优先选择可信服务商，妥善保管 API Key，避免提交不希望第三方处理的个人信息。"); pop()
-                    append("天气由应用直接向 Open-Meteo 查询，查询位置固定为学校附近，不使用您的定位，也不发送账号信息；与访问其他网站一样，对方可以看到您的 IP 地址。")
+                    append(strings.eulaS3P1)
+                    pushStyle(boldStyle); append(strings.eulaS3Bold); pop()
+                    append(strings.eulaS3P2)
                 }
             ),
             Section(
-                "四、本地文件与下载",
+                strings.eulaS4Title,
                 buildAnnotatedString {
-                    append("成绩单、课件、作业附件等下载内容会按系统规则保存到本机下载目录或应用私有目录。保存到公共下载目录的文件可能被文件管理器、备份软件或具备相应权限的其他应用读取。请自行管理、删除或转移包含个人信息的文件。")
+                    append(strings.eulaS4P1)
                 }
             ),
             Section(
-                "五、免责声明",
+                strings.eulaS5Title,
                 buildAnnotatedString {
-                    append("1. 本应用按「按原样」（AS IS）提供，开发者不对其准确性、完整性、可用性或适用性作任何明示或暗示的保证。\n2. 因使用本应用导致的任何直接或间接损失（包括但不限于数据丢失、账号异常、学业影响等），开发者不承担任何责任。\n3. 若学校系统接口变更导致功能异常，开发者将尽力修复但不保证时效。\n4. 本应用可能因学校政策调整而需要停止服务，届时将提前告知用户。")
+                    append(strings.eulaS5P1)
                 }
             ),
             Section(
-                "六、合规声明",
+                strings.eulaS6Title,
                 buildAnnotatedString {
-                    append("1. 本应用仅供西安交通大学在校师生个人学习和生活使用，严禁用于任何商业用途。\n2. ")
-                    pushStyle(boldStyle); append("本应用不提供抢选、抢课、刷分等牟利功能。"); pop()
-                    append("\n3. ")
-                    pushStyle(boldStyle); append("本应用不接入支付、退款等金额交易功能。"); pop()
-                    append("\n4. 使用者应遵守学校各系统的使用规定和信息安全管理条例。\n5. 本应用会尽量复用会话并限制异常重试，但严禁利用本应用进行恶意请求、批量爬取、接口滥用等行为。违者应自行承担相应责任。")
+                    append(strings.eulaS6P1)
+                    pushStyle(boldStyle); append(strings.eulaS6Bold1); pop()
+                    append(strings.eulaS6P2)
+                    pushStyle(boldStyle); append(strings.eulaS6Bold2); pop()
+                    append(strings.eulaS6P3)
                 }
             ),
             Section(
-                "七、知识产权",
+                strings.eulaS7Title,
                 buildAnnotatedString {
-                    append("本应用源代码基于 GPL-3.0 协议开源，感谢相关项目的启发。所访问的各业务系统之数据、接口及商标均归西安交通大学及相关权利方所有。")
+                    append(strings.eulaS7P1)
                 }
             ),
             Section(
-                "八、条款变更",
+                strings.eulaS8Title,
                 buildAnnotatedString {
-                    append("开发者保留随时修改本协议的权利。更新后的协议将在新版本发布时生效，继续使用本应用即视为接受修改后的条款。")
+                    append(strings.eulaS8P1)
                 }
             )
         )

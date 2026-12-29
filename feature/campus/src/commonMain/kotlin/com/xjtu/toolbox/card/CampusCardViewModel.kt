@@ -7,6 +7,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.campus.l10n.CampusStrings
+import com.xjtu.toolbox.campus.l10n.CampusStringsTable
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.util.LatestRequest
@@ -28,11 +30,19 @@ import kotlinx.datetime.yearMonth
 import kotlin.time.Clock
 
 internal enum class TimeRange(val label: String, val months: Int?) {
-    ONE_MONTH("1个月", 1),
-    THREE_MONTHS("3个月", 3),
-    SIX_MONTHS("半年", 6),
-    ONE_YEAR("1年", 12),
-    CUSTOM("自定义", null);
+    ONE_MONTH("1个月", 1), // l10n-ignore
+    THREE_MONTHS("3个月", 3), // l10n-ignore
+    SIX_MONTHS("半年", 6), // l10n-ignore
+    ONE_YEAR("1年", 12), // l10n-ignore
+    CUSTOM("自定义", null); // l10n-ignore
+
+    fun localizedLabel(strings: CampusStringsTable): String = when (this) {
+        ONE_MONTH -> strings.cardRange1m
+        THREE_MONTHS -> strings.cardRange3m
+        SIX_MONTHS -> strings.cardRange6m
+        ONE_YEAR -> strings.cardRange1y
+        CUSTOM -> strings.cardRangeCustom
+    }
 
     fun resolve(customStart: LocalDate, customEnd: LocalDate): Pair<LocalDate, LocalDate> {
         // `java.time` 的 `LocalDate.now().minusMonths(n)` → kotlinx-datetime 的
@@ -56,11 +66,12 @@ internal fun quickRanges(today: LocalDate): List<Pair<String, Pair<LocalDate, Lo
         m <= 2 -> LocalDate(today.year - 1, 9, 1)
         else -> LocalDate(today.year, 3, 1)
     }
+    val strings = CampusStrings.current
     return listOf(
-        "本月" to (month.firstDay to today),
-        "上月" to (last.firstDay to last.lastDay),
-        "本学期" to (termStart to today),
-        "上学期" to (termStart.minus(6, DateTimeUnit.MONTH) to termStart.minus(1, DateTimeUnit.DAY)),
+        strings.cardQuickThisMonth to (month.firstDay to today),
+        strings.cardQuickLastMonth to (last.firstDay to last.lastDay),
+        strings.cardQuickThisTerm to (termStart to today),
+        strings.cardQuickLastTerm to (termStart.minus(6, DateTimeUnit.MONTH) to termStart.minus(1, DateTimeUnit.DAY)),
     )
 }
 
@@ -97,7 +108,9 @@ internal data class ShownRange(
     /** 这份流水取到的时刻（epoch ms）；来自缓存时是缓存写入时刻。 */
     val updatedAt: Long,
 ) {
-    val label: String get() = if (kind == TimeRange.CUSTOM) formatRangeChip(start, end) else "近${kind.label}"
+    val label: String get() = localizedLabel(CampusStrings.current)
+    fun localizedLabel(strings: CampusStringsTable): String =
+        if (kind == TimeRange.CUSTOM) formatRangeChip(start, end) else strings.cardRangeRecent(kind.localizedLabel(strings))
 }
 
 /** 校园卡的 ViewModel。 */
@@ -204,7 +217,7 @@ internal class CampusCardViewModel(
             hourly = hourly,
             dailyRate = dailySpendRate(all),
             weekdayWeekend = analyzeWeekdayVsWeekend(all),
-            mealReport = MealReport.build(all) { categoryOf(it) == "餐饮" },
+            mealReport = MealReport.build(all) { categoryOf(it) == "餐饮" }, // l10n-ignore
             tags = CampusCardAnalysis.personaTags(
                 food, meals, days, hourly, slotRegular(all),
                 // 家乡口味：生源地从学号推（见 ProvinceCode），和手账星盘页同一份判据（HometownTaste）
@@ -261,9 +274,10 @@ internal class CampusCardViewModel(
                 if (!isCurrent || !session.current()) return@restart
                 if (info.isSuccess || all.isSuccess) eventChannel.send(session to CampusCardEvent.CacheUpdated)
                 info.exceptionOrNull()?.takeIf { all.isSuccess && cardInfo != null }?.let {
-                    eventChannel.send(session to CampusCardEvent.Message("余额没更新成功：${FriendlyError.of(it, "加载余额")}"))
+                    val strings = CampusStrings.current
+                    eventChannel.send(session to CampusCardEvent.Message(strings.cardBalanceUpdateFailed(FriendlyError.of(it, strings.cardActionLoadBalance))))
                 }
-                all.exceptionOrNull()?.let { failure -> onTransactionsFailed(session, FriendlyError.of(failure, "加载校园卡流水")) }
+                all.exceptionOrNull()?.let { failure -> onTransactionsFailed(session, FriendlyError.of(failure, CampusStrings.current.cardActionLoadTx)) }
             } finally {
                 if (isCurrent) {
                     isLoading = false
@@ -282,9 +296,10 @@ internal class CampusCardViewModel(
         transactionsError = message
         if (kept != null && (kept.kind != timeRange || (kept.start to kept.end) != range)) {
             // 换范围没成：菜单退回页面上那段，免得勾着新范围、显示旧数据
-            val wanted = if (timeRange == TimeRange.CUSTOM) formatRangeChip(range.first, range.second) else "近${timeRange.label}"
+            val strings = CampusStrings.current
+            val wanted = if (timeRange == TimeRange.CUSTOM) formatRangeChip(range.first, range.second) else strings.cardRangeRecent(timeRange.localizedLabel(strings))
             choose(kept.kind, kept.start, kept.end)
-            eventChannel.send(session to CampusCardEvent.Message("切换到$wanted 失败：$message"))
+            eventChannel.send(session to CampusCardEvent.Message(strings.cardSwitchRangeFailed(wanted, message)))
         }
     }
 

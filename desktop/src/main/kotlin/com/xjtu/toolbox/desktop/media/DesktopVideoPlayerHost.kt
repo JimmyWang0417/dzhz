@@ -19,8 +19,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.media.VideoPlayerHost
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.PillButton
 import java.io.Closeable
 
@@ -46,29 +48,30 @@ object DesktopVideoPlayerHost : VideoPlayerHost {
             viaProxy = handoff.viaProxy
         }
 
+        val strings = DesktopStrings.current
         Column(
             Modifier.fillMaxSize().background(DzhzTheme.colors.page).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(request.title, color = DzhzTheme.colors.ink, fontSize = TextSizes.Title)
             Text(
-                if (handedOver) "已在系统播放器中打开。"
-                else "没有找到可以打开视频的播放器。",
+                if (handedOver) strings.videoOpenedInPlayer
+                else strings.videoNoPlayerFound,
                 color = if (handedOver) DzhzTheme.colors.accent else DzhzTheme.colors.danger,
                 fontSize = TextSizes.Note,
             )
             request.instructorUrl?.let {
-                Text("教师直播：$it", color = DzhzTheme.colors.muted, fontSize = TextSizes.Note)
+                Text(strings.videoInstructorStream(it), color = DzhzTheme.colors.muted, fontSize = TextSizes.Note)
             }
             request.encoderUrl?.let {
-                Text("电脑屏幕：$it", color = DzhzTheme.colors.muted, fontSize = TextSizes.Note)
+                Text(strings.videoEncoderStream(it), color = DzhzTheme.colors.muted, fontSize = TextSizes.Note)
             }
             // 要登录态的流靠本机回环代理补请求头；代理没起来时按原地址交出去，可能 403
             if (!viaProxy && request.headers.isNotEmpty() && handedOver) {
-                Text("视频可能无法播放，请稍后重试。", color = DzhzTheme.colors.danger, fontSize = TextSizes.Note)
+                Text(strings.videoProxyFallbackWarning, color = DzhzTheme.colors.danger, fontSize = TextSizes.Note)
             }
             Spacer(Modifier.height(4.dp))
-            PillButton("返回", onClick = onClose, primary = true)
+            PillButton(CommonStrings.current.back, onClick = onClose, primary = true)
         }
     }
 }

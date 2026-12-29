@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.schedule.CourseColors
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.AppColorPicker
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
@@ -35,6 +37,8 @@ internal fun ThemeColorDialog(
     onDismiss: () -> Unit,
     onConfirm: (lightHex: String, darkHex: String) -> Unit,
 ) {
+    val strings = SettingsStrings.current
+    val common = CommonStrings.current
     // 先在 Composable 上下文中获取当前系统/App 的主题状态
     val isSystemDark = LocalIsDarkTheme.current
     // 默认先摊开用户此刻正在看的那一档
@@ -48,12 +52,12 @@ internal fun ThemeColorDialog(
     val valid = CourseColors.parseHex(lightHex) != null && CourseColors.parseHex(darkHex) != null
     RoundDialog(
         show = true,
-        title = "自定义主题色",
+        title = strings.customThemeColorTitle,
         onDismissRequest = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             io.github.dzhz.ui.controls.AppSegmentedTabs(
-                tabs = listOf("浅色", "深色"),
+                tabs = listOf(strings.themeLightTab, strings.themeDarkTab),
                 selectedTabIndex = if (editingDark) 1 else 0,
                 onTabSelected = { editingDark = it == 1 },
                 compact = true,
@@ -64,7 +68,7 @@ internal fun ThemeColorDialog(
             TextField(
                 value = hex,
                 onValueChange = setHex,
-                label = if (editingDark) "深色 Hex 色值（#RRGGBB）" else "浅色 Hex 色值（#RRGGBB）",
+                label = if (editingDark) strings.themeDarkHexLabel else strings.themeLightHexLabel,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -76,19 +80,19 @@ internal fun ThemeColorDialog(
             ) {
                 SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(12.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(if (editingDark) "深色预览" else "浅色预览", color = DzhzTheme.colors.ink)
+                        Text(if (editingDark) strings.themeDarkPreview else strings.themeLightPreview, color = DzhzTheme.colors.ink)
                         Box(
                             Modifier.fillMaxWidth().height(32.dp)
                                 .background(DzhzTheme.colors.accent, RoundedCornerShape(8.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             // 字色和真实主题同一道对比度门（见 readableOn），这一条就是最终效果
-                            Text("主题色上的文字", color = DzhzTheme.colors.onAccent)
+                            Text(strings.themeOnAccentSample, color = DzhzTheme.colors.onAccent)
                         }
                     }
                 }
             }
-            DialogButtons("应用", { onConfirm(lightHex, darkHex) }, cancel = "取消", onCancel = onDismiss, enabled = valid)
+            DialogButtons(strings.actionApply, { onConfirm(lightHex, darkHex) }, cancel = common.cancel, onCancel = onDismiss, enabled = valid)
         }
     }
 }

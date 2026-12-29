@@ -28,6 +28,7 @@ import platform.Foundation.NSString
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.stringWithContentsOfFile
 import platform.Foundation.writeToFile
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 没登录时留下的数据也在存档里占一格，后缀与其他端一致。 */
 internal val IOS_ANONYMOUS_SUFFIXES = listOf("default", "_")
@@ -66,7 +67,7 @@ internal object IosArchiveRules {
     fun requireWritable(rawName: String) {
         val forbidden = !ArchivePaths.isSafeSegment(rawName) || isForbidden(rawName) ||
             (ArchiveRedLines.allNames() + keychainStores).any { rawName.startsWith("${it}_") || rawName == "${it}default" }
-        require(!forbidden) { "不允许写入：$rawName" }
+        require(!forbidden) { IosStrings.current.archiveWriteForbidden(rawName) }
     }
 
     fun acceptsFile(suffix: String, relPath: String): Boolean {
@@ -87,11 +88,11 @@ internal object IosArchiveSnapshot {
     /** 钥匙串读不到时账号表是空的，这时算出来的「本机数据」少一大截，同步会当成用户删掉了。 */
     fun accounts(): List<ArchiveAccount> {
         val state = iosAccounts.current()
-        check(state.ready && !state.unavailable) { "读不到已保存的账号，请解锁手机后重试" }
+        check(state.ready && !state.unavailable) { IosStrings.current.archiveAccountsUnavailable }
         val accounts = state.accounts.map {
             ArchiveAccount(it.accountId, ArchiveNames.suffixFor(it.accountId), it.accountType.name, it.lastUsedAt)
         }
-        check(ArchiveNames.detectCollision(accounts).isEmpty()) { "账号名称冲突，无法生成存档" }
+        check(ArchiveNames.detectCollision(accounts).isEmpty()) { IosStrings.current.archiveAccountCollision }
         return accounts
     }
 
@@ -165,7 +166,7 @@ internal object IosArchiveRows {
         // 自建日程不分账号存，每一行自己带账号
         ArchiveRowFamilies.Family.CUSTOM_COURSES -> keyValueStore(IOS_CUSTOM_COURSE_STORE)
         ArchiveRowFamilies.Family.JIAOCAI_SHELF -> keyValueStore(SHELF_STORE)
-        ArchiveRowFamilies.Family.DOWNLOAD_TASKS -> error("下载任务不进存档")
+        ArchiveRowFamilies.Family.DOWNLOAD_TASKS -> error(IosStrings.current.archiveDownloadTasksExcluded)
     }
 
     /** 某个账号看得到的行。本地导入的 PDF 原件不在存档里，那几行不带。 */
@@ -208,7 +209,7 @@ internal object IosArchiveRows {
 /** 小岱的对话记录，每个账号一个目录，目录名与桌面一致。 */
 internal object IosAgentSessionFiles {
     private fun directory(suffix: String): String {
-        require(ArchivePaths.isSafeSuffix(suffix)) { "非法的账号后缀" }
+        require(ArchivePaths.isSafeSuffix(suffix)) { IosStrings.current.archiveInvalidAccountSuffix }
         return "${keyValueStoreRootPath()}/$IOS_AGENT_SESSIONS$suffix"
     }
 
@@ -232,5 +233,5 @@ internal fun readIosText(path: String): String? = NSString.stringWithContentsOfF
 internal fun writeIosFile(path: String, bytes: ByteArray) {
     val folder = path.substringBeforeLast('/')
     NSFileManager.defaultManager.createDirectoryAtPath(folder, withIntermediateDirectories = true, attributes = null, error = null)
-    check(bytes.toNSData().writeToFile(path, atomically = true)) { "写入文件失败" }
+    check(bytes.toNSData().writeToFile(path, atomically = true)) { IosStrings.current.commonFileWriteFailed }
 }

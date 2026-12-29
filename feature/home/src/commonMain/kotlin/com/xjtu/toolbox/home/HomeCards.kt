@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.home.l10n.HomeStrings
+import com.xjtu.toolbox.home.l10n.HomeStringsTable
 import com.xjtu.toolbox.inbox.InboxData
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.inbox.InboxRules
@@ -66,9 +68,10 @@ object HomeCards {
         AppRoute.CampusCard.id, AppRoute.SchoolCalendar.id -> null
         AppRoute.Fitness.id -> stats[key]
         AppRoute.Attendance.id -> stats[AppRoute.Attendance.id]?.let { att ->
+            val strings = HomeStrings.current
             val punch = stats[AppRoute.Iclassface.id]
-            val detail = if (punch != null && punch.value != "今日未刷卡") {
-                "今日已刷 ${punch.value}" + (punch.detail?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+            val detail = if (punch != null && punch.value != "今日未刷卡" && punch.value != strings.homeCardsNotSwipedToday) { // l10n-ignore
+                strings.homeCardsSwipedToday(punch.value) + (punch.detail?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
             } else {
                 att.detail
             }
@@ -82,12 +85,12 @@ object HomeCards {
      * 校园卡、校历的状态在 [statOf] 里让给了速览格，卡片组要的是全量，所以这里不经它。
      */
     fun linesOf(key: String, stats: Map<String, HomeStat>): List<HomeLine> =
-        stats[key]?.lines.orEmpty().ifEmpty { if (key == AppRoute.Agent.id) AGENT_PROMPTS else emptyList() }
+        stats[key]?.lines.orEmpty().ifEmpty { if (key == AppRoute.Agent.id) agentPrompts(HomeStrings.current) else emptyList() }
 
-    private val AGENT_PROMPTS = listOf(
-        HomeLine("安排今天", "agent:看看我今天的课表和待办，帮我安排今天。"),
-        HomeLine("找自习教室", "agent:帮我找现在适合自习的空闲教室。"),
-        HomeLine("收纳一件事", "agent:帮我把下面的事情整理成日程或待办："),
+    private fun agentPrompts(s: HomeStringsTable) = listOf(
+        HomeLine(s.homeAgentPlanTodayTitle, s.homeAgentPlanTodayLink),
+        HomeLine(s.homeAgentFindRoomTitle, s.homeAgentFindRoomLink),
+        HomeLine(s.homeAgentCaptureTodoTitle, s.homeAgentCaptureTodoLink),
     )
 
     /** 「待办与消息」那一格：待办条数 / 未读消息组数 / 最该先办的那条待办的标题。 */

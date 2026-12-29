@@ -34,7 +34,7 @@ internal object DesktopOpenUri {
         if (!mac) return false
         return register { uri ->
             val route = route(uri)
-            if (route == null) Log.w(TAG, "丢掉一条认不出的 xjtu 链接") else onOpen(route)
+            if (route == null) Log.w(TAG, "丢掉一条认不出的 xjtu 链接") else onOpen(route) // l10n-ignore
         }
     }
 
@@ -46,7 +46,7 @@ internal object DesktopOpenUri {
             false
         }
     } catch (e: Exception) {
-        Log.w(TAG, "装不上 OpenURI 回调：${e.javaClass.simpleName} ${e.message}")
+        Log.w(TAG, "装不上 OpenURI 回调：${e.javaClass.simpleName} ${e.message}") // l10n-ignore
         false
     }
 }

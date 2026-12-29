@@ -12,29 +12,33 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.overlay.RoundDialog
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.fields.TextField
 
 /** 编辑器工具栏里的「图片」：贴一个图片链接，插成 Markdown 图片。 */
 @Composable
 internal fun CommunityImageActions(enabled: Boolean, onInsert: (String) -> Unit) {
+    val strings = CommunityStrings.current
+    val common = CommonStrings.current
     var show by remember { mutableStateOf(false) }
     AppIconButton({ show = true }, enabled = enabled) {
-        Icon(Icons.Outlined.Image, contentDescription = "插入图片", modifier = Modifier.size(22.dp))
+        Icon(Icons.Outlined.Image, contentDescription = strings.insertImage, modifier = Modifier.size(22.dp))
     }
     if (!show) return
     var url by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    RoundDialog(show = true, title = "插入图片", onDismissRequest = { show = false }) {
+    RoundDialog(show = true, title = strings.insertImage, onDismissRequest = { show = false }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextField(value = url, onValueChange = { url = it; error = null }, label = "https:// 图片地址", singleLine = true, modifier = Modifier.fillMaxWidth())
+            TextField(value = url, onValueChange = { url = it; error = null }, label = strings.imageUrlLabel, singleLine = true, modifier = Modifier.fillMaxWidth())
             error?.let { Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.small) }
             DialogButtons(
-                "插入",
+                strings.insertAction,
                 {
                     try { onInsert(communityImageMarkdown(url)); show = false }
                     catch (e: IllegalArgumentException) { error = e.message }
                 },
-                cancel = "取消",
+                cancel = common.cancel,
                 onCancel = { show = false },
                 enabled = url.isNotBlank(),
             )

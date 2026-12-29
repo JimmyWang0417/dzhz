@@ -127,9 +127,15 @@ internal class KtorLmsSource(
     }
 
     override val classroom: LmsClassroomSource = object : LmsClassroomSource {
-        override suspend fun rollcallOngoing(courseId: Int) = readLearning(::LmsClassroomApi) { it.rollcallOngoing(courseId) }
+        override suspend fun currentRollcalls(courseId: Int) = readLearning(::LmsClassroomApi) { it.currentRollcalls(courseId) }
         override suspend fun rollcalls(courseId: Int) = readLearning(::LmsClassroomApi) { it.rollcalls(courseId) }
         override suspend fun ongoingInteractions(courseId: Int) = readLearning(::LmsClassroomApi) { it.ongoingInteractions(courseId) }
+        override suspend fun classroomQuizzes(courseId: Int) = readLearning(::LmsClassroomApi) { it.classroomQuizzes(courseId) }
+        override suspend fun classroomQuizDetail(courseId: Int, activityId: Int) =
+            readLearning(::LmsClassroomApi) { it.classroomQuizDetail(courseId, activityId) }
+        override suspend fun classroomQuizResult(courseId: Int, activityId: Int) =
+            readLearning(::LmsClassroomApi) { it.classroomQuizResult(courseId, activityId) }
+        override suspend fun interactionSubmission(activityId: Int) = readLearning(::LmsClassroomApi) { it.interactionSubmission(activityId) }
         override suspend fun interactions(courseId: Int) = readLearning(::LmsClassroomApi) { it.interactions(courseId) }
     }
 

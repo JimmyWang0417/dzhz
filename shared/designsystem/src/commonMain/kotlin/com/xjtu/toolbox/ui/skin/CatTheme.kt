@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.skin
 
+// l10n-ignore-file
 // 由 CatThemeTest 从 jvmTest 的 skin/cat/ 导出，别手改。改猫的办法见那个测试，格式见 docs/themes.md。
 internal val CatThemeJson: String
     get() = listOf(

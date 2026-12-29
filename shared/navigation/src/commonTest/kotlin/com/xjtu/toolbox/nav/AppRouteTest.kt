@@ -12,6 +12,14 @@ import kotlin.test.Test
  */
 class AppRouteTest {
     @Test
+    fun faceCheckInHasItsOwnAuthenticatedRoute() {
+        assertEquals(AppRoute.FaceCheckIn, appRouteOf("face_check_in"))
+        assertEquals(com.xjtu.toolbox.auth.LoginType.ATTENDANCE, AppRoute.FaceCheckIn.loginType)
+        assertNull(XjtuDeepLink.linkFor(AppRoute.FaceCheckIn))
+        assertNull(appRouteOf("face_check_in?url=https://example.org"))
+    }
+
+    @Test
     fun lmsInternalNotificationTargetsRoundTrip() {
         listOf(
             AppRoute.Lms(7, -42), AppRoute.Lms(7, bulletinId = 42),
@@ -66,6 +74,12 @@ class AppRouteTest {
         // 服务目录里有「学校链接」独立入口（不是设置页里的一行）
         val service = com.xjtu.toolbox.home.AppServices.all.firstOrNull { it.route == AppRoute.SchoolLinks }
         assertTrue(service != null && service.showOnHome)
+    }
+
+    @Test
+    fun `校园地图带着地点来回一致`() {
+        assertEquals(AppRoute.CampusMap(), appRouteOf("campus_map"))
+        assertEquals(AppRoute.CampusMap("主楼A-403"), appRouteOf(AppRoute.CampusMap("主楼A-403").id))
     }
 
     @Test

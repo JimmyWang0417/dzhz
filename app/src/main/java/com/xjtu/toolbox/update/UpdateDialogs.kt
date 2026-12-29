@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import io.github.dzhz.ui.overlay.ElementSheet
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 // ══════════════════════════════════════════
 //  本地 What's New 弹窗 —— 堆叠展示版
@@ -76,8 +77,8 @@ internal fun UpdateNoticeDialog(
             ChangelogEpigraph(
                 quote = entries.first().second.quote,
                 caption = buildString {
-                    append("岱宗盒子 v").append(latest)
-                    if (entries.size > 1) append(" · 含 ").append(entries.size).append(" 个版本")
+                    append(AppStrings.current.updateChangelogTitle(latest))
+                    if (entries.size > 1) append(AppStrings.current.updateChangelogCount(entries.size))
                 },
             )
             entries.forEachIndexed { index, (version, changelog) ->
@@ -90,7 +91,7 @@ internal fun UpdateNoticeDialog(
             }
             Spacer(Modifier.height(20.dp))
             PillButton(
-                text = "知道了",
+                text = AppStrings.current.updateGotIt,
                 onClick = { closing = true },
                 modifier = Modifier.fillMaxWidth(),
                 primary = true,
@@ -216,7 +217,7 @@ private fun ChangelogLine(emoji: String, text: String) {
 private fun ChangelogIssues(issues: List<String>) {
     val cs = DzhzTheme.colors
     SolidCard(Modifier.fillMaxWidth().padding(top = 10.dp), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
-        Text("已知问题", style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, color = cs.danger)
+        Text(AppStrings.current.updateKnownIssues, style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, color = cs.danger)
         issues.forEach { issue ->
             Row(Modifier.padding(top = 6.dp)) {
                 Text("·", style = DzhzTheme.type.small, color = cs.danger)
@@ -237,7 +238,7 @@ fun AutoUpdateDialog(
     onDismiss: () -> Unit,
     /** 不给就按「发现新版本 / 预览版」；主应用里安装 Dev 应用时换成自己的标题。 */
     title: String? = null,
-    dismissText: String = "稍后提醒",
+    dismissText: String = AppStrings.current.updateRemindLater,
 ) {
     val version = updateInfo.version
     val body = updateInfo.notes
@@ -267,9 +268,9 @@ fun AutoUpdateDialog(
         onDismissed = onDismiss,
         anchor = null,
         title = title ?: when {
-            updateInfo.prNumber > 0 -> "发现新构建 $version"
-            isPreview -> "发现预览版 $version"
-            else -> "发现新版本 v$version"
+            updateInfo.prNumber > 0 -> AppStrings.current.updateFoundBuild(version)
+            isPreview -> AppStrings.current.updateFoundPreview(version)
+            else -> AppStrings.current.updateFoundVersion(version)
         },
     ) {
         Column(Modifier.fillMaxWidth()) {
@@ -278,8 +279,8 @@ fun AutoUpdateDialog(
                     .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
             }
             val meta = listOfNotNull(
-                channelLabel.takeIf { it.isNotBlank() }?.let { "来源：$it" },
-                published?.let { "发布于 $it" },
+                channelLabel.takeIf { it.isNotBlank() }?.let { AppStrings.current.updateSource(it) },
+                published?.let { AppStrings.current.updatePublishedAt(it) },
             )
             if (meta.isNotEmpty()) {
                 Text(
@@ -301,7 +302,7 @@ fun AutoUpdateDialog(
             val github = if (isPr) com.xjtu.toolbox.community.SecureGithubSession.get().login.collectAsState().value else null
             if (isPr && github == null) {
                 PillButton(
-                    text = "去浏览器下载",
+                    text = AppStrings.current.updateDownloadInBrowser,
                     onClick = {
                         com.xjtu.toolbox.update.PrBuild.open(context, releaseUrl)
                         show.value = false
@@ -310,7 +311,7 @@ fun AutoUpdateDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    "浏览器里要登录过 GitHub。也可以在「岱宗盒子 Dev」的开发者选项里登录，直接下载安装。",
+                    AppStrings.current.updateGithubBrowserHint,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                     modifier = Modifier.padding(top = 8.dp),
@@ -318,7 +319,7 @@ fun AutoUpdateDialog(
             } else if (downloadUrl.isNotEmpty()) {
                 if (running != null) {
                     PillButton(
-                        "下载", { }, Modifier.fillMaxWidth(), primary = true, phase = ButtonPhase.Busy, progress = { running.percent / 100f }, busyText = "正在下载 ${running.percent}%",
+                        AppStrings.current.updateDownloadingBtn, { }, Modifier.fillMaxWidth(), primary = true, phase = ButtonPhase.Busy, progress = { running.percent / 100f }, busyText = AppStrings.current.updateDownloadingPercent(running.percent),
                     )
                 } else {
                     if (download is UpdateDownloads.State.Failed) {
@@ -339,9 +340,9 @@ fun AutoUpdateDialog(
                         Spacer(Modifier.width(6.dp))
                         Text(
                             when (download) {
-                                is UpdateDownloads.State.Ready -> "立即安装"
-                                is UpdateDownloads.State.Failed -> "继续下载"
-                                else -> "下载并安装"
+                                is UpdateDownloads.State.Ready -> AppStrings.current.updateInstallNow
+                                is UpdateDownloads.State.Failed -> AppStrings.current.updateResumeDownload
+                                else -> AppStrings.current.updateDownloadAndInstall
                             },
                             color = DzhzTheme.colors.onAccent,
                         )
@@ -353,7 +354,7 @@ fun AutoUpdateDialog(
             if (isPr && github != null && running == null) {
                 Spacer(Modifier.height(8.dp))
                 PillButton(
-                    text = "去浏览器下载",
+                    text = AppStrings.current.updateDownloadInBrowser,
                     onClick = {
                         com.xjtu.toolbox.update.PrBuild.open(context, releaseUrl)
                         show.value = false
@@ -364,13 +365,13 @@ fun AutoUpdateDialog(
 
             Spacer(Modifier.height(8.dp))
             PillButton(
-                text = if (running != null) "后台下载" else dismissText,
+                text = if (running != null) AppStrings.current.updateDownloadInBg else dismissText,
                 onClick = { show.value = false },
                 modifier = Modifier.fillMaxWidth(),
             )
             if (running != null) {
                 Spacer(Modifier.height(8.dp))
-                TextLink("取消下载", { waited = false; UpdateDownloads.cancel() }, Modifier.align(Alignment.CenterHorizontally), color = DzhzTheme.colors.muted, contentPadding = TextLinkDefaults.TouchPadding)
+                TextLink(AppStrings.current.updateCancelDownload, { waited = false; UpdateDownloads.cancel() }, Modifier.align(Alignment.CenterHorizontally), color = DzhzTheme.colors.muted, contentPadding = TextLinkDefaults.TouchPadding)
             }
         }
     }

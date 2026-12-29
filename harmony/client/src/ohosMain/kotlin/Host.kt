@@ -383,7 +383,7 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?, database: CPoin
             displayShortSideDp = Host.displayShortSideDp.intValue.toFloat(),
             touchExploration = false,
             environment = io.github.dzhz.ui.platform.OhosWindowEnvironment(
-                seed = Host.brandColor.value, hostPrivacyRequested = false,
+                seed = Host.brandColor.value,
             ),
         ) {
             CompositionLocalProvider(

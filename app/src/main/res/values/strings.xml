@@ -23,8 +23,12 @@
     <string name="todo_widget_empty_title">没有待办</string>
     <string name="todo_widget_empty_detail">作业截止、学校事务都会出现在这里</string>
     <string name="stack_widget_name">可翻页卡片（4×2）</string>
-    <string name="stack_widget_desc">上下滑动切换日程、校园卡余额和待办</string>
+    <string name="stack_widget_desc">上下滑动切换日程、校园卡余额、待办和校车</string>
     <string name="stack_widget_configure">编辑卡片</string>
     <string name="stack_widget_schedule">课表（日程）</string>
     <string name="stack_widget_balance">校园卡余额</string>
+    <string name="stack_widget_bus">校车</string>
+    <string name="stack_widget_bus_none">今天没有校车了</string>
+    <string name="stack_widget_bus_none_filtered">今天没有符合筛选的校车了</string>
+    <string name="stack_widget_bus_loading">正在查今天的校车</string>
 </resources>

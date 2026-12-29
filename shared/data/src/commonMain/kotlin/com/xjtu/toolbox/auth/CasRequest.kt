@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CancellationException
 
@@ -28,7 +29,7 @@ internal const val TRANSCRIPT_PDF_LIMIT = 32L * 1024 * 1024
 
 internal fun ByteArray.hasPdfHeader() = size >= 5 && decodeToString(endIndex = 5) == "%PDF-"
 
-internal class CasKeyException : IllegalArgumentException("统一认证公钥无效")
+internal class CasKeyException : IllegalArgumentException(SharedDataStrings.current.authCasKeyInvalid)
 
 /** 将 PKCS#1 格式的 RSA 公钥转换为 SubjectPublicKeyInfo；拒绝私钥输入。 */
 private fun spki(der: ByteArray): ByteArray {

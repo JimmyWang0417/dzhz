@@ -107,8 +107,8 @@ object ScoreReportFill {
         normalizeCjcxCourseName(name.replace(COURSE_CODE, "")).filter { it.isLetterOrDigit() }
 
     private val COURSE_CODE = Regex("""[(（]\s*[A-Za-z0-9]{2,}\d{3,}\w*\s*[)）]\s*$""")
-    private val HIDDEN_WORDS = listOf("暂不", "不能", "未评", "评教", "查看", "未公布", "未发布", "未录入")
-    private val FAILED_WORDS = setOf("不通过", "不合格", "不及格", "未通过")
+    private val HIDDEN_WORDS = listOf("暂不", "不能", "未评", "评教", "查看", "未公布", "未发布", "未录入") // l10n-ignore
+    private val FAILED_WORDS = setOf("不通过", "不合格", "不及格", "未通过") // l10n-ignore
     private const val THRESHOLD = 60
     private const val MARGIN = 10
 }

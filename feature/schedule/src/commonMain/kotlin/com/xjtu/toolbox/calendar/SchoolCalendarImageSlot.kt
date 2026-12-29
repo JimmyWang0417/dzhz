@@ -47,7 +47,7 @@ fun SchoolCalendarImageSlot(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("SchoolCalendar", "校历图片列表获取失败", e)
+            Log.w("SchoolCalendar", "校历图片列表获取失败", e) // l10n-ignore
             emptyList()
         }
         if (fresh.isNotEmpty() && fresh != calendarImages) calendarImages = fresh
@@ -66,7 +66,7 @@ fun SchoolCalendarImageSlot(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("SchoolCalendar", "校历图片下载失败：${image.year}", e)
+            Log.w("SchoolCalendar", "校历图片下载失败：${image.year}", e) // l10n-ignore
             null
         }
         failed = image.takeIf { loadedImage == null }

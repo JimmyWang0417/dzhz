@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /** 通知页「屁岱精选」和对话结果共用一条通知，来源信息始终从原始通知取得。 */
 @Composable
@@ -30,7 +31,7 @@ fun NoticePickItem(
             chevron = enabled, titleLines = 3, noteLines = Int.MAX_VALUE,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             // 没有原文可看的点不动，样子不变
-            onClickLabel = "查看通知原文", onClick = onOpen.takeIf { enabled },
+            onClickLabel = CommonStrings.current.noticeViewOriginal, onClick = onOpen.takeIf { enabled },
         )
     }
 }

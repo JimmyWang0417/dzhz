@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -15,7 +16,7 @@ internal fun Route.webVpnRoutes() {
             val body = call.receiveOrNull<WebVpnConvertRequest>()
                 ?: return@post call.respondBadRequestMessage(WEBVPN_BODY_MESSAGE)
             val url = body.url.trim()
-            if (url.isEmpty()) return@post call.respondBadRequestMessage("url 必填（要转换的那个网址）")
+            if (url.isEmpty()) return@post call.respondBadRequestMessage(ServerStrings.current.webvpnUrlRequired)
             when (val direction = body.direction.trim().lowercase()) {
                 WEBVPN_TO_VPN -> call.respond(
                     ApiEnvelope.ok(WebVpnConvertData(direction = direction, url = WebVpnUtil.getVpnUrl(url))),
@@ -31,7 +32,7 @@ internal fun Route.webVpnRoutes() {
                 }
 
                 else -> call.respondBadRequestMessage(
-                    "direction 只认 $WEBVPN_TO_VPN（普通网址 → 网关地址）或 $WEBVPN_FROM_VPN（网关地址 → 原网址）",
+                    ServerStrings.current.webvpnInvalidDirection(WEBVPN_TO_VPN, WEBVPN_FROM_VPN),
                 )
             }
         }
@@ -68,8 +69,6 @@ internal const val WEBVPN_TO_VPN = "to_vpn"
 /** 网关地址 → 原网址。 */
 internal const val WEBVPN_FROM_VPN = "from_vpn"
 
-internal const val WEBVPN_BODY_MESSAGE =
-    "请求体需要 JSON：{\"url\":\"https://jwxt.xjtu.edu.cn/\",\"direction\":\"$WEBVPN_TO_VPN\"}"
+internal val WEBVPN_BODY_MESSAGE: String get() = ServerStrings.current.webvpnBody(WEBVPN_TO_VPN)
 
-private const val WEBVPN_NOT_A_GATEWAY_URL_MESSAGE =
-    "url 不是 WebVPN 网关地址：形如 https://webvpn.xjtu.edu.cn/<协议>[-端口]/<32 位 IV><密文域名>/<路径>"
+private val WEBVPN_NOT_A_GATEWAY_URL_MESSAGE: String get() = ServerStrings.current.webvpnNotGatewayUrl

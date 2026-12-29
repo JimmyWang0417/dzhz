@@ -239,7 +239,7 @@ class LearningGatewayTest {
         assertTrue(dzpz.canPost(form))
         assertNull(lms.wire(assertNotNull(dzpz.wire(form))))
         assertNull(dzpz.wire(assertNotNull(lms.wire(profile))))
-        for (route in LmsPath.entries.filterNot { it.receipt }) {
+        for (route in LmsPath.entries.filterNot { it.write }) {
             val url = Url("$base/${route.path(8, 9)}")
             assertNotNull(lms.wire(url), route.name)
             assertFalse(lms.canPost(url), route.name)

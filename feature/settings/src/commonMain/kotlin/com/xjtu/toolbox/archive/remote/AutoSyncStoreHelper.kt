@@ -3,6 +3,7 @@ package com.xjtu.toolbox.archive.remote
 import com.xjtu.toolbox.archive.sync.SyncOptions
 import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 
 /** 自动同步选项、连接验证状态、熔断退避与最近结果（全部落在非导出配置仓）。 */
 data class AutoSyncState(
@@ -117,22 +118,23 @@ internal fun clearAutoSyncPauseIn(store: KeyValueStore) {
 }
 
 internal fun recordAutoSyncOutcomeTo(store: KeyValueStore, outcome: SyncOutcome, nowMs: Long) {
+    val strings = SettingsStrings.current
     val safeNow = nowMs.coerceAtLeast(0L)
     when (outcome) {
         is SyncOutcome.Synced -> recordSuccess(
             store,
             safeNow,
             outcome.rev,
-            outcome.summary.ifBlank { "已同步（rev ${outcome.rev}）" },
+            outcome.summary.ifBlank { strings.autoSyncStatusSynced(outcome.rev) },
         )
         is SyncOutcome.UpToDate -> recordSuccess(
             store,
             safeNow,
             outcome.rev,
-            "已是最新（rev ${outcome.rev}）",
+            strings.webdavOutcomeUpToDate(outcome.rev),
         )
         is SyncOutcome.NeedsConfirmation -> {
-            val reason = outcome.reason.ifBlank { "远端存在 ${outcome.deletedKeysCount} 项删除，请确认后继续" }
+            val reason = outcome.reason.ifBlank { strings.autoSyncStatusConfirmDeletes(outcome.deletedKeysCount) }
             store.putStringDurably(KEY_AUTO_SYNC_LAST_AT_MS, safeNow.toString())
             store.putStringDurably(KEY_AUTO_SYNC_PENDING_CONFIRM, reason)
             store.putStringDurably(KEY_AUTO_SYNC_LAST_STATUS, reason)
@@ -143,7 +145,7 @@ internal fun recordAutoSyncOutcomeTo(store: KeyValueStore, outcome: SyncOutcome,
             store.putStringDurably(KEY_AUTO_SYNC_LAST_AT_MS, safeNow.toString())
             store.putStringDurably(
                 KEY_AUTO_SYNC_LAST_STATUS,
-                outcome.message.ifBlank { "鉴权失败（HTTP ${outcome.statusCode}），已暂停自动同步" },
+                outcome.message.ifBlank { strings.autoSyncStatusPausedHttp(outcome.statusCode) },
             )
             store.remove(KEY_AUTO_SYNC_NEXT_RETRY_AT_MS)
         }
@@ -170,7 +172,7 @@ private fun recordFailure(store: KeyValueStore, safeNow: Long, outcome: SyncOutc
     val delay = maxOf(autoSyncBackoffMs(nextFailures), outcome.retryAfterMs.coerceAtLeast(0L))
         .coerceAtMost(MAX_AUTO_SYNC_BACKOFF_MS)
     store.putStringDurably(KEY_AUTO_SYNC_LAST_AT_MS, safeNow.toString())
-    store.putStringDurably(KEY_AUTO_SYNC_LAST_STATUS, outcome.message.ifBlank { "同步失败" })
+    store.putStringDurably(KEY_AUTO_SYNC_LAST_STATUS, outcome.message.ifBlank { SettingsStrings.current.autoSyncStatusFailed })
     store.putStringDurably(KEY_AUTO_SYNC_CONSECUTIVE_FAILURES, nextFailures.toString())
     store.putStringDurably(KEY_AUTO_SYNC_NEXT_RETRY_AT_MS, (safeNow + delay).toString())
 }

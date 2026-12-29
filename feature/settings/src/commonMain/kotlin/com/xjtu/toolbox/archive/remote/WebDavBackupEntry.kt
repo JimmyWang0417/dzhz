@@ -15,6 +15,7 @@ import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.settings.LocalSettingsOverlayHost
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import io.github.dzhz.ui.lists.ArrowPreference
 import kotlinx.coroutines.CoroutineScope
 
@@ -60,7 +61,7 @@ fun WebDavBackupPreference(
     }
 
     ArrowPreference(
-        title = "WebDAV 云端备份",
+        title = SettingsStrings.current.webdavTitle,
         summary = backupPreferenceSummary(record),
         startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
         onClick = {

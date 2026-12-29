@@ -76,13 +76,14 @@ import platform.UIKit.UIUserInterfaceIdiomPad
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import platform.darwin.dispatch_queue_create
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 private const val TAG = "IosSync"
 
 /** 只接受 HTTPS：公共层还放行局域网的明文地址，密码会跟着请求明文出去。 */
 private val httpsOnly = createClientPlugin("HttpsOnly") {
     onRequest { request, _ ->
-        require(request.url.protocol == URLProtocol.HTTPS) { "仅支持 HTTPS 地址" }
+        require(request.url.protocol == URLProtocol.HTTPS) { IosStrings.current.syncHttpsOnly }
     }
 }
 
@@ -196,7 +197,7 @@ internal object IosSync {
             }
 
         override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult = withContext(Dispatchers.IO) {
-            opened?.apply(plan) ?: ImportResult.Failed("请重新拉取备份")
+            opened?.apply(plan) ?: ImportResult.Failed(IosStrings.current.syncRefetchBackup)
         }
 
         override fun discardRemotePreview() {
@@ -236,7 +237,7 @@ internal object IosAutoSync {
             throw cancel
         } catch (e: Exception) {
             // 多半是手机还没解锁、钥匙串读不到，下次回到前台再试
-            Log.w(TAG, "自动同步没有进行：${e::class.simpleName}")
+            Log.w(TAG, "自动同步没有进行：${e::class.simpleName}") // l10n-ignore
         } finally {
             running.unlock()
         }
@@ -335,9 +336,9 @@ private object IosSyncProvider : SyncSnapshotProvider {
 
     override fun accounts(): List<ArchiveAccount> {
         val owner = run?.owner
-        check(owner == null || owner == current()) { "账号已变更，本次同步已停止" }
+        check(owner == null || owner == current()) { IosStrings.current.syncAccountChangedStop }
         // 没有账号时本机几乎是空的，和云端一比会被当成全删了
-        return IosArchiveSnapshot.accounts().also { check(it.isNotEmpty()) { "请登录后再同步" } }
+        return IosArchiveSnapshot.accounts().also { check(it.isNotEmpty()) { IosStrings.current.syncLoginRequired } }
     }
 
     override fun readStores(): List<StoreSnapshot> = IosArchiveSnapshot.stores(accounts())
@@ -483,7 +484,7 @@ private class IosBaselineStorage(private val path: String) : SyncBaselineStorage
     fun forget() = synchronizedBlock(lock) {
         forgotten = true
         val files = NSFileManager.defaultManager
-        check(!files.fileExistsAtPath(path) || files.removeItemAtPath(path, null)) { "同步记录没有清除" }
+        check(!files.fileExistsAtPath(path) || files.removeItemAtPath(path, null)) { IosStrings.current.syncRecordClearFailed }
     }
 
     private fun write(all: Map<String, IosSavedBaseline>) = writeIosFile(path, AppJson.encodeToString(all).encodeToByteArray())

@@ -1,4 +1,10 @@
 {
+  "official_hint_wechat": "这是微信小程序入口，内置浏览器打不开，请在微信里使用。",
+  "official_hint_wechat_prev": "上次更新时，此服务需要在微信小程序中打开。",
+  "official_hint_cleartext": "这个服务最后会跳到不受信任的明文（http）地址，内置浏览器出于安全不会打开，请改用学校官方 App。",
+  "official_hint_cleartext_prev": "上次更新时，此服务会跳到明文（HTTP）地址，内置浏览器可能无法打开。",
+  "official_parse_error": "服务列表格式错误",
+  "official_load_failed": "服务列表加载失败",
   "webdav_client_connection_failed": "WebDAV 连接失败（HTTP {status}）",
   "webdav_client_root_dir_missing": "WebDAV 主目录不存在（HTTP 404），请检查服务器地址",
   "webdav_client_upload_limit_must_be_positive": "上传上限必须大于 0",

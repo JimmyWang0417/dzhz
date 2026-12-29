@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">XJTUToolBox</string>
-    <string name="pidai_reader_name">Pidai</string>
+    <string name="app_name">Daizong Box</string>
+    <string name="pidai_reader_name">Xiaodai</string>
+    <string name="pidai_share_name">Save to Xiaodai</string>
+    <string name="study_accessibility_name">Xiaodai Study Watch (Experimental)</string>
+    <string name="study_accessibility_description">Used solely for Xiaodai Study Watch. After you manually start experimental mode, it reads only the foreground app package name on window changes to decide locally whether to show a reminder. It never reads screen content, performs gestures, or saves/uploads app-switch history. Stopping Study Watch stops listening, and you can disable this service anytime in system Accessibility settings.</string>
     <string name="schedule_widget_2x2_name">Schedule (2x2)</string>
     <string name="schedule_widget_4x2_name">Schedule (4x2)</string>
     <string name="schedule_widget_desc">Today\'s schedule and next event</string>
@@ -13,4 +16,19 @@
 
     <string name="smart_widget_name">Smart Card</string>
     <string name="smart_widget_desc">Switches by time: the current class before it starts, balance and payment code at mealtimes</string>
+    <string name="smart_widget_refresh">Refresh</string>
+
+    <string name="todo_widget_name">To-Dos</string>
+    <string name="todo_widget_desc">Shows your next 4 to-dos, color-coded by course</string>
+    <string name="todo_widget_empty_title">No to-dos</string>
+    <string name="todo_widget_empty_detail">Assignment deadlines and campus tasks will appear here</string>
+    <string name="stack_widget_name">Paged Card (4×2)</string>
+    <string name="stack_widget_desc">Swipe up or down to switch between schedule, card balance, to-dos, and shuttle bus</string>
+    <string name="stack_widget_configure">Edit card</string>
+    <string name="stack_widget_schedule">Schedule</string>
+    <string name="stack_widget_balance">Campus Card Balance</string>
+    <string name="stack_widget_bus">Shuttle Bus</string>
+    <string name="stack_widget_bus_none">No more shuttle buses today</string>
+    <string name="stack_widget_bus_none_filtered">No matching shuttle buses left today</string>
+    <string name="stack_widget_bus_loading">Checking today\'s shuttle buses</string>
 </resources>

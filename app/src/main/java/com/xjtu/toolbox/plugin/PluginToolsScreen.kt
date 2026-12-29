@@ -50,6 +50,7 @@ import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.feedback.overScrollVertical
 import io.github.dzhz.ui.glass.toPaddingValues
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 「允许小岱调用」的二级页：上面一个总开关，下面每个工具一行（长按看 definition）。
@@ -73,14 +74,14 @@ internal fun PluginToolsScreen(
     if (!demo) LaunchedEffect(Unit) { manager.refresh() }
 
     PageScaffold(
-        title = record?.manifest?.name ?: "工具",
+        title = record?.manifest?.name ?: AppStrings.current.pluginToolsTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
         if (record == null) {
             EmptyState(
-                title = "插件已移除",
-                subtitle = "可能已经卸载了",
+                title = AppStrings.current.pluginRemovedTitle,
+                subtitle = AppStrings.current.pluginRemovedSub,
                 modifier = Modifier.padding(page.toPaddingValues()),
             )
             return@PageScaffold
@@ -97,8 +98,8 @@ internal fun PluginToolsScreen(
         ) {
             SettingsCard {
                 SwitchPreference(
-                    title = "允许小岱调用",
-                    summary = "关掉后下面每个工具都不生效；单项设置会留着",
+                    title = AppStrings.current.pluginAllowAgentTitle,
+                    summary = AppStrings.current.pluginAllowAgentDesc,
                     checked = record.toolsEnabled,
                     onCheckedChange = { on ->
                         if (!demo) scope.launch { manager.setToolsEnabled(record.id, on) }
@@ -187,7 +188,7 @@ private fun ToolDefinitionSheet(tool: PluginToolManifest, onDismiss: () -> Unit)
                 .padding(bottom = 16.dp),
         ) {
             Text(
-                text = "长按文本可以选中复制",
+                text = AppStrings.current.pluginLongPressCopyHint,
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted,
             )

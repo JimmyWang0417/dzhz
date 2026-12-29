@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.card
 
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
@@ -10,14 +11,15 @@ import kotlin.math.roundToInt
  * 且近两天没去过的档口；没有数据或不在饭点返回 null。
  */
 fun mealHomeHint(transactions: List<Transaction>, today: LocalDate, hour: Int): String? {
+    val strings = CampusStrings.current
     val (slot, hours) = when (hour) {
-        in 11..13 -> "午饭" to 11..13
-        in 17..19 -> "晚饭" to 17..19
+        in 11..13 -> strings.cardHomeHintLunch to 11..13
+        in 17..19 -> strings.cardHomeHintDinner to 17..19
         else -> return null
     }
     val since = today.minus(20, DateTimeUnit.DAY).toString()
     val recent = today.minus(2, DateTimeUnit.DAY).toString()
-    val meals = transactions.filter { it.amount < 0 && it.time.take(10) >= since && categoryOf(it) == "餐饮" }
+    val meals = transactions.filter { it.amount < 0 && it.time.take(10) >= since && categoryOf(it) == "餐饮" } // l10n-ignore
     val pick = meals.groupBy { it.displayMerchant.ifBlank { MealReport.canteenOf(it) ?: "" } }
         .filterKeys { it.isNotBlank() }
         .mapNotNull { (place, txs) ->
@@ -28,5 +30,5 @@ fun mealHomeHint(transactions: List<Transaction>, today: LocalDate, hour: Int): 
         }
         .maxByOrNull { it.second } ?: return null
     val avg = (pick.third * 10).roundToInt() / 10.0
-    return "${slot}可以试试${pick.first}，你常在这顿吃 · 均价 $avg 元"
+    return strings.cardHomeHintText(slot, pick.first, avg)
 }

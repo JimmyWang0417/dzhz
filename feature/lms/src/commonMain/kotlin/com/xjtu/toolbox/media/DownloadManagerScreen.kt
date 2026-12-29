@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.media
 
+import com.xjtu.toolbox.lms.l10n.LmsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.lists.SelectionAction
 import io.github.dzhz.ui.lists.AppSelectionBarHost
@@ -244,6 +246,8 @@ fun DownloadManagerScreen(
         host?.notices?.collect { notice = it }
     }
 
+    val strings = LmsStrings.current
+    val common = CommonStrings.current
     fun runTaskAction(action: suspend () -> Unit) {
         scope.launch {
             try {
@@ -288,7 +292,7 @@ fun DownloadManagerScreen(
         onDismissRequest = { confirmBatch = false },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (selectedTaskIds.isNotEmpty()) AppCheckbox(deleteFiles, { deleteFiles = it }, "同时删除回放文件")
+            if (selectedTaskIds.isNotEmpty()) AppCheckbox(deleteFiles, { deleteFiles = it }, strings.alsoDeleteReplayFiles)
             DialogButtons(
                 action,
                 {
@@ -301,18 +305,18 @@ fun DownloadManagerScreen(
                         files?.deleteAll(records)
                     }
                 },
-                cancel = "取消", onCancel = { confirmBatch = false }, danger = true,
+                cancel = common.cancel, onCancel = { confirmBatch = false }, danger = true,
             )
         }
     }
 
     PageScaffold(
-        title = if (isCleanupMode) "批量管理" else "下载管理",
+        title = if (isCleanupMode) strings.batchManage else strings.downloadManagerTitle,
         onBack = onBack,
         navigationIcon = if (isCleanupMode) {
             {
                 GlassToolbarActionButton(onClick = ::leaveCleanupMode) {
-                    Icon(Icons.Default.Close, contentDescription = "取消清理")
+                    Icon(Icons.Default.Close, contentDescription = strings.cancelCleanup)
                 }
             }
         } else null,
@@ -334,18 +338,18 @@ fun DownloadManagerScreen(
                             selectedFileUris.addAll(fileDownloads.map { it.uri })
                         }
                     }) {
-                        Icon(Icons.Default.SelectAll, contentDescription = "全选/取消")
+                        Icon(Icons.Default.SelectAll, contentDescription = strings.toggleSelectAll)
                     }
                 } else {
                     // 信息按钮 - 显示下载目录
                     GlassToolbarActionButton(onClick = { showDirInfo.value = true }) {
-                        Icon(Icons.Default.Info, contentDescription = "下载目录信息")
+                        Icon(Icons.Default.Info, contentDescription = strings.dirInfoTitle)
                     }
                     // 有任何可管理的条目就显示入口。条件不能只看回放任务，
                     // 否则只下载过文件的用户进不去批量模式。
                     if (allTasks.isNotEmpty() || fileDownloads.isNotEmpty()) {
                         GlassToolbarActionButton(onClick = { isCleanupMode = true }) {
-                            Icon(Icons.Default.DeleteSweep, contentDescription = "批量管理")
+                            Icon(Icons.Default.DeleteSweep, contentDescription = strings.batchManage)
                         }
                     }
                 }
@@ -362,16 +366,16 @@ fun DownloadManagerScreen(
         Box(Modifier.readableWidth().fillMaxSize()) {
             if (allTasks.isEmpty() && fileDownloads.isEmpty()) {
                 EmptyState(
-                    title = "暂无下载记录",
+                    title = strings.emptyDownloads,
                     icon = Icons.Outlined.CloudOff,
                     modifier = Modifier.align(Alignment.Center),
                 )
             } else {
                 val fileGroups = listOf(
-                    DownloadedFile.CATEGORY_TRANSCRIPT to "电子成绩单",
-                    DownloadedFile.CATEGORY_LMS to "思源文件",
-                    DownloadedFile.CATEGORY_ZYXF to "仲英学辅资料",
-                    DownloadedFile.CATEGORY_OTHER to "其他文件",
+                    DownloadedFile.CATEGORY_TRANSCRIPT to strings.fileGroupTranscript,
+                    DownloadedFile.CATEGORY_LMS to strings.fileGroupLms,
+                    DownloadedFile.CATEGORY_ZYXF to strings.fileGroupZyxf,
+                    DownloadedFile.CATEGORY_OTHER to strings.fileGroupOther,
                 )
                 val knownCategories = fileGroups.mapTo(hashSetOf()) { it.first }
                 val groupedDownloads = fileDownloads.groupBy {
@@ -424,7 +428,7 @@ fun DownloadManagerScreen(
                         item(key = "replay_title") {
                             val ids = allTasks.map { it.id }
                             DownloadSectionHeader(
-                                "课堂回放", ids.size, REPLAY_GROUP !in collapsedGroups,
+                                strings.classReplay, ids.size, REPLAY_GROUP !in collapsedGroups,
                                 onToggle = { toggleGroup(REPLAY_GROUP) },
                                 selection = if (isCleanupMode) downloadSelectionState(ids, selectedTaskIds) else null,
                                 onSelectGroup = { selectedTaskIds.toggleDownloadGroup(ids) },
@@ -597,20 +601,21 @@ private fun DownloadSectionHeader(
     selection: ToggleableState?,
     onSelectGroup: () -> Unit,
 ) {
+    val strings = LmsStrings.current
     Row(
         Modifier.fillMaxWidth().padding(top = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selection != null) {
             Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                val label = if (selection == ToggleableState.On) "取消全选$title" else "全选$title"
+                val label = if (selection == ToggleableState.On) strings.deselectGroup(title) else strings.selectGroup(title)
                 AppCheckbox(selection, onSelectGroup, Modifier.semantics { contentDescription = label })
             }
         }
         Row(
             Modifier.weight(1f).height(44.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .clickable(role = Role.Button, onClickLabel = if (expanded) "折叠$title" else "展开$title", onClick = onToggle)
+                .clickable(role = Role.Button, onClickLabel = if (expanded) strings.collapseGroup(title) else strings.expandGroup(title), onClick = onToggle)
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -705,31 +710,32 @@ private fun GlobalControls(
     host: DownloadsHost,
     runTaskAction: (suspend () -> Unit) -> Unit,
 ) {
+    val strings = LmsStrings.current
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "下载进行中",
+                        strings.downloadsInProgress,
                         style = DzhzTheme.type.small.strong,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         buildString {
-                            if (stats.downloadingCount > 0) append("${stats.downloadingCount} 个下载中")
+                            if (stats.downloadingCount > 0) append(strings.downloadsRunningCount(stats.downloadingCount))
                             val paused = stats.activeCount - stats.downloadingCount
                             if (paused > 0) {
                                 if (isNotEmpty()) append(" · ")
-                                append("$paused 个已暂停")
+                                append(strings.downloadsPausedCount(paused))
                             }
-                        }.ifBlank { "${stats.activeCount} 个任务" },
+                        }.ifBlank { strings.downloadsTasksCount(stats.activeCount) },
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted,
                     )
                 }
                 io.github.dzhz.ui.controls.TextLink(
-                    text = "取消全部",
+                    text = strings.cancelAll,
                     onClick = {
                         runTaskAction { host.cancelAll() }
                     },
@@ -773,6 +779,8 @@ private fun DownloadTaskCard(
     onLongPress: () -> Unit = {},
     onPlay: (() -> Unit)? = null,
 ) {
+    val strings = LmsStrings.current
+    val common = CommonStrings.current
     val statusTint = when (task.status) {
         DownloadStatus.DOWNLOADING -> DzhzTheme.colors.accent
         DownloadStatus.COMPLETED -> DzhzTheme.colors.accent
@@ -820,7 +828,7 @@ private fun DownloadTaskCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Tag(if (task.cameraType == "instructor") "教师画面" else "电脑屏幕")
+                        Tag(if (task.cameraType == "instructor") strings.cameraInstructor else strings.cameraEncoder)
                         Text(
                             formatDownloadTime(task.createTime),
                             style = DzhzTheme.type.note,
@@ -831,20 +839,20 @@ private fun DownloadTaskCard(
                 if (!isCleanupMode) {
                     when (task.status) {
                         DownloadStatus.DOWNLOADING -> AppIconButton(onClick = onPause) {
-                            Icon(Icons.Default.Pause, contentDescription = "暂停")
+                            Icon(Icons.Default.Pause, contentDescription = strings.actionPause)
                         }
                         DownloadStatus.PAUSED, DownloadStatus.PENDING -> AppIconButton(onClick = onResume) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = "继续")
+                            Icon(Icons.Default.PlayArrow, contentDescription = strings.actionResume)
                         }
                         DownloadStatus.FAILED -> AppIconButton(onClick = onResume) {
-                            Icon(Icons.Default.Refresh, contentDescription = "重试")
+                            Icon(Icons.Default.Refresh, contentDescription = common.retry)
                         }
                         // 这一端播不了本机文件时不画这个按钮（`onPlay` 为 null，见那一个参数的说明）
                         DownloadStatus.COMPLETED -> if (onPlay != null) {
                             AppIconButton(onClick = onPlay) {
                                 Icon(
                                     Icons.Default.PlayArrow,
-                                    contentDescription = "播放",
+                                    contentDescription = strings.actionPlay,
                                     tint = DzhzTheme.colors.accent,
                                 )
                             }
@@ -876,7 +884,7 @@ private fun DownloadTaskCard(
                             append(" · ")
                             append("${formatByteSize(task.downloadSpeed)}/s")
                         }
-                        if (task.status == DownloadStatus.PAUSED) append(" · 已暂停")
+                        if (task.status == DownloadStatus.PAUSED) append(strings.statusPausedSuffix)
                     },
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.accent,
@@ -891,7 +899,7 @@ private fun DownloadTaskCard(
             } else if (task.status == DownloadStatus.FAILED) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    task.errorMessage?.takeIf { it.isNotBlank() } ?: "下载失败",
+                    task.errorMessage?.takeIf { it.isNotBlank() } ?: strings.downloadFailed,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.danger,
                     maxLines = 2,
@@ -914,7 +922,7 @@ private fun DownloadDirInfoDialog(show: MutableState<Boolean>, dirInfo: Download
     RoundSheet(
         halfFirst = false,
         show = show.value,
-        title = "下载目录信息",
+        title = LmsStrings.current.dirInfoTitle,
         onDismissRequest = { show.value = false }
     ) {
         Column(

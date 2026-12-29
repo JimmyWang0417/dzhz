@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.server.l10n.ServerStrings
+
 import com.xjtu.toolbox.venue.AppVenueSource
 import com.xjtu.toolbox.venue.AreaSlot
 import com.xjtu.toolbox.venue.CaptchaData
@@ -25,7 +27,7 @@ internal fun Route.venueRoutes(session: ServeSession) {
                 val venues = session.venueSource().venues()
                 call.respond(ApiEnvelope.ok(VenuesData(venues = venues.map { it.toDto() })))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载场馆列表")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadVenues)
             }
         }
 
@@ -36,7 +38,7 @@ internal fun Route.venueRoutes(session: ServeSession) {
             val serviceId = params["serviceId"]?.toIntOrNull()
             val date = params["date"]?.trim()
             if (serviceId == null || date.isNullOrEmpty()) {
-                return@get call.respondBadRequestMessage("serviceId 与 date 必填（date 形如 2026-10-12）")
+                return@get call.respondBadRequestMessage(ServerStrings.current.venueServiceIdAndDateRequired)
             }
             try {
                 val slots = session.venueSource().slots(serviceId, date)
@@ -50,7 +52,7 @@ internal fun Route.venueRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载场馆时段")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadVenueSlots)
             }
         }
 
@@ -58,8 +60,8 @@ internal fun Route.venueRoutes(session: ServeSession) {
         get(VENUE_ORDERS) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             val params = call.request.queryParameters
-            val page = params.positiveInt("page", 1) ?: return@get call.respondBadRequestMessage("page 需要是正整数")
-            val size = params.positiveInt("size", 20) ?: return@get call.respondBadRequestMessage("size 需要是正整数")
+            val page = params.positiveInt("page", 1) ?: return@get call.respondBadRequestMessage(ServerStrings.current.paramPagePositiveInt)
+            val size = params.positiveInt("size", 20) ?: return@get call.respondBadRequestMessage(ServerStrings.current.paramSizePositiveInt)
             try {
                 val pageResult = session.venueSource().orders(page, size)
                 call.respond(
@@ -74,7 +76,7 @@ internal fun Route.venueRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载场馆订单")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadVenueOrders)
             }
         }
 
@@ -97,11 +99,11 @@ internal fun Route.venueRoutes(session: ServeSession) {
         get(VENUE_CAPTCHA) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             val serviceId = call.request.queryParameters["serviceId"]?.trim()?.toIntOrNull()
-                ?: return@get call.respondBadRequestMessage("serviceId 必填（场馆号，来自 /api/venue/products 的 id）")
+                ?: return@get call.respondBadRequestMessage(ServerStrings.current.venueServiceIdRequired)
             try {
                 call.respond(ApiEnvelope.ok(session.venueSource().captcha(serviceId).toDto()))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "获取滑块验证码")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadVenueCaptcha)
             }
         }
 
@@ -111,27 +113,27 @@ internal fun Route.venueRoutes(session: ServeSession) {
             val body = call.receiveOrNull<VenueBookRequest>()
                 ?: return@post call.respondBadRequestMessage(VENUE_BOOK_BODY_MESSAGE)
             if (body.serviceId <= 0) {
-                return@post call.respondBadRequestMessage("serviceId 需要是正整数（场馆号，来自 /api/venue/products 的 id）")
+                return@post call.respondBadRequestMessage(ServerStrings.current.venueServiceIdPositiveInt)
             }
             val selections = body.selections.orEmpty()
             if (selections.isEmpty()) {
                 return@post call.respondBadRequestMessage(
-                    "selections 至少要一行（每行 {stockId, areaDetailId}，来自 /api/venue/slots）",
+                    ServerStrings.current.venueSelectionsRequired,
                 )
             }
             val badRow = selections.firstOrNull { it.stockId <= 0 || it.areaDetailId <= 0 }
             if (badRow != null) {
                 return@post call.respondBadRequestMessage(
-                    "selections 每一行都要 stockId 与 areaDetailId（正整数），收到：$badRow",
+                    ServerStrings.current.venueSelectionsInvalidRow(badRow),
                 )
             }
             val captchaId = body.captchaId?.trim().orEmpty()
             if (captchaId.isEmpty()) {
-                return@post call.respondBadRequestMessage("captchaId 必填（GET /api/venue/captcha 给的那个）")
+                return@post call.respondBadRequestMessage(ServerStrings.current.venueCaptchaIdRequired)
             }
             val sliderTrack = body.sliderTrack?.trim().orEmpty()
             if (sliderTrack.isEmpty()) {
-                return@post call.respondBadRequestMessage("sliderTrack 必填（滑块轨迹的 JSON 原文，与 Android/桌面同一协议）")
+                return@post call.respondBadRequestMessage(ServerStrings.current.venueSliderTrackRequired)
             }
             val source = session.venueSource()
             // `prepareOrder` 是纯计算（`:data` 的 `VenueApi.prepareOrder` = 把选中项拼成服务端那个 param 信封）：
@@ -140,7 +142,7 @@ internal fun Route.venueRoutes(session: ServeSession) {
             val result = try {
                 source.submitBooking(body.serviceId, pendingOrder, captchaId, sliderTrack)
             } catch (e: Exception) {
-                return@post call.respondUpstreamFailure(e, "提交预订")
+                return@post call.respondUpstreamFailure(e, ServerStrings.current.actionSubmitVenueBooking)
             }
             if (!result.success) return@post call.respondActionRejected(result.message)
             call.respond(
@@ -162,12 +164,12 @@ internal fun Route.venueRoutes(session: ServeSession) {
                 ?: return@post call.respondBadRequestMessage(VENUE_CANCEL_BODY_MESSAGE)
             val orderId = body.orderId?.trim().orEmpty()
             if (orderId.isEmpty()) {
-                return@post call.respondBadRequestMessage("orderId 必填（来自 /api/venue/orders 的 orderId）")
+                return@post call.respondBadRequestMessage(ServerStrings.current.venueOrderIdRequired)
             }
             val result = try {
                 session.venueSource().cancelOrder(orderId)
             } catch (e: Exception) {
-                return@post call.respondUpstreamFailure(e, "取消订单")
+                return@post call.respondUpstreamFailure(e, ServerStrings.current.actionCancelVenueOrder)
             }
             if (!result.success) return@post call.respondActionRejected(result.message)
             call.respond(ApiEnvelope.ok(VenueCancelResult(ok = true, message = result.message)))
@@ -177,7 +179,7 @@ internal fun Route.venueRoutes(session: ServeSession) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             val orderId = call.request.queryParameters["orderId"]?.trim().orEmpty()
             if (orderId.isEmpty()) {
-                return@get call.respondBadRequestMessage("orderId 必填（来自 /api/venue/orders 的 orderId）")
+                return@get call.respondBadRequestMessage(ServerStrings.current.venueOrderIdRequired)
             }
             // 地址由 `:data` 拼（`VenueApi.paymentUrl`，站点知识只有那一份）；本层不取数、不发起支付。
             call.respondRedirect(session.venueSource().paymentUrl(orderId))
@@ -400,8 +402,5 @@ internal const val VENUE_CANCEL = "cancel"
 internal const val VENUE_PAY = "pay"
 
 /** 请求体不是端点要的形状时的 400 文案（把合法形状写出来）。 */
-private const val VENUE_BOOK_BODY_MESSAGE =
-    "请求体需要 JSON：{\"serviceId\":101,\"selections\":[{\"stockId\":9101,\"areaDetailId\":5101}]," +
-        "\"captchaId\":\"…\",\"sliderTrack\":\"{…}\"}"
-private const val VENUE_CANCEL_BODY_MESSAGE =
-    "请求体需要 JSON：{\"orderId\":\"VT20261013001\"}"
+private val VENUE_BOOK_BODY_MESSAGE: String get() = ServerStrings.current.venueBookBody
+private val VENUE_CANCEL_BODY_MESSAGE: String get() = ServerStrings.current.venueCancelBody

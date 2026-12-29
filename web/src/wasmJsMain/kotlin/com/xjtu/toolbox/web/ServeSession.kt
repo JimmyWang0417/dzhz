@@ -5,6 +5,7 @@ import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.safeBoolean
 import com.xjtu.toolbox.util.safeIntOrNull
 import com.xjtu.toolbox.util.safeString
+import com.xjtu.toolbox.web.l10n.WebStrings
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
@@ -85,11 +86,11 @@ class WebServeSession(private val client: HttpClient, private val holder: ServeT
         val response = client.request(block)
         val text = response.bodyAsText()
         val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error(":server 返回的不是 JSON 对象（HTTP ${response.status.value}）")
+            ?: error(WebStrings.current.serveSessionNotJson(response.status.value))
         if (envelope["code"].safeString().trim().toIntOrNull() != 0) {
             error(
                 envelope["message"].safeString().trim()
-                    .ifBlank { ":server 返回 HTTP ${response.status.value}" },
+                    .ifBlank { WebStrings.current.serveSessionHttpStatus(response.status.value) },
             )
         }
         Result.success(envelope["data"] as? JsonObject ?: JsonObject(emptyMap()))

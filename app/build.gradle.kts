@@ -17,6 +17,7 @@ plugins {
     alias(libs.plugins.baselineprofile)
     // 构建期给 Compose UI 打补丁，修一镜到底列表的「measure is called on a deactivated node」（#1038）
     id("toolbox.compose.lookahead-patch")
+    id("toolbox.kmp.l10n")
 }
 
 // PR 测试包「岱宗盒子 PR」（#1092、#1128）：PR Gate 传 -PprNumber / -PprHeadSha / -PprRunNumber，三个缺一不可。

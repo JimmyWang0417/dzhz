@@ -80,6 +80,7 @@ internal fun ConfigPanel(
     var offlineVoice by remember { mutableStateOf(config.offlineVoice) }
     var offlineOcr by remember { mutableStateOf(config.offlineOcr) }
     var voiceInputEnabled by remember { mutableStateOf(config.voiceInputEnabled) }
+    var tellNow by remember { mutableStateOf(config.tellNow) }
     var mcpTesting by remember { mutableStateOf(false) }
     var mcpStatus by remember { mutableStateOf<String?>(null) }
     val uiPrefs = remember { keyValueStore("agent_config_ui") }
@@ -108,6 +109,7 @@ internal fun ConfigPanel(
             voiceInputEnabled = voiceInputEnabled,
             offlineVoice = offlineVoice,
             offlineOcr = offlineOcr,
+            tellNow = tellNow,
         )
         host.savePanelConfig(edit, currentOwner)?.let(onSave)
     }
@@ -534,6 +536,18 @@ internal fun ConfigPanel(
         //（见 `PidaiAppearanceHost`）。**只有有形象的端才画**：[PidaiAppearancePanel]，
         // 桌面没有形象设置那一档 ⇒ 这里什么都不出（见 [AgentScreen] 的 `appearanceSection`）。
         appearanceSection?.let { section -> item { section() } }
+        if (host.knowsNow) {
+            item {
+                SmallTitle("对话")
+                SettingsCard {
+                    io.github.dzhz.ui.lists.SwitchPreference(
+                        title = "告诉小岱此刻的情况", checked = tellNow,
+                        summary = "发消息时附上图书馆或自习座位、今天正在上和接下来的课，会发给所选的模型服务商；自建日程只附时间",
+                        onCheckedChange = { tellNow = it; saveNow() },
+                    )
+                }
+            }
+        }
         // 记住的偏好必须**可见可删**：模型往本机写了东西，用户有权知道写了什么。
         // 内置那一份读的是**本端**的 [AgentMemory]；浏览器上模型用的记忆在 serve ⇒ 那一块由宿主整块交进来
         //（见 [memorySection]）。

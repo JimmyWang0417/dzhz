@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
 import io.github.dzhz.ui.overlay.rememberMorphSharedText
 import io.github.dzhz.ui.theme.readableOn
 
@@ -112,9 +113,10 @@ internal fun CourseDetailHeader(
 ) {
     DetailHeader(courseName, subtitle, color, glyph) {
         if (canPickColor) {
+            val strings = ScheduleStrings.current
             AppIconButton(
                 onPickColor,
-                Modifier.semantics { contentDescription = "课程颜色"; onClick(label = "换颜色", action = null) },
+                Modifier.semantics { contentDescription = strings.cdCourseColor; onClick(label = strings.actionChangeColor, action = null) },
             ) {
                 Icon(Icons.Default.Palette, null, tint = readableOn(color, preferred = Color.White), modifier = Modifier.size(18.dp))
             }
@@ -174,22 +176,22 @@ internal fun courseHeaderGlyph(name: String, agenda: Boolean): ImageVector {
     if (agenda) return Icons.Default.Event
     fun has(vararg words: String) = words.any { it in name }
     return when {
-        has("体育", "篮球", "足球", "排球", "羽毛球", "乒乓", "游泳", "太极", "健身", "武术", "网球") -> Icons.Default.FitnessCenter
-        has("军事", "军训", "国防") -> Icons.Default.Shield
-        has("马克思", "毛泽东", "习近平", "思想", "政治", "近现代史", "形势与政策", "法治", "道德") -> Icons.Default.AccountBalance
-        has("心理") -> Icons.Default.Psychology
-        has("英语", "英文", "日语", "德语", "法语", "俄语", "外语", "翻译", "写作", "口语", "听说", "语言") -> Icons.Default.Translate
-        has("程序", "编程", "计算机", "软件", "算法", "数据结构", "人工智能", "机器学习", "Python", "Java", "C语言", "C++", "网络", "数据库", "操作系统") -> Icons.Default.Code
-        has("电路", "电子", "信号", "通信", "单片机", "嵌入式", "数电", "模电", "集成", "微机", "电力", "电机") -> Icons.Default.Memory
-        has("数学", "微积分", "代数", "几何", "概率", "统计", "数值", "离散", "复变", "方程", "数理", "高数", "分析") -> Icons.Default.Functions
-        has("物理", "力学", "光学", "电磁", "热学", "量子") -> Icons.Default.Science
-        has("化学", "生物", "医学", "生理", "药", "基因", "细胞", "解剖") -> Icons.Default.Biotech
-        has("机械", "制图", "材料", "制造", "工程", "热工", "流体") -> Icons.Default.Engineering
-        has("经济", "金融", "管理", "会计", "财务", "市场", "营销") -> Icons.AutoMirrored.Filled.TrendingUp
-        has("音乐", "声乐", "合唱") -> Icons.Default.MusicNote
-        has("美术", "艺术", "设计", "绘画", "书法", "摄影") -> Icons.Default.Palette
-        has("历史", "文学", "哲学", "文化", "诗", "国学", "史") -> Icons.Default.HistoryEdu
-        has("实验", "实践", "实习", "课程设计", "创新", "训练") -> Icons.Default.Construction
+        has("体育", "篮球", "足球", "排球", "羽毛球", "乒乓", "游泳", "太极", "健身", "武术", "网球") -> Icons.Default.FitnessCenter // l10n-ignore
+        has("军事", "军训", "国防") -> Icons.Default.Shield // l10n-ignore
+        has("马克思", "毛泽东", "习近平", "思想", "政治", "近现代史", "形势与政策", "法治", "道德") -> Icons.Default.AccountBalance // l10n-ignore
+        has("心理") -> Icons.Default.Psychology // l10n-ignore
+        has("英语", "英文", "日语", "德语", "法语", "俄语", "外语", "翻译", "写作", "口语", "听说", "语言") -> Icons.Default.Translate // l10n-ignore
+        has("程序", "编程", "计算机", "软件", "算法", "数据结构", "人工智能", "机器学习", "Python", "Java", "C语言", "C++", "网络", "数据库", "操作系统") -> Icons.Default.Code // l10n-ignore
+        has("电路", "电子", "信号", "通信", "单片机", "嵌入式", "数电", "模电", "集成", "微机", "电力", "电机") -> Icons.Default.Memory // l10n-ignore
+        has("数学", "微积分", "代数", "几何", "概率", "统计", "数值", "离散", "复变", "方程", "数理", "高数", "分析") -> Icons.Default.Functions // l10n-ignore
+        has("物理", "力学", "光学", "电磁", "热学", "量子") -> Icons.Default.Science // l10n-ignore
+        has("化学", "生物", "医学", "生理", "药", "基因", "细胞", "解剖") -> Icons.Default.Biotech // l10n-ignore
+        has("机械", "制图", "材料", "制造", "工程", "热工", "流体") -> Icons.Default.Engineering // l10n-ignore
+        has("经济", "金融", "管理", "会计", "财务", "市场", "营销") -> Icons.AutoMirrored.Filled.TrendingUp // l10n-ignore
+        has("音乐", "声乐", "合唱") -> Icons.Default.MusicNote // l10n-ignore
+        has("美术", "艺术", "设计", "绘画", "书法", "摄影") -> Icons.Default.Palette // l10n-ignore
+        has("历史", "文学", "哲学", "文化", "诗", "国学", "史") -> Icons.Default.HistoryEdu // l10n-ignore
+        has("实验", "实践", "实习", "课程设计", "创新", "训练") -> Icons.Default.Construction // l10n-ignore
         else -> Icons.AutoMirrored.Filled.MenuBook
     }
 }

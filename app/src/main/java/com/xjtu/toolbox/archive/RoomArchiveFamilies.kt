@@ -149,7 +149,7 @@ object RoomArchiveFamilies {
 
     private fun rowsOf(content: String): List<JsonObject> {
         val array = AppJson.parseToJsonElement(content) as? JsonArray
-            ?: throw IllegalStateException("不是 JSON 行数组")
+            ?: throw IllegalStateException("不是 JSON 行数组") // l10n-ignore
         return array.mapNotNull { it as? JsonObject }
     }
 

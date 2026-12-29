@@ -18,6 +18,7 @@ import com.xjtu.toolbox.util.safeBoolean
 import com.xjtu.toolbox.util.safeGet
 import com.xjtu.toolbox.util.safeLong
 import com.xjtu.toolbox.util.safeString
+import com.xjtu.toolbox.web.l10n.WebStrings
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
@@ -154,11 +155,12 @@ internal class AgentStreamState {
     /** 「这一轮没跑完就被停了」——照 `AgentViewModel` 的取消路径：工具行标「已中断」、正文空的话写「（已停止）」。 */
     fun stopped() {
         flush()
-        toolBubbleIndices.forEach { settleToolAt(it, false, "已中断") }
+        val strings = WebStrings.current
+        toolBubbleIndices.forEach { settleToolAt(it, false, strings.agentStreamStopped) }
         toolBubbleIndices.clear()
         if (streamIdx in messages.indices) {
             val bubble = messages[streamIdx]
-            messages[streamIdx] = bubble.copy(content = bubble.content.trimEnd().let { if (it.isEmpty()) "[用户打断]" else "$it\n\n[用户打断]" })
+            messages[streamIdx] = bubble.copy(content = bubble.content.trimEnd().let { if (it.isEmpty()) strings.agentStreamUserInterrupted else strings.agentStreamUserInterruptedSuffix(it) })
         }
         streamIdx = -1
         setLoading(false)
@@ -168,7 +170,7 @@ internal class AgentStreamState {
     fun fail(message: String) {
         flush()
         errorMessage = message
-        messages.add(ChatMessage("assistant", "出错了：$message"))
+        messages.add(ChatMessage("assistant", WebStrings.current.agentStreamErrorPrefix(message)))
         setLoading(false)
     }
 
@@ -252,7 +254,7 @@ internal class AgentStreamState {
             messages.add(
                 ChatMessage(
                     role = "tool_event",
-                    content = "需要登录验证：等待「${frame.siteName.orEmpty()}」短信验证码…",
+                    content = WebStrings.current.agentStreamMfaWaiting(frame.siteName.orEmpty()),
                     isToolCall = true,
                 ),
             )
@@ -290,7 +292,7 @@ internal class AgentStreamState {
             messages.add(ChatMessage("assistant", message))
         } else {
             errorMessage = message
-            messages.add(ChatMessage("assistant", "出错了：$message"))
+            messages.add(ChatMessage("assistant", WebStrings.current.agentStreamErrorPrefix(message)))
         }
         setLoading(false)
     }

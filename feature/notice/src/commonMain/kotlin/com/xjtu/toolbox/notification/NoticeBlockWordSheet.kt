@@ -20,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.notice.l10n.NoticeStrings
+import com.xjtu.toolbox.notice.l10n.localizedName
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
@@ -32,6 +34,7 @@ internal fun NoticeBlockWordSheet(
     onDismiss: () -> Unit,
     onConfirm: (List<String>) -> Unit,
 ) {
+    val strings = NoticeStrings.current
     var choices by remember(notice, show) { mutableStateOf(emptyList<String>()) }
     var selected by remember(notice, show) { mutableStateOf(emptySet<String>()) }
     var custom by remember(notice, show) { mutableStateOf("") }
@@ -43,11 +46,11 @@ internal fun NoticeBlockWordSheet(
     RoundSheet(
         halfFirst = false,
         show = show,
-        title = "屏蔽词",
+        title = strings.blockWordTitle,
         onDismissRequest = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("仅屏蔽${notice.source.displayName}中标题含这些词的通知。", color = colors.muted)
+            Text(strings.blockWordHint(notice.source.localizedName(strings)), color = colors.muted)
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -71,13 +74,13 @@ internal fun NoticeBlockWordSheet(
                 TextField(
                     value = custom,
                     onValueChange = { custom = it },
-                    label = "手动输入，多个词用空格或逗号分隔",
+                    label = strings.blockWordInputLabel,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
             PillButton(
-                text = "添加屏蔽词",
+                text = strings.blockWordConfirm,
                 onClick = { onConfirm(words) },
                 enabled = words.isNotEmpty(),
                 primary = true,

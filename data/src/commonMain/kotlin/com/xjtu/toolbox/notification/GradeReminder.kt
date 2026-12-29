@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.jwapp.NewGradeCursor
@@ -31,7 +32,7 @@ class GradeReminder(private val state: ReminderState = ReminderState()) {
         // 锁屏和收纳只展示课名、门数，不包含分数。
         val names = fresh.map { NewGradeCursor.displayName(it.courseName) }
         InboxStore.post(OwnInbox.grade(fresh.size, total, names), account)
-        val message = ReminderMessage(ReminderMessage.GRADE, "出新成绩了", NewGradeCursor.summary(fresh), AppRoute.JwappScore)
+        val message = ReminderMessage(ReminderMessage.GRADE, DataStrings.current.gradeReminderNewGrade, NewGradeCursor.summary(fresh), AppRoute.JwappScore)
         onFresh(fresh.size)
         if (deliver?.invoke(message) == false) GradeCursorStore.addPending(fresh.size, account)
         return message

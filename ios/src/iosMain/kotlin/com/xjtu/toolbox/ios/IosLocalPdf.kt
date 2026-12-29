@@ -81,6 +81,7 @@ import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
 import platform.UniformTypeIdentifiers.UTTypePDF
 import platform.darwin.NSObject
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 书架整台手机一份，与安卓、桌面同名；登录与否都看得到自己导入的 PDF。 */
 internal val iosTextbookShelf: Jiaocai1ShelfStore by lazy {
@@ -96,7 +97,7 @@ private val originals = Mutex()
 /** 导入的 PDF 取不回来，放在会进备份的 Application Support。 */
 private val pdfDirectory: Path by lazy {
     val base = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).firstOrNull() as? String
-    Path(checkNotNull(base) { "无法访问应用目录" }, "textbook-pdfs")
+    Path(checkNotNull(base) { IosStrings.current.pdfAppDirUnavailable }, "textbook-pdfs")
 }
 
 private fun originalOf(id: String) = Path(pdfDirectory, "$id.pdf")
@@ -145,15 +146,15 @@ internal suspend fun importIosPdf(shelf: Jiaocai1ShelfStore): Jiaocai1ShelfRecor
     val picked = pickPdf()?.path?.let { Path(it) } ?: return null
     return withContext(Dispatchers.IO) {
         try {
-            val size = SystemFileSystem.metadataOrNull(picked)?.size ?: throw IosPdfException("无法读取所选文件")
+            val size = SystemFileSystem.metadataOrNull(picked)?.size ?: throw IosPdfException(IosStrings.current.pdfReadSelectedFailed)
             if (size > LocalPdfPolicy.maxImportBytes) {
-                throw IosPdfException("文件超过 ${LocalPdfPolicy.maxImportBytes / (1024 * 1024)} MB，无法导入")
+                throw IosPdfException(IosStrings.current.pdfExceedsLimit(LocalPdfPolicy.maxImportBytes / (1024 * 1024)))
             }
             val pages = withPdf(picked.toString()) { document ->
-                if (!CGPDFDocumentIsUnlocked(document)) throw IosPdfException("该 PDF 已加密，无法导入")
+                if (!CGPDFDocumentIsUnlocked(document)) throw IosPdfException(IosStrings.current.pdfEncrypted)
                 CGPDFDocumentGetNumberOfPages(document).toInt()
-            } ?: throw IosPdfException("所选文件不是有效的 PDF")
-            if (pages <= 0) throw IosPdfException("该 PDF 没有页面")
+            } ?: throw IosPdfException(IosStrings.current.pdfInvalid)
+            if (pages <= 0) throw IosPdfException(IosStrings.current.pdfEmpty)
             val id = fileHash(picked).take(16)
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) { originals.withLock { addOriginal(shelf, id, picked, pages) } }

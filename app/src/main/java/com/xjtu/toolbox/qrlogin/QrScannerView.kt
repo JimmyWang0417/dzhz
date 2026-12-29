@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.concurrent.Executors
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicReference
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 解码在线程池，销毁与最终交付都在主线程。已排队的结果在交付前仍可撤销。 */
 internal class QrScanDelivery {
@@ -76,8 +77,8 @@ fun QrScannerView(
                 if (!delivery.scanning || !previewView.isAttachedToWindow) return@addListener
                 // 相机被策略禁用、相机服务异常时这里会抛，主线程回调里没人接就整个 App 退出
                 val provider = runCatching { providerFuture.get() }.getOrElse {
-                    android.util.Log.w("QrScanner", "相机初始化失败", it)
-                    com.xjtu.toolbox.platform.showBriefMessage("相机打不开，请检查相机是否可用")
+                    android.util.Log.w("QrScanner", "相机初始化失败", it) // l10n-ignore
+                    com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.qrCameraOpenFailed)
                     return@addListener
                 }
                 cameraProviderRef.set(provider)

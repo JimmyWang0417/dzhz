@@ -59,6 +59,7 @@ import platform.UIKit.UIColor
 import kotlin.concurrent.Volatile
 import kotlin.math.roundToInt
 import kotlin.time.Instant
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /**
  * 本应用写的日程靠网址认：EventKit 不让应用自己定 UID，网址是唯一能原样存回来的自定义字段，
@@ -102,7 +103,7 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
     private fun EKCalendar.numericId(): Long = iosStableId(calendarIdentifier)
 
     private fun EKCalendar.toDestination(owned: Boolean) = CalendarSyncDestination(
-        displayName = title.filterNot { it == '\u0000' }.ifBlank { "未命名日历" }.take(64),
+        displayName = title.filterNot { it == '\u0000' }.ifBlank { IosStrings.current.commonUnnamedCalendar }.take(64),
         calendarId = numericId(),
         accountName = source?.title.orEmpty().filterNot { it == '\u0000' },
         isAppOwned = owned,
@@ -114,7 +115,7 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
 
     private fun newDestination(namespace: String): CalendarSyncDestination {
         val accounts = iosAccounts.current().accounts.filter { it.accountId != DEMO_ACCOUNT_ID }
-        check(accounts.any { CalendarSyncIds.knownNamespace(it.accountId) == namespace }) { "日历账号归属已变化" }
+        check(accounts.any { CalendarSyncIds.knownNamespace(it.accountId) == namespace }) { IosStrings.current.calOwnerChanged }
         return CalendarSyncDestination(defaultCalendarDisplayName(namespace, singleAccount = accounts.size == 1))
     }
 
@@ -159,7 +160,7 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
                 return calendar
             }
         }
-        error("系统没有允许新建日历" + reason?.let { "：$it" }.orEmpty())
+        error(reason?.let { IosStrings.current.calCreateDeniedReason(it) } ?: IosStrings.current.calCreateDenied)
     }
 
     private fun EKCalendar.paint(argb: Int) {
@@ -172,7 +173,7 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
             writeAccess.withLock {
                 ownedCalendar(accountNamespace)?.let { calendar ->
                     calendar.paint(color)
-                    commitOrThrow("日历颜色没有改成") { store.saveCalendar(calendar, commit = true, error = it) }
+                    commitOrThrow(IosStrings.current.calColorUpdateFailed) { store.saveCalendar(calendar, commit = true, error = it) }
                 }
             }
         }
@@ -184,10 +185,10 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
                 writeAccess.withLock {
                     requireCurrent(current)
                     val calendar = ownedCalendar(key.accountNamespace)
-                    check(calendar != null && calendar.toDestination(owned = true) == previous) { "日历已变化，请重新预览" }
+                    check(calendar != null && calendar.toDestination(owned = true) == previous) { IosStrings.current.calChangedPreview }
                     calendar.title = if (alias.isBlank()) newDestination(key.accountNamespace).displayName
                         else calendarSyncDisplayName(key, alias)
-                    commitOrThrow("日历名称没有改成") { store.saveCalendar(calendar, commit = true, error = it) }
+                    commitOrThrow(IosStrings.current.calNameUpdateFailed) { store.saveCalendar(calendar, commit = true, error = it) }
                 }
             }
         }
@@ -330,7 +331,7 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
     }
 
     private fun strictSnapshots(events: List<EKEvent>): List<CalendarSyncSnapshot> = events.map { event ->
-        checkNotNull(snapshotOf(event, withReminders = false)) { "系统日历事件归属无法确认" }
+        checkNotNull(snapshotOf(event, withReminders = false)) { IosStrings.current.calEventOwnerUnknown }
     }
 
     // ── 写 ──
@@ -338,9 +339,9 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
     override suspend fun write(changes: List<CalendarSyncChange>, isCurrent: () -> Boolean, onCommitted: CalendarSyncCommitted) {
         val first = changes.firstOrNull() ?: return
         val destination = checkNotNull(first.destination)
-        require(changes.all { it.destination == destination }) { "同步变更写往不同的日历" }
+        require(changes.all { it.destination == destination }) { IosStrings.current.calSyncMixedDestinations }
         require(changes.none { it.fields.recurrence != null || it.previous?.fields?.recurrence != null }) {
-            "请使用整学期同步修改重复日程"
+            IosStrings.current.calSyncUseFullTerm
         }
         applyTermPlan(
             CalendarSyncBatchPlan(destination, changes, removals = emptyList(), unchangedCount = 0, protectedCount = 0),
@@ -352,22 +353,22 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
         if (!plan.hasMutations) return
         val sample = plan.changes.firstOrNull()?.key ?: plan.removals.first().key
         val keys = plan.changes.map { it.key } + plan.removals.map { it.key }
-        require(keys.distinct().size == keys.size) { "同步变更存在重复键" }
+        require(keys.distinct().size == keys.size) { IosStrings.current.calSyncDuplicateKeys }
         require(keys.all { it.accountNamespace == sample.accountNamespace && it.term == sample.term && it.source == sample.source }) {
-            "同步变更跨账号或跨学期"
+            IosStrings.current.calSyncMixedScope
         }
         val hasSeries = plan.changes.any { it.fields.recurrence != null || it.previous?.fields?.recurrence != null } ||
             plan.removals.any { it.previous.fields.recurrence != null }
         if (hasSeries) {
-            require(plan.destination.isAppOwned && sample.source == CalendarSyncKey.TIMETABLE) { "只能在专属课表日历同步重复课程" }
+            require(plan.destination.isAppOwned && sample.source == CalendarSyncKey.TIMETABLE) { IosStrings.current.calRecurringDedicatedOnly }
             val (from, to) = termWindow(sample.term)
             for (change in plan.changes) {
                 val rule = change.fields.recurrence ?: continue
                 val previous = change.previous
-                require(previous == null || previous.fields.recurrence != null) { "不能把单次课程改为重复课程" }
+                require(previous == null || previous.fields.recurrence != null) { IosStrings.current.calSingleToRecurringForbidden }
                 val lastShift = (rule.count - 1) * rule.intervalWeeks * WEEK_MS
                 require(change.fields.startMs >= from.toEpochMilliseconds() &&
-                    change.fields.endMs <= to.toEpochMilliseconds() - lastShift) { "重复课程超出学期日历范围" }
+                    change.fields.endMs <= to.toEpochMilliseconds() - lastShift) { IosStrings.current.calRecurringOutOfTerm }
             }
         }
         onIo {
@@ -380,7 +381,7 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
                     commitBatch(isCurrent) {
                         val existing = currentEvents()
                         // 两种同步可能先后通过预览。拿到写锁后双向复核，避免同一课次同时属于单条和系列。
-                        check(plan.seriesMembers.none { it in existing }) { "重复课程已有单周日程，请重新预览" }
+                        check(plan.seriesMembers.none { it in existing }) { IosStrings.current.calRecurringHasSingle }
                         batch.changes.firstOrNull()?.verifyIndependent?.invoke()
                         requireCurrent(isCurrent)
                         batch.changes.forEach { upsert(calendar, it, existing[it.key].orEmpty()) }
@@ -410,17 +411,17 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
     ): EKCalendar {
         val destination = plan.destination
         if (!destination.isAppOwned) {
-            val target = findCalendar(checkNotNull(destination.calendarId) { "目标日历无效" })
-            check(target != null && resolve(namespace, destination.calendarId) == destination) { "目标日历已变化，请重新预览" }
+            val target = findCalendar(checkNotNull(destination.calendarId) { IosStrings.current.calTargetInvalid })
+            check(target != null && resolve(namespace, destination.calendarId) == destination) { IosStrings.current.calTargetChangedPreview }
             return target
         }
         val own = ownedCalendar(namespace)
         if (own != null) {
-            check(own.toDestination(owned = true) == destination) { "日历已变化，请重新预览" }
+            check(own.toDestination(owned = true) == destination) { IosStrings.current.calChangedPreview }
             return own
         }
-        check(destination.calendarId == null) { "日历已变化，请重新预览" }
-        check(plan.changes.all { it.previous == null } && plan.removals.isEmpty()) { "日历归属无法确认" }
+        check(destination.calendarId == null) { IosStrings.current.calChangedPreview }
+        check(plan.changes.all { it.previous == null } && plan.removals.isEmpty()) { IosStrings.current.calOwnerUnconfirmed }
         requireCurrent(isCurrent)
         return createCalendar(namespace, destination.displayName)
             .also { onCommitted(it.numericId(), emptyList(), emptyList()) }
@@ -441,8 +442,8 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
         try {
             edit()
             requireCurrent(isCurrent)
-            check(!status.changed) { "系统日历已变化，请重新预览" }
-            commitOrThrow("系统日历写入失败") { store.commit(it) }
+            check(!status.changed) { IosStrings.current.calSystemChangedPreview }
+            commitOrThrow(IosStrings.current.calSystemWriteFailed) { store.commit(it) }
         } catch (failure: Throwable) {
             // 这一批只写了一半，丢掉没提交的
             store.reset()
@@ -458,7 +459,7 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
         val event = target(calendar, change.key, change.previous, matches) ?: EKEvent.eventWithEventStore(store).also {
             it.calendar = calendar
             it.URL = NSURL.URLWithString(marker(change.key))
-            checkNotNull(it.URL) { "日程标记无效" }
+            checkNotNull(it.URL) { IosStrings.current.calMarkerInvalid }
         }
         val fields = change.fields
         event.title = fields.title
@@ -483,15 +484,15 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
             }
         }
         val span = if (wasSeries) EKSpan.EKSpanFutureEvents else EKSpan.EKSpanThisEvent
-        commitOrThrow("日程「${fields.title}」没有写进系统日历") {
+        commitOrThrow(IosStrings.current.calEventWriteFailed(fields.title)) {
             store.saveEvent(event, span, commit = false, error = it)
         }
     }
 
     private fun remove(calendar: EKCalendar, removal: CalendarSyncRemoval, matches: List<EKEvent>) {
-        val event = checkNotNull(target(calendar, removal.key, removal.previous, matches)) { "系统日历已变化，请重新预览" }
+        val event = checkNotNull(target(calendar, removal.key, removal.previous, matches)) { IosStrings.current.calSystemChangedPreview }
         val span = if (removal.previous.fields.recurrence != null) EKSpan.EKSpanFutureEvents else EKSpan.EKSpanThisEvent
-        commitOrThrow("旧日程没有清理掉") {
+        commitOrThrow(IosStrings.current.calOldEventCleanupFailed) {
             store.removeEvent(event, span, commit = false, error = it)
         }
     }
@@ -504,16 +505,16 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
         matches: List<EKEvent>,
     ): EKEvent? {
         if (previous == null) {
-            check(matches.isEmpty()) { "系统日历已变化，请重新预览" }
+            check(matches.isEmpty()) { IosStrings.current.calSystemChangedPreview }
             return null
         }
         val expectedMarker = marker(key)
         for (event in matches) {
             check(event.refresh() && event.calendar?.calendarIdentifier == calendar.calendarIdentifier &&
-                event.URL?.absoluteString == expectedMarker) { "日程已删除或变化，请重新预览" }
+                event.URL?.absoluteString == expectedMarker) { IosStrings.current.calEventDeletedPreview }
         }
         val now = groupSnapshot(matches, previous.fields, previous.reminders != null)
-        check(now == previous) { "系统日历已变化，请重新预览" }
+        check(now == previous) { IosStrings.current.calSystemChangedPreview }
         return matches.first()
     }
 
@@ -526,11 +527,11 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
             val expected = change.reminders?.sorted()
             val now = groupSnapshot(written[change.key].orEmpty(), change.fields, withReminders = expected != null)
             check(now != null && now.fields == change.fields && (expected == null || now.reminders == expected)) {
-                "系统日历结果无法确认，请重新同步"
+                IosStrings.current.calResultUnconfirmed
             }
         }
         for (removal in plan.removals) {
-            check(written[removal.key].isNullOrEmpty()) { "旧日程清理结果无法确认，请重新同步" }
+            check(written[removal.key].isNullOrEmpty()) { IosStrings.current.calCleanupUnconfirmed }
         }
     }
 
@@ -538,20 +539,20 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
 
     private suspend fun requireCurrent(isCurrent: () -> Boolean) {
         currentCoroutineContext().ensureActive()
-        if (!isCurrent()) throw CancellationException("账号或学期已切换")
-        check(IosCalendar.hasPermission()) { "日历权限未授予" }
+        if (!isCurrent()) throw CancellationException(IosStrings.current.calScopeSwitched)
+        check(IosCalendar.hasPermission()) { IosStrings.current.calPermissionDenied }
     }
 
     /** 日历库的查询和提交都会阻塞，不能放在主线程。 */
     private suspend fun <T> onIo(block: suspend () -> T): T = withContext(Dispatchers.IO) {
-        check(IosCalendar.hasPermission()) { "日历读取权限未授予" }
+        check(IosCalendar.hasPermission()) { IosStrings.current.calReadPermissionDenied }
         block()
     }
 
     /** 成功返回 null，失败返回系统给的原因。 */
     private fun attempt(action: (CPointer<ObjCObjectVar<NSError?>>) -> Boolean): String? = memScoped {
         val failure = alloc<ObjCObjectVar<NSError?>>()
-        if (action(failure.ptr)) null else failure.value?.localizedDescription ?: "未知原因"
+        if (action(failure.ptr)) null else failure.value?.localizedDescription ?: IosStrings.current.commonUnknownReason
     }
 
     private fun commitOrThrow(what: String, action: (CPointer<ObjCObjectVar<NSError?>>) -> Boolean) {

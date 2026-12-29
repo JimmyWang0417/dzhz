@@ -9,6 +9,7 @@ import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.settings.SettingsStore.Companion.KEY_BOTTOM_BAR
 import com.xjtu.toolbox.settings.SettingsStore.Companion.KEY_DEFAULT_TAB
 import com.xjtu.toolbox.settings.SettingsStore.Companion.KEY_PINNED_QUICK_ROUTES
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -49,8 +50,9 @@ internal class TabImport private constructor(
                 val valid = BottomBarTabs.encode(middle) == candidate && allowed.containsAll(middle)
                 val ids = BottomBarTabs.barIds(candidate, account, rules)
                 if (valid && (start == null || BottomBarTabs.resolveDefaultTab(start, ids) != null)) {
+                    val strings = SettingsStrings.current
                     changes[KEY_BOTTOM_BAR] = candidate
-                    labels += "底栏顺序 · " + ids.joinToString("、", transform = BottomBarTabs::labelOf)
+                    labels += strings.tabImportBottomBar(ids.joinToString(strings.archiveListSeparator, transform = BottomBarTabs::labelOf))
                 }
             }
             val effective = BottomBarTabs.barIds(changes[KEY_BOTTOM_BAR] ?: bar, account, rules)
@@ -62,7 +64,7 @@ internal class TabImport private constructor(
             missing(KEY_DEFAULT_TAB)?.let { candidate ->
                 val id = BottomBarTabs.resolveDefaultTab(candidate, effective) ?: return@let
                 changes[KEY_DEFAULT_TAB] = id
-                labels += "启动页 · " + BottomBarTabs.labelOf(id)
+                labels += SettingsStrings.current.tabImportDefaultTab(BottomBarTabs.labelOf(id))
             }
             // User-edited shortcuts use the full visible catalog, unlike frequency-based suggestions.
             missing(KEY_PINNED_QUICK_ROUTES)?.let { rawPins ->
@@ -72,8 +74,9 @@ internal class TabImport private constructor(
                 val labelsInOrder = keys.map { id ->
                     catalog.singleOrNull { it.route.id == id }?.title ?: return@let
                 }
+                val strings = SettingsStrings.current
                 changes[KEY_PINNED_QUICK_ROUTES] = rawPins
-                labels += "常用功能 · " + labelsInOrder.joinToString("、")
+                labels += strings.tabImportPinnedRoutes(labelsInOrder.joinToString(strings.archiveListSeparator))
             }
             return if (changes.isEmpty()) null else TabImport(bar, start, changes, labels)
         }

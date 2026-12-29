@@ -25,7 +25,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.platform.BackHandler
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.qrlogin.QrCamera
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.page.LocalPageVisible
 import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.CompletableDeferred
@@ -125,11 +127,12 @@ private fun MatchCameraOverlay(camera: QrCamera, onResult: (String) -> Unit, onC
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            val strings = CoreStrings.current
             Text(
                 when {
-                    cameraFailed -> "相机无法打开"
-                    granted == true -> "对准对方屏幕上的二维码"
-                    else -> "得先允许用一下相机"
+                    cameraFailed -> strings.matchCameraFailed
+                    granted == true -> strings.matchCameraAimQr
+                    else -> strings.matchCameraPermissionNeeded
                 },
                 style = DzhzTheme.type.small,
                 color = Color.White,
@@ -138,12 +141,12 @@ private fun MatchCameraOverlay(camera: QrCamera, onResult: (String) -> Unit, onC
             Spacer(Modifier.height(12.dp))
             if (granted == false) {
                 PillButton(
-                    text = "允许使用相机", onClick = { attempts++ },
+                    text = strings.matchCameraAllow, onClick = { attempts++ },
                     modifier = Modifier.fillMaxWidth(), primary = true,
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            PillButton(text = "取消", onClick = onClose, modifier = Modifier.fillMaxWidth())
+            PillButton(text = CommonStrings.current.cancel, onClick = onClose, modifier = Modifier.fillMaxWidth())
         }
     }
 }

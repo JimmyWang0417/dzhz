@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.feedback
 
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+
 import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -51,6 +53,7 @@ fun FeedbackPromptSheet(
     versionName: String,
 ) {
     val scope = rememberCoroutineScope()
+    val strings = CommunityStrings.current
 
     var show by remember { mutableStateOf(false) }
     var armed by remember { mutableStateOf(false) }
@@ -96,8 +99,8 @@ fun FeedbackPromptSheet(
             runCatching {
                 source.submit(
                     ticket = ticket,
-                    category = "版本评价 · " + rating,
-                    content = text.ifBlank { "（未填写）" },
+                    category = "${FeedbackStore.VERSION_RATING} · $rating",
+                    content = text.ifBlank { "（未填写）" }, // l10n-ignore
                     contact = "",
                     anonId = FeedbackStore.anonId(),
                 )
@@ -111,7 +114,7 @@ fun FeedbackPromptSheet(
     RoundSheet(
         halfFirst = false,
         show = show,
-        title = "v${versionName} 用着还顺手吗？",
+        title = strings.promptVersionTitle(versionName),
         onDismissRequest = { close() }
     ) {
         Column(
@@ -121,13 +124,13 @@ fun FeedbackPromptSheet(
                 .padding(bottom = 8.dp)
         ) {
             if (sent) {
-                LaunchedEffect(Unit) { showBriefMessage("已收到，感谢反馈"); show = false }
+                LaunchedEffect(Unit) { showBriefMessage(strings.promptReceivedToast); show = false }
                 return@Column
             }
 
             // 备注框和评价按钮一开始就都在，点评价按钮带上当前备注一并提交
             Text(
-                "反馈会公开展示，请勿留个人信息。",
+                strings.feedbackPublicWarning,
                 style = DzhzTheme.type.small,
                 color = DzhzTheme.colors.muted,
             )
@@ -135,14 +138,14 @@ fun FeedbackPromptSheet(
             TextField(
                 value = note,
                 onValueChange = { note = it; needDetail = false; privacyNotice = null },
-                label = if (needDetail) "在哪个页面、做了什么" else "备注（选填）",
+                label = if (needDetail) strings.promptNeedDetailLabel else strings.promptNoteOptionalLabel,
                 singleLine = false,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 96.dp),
             )
             val warn = privacyNotice
-                ?: if (needDetail) "请写明页面和操作" else null
+                ?: if (needDetail) strings.promptNeedDetailError else null
             if (warn != null) {
                 Text(
                     warn,
@@ -153,7 +156,7 @@ fun FeedbackPromptSheet(
             }
             if (privacyNotice != null) {
                 TextLink(
-                    text = "恢复原文",
+                    text = strings.restoreOriginal,
                     onClick = { note = beforeScrub; unguarded = beforeScrub; privacyNotice = null },
                     modifier = Modifier.padding(top = 6.dp).align(Alignment.End),
                     contentPadding = TextLinkDefaults.TouchPadding,
@@ -162,15 +165,15 @@ fun FeedbackPromptSheet(
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton(
-                    text = "有问题",
+                    text = strings.promptHasIssue,
                     onClick = {
-                        if (note.isBlank()) needDetail = true else scrubbed()?.let { send("有问题", it) }
+                        if (note.isBlank()) needDetail = true else scrubbed()?.let { send("有问题", it) } // l10n-ignore
                     },
                     modifier = Modifier.weight(1f),
                 )
                 PillButton(
-                    text = "挺好",
-                    onClick = { scrubbed()?.let { send("好用", it) } },
+                    text = strings.promptWorksWell,
+                    onClick = { scrubbed()?.let { send("好用", it) } }, // l10n-ignore
                     primary = true,
                     modifier = Modifier.weight(1f),
                 )

@@ -30,6 +30,7 @@ import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.lists.SwitchPreference
 import kotlinx.coroutines.launch
 import platform.UIKit.UIApplicationOpenSettingsURLString
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 日程页「系统日历与导入导出」里 iOS 自己的部分：把系统日历显示进来，以及日历文件的导入导出。 */
 @Composable
@@ -43,11 +44,11 @@ internal fun IosScheduleCalendarPanel(onIcs: (String) -> Unit, onExport: (() -> 
     )
     Column(Modifier.fillMaxWidth()) {
         IosCalendarOverlayPreferences()
-        SmallTitle("导入和导出")
+        SmallTitle(IosStrings.current.schedCalSectionIo)
         SettingsCard {
             ArrowPreference(
-                title = "导入日历文件 (ICS)",
-                summary = "存成本学期可编辑的自建日程；全天和跨天的跳过",
+                title = IosStrings.current.schedCalImportIcsTitle,
+                summary = IosStrings.current.schedCalImportIcsSummary,
                 startAction = { SettingsIcon(Icons.Default.Upload, DzhzTheme.colors.accent) },
                 onClick = pickIcs,
             )
@@ -82,28 +83,28 @@ internal fun IosCalendarOverlayPreferences() {
     fun turnOn() {
         scope.launch {
             if (IosCalendar.isBlocked()) {
-                showBriefMessage("请允许访问日历")
+                showBriefMessage(IosStrings.current.schedCalAllowToast)
                 openInSafari(UIApplicationOpenSettingsURLString)
                 return@launch
             }
             granted = IosCalendar.requestPermission()
-            if (granted) commit(true) else showFailure("没有日历权限，无法显示系统日程")
+            if (granted) commit(true) else showFailure(IosStrings.current.schedCalNoPermission)
         }
     }
 
-    SmallTitle("显示系统日历")
+    SmallTitle(IosStrings.current.schedCalSectionDisplay)
     SettingsCard {
         SwitchPreference(
-            title = "在日程里显示系统日历",
-            summary = if (enabled && !granted) "日历权限已关闭，打开开关重新授权" else "显示在今日、「接下来」、周视图和首页，不改动原日程",
+            title = IosStrings.current.noticeShowCalendarTitle,
+            summary = if (enabled && !granted) IosStrings.current.schedCalShowDenied else IosStrings.current.schedCalShowSummary,
             checked = shown,
             startAction = { SettingsIcon(Icons.Default.Event, tint) },
             onCheckedChange = { on -> if (on) turnOn() else commit(false) },
         )
         if (shown) {
             SwitchPreference(
-                title = "小组件也显示",
-                summary = "在桌面课表小组件中显示系统日程",
+                title = IosStrings.current.schedCalWidgetTitle,
+                summary = IosStrings.current.schedCalWidgetSummary,
                 checked = widget,
                 startAction = { SettingsIcon(Icons.Default.Widgets, tint) },
                 onCheckedChange = {
@@ -112,8 +113,8 @@ internal fun IosCalendarOverlayPreferences() {
                 },
             )
             SwitchPreference(
-                title = "允许小岱读取",
-                summary = "询问课表时，相关的系统日程会发送给你配置的模型服务",
+                title = IosStrings.current.schedCalAgentTitle,
+                summary = IosStrings.current.schedCalAgentSummary,
                 checked = agent,
                 startAction = { SettingsIcon(Icons.Default.SmartToy, tint) },
                 onCheckedChange = {
@@ -124,7 +125,7 @@ internal fun IosCalendarOverlayPreferences() {
         }
     }
     if (calendars.size > 1) {
-        SmallTitle("要显示的日历")
+        SmallTitle(IosStrings.current.schedCalVisibleSection)
         SettingsCard {
             calendars.forEach { calendar ->
                 SwitchPreference(

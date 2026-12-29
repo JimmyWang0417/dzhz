@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">XJTUToolBox PR</string>
-    <string name="pidai_reader_name">Pidai PR</string>
+    <string name="app_name">Daizong Box PR</string>
+    <string name="pidai_reader_name">Xiaodai PR</string>
+    <string name="pidai_share_name">Save to Xiaodai PR</string>
 </resources>

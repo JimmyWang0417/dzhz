@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.platform.Log
 /**
@@ -71,7 +72,7 @@ class LibraryLogin(
         }
     }
 
-    private class LoginIncomplete : kotlinx.io.IOException("图书馆登录没有完成，请重新登录")
+    private class LoginIncomplete : kotlinx.io.IOException(SharedDataStrings.current.authLibraryLoginIncomplete)
 
     private fun isGatewayLogin(url: String): Boolean =
         runCatching { com.xjtu.toolbox.webvpn.WebVpnUrl.isLoginLanding(io.ktor.http.Url(url)) }.getOrDefault(false)
@@ -85,5 +86,5 @@ class LibraryLogin(
     private fun looksLikeSeatPage(body: String): Boolean =
         body.contains("btn-group") || body.contains("tab-select") ||
         body.contains("seat") || body.contains("qseat") ||
-        body.contains("座位") || body.contains("scount")
+        body.contains("座位") || body.contains("scount") // l10n-ignore
 }

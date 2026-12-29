@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.auth
 
 import okhttp3.OkHttpClient

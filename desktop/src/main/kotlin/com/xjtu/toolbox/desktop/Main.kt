@@ -16,6 +16,7 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.xjtu.toolbox.desktop.archive.DesktopAutoSyncService
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.desktop.media.openWithSystemProgram
 import com.xjtu.toolbox.desktop.notify.DesktopReminderService
 import com.xjtu.toolbox.nav.AppRoute
@@ -123,7 +124,7 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
     // 只认账号、不登录：登录留给界面，那时用的是导入后的网络设置；上次停在演示账号的也不会被登录成真账号
     val initialArchiveImport = if (lock.isOwner) {
         val account = runCatching { auth.savedAccountId() }
-            .onFailure { com.xjtu.toolbox.platform.Log.w("Main", "导入前读不出账号", it) }.getOrNull()
+            .onFailure { com.xjtu.toolbox.platform.Log.w("Main", "导入前读不出账号", it) }.getOrNull() // l10n-ignore
         runPendingArchiveImportForAccount(account)
     } else {
         ArchiveImportAttempt(attempted = true)
@@ -147,7 +148,7 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
             if (lock.isOwner && !archiveImportDone && !deferredImportStarted && auth.loggedIn) {
                 val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
                     ?: runCatching { auth.savedAccountId() }
-                        .onFailure { com.xjtu.toolbox.platform.Log.w("Main", "导入前读不出账号", it) }
+                        .onFailure { com.xjtu.toolbox.platform.Log.w("Main", "导入前读不出账号", it) } // l10n-ignore
                         .getOrNull()
                 // 真正交给导入所有者（应用级作用域）之后才标记已启动；登录作用域在此之前被取消（登出）⇒ 仍是待办，下次登录重试
                 // 先标记再启动：回调（可能把它复位为待办）先于这里的赋值执行时不会被覆盖；没真正启动则撤回
@@ -199,10 +200,11 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
             position = WindowPosition(Alignment.Center),
             isMinimized = startInBackground && deepLink == null,
         )
+        val strings = DesktopStrings.current
         Window(
             onCloseRequest = shutdownAndExit,
             // 只读那一档在窗口标题上也要看得出来（横幅可能被滚走，标题栏一直在）
-            title = "岱宗盒子" + if (readOnlyReason == null) "" else "（只读）",
+            title = strings.appTitle + if (readOnlyReason == null) "" else strings.windowReadOnlySuffix,
             state = windowState,
         ) {
             LaunchedEffect(Unit) { window.minimumSize = Dimension(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT) }
@@ -229,7 +231,7 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
                 }
             }
             LaunchedEffect(archiveError) {
-                archiveError?.let { showBriefMessage("待导入的数据存档没有导入成功：${it.message ?: it::class.simpleName}") }
+                archiveError?.let { showBriefMessage(strings.archiveStartupImportFailed(it.message ?: it::class.simpleName.orEmpty())) }
             }
         }
 
@@ -272,7 +274,7 @@ internal fun openInBrowser(url: String) {
         runCatching {
             Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(url), null)
         }
-        showFailure("没能打开浏览器，链接已复制，请粘贴到浏览器打开")
+        showFailure(DesktopStrings.current.browserOpenFailedCopied)
     }
 }
 

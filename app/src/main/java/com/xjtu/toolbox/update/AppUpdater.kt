@@ -21,12 +21,14 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.bulletin.BulletinRules
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import okhttp3.Request
 import java.io.File
 import java.util.concurrent.TimeUnit
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 更新版本轨道：正式版 / 测试版 / 开发版。
@@ -39,16 +41,16 @@ enum class UpdateTrack(
     val label: String,
     val description: String,
 ) {
-    STABLE("stable", "正式版 (Stable)", "经过完整测试的稳定版本，推荐日常使用"),
-    BETA("beta", "测试版 (Beta)", "每 2 天定时同步的测试版本，尝鲜新功能，相对稳定"),
-    DEV("dev", "开发版 (Dev)", "独立应用「岱宗盒子 Dev」，每次提交自动构建的调试包，仅托管在 GitHub（体积较大、可能卡顿或不稳定）"),
+    STABLE("stable", "正式版 (Stable)", "经过完整测试的稳定版本，推荐日常使用"), // l10n-ignore
+    BETA("beta", "测试版 (Beta)", "每 2 天定时同步的测试版本，尝鲜新功能，相对稳定"), // l10n-ignore
+    DEV("dev", "开发版 (Dev)", "独立应用「岱宗盒子 Dev」，每次提交自动构建的调试包，仅托管在 GitHub（体积较大、可能卡顿或不稳定）"), // l10n-ignore
     ;
 
     val includesBeta: Boolean get() = this == BETA || this == DEV
 
     /**
      * 是否读 Cloudflare 上的 `preview.json`。
-     * 那份清单装的是 beta（主应用的包）；Dev 应用只认 GitHub 上的 Dev 包，见 [AppUpdater.fetchLatest]。
+     * 那份清单装的是 beta（主应用的包）；Dev 应用单独读 dev.json，见 [AppUpdater.fetchLatest]。
      */
     val readsPreviewManifest: Boolean get() = this == BETA
 
@@ -113,7 +115,7 @@ data class AppUpdateInfo(
         version == other.version && verifiedSha256 == other.verifiedSha256
 }
 
-/** Cloudflare R2 上的 stable.json / preview.json 结构。 */
+/** Cloudflare R2 上的 stable.json / preview.json / dev.json 结构。 */
 @Serializable
 data class UpdateManifest(
     val schema: Int = 0,
@@ -227,14 +229,45 @@ object AppUpdater {
         track: UpdateTrack = UpdateTrack.STABLE,
     ): AppUpdateInfo = withContext(Dispatchers.IO) {
         when {
-            // Dev 应用只托管在 GitHub Releases；R2 上只有主应用的包，装上去是另一个应用，所以不看下载线路。
-            // 主应用「安装开发版」也走这里拿最新的 Dev 包。
-            track == UpdateTrack.DEV -> fetchGithubLatest(UpdateTrack.DEV)
+            // Dev 检查更新和主应用的「安装开发版」共用独立清单，APK 始终从 GitHub 下载。
+            track == UpdateTrack.DEV -> latestDev(fetchManifest("$R2_BASE_URL/dev.json")) {
+                fetchGithubLatest(UpdateTrack.DEV)
+            }
             normalizeChannel(channel) == CHANNEL_GITHUB -> fetchGithubLatest(track)
             else -> fetchCloudflareLatest(track.readsPreviewManifest)
                 ?: fetchFallbackLatest(track)
-                ?: error("检查更新失败")
+                ?: error(AppStrings.current.updateCheckFailed)
         }
+    }
+
+    private val devRefreshAfterMs = TimeUnit.HOURS.toMillis(6)
+
+    /** 只接受独立应用的版本和对应资产。R2 不可用时保留 GitHub 的具体报错。 */
+    internal suspend fun latestDev(
+        manifest: UpdateManifest?,
+        nowMillis: Long = System.currentTimeMillis(),
+        github: suspend () -> AppUpdateInfo,
+    ): AppUpdateInfo {
+        val version = manifest?.versionName ?: return github()
+        val releases = "https://github.com/xjtu-dzhz/dzhz/releases"
+        if (manifest.channel != "dev" || !Regex("""\d+\.\d+\.\d+-dev\.\d+""").matches(version) ||
+            manifest.versionCode <= 0 || manifest.releaseUrl != "$releases/tag/v$version" ||
+            manifest.apkUrl != "$releases/download/v$version/xjtu-toolbox-dev-$version.apk" ||
+            manifest.mirrors.isNotEmpty()
+        ) return github()
+        val cached = manifest.toUpdateInfo(CHANNEL_GITHUB).copy(isPreview = true)
+        // R2 写入失败时旧清单仍然有效。超过 6 小时或时间异常时向 GitHub 核对，限流时仍可用清单。
+        if (cached.publishedAtMillis > 0 && nowMillis - cached.publishedAtMillis in 0L until devRefreshAfterMs) {
+            return cached
+        }
+        val remote = try {
+            github()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return cached
+        }
+        return if (remote.verifiedSha256 != null && compareInfo(remote, cached) >= 0) remote else cached
     }
 
     private suspend fun fetchFallbackLatest(track: UpdateTrack): AppUpdateInfo? =
@@ -311,7 +344,7 @@ object AppUpdater {
             pickRelease(array, BuildConfig.VERSION_NAME, track)
                 ?.let { return it }
             // 正式版是主应用的包，不能拿来给 Dev 应用兜底
-            if (track == UpdateTrack.DEV) error("暂未查到开发版")
+            if (track == UpdateTrack.DEV) error(AppStrings.current.updateNoDevBuild)
         }
         return fetchGithubRelease()
     }
@@ -324,9 +357,30 @@ object AppUpdater {
                 .header("User-Agent", "XJTUToolBox/${BuildConfig.VERSION_NAME}")
                 .build()
         ).execute().use { response ->
-            if (!response.isSuccessful) error("服务器响应 ${response.code}")
-            response.body?.string() ?: error("服务器没有返回内容")
+            if (!response.isSuccessful) {
+                error(githubError(
+                    response.code,
+                    response.header("X-RateLimit-Remaining"),
+                    response.header("X-RateLimit-Reset"),
+                    response.header("Retry-After"),
+                    response.peekBody(2048).string(),
+                ))
+            }
+            response.body?.string() ?: error(AppStrings.current.updateEmptyResponse)
         }
+
+    internal fun githubError(
+        code: Int, remaining: String?, reset: String?, retryAfter: String?, body: String,
+        nowSeconds: Long = System.currentTimeMillis() / 1000,
+    ): String {
+        val limited = code == 429 || (code == 403 &&
+            (remaining == "0" || retryAfter != null || body.contains("rate limit", ignoreCase = true)))
+        if (!limited) return AppStrings.current.updateServerStatus(code)
+        val seconds = retryAfter?.toLongOrNull()?.takeIf { it > 0 }
+            ?: reset?.toLongOrNull()?.takeIf { remaining == "0" && it > nowSeconds }?.minus(nowSeconds)
+        val wait = if (seconds == null) AppStrings.current.updateWaitLater else AppStrings.current.updateWaitMinutes((seconds - 1) / 60 + 1)
+        return AppStrings.current.updateGithubRateLimit(wait)
+    }
 
     /** 仅当远端版本比本机新时返回，给设置里「检查更新」用。PR 测试包只看本 PR 的构建，不看两个参数。 */
     suspend fun check(
@@ -508,7 +562,7 @@ object AppUpdater {
     ): File = downloadLock.withLock {
         withContext(Dispatchers.IO) {
             val expected = info.verifiedSha256
-                ?: error("这个版本没有安装包校验值，为安全起见不安装；可以换个下载线路再试")
+                ?: error(AppStrings.current.updateMissingChecksum)
             val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
             val safeVersion = info.version.replace(Regex("[^A-Za-z0-9._-]"), "_")
             val target = File(updateDir, "xjtu-toolbox-$safeVersion.apk")
@@ -526,7 +580,7 @@ object AppUpdater {
                     client.newCall(if (pr) com.xjtu.toolbox.community.SecureGithubSession.get().authorize(request) else request)
                 },
                 beforeRequest = beforeRequest,
-                refusal = { code -> "GitHub 没让这个账号下载，可以改去浏览器下载".takeIf { pr && code in listOf(401, 403) } },
+                refusal = { code -> AppStrings.current.updateGithubAuthRefused.takeIf { pr && code in listOf(401, 403) } },
                 onProgress = onProgress,
             ).run((listOf(info.downloadUrl) + info.mirrors).filter { it.isNotBlank() }.distinct())
             if (pr) {
@@ -538,7 +592,7 @@ object AppUpdater {
                 }
             }
             if (target.exists()) target.delete()
-            if (!partial.renameTo(target)) error("无法保存安装包")
+            if (!partial.renameTo(target)) error(AppStrings.current.updateSaveApkFailed)
             target
         }
     }
@@ -554,10 +608,10 @@ object AppUpdater {
      * 打包流程本身在 PR 里就能改，不能让它借这条路换掉别的应用。
      */
     private fun checkPrPackage(context: Context, apk: File, info: AppUpdateInfo) {
-        val archive = context.packageManager.getPackageArchiveInfo(apk.path, 0) ?: error("下载内容不是有效安装包")
+        val archive = context.packageManager.getPackageArchiveInfo(apk.path, 0) ?: error(AppStrings.current.updateInvalidApk)
         val inside = com.xjtu.toolbox.prwatch.InstalledPr.fromVersionName(archive.versionName)
         if (archive.packageName != PrBuild.PACKAGE || inside == null || PrBuild.label(inside.number, inside.sha) != info.version) {
-            error("这个包和 ${info.version} 对不上，没有安装")
+            error(AppStrings.current.updateVersionMismatch(info.version))
         }
     }
 
@@ -611,7 +665,7 @@ object AppUpdater {
 
     private fun JsonObject.toUpdateInfo(): AppUpdateInfo {
         val version = get("tag_name")?.stringValue?.removePrefix("v")
-            ?: error("版本信息缺失")
+            ?: error(AppStrings.current.updateVersionMissing)
         val apkAsset = arr("assets")
             ?.mapNotNull { it as? JsonObject }
             ?.firstOrNull { asset ->

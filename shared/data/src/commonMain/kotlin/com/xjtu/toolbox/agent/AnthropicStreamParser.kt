@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -65,7 +66,7 @@ class AnthropicStreamParser {
                 absorbUsage(ev.objOf("usage"))
             }
             "message_stop" -> completed = true
-            "error" -> throw AgentStreamReader.ProviderFailure("LLM 请求失败：${ev.objOf("error")?.stringField("message")?.ifBlank { null } ?: "未知错误"}")
+            "error" -> throw AgentStreamReader.ProviderFailure(SharedDataStrings.current.agentLlmRequestFailed(ev.objOf("error")?.stringField("message")?.ifBlank { null } ?: SharedDataStrings.current.commonUnknownError))
         }
         return null
     }
@@ -153,7 +154,7 @@ class AnthropicStreamParser {
             val errObj = contentEl as? JsonObject
             val errCode = errObj?.takeIf { it.stringField("type").endsWith("error") }?.stringField("error_code")
             val isError = (block["is_error"] as? JsonPrimitive)?.content == "true" || errCode != null
-            val errMsg = if (isError) errCode?.takeIf { it.isNotBlank() } ?: "服务端工具调用失败" else null
+            val errMsg = if (isError) errCode?.takeIf { it.isNotBlank() } ?: SharedDataStrings.current.agentServerToolFailed else null
             return Delta(serverToolResult = ServerToolResult(name, !isError, errMsg))
         }
         return null

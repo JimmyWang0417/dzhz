@@ -41,7 +41,7 @@ data class CustomCourseEntity(
         startSection = startSection,
         endSection = endSection,
         courseCode = "$CUSTOM_COURSE_CODE_PREFIX$id",
-        courseType = if (note.startsWith(AGENDA_NOTE_PREFIX)) "日程" else "自定义",
+        courseType = if (note.startsWith(AGENDA_NOTE_PREFIX)) "日程" else "自定义", // l10n-ignore
         startMinuteOfDay = startMinuteOfDay,
         endMinuteOfDay = endMinuteOfDay
     )

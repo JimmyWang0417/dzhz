@@ -37,6 +37,7 @@ import platform.Foundation.create
 import platform.Foundation.writeToFile
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /*
  * 主屏小组件读的两份 JSON。字段名与 iosApp/Widget/WidgetData.swift 一一对应，两边要一起改。
@@ -150,7 +151,7 @@ internal object IosWidgets {
             val date = now.date.plus(offset, DateTimeUnit.DAY)
             IosWidgetDay(
                 start = campusMinuteMs(date, 0),
-                title = "${date.month.number}月${date.day}日 ${weekdayZh(date.dayOfWeek.isoDayNumber)}",
+                title = IosStrings.current.widgetDateTitle(date.month.number, date.day, weekdayZh(date.dayOfWeek.isoDayNumber)),
                 week = term.weekLabel(date),
                 holiday = term.holidays[date].orEmpty(),
                 items = term.coursesOn(date, now).map { itemOf(date, it) },
@@ -178,7 +179,7 @@ internal object IosWidgets {
         ExamCountdown.upcoming(term.exams, now).take(5).map { next ->
             val end = ExamCountdown.endTimeOf(next.exam)
             IosWidgetExam(
-                name = next.exam.courseName.ifBlank { "考试" },
+                name = next.exam.courseName.ifBlank { IosStrings.current.widgetExamFallback },
                 day = campusMinuteMs(next.date, 0),
                 end = if (end != null) campusEpochMsOf(LocalDateTime(next.date, end))
                     else campusMinuteMs(next.date, CourseItem.MINUTES_PER_DAY),
@@ -232,7 +233,7 @@ internal object IosWidgets {
         }
         // 原子写：小组件进程随时可能来读
         val ok = NSString.create(string = text).writeToFile(path, atomically = true, encoding = NSUTF8StringEncoding, error = null)
-        if (!ok) Log.w(TAG, "$name 没有写进共享目录")
+        if (!ok) Log.w(TAG, "$name 没有写进共享目录") // l10n-ignore
         return ok
     }
 

@@ -15,6 +15,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.inbox.InboxBell
+import com.xjtu.toolbox.core.l10n.CoreStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.nav.ZoomOrigin
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.glass.GlassPageTopAppBar
@@ -198,7 +200,7 @@ fun MainTopBar(
     }
     val title = when (selectedTab) {
         BottomTab.PIDAI -> agent.title
-        BottomTab.TOOLS -> ZYXF_TITLE
+        BottomTab.TOOLS -> zyxfTitle()
         else -> selectedTab.label
     }
     // 学辅：和日程/我的同一个大标题顶栏，只是 bottomContent 里放的是常驻搜索 + 排序胶囊；
@@ -252,7 +254,7 @@ fun MainTopBar(
                 HomeRoundAction(onClick = onSettings) {
                     Icon(
                         Icons.Outlined.Settings,
-                        contentDescription = "设置",
+                        contentDescription = CommonStrings.current.settings,
                         tint = MiuixTheme.colorScheme.onSurface,
                         modifier = Modifier.size(24.dp),
                     )

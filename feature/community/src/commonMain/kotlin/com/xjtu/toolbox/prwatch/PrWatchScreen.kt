@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.prwatch
 
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -96,6 +98,7 @@ fun PrWatchScreen(
 
     // 确认框要在某个 Scaffold 底下才画得出来
     AppPageScaffold {
+        val strings = CommunityStrings.current
         val pull = opened
         when {
             signingIn -> {
@@ -104,9 +107,9 @@ fun PrWatchScreen(
                     account = account,
                     auth = deviceAuth,
                     onBack = { signingIn = false },
-                    title = "GitHub 账号",
-                    heading = "登录 GitHub",
-                    intro = "登录后可以直接在这里下载安装 PR 的测试包，社区也用这个账号。",
+                    title = strings.githubAccountTitle,
+                    heading = strings.signInGithubHeading,
+                    intro = strings.prSignInIntro,
                 )
             }
             pull != null -> {
@@ -153,14 +156,14 @@ private class PullListState {
 
     suspend fun load(source: PrSource, signedIn: Boolean, tracked: Int) {
         loading = true
-        loadPart("加载 PR", onError = { error = it }) {
+        loadPart(CommunityStrings.current.actionLoadPr, onError = { error = it }) {
             // 正在追踪的那个排最前
             val list = source.openPulls().sortedByDescending { it.number == tracked }
             pulls = list
             error = null
             coroutineScope {
                 list.take(if (signedIn) SIGNED_IN_CHECKS else ANONYMOUS_CHECKS).map { pull ->
-                    async { loadPart("加载 CI", onError = {}) { checks[pull.headSha] = source.checks(pull.headSha) } }
+                    async { loadPart(CommunityStrings.current.actionLoadCi, onError = {}) { checks[pull.headSha] = source.checks(pull.headSha) } }
                 }.awaitAll()
             }
         }
@@ -180,13 +183,14 @@ private fun PullListPage(
 ) {
     var confirmSignOut by remember { mutableStateOf(false) }
     val error = state.error
+    val strings = CommunityStrings.current
 
-    WatchPage("PR 与 CI", onBack, refreshing = state.loading, onRefresh = { state.round++ }) {
+    WatchPage(strings.prWatchTitle, onBack, refreshing = state.loading, onRefresh = { state.round++ }) {
         SettingsCard {
             PreferenceItem(
-                title = "GitHub 账号",
-                summary = if (login == null) "登录后可以直接安装测试包，查询次数也更多" else null,
-                value = login?.let { "@$it" } ?: "未登录",
+                title = strings.githubAccountTitle,
+                summary = if (login == null) strings.prSignInSummary else null,
+                value = login?.let { "@$it" } ?: strings.notSignedIn,
                 showChevron = true,
                 onClick = { if (login == null) onSignIn() else confirmSignOut = true },
             )
@@ -195,9 +199,9 @@ private fun PullListPage(
         when {
             list == null && error != null -> ErrorState(error, onRetry = { state.round++ }, retrying = state.loading, compact = true)
             list == null -> LoadingState(compact = true)
-            list.isEmpty() -> EmptyState("现在没有开着的 PR", compact = true)
+            list.isEmpty() -> EmptyState(strings.noOpenPrs, compact = true)
             else -> {
-                SmallTitle("开着的 PR")
+                SmallTitle(strings.openPrsHeader)
                 SettingsCard {
                     list.forEach { pull ->
                         val items = state.checks[pull.headSha]
@@ -206,8 +210,8 @@ private fun PullListPage(
                             summary = listOfNotNull(
                                 "#${pull.number}",
                                 pull.author,
-                                "草稿".takeIf { pull.draft },
-                                "正在追踪".takeIf { pull.number == tracked },
+                                strings.prDraft.takeIf { pull.draft },
+                                strings.prTracking.takeIf { pull.number == tracked },
                                 items?.summary(),
                             ).joinToString(" · "),
                             onClick = { onOpen(pull) },
@@ -215,14 +219,14 @@ private fun PullListPage(
                         )
                     }
                 }
-                error?.let { Hint("刷新失败，上面是之前的内容。$it") }
+                error?.let { Hint(strings.prRefreshFailedPrefix(it)) }
             }
         }
     }
     if (confirmSignOut) ConfirmDialog(
-        title = "退出 GitHub 账号？",
-        summary = "社区也会一起退出。",
-        confirm = "退出登录",
+        title = strings.signOutGithubTitle,
+        summary = strings.signOutPrSummary,
+        confirm = strings.signOutGithubAction,
         danger = true,
         onDismiss = { confirmSignOut = false },
         onConfirm = {
@@ -244,6 +248,7 @@ private fun PullPage(
     onBack: () -> Unit,
 ) {
     val uri = LocalUriHandler.current
+    val strings = CommunityStrings.current
     var pull by remember { mutableStateOf(first) }
     var checks by remember { mutableStateOf<List<CheckItem>?>(null) }
     var checksError by remember { mutableStateOf<String?>(null) }
@@ -255,7 +260,7 @@ private fun PullPage(
     LaunchedEffect(round, signedIn) {
         loading = true
         // 列表刚拉过，第一次进来不用再查一遍 PR 本身
-        if (round > 0) loadPart("加载 PR", onError = ::showFailure) {
+        if (round > 0) loadPart(CommunityStrings.current.actionLoadPr, onError = ::showFailure) {
             val fresh = source.pull(first.number)
             // 有了新提交，旧提交的检查不能再挂在它名下
             if (fresh.headSha != pull.headSha) checks = null
@@ -265,13 +270,13 @@ private fun PullPage(
             val current = pull
             listOf(
                 async {
-                    loadPart("加载 CI", onError = { checksError = it }) {
+                    loadPart(CommunityStrings.current.actionLoadCi, onError = { checksError = it }) {
                         checks = source.checks(current.headSha)
                         checksError = null
                     }
                 },
                 async {
-                    loadPart("加载安装包", onError = { buildError = it }) {
+                    loadPart(CommunityStrings.current.actionLoadBuild, onError = { buildError = it }) {
                         build = source.latestBuild(current)
                         buildLoaded = true
                         buildError = null
@@ -282,7 +287,7 @@ private fun PullPage(
         loading = false
     }
     fun open(url: String) {
-        runCatching { uri.openUri(url) }.onFailure { showBriefMessage("没有可以打开网页的应用") }
+        runCatching { uri.openUri(url) }.onFailure { showBriefMessage(CommunityStrings.current.noBrowserApp) }
     }
 
     WatchPage("PR #${first.number}", onBack, refreshing = loading, onRefresh = { round++ }) {
@@ -294,27 +299,27 @@ private fun PullPage(
         )
         SettingsCard {
             ArrowPreference(
-                title = "打开 PR 页面",
+                title = strings.openPrPage,
                 summary = listOf(
                     pull.author,
                     when (pull.state) {
-                        PrState.OPEN -> if (pull.draft) "草稿" else "开着"
-                        PrState.MERGED -> "已合并"
-                        PrState.CLOSED -> "已关闭"
+                        PrState.OPEN -> if (pull.draft) strings.prDraft else strings.prStateOpen
+                        PrState.MERGED -> strings.prStateMerged
+                        PrState.CLOSED -> strings.prStateClosed
                     },
                     pull.headSha.take(InstalledPr.SHORT_SHA),
                 ).joinToString(" · "),
                 onClick = { open(pull.pageUrl) },
             )
             if (host.ownPr == null) SwitchPreference(
-                title = "追踪这个 PR",
-                summary = "每次启动查一次，有新的安装包就提示",
+                title = strings.trackPrTitle,
+                summary = strings.trackPrSummary,
                 checked = tracked,
                 onCheckedChange = onTrack,
             )
         }
 
-        SmallTitle("安装包")
+        SmallTitle(strings.prPackageHeader)
         val pkg = build
         when {
             buildError != null && pkg == null -> ErrorState(buildError.orEmpty(), onRetry = { round++ }, retrying = loading, compact = true)
@@ -328,7 +333,7 @@ private fun PullPage(
         when {
             checksError != null && items == null -> ErrorState(checksError.orEmpty(), onRetry = { round++ }, retrying = loading, compact = true)
             items == null -> LoadingState(compact = true)
-            items.isEmpty() -> Hint("这次提交还没有检查。")
+            items.isEmpty() -> Hint(strings.noChecksYet)
             else -> {
                 Hint(items.summary())
                 SettingsCard {
@@ -354,6 +359,7 @@ private fun PackageBlock(
     onSignIn: () -> Unit,
     open: (String) -> Unit,
 ) {
+    val strings = CommunityStrings.current
     // 从安装器装完回来要重新看一眼
     var installed by remember { mutableStateOf(host.installed()) }
     LifecycleResumeEffect(host) {
@@ -363,43 +369,46 @@ private fun PackageBlock(
     SettingsCard {
         PreferenceItem(
             title = pkg.headSha.take(InstalledPr.SHORT_SHA),
-            summary = "第 ${pkg.runNumber} 次构建 · ${communityTime(pkg.createdAt)} · ${pkg.sizeBytes / 1_000_000} MB",
-            value = if (pkg.isInstalledAs(installed)) "已安装" else null,
+            summary = strings.prBuildSummary(pkg.runNumber, communityTime(pkg.createdAt), pkg.sizeBytes / 1_000_000),
+            value = if (pkg.isInstalledAs(installed)) strings.prInstalled else null,
         )
     }
-    if (pkg.headSha != pull.headSha) Hint("最新提交 ${pull.headSha.take(InstalledPr.SHORT_SHA)} 的包还没出来，这是之前提交的。")
+    if (pkg.headSha != pull.headSha) Hint(strings.prBuildOutdated(pull.headSha.take(InstalledPr.SHORT_SHA)))
     when (pull.state) {
-        PrState.MERGED -> Hint("这个 PR 已合并，换回开发版就能用到。")
-        PrState.CLOSED -> Hint("这个 PR 已关闭，不会再有新的包。")
+        PrState.MERGED -> Hint(strings.prMergedHint)
+        PrState.CLOSED -> Hint(strings.prClosedNoMoreBuilds)
         PrState.OPEN -> Unit
     }
     if (pkg.expired) {
-        Hint("安装包已过期，重跑一次 CI 才有。")
+        Hint(strings.prBuildExpired)
         return
     }
     val install = host.onInstall
     val direct = install != null && signedIn
     PillButton(
-        text = if (direct) "下载并安装" else "去浏览器下载",
+        text = if (direct) strings.downloadAndInstall else strings.downloadInBrowser,
         onClick = { if (install != null && signedIn) install(pull, pkg) else open(pkg.browserUrl) },
         primary = true,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     )
     if (install != null && !signedIn) SettingsCard {
-        ArrowPreference(title = "登录 GitHub 账号", summary = "登录后可以直接在这里下载安装", onClick = onSignIn)
+        ArrowPreference(title = strings.signInGithubHeading, summary = strings.signInToDownloadSummary, onClick = onSignIn)
     } else if (direct) SettingsCard {
-        ArrowPreference(title = "去浏览器下载", summary = "这里下载不了时用，浏览器里也要登录过 GitHub", onClick = { open(pkg.browserUrl) })
+        ArrowPreference(title = strings.downloadInBrowser, summary = strings.downloadInBrowserSummary, onClick = { open(pkg.browserUrl) })
     } else {
-        Hint("浏览器里要登录过 GitHub 才能下载。")
+        Hint(strings.browserSignInToDownload)
     }
-    Hint("测试包是还没合并的代码，装之前先看一眼改了什么，不要在里面登录不想给它看到的账号。")
+    Hint(strings.prSecurityWarning)
 }
 
-internal fun noPackageText(pull: PullRequest): String = when {
-    pull.state == PrState.MERGED -> "这个 PR 已合并，换回开发版就能用到。"
-    pull.state == PrState.CLOSED -> "这个 PR 已关闭，没有安装包。"
-    pull.draft -> "草稿默认不出安装包：给 PR 贴上 ci/apk 标签，再推送一次就有。"
-    else -> "还没有安装包，要等 CI 编完；只改文档的 PR 不出包。"
+internal fun noPackageText(pull: PullRequest): String {
+    val strings = CommunityStrings.current
+    return when {
+        pull.state == PrState.MERGED -> strings.prMergedHint
+        pull.state == PrState.CLOSED -> strings.prClosedNoPackage
+        pull.draft -> strings.prDraftNoPackage
+        else -> strings.prNoPackageYet
+    }
 }
 
 /** 一页的外壳：可折叠标题、下拉刷新、整列滚动。 */
@@ -438,11 +447,12 @@ private fun StateText(state: CheckState?, chevron: Boolean) = Row(verticalAlignm
 @Composable
 private fun StateText(state: CheckState) {
     val colors = SemanticColors.current
+    val strings = CommunityStrings.current
     val (text, color) = when (state) {
-        CheckState.FAILED -> "没过" to colors.danger.foreground
-        CheckState.RUNNING -> "在跑" to colors.warning.foreground
-        CheckState.PASSED -> "通过" to colors.success.foreground
-        CheckState.SKIPPED -> "跳过" to DzhzTheme.colors.muted
+        CheckState.FAILED -> strings.checkFailed to colors.danger.foreground
+        CheckState.RUNNING -> strings.checkRunning to colors.warning.foreground
+        CheckState.PASSED -> strings.checkPassed to colors.success.foreground
+        CheckState.SKIPPED -> strings.checkSkipped to DzhzTheme.colors.muted
     }
     Text(text, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = color)
 }
@@ -469,9 +479,12 @@ private suspend fun loadPart(action: String, onError: (String) -> Unit, block: s
 }
 
 /** GitHub 的错误和学校登录没关系，不能走「登录已过期，请在我的里重新登录」那套说法。 */
-fun prErrorText(e: Exception, action: String): String = when {
-    e is GithubApiException && e.rateLimited -> "GitHub 限制了查询次数，过一会儿再试；登录 GitHub 账号后次数会多很多"
-    e is GithubApiException && e.statusCode == 404 -> "GitHub 上没有找到"
-    e is GithubApiException -> "GitHub 响应 ${e.statusCode}，请稍后再试"
-    else -> FriendlyError.of(e, action)
+fun prErrorText(e: Exception, action: String): String {
+    val strings = CommunityStrings.current
+    return when {
+        e is GithubApiException && e.rateLimited -> strings.prRateLimited
+        e is GithubApiException && e.statusCode == 404 -> strings.prNotFound
+        e is GithubApiException -> strings.prHttpError(e.statusCode)
+        else -> FriendlyError.of(e, action)
+    }
 }

@@ -1,0 +1,4 @@
+{
+  "notif_walk_prompt": "Head to {building} — about {walkMin} min walk (class in {leftMin} min)",
+  "notif_free_gap_library": "{gapMin} min gap · nearest library: {name} (~{walkMin} min walk)"
+}

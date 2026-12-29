@@ -254,7 +254,7 @@ object LmsBatchDownload {
                 if (options.submissions && subs != null) {
                     (subs.uploads + subs.list.flatMap { it.uploads })
                         .distinctBy { it.id to it.name }
-                        .forEach { out += LmsDownloadJob("提交_${it.name}", it.type, folder, upload = it.copy(attachmentUrl = "")) }
+                        .forEach { out += LmsDownloadJob("提交_${it.name}", it.type, folder, upload = it.copy(attachmentUrl = "")) } // l10n-ignore
                 }
                 if (options.marked && subs != null) {
                     subs.list.flatMap { it.uploads }.filter { it.attachmentUrl.isNotBlank() }.forEach {
@@ -269,7 +269,7 @@ object LmsBatchDownload {
 
     private fun markedName(name: String): String {
         val dot = name.lastIndexOf('.')
-        return if (dot > 0) "批阅_${name.substring(0, dot)}_批阅${name.substring(dot)}" else "批阅_${name}_批阅"
+        return if (dot > 0) "批阅_${name.substring(0, dot)}_批阅${name.substring(dot)}" else "批阅_${name}_批阅" // l10n-ignore
     }
 
     internal fun dedupe(files: List<LmsDownloadJob>): List<LmsDownloadJob> {

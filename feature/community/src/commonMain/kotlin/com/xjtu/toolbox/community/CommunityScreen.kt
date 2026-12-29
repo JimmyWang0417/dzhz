@@ -21,6 +21,8 @@ import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.motion.sharedPage
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.ui.markdown.LocalIssueRefs
 
 /**
@@ -47,6 +49,7 @@ private fun CommunityContent(
     onBack: () -> Unit,
     discussionNumber: Int?,
 ) {
+    val strings = CommunityStrings.current
     val bound = session.viewer
     val login = if (bound == null) {
         session.login.collectAsStateWithLifecycle().value?.let { GithubViewer(it) }
@@ -58,9 +61,9 @@ private fun CommunityContent(
                 account = session,
                 auth = deviceAuth,
                 onBack = onBack,
-                title = "社区",
-                heading = "岱宗盒子社区",
-                intro = "提建议、报问题、交流心得。社区搭在 GitHub 上，看帖发帖需登录 GitHub。",
+                title = strings.communityTitle,
+                heading = strings.communityHeading,
+                intro = strings.communityIntro,
                 root = true,
             )
         } else {
@@ -295,6 +298,8 @@ private fun CommunityForum(
     }
 
     if (accountDialog) {
+        val strings = CommunityStrings.current
+        val common = CommonStrings.current
         RoundDialog(
             show = true,
             title = "GitHub 账号",

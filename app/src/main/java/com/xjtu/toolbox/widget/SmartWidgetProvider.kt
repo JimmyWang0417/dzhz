@@ -44,6 +44,7 @@ import com.xjtu.toolbox.widget.smart.withCachedStatus
 import java.time.Instant
 import java.time.LocalDateTime
 import kotlin.math.roundToInt
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /**
  * 智能卡片（#408）：**只读本机缓存**，按此刻挑一屏，其余一概不联网。
@@ -226,7 +227,7 @@ object SmartWidgetUpdater {
             "setColorFilter",
             context.getColor(R.color.widget_on_surface_secondary),
         )
-        views.setContentDescription(R.id.widget_smart_refresh, "刷新")
+        views.setContentDescription(R.id.widget_smart_refresh, CommonStrings.current.refresh)
         views.setOnClickPendingIntent(R.id.widget_smart_refresh, refreshNowIntent(context))
         return views
     }

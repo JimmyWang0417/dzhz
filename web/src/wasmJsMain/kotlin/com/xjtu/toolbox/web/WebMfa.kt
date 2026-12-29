@@ -8,6 +8,7 @@ import com.xjtu.toolbox.auth.MfaDialogHost
 import com.xjtu.toolbox.auth.MfaDialogRequest
 import com.xjtu.toolbox.auth.MfaDialogSource
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.web.l10n.WebStrings
 import io.ktor.client.plugins.api.Send
 import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.http.encodedPath
@@ -96,7 +97,7 @@ internal class WebMfaSource(
             !state.pending -> active.value = null
             state.id == dismissed?.id && dismissed != null -> Unit
             current != null && current.id == state.id -> current.rejections.value = state.rejections ?: 0
-            else -> active.value = Request(state.id, state.siteName ?: "校园站点", state.rejections ?: 0)
+            else -> active.value = Request(state.id, state.siteName ?: WebStrings.current.mfaDefaultSite, state.rejections ?: 0)
         }
     }
 
@@ -109,7 +110,7 @@ internal class WebMfaSource(
         override fun submit(code: String): Boolean {
             scope.launch {
                 this@WebMfaSource.submit(id, code).onFailure {
-                    showBriefMessage("验证码没有提交成功，请重试")
+                    showBriefMessage(WebStrings.current.mfaSubmitFailed)
                     // 换一条一样的：弹窗从「验证中」回到能重新输入
                     if (active.value === this@Request) active.value = Request(id, siteName, rejections.value)
                 }
@@ -123,7 +124,7 @@ internal class WebMfaSource(
             scope.launch {
                 this@WebMfaSource.cancel(id).onSuccess(::show).onFailure {
                     dismissed = null
-                    showBriefMessage("取消没有成功，请重试")
+                    showBriefMessage(WebStrings.current.mfaCancelFailed)
                 }
             }
             return true

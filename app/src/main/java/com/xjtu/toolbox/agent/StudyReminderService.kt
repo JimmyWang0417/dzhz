@@ -47,6 +47,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 internal fun Intent.confirmedStudyTargets(stored: Set<String>): Set<String>? =
     getStringArrayListExtra(StudyReminderService.EXTRA_TARGETS)?.toSet()
@@ -74,7 +75,7 @@ class StudyReminderService : Service(), SavedStateRegistryOwner {
             val targets = intent.confirmedStudyTargets(studyTargets())
             // 点击到服务收到请求之间也可能自动同步。名单不一致时拒绝启动，不接管新名单。
             if (targets == null) {
-                showBriefMessage("提醒应用已变化，请核对名单后重新开始")
+                showBriefMessage(AppStrings.current.agentStudyAppsChanged)
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -93,7 +94,7 @@ class StudyReminderService : Service(), SavedStateRegistryOwner {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: RuntimeException) {
-                    showBriefMessage("督学已停止，请检查所选检测方式、悬浮窗和通知权限")
+                    showBriefMessage(AppStrings.current.agentStudyStoppedHint)
                 } finally {
                     stopSelf()
                 }
@@ -109,8 +110,8 @@ class StudyReminderService : Service(), SavedStateRegistryOwner {
         )
         val notification = NotificationCompat.Builder(this, AppNotificationChannels.CHANNEL_STUDY)
             .setSmallIcon(R.drawable.ic_notification_app)
-            .setContentTitle("小岱正在督学")
-            .setContentText("正在本机查看前台应用，点此停止")
+            .setContentTitle(AppStrings.current.agentStudyRunningTitle)
+            .setContentText(AppStrings.current.agentStudyRunningText)
             .setContentIntent(stop)
             .setDeleteIntent(stop)
             .setSilent(true)

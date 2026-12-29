@@ -27,6 +27,11 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.InsightSpec
 import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.inbox.SelfTodoStore
+import com.xjtu.toolbox.l10n.L10nFormat
+import com.xjtu.toolbox.notice.l10n.NoticeStrings
+import com.xjtu.toolbox.notice.l10n.NoticeStringsTable
+import com.xjtu.toolbox.notice.l10n.localizedName
+import com.xjtu.toolbox.notice.l10n.localizedTopicLabel
 import com.xjtu.toolbox.platform.keyValueStore
 import io.github.dzhz.ui.lists.InsightChipFlow
 import io.github.dzhz.ui.lists.InsightContextLine
@@ -43,12 +48,12 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
 /** 通知页点小岱球出来的「通知盘点」：按身份（或用户自选的来源）和关注主题挑出跟这个人有关的几条。 */
-internal val NOTICE_PICKS = InsightSpec(
+private fun noticePicksSpec(strings: NoticeStringsTable) = InsightSpec(
     id = "notice_picks",
     tools = setOf("get_notifications"),
     ttlMs = 3 * 60 * 60 * 1000L,
-    busyHint = "在翻通知…",
-    instruction = """
+    busyHint = strings.picksBusyHint,
+    instruction = """ // l10n-ignore
 任务：从学校通知里挑出跟这位用户真正相关、值得点开的通知。要快：工具最多调 4 次。
 - 范围：给了「来源」就只查这些来源（get_notifications 的 source，一次一个，最多 3 个）；写着「按身份自动」就不给 source 查一次（它按学校系统里的身份合并了教务、书院、学院等来源）；用户记住的学院、书院跟画像不一样时，改用记住的那个当 source 查。
 - 给了「关注主题」就挑最要紧的 1 个主题用 keyword 查一次；其余主题在已拿到的结果里按标题筛。
@@ -63,7 +68,7 @@ level：3 必须处理，2 值得一看，1 顺便知道。没有值得看的就
 /** 精选的范围设置：按账号记在本机。 */
 private object NoticePicksPrefs {
     private val store get() = keyValueStore("notice_picks" + AccountContext.safeSuffix())
-    val TOPICS = listOf("奖学金", "推免", "竞赛", "讲座", "考试", "选课", "实习", "评优", "志愿")
+    val TOPICS = listOf("奖学金", "推免", "竞赛", "讲座", "考试", "选课", "实习", "评优", "志愿") // l10n-ignore
 
     var sources: Set<NotificationSource>
         get() = store.getString("sources").orEmpty().split(',').mapNotNull { n -> NotificationSource.entries.firstOrNull { it.name == n } }.toSet()
@@ -76,32 +81,35 @@ private object NoticePicksPrefs {
 
 @Composable
 internal fun NoticePicksPanel(scope: PidaiPanelScope, onOpen: (String) -> Unit) {
+    val strings = NoticeStrings.current
     var sources by remember { mutableStateOf(NoticePicksPrefs.sources) }
     var topics by remember { mutableStateOf(NoticePicksPrefs.topics) }
     val input = remember(sources, topics) {
         buildString {
-            append("今天是 ${todayOnCampus()}，用户打开了通知页。\n来源：")
-            append(if (sources.isEmpty()) "按身份自动" else sources.joinToString("、") { it.displayName })
-            append("\n关注主题：").append(topics.joinToString("、").ifBlank { "无" })
+            append("今天是 ${todayOnCampus()}，用户打开了通知页。\n来源：") // l10n-ignore
+            append(if (sources.isEmpty()) "按身份自动" else sources.joinToString("、") { it.displayName }) // l10n-ignore
+            append("\n关注主题：").append(topics.joinToString("、").ifBlank { "无" }) // l10n-ignore
         }
     }
-    val state = rememberInsight(NOTICE_PICKS, input)
+    val spec = remember(strings) { noticePicksSpec(strings) }
+    val state = rememberInsight(spec, input)
     PidaiInsightPanel(
-        title = "通知盘点",
+        title = strings.picksTitle,
         state = state,
         trailing = scope.trailing,
         controls = {
             InsightContextLine(
-                lead = (if (sources.isEmpty()) "按身份" else "${sources.size} 个来源") + if (topics.isEmpty()) " · 不限主题" else " · 关注 ",
-                emphasis = topics.joinToString(" · "),
+                lead = (if (sources.isEmpty()) strings.picksSourceAutoShort else strings.picksSourceCount(sources.size)) +
+                    if (topics.isEmpty()) strings.picksTopicsAny else strings.picksTopicsLead,
+                emphasis = topics.joinToString(" · ") { localizedTopicLabel(it, strings) },
             ) {
-                FilterLabel("主题")
+                FilterLabel(strings.picksFilterTopic)
                 InsightChipFlow {
                     NoticePicksPrefs.TOPICS.forEach { t ->
                         AppFilterChip(selected = t in topics, onClick = {
                             topics = if (t in topics) topics - t else topics + t
                             NoticePicksPrefs.topics = topics
-                        }, label = t, multi = true)
+                        }, label = localizedTopicLabel(t, strings), multi = true)
                     }
                 }
                 SourcePicker(sources) { sources = it; NoticePicksPrefs.sources = it }
@@ -118,9 +126,13 @@ internal fun NoticePicksPanel(scope: PidaiPanelScope, onOpen: (String) -> Unit) 
 
 /** 色点的意思：三档各说一句。 */
 @Composable
-private fun LevelLegend() = Legend(
-    listOf(3 to "要处理", 2 to "值得看", 1 to "知道就行").map { (level, label) -> LegendItem(label, levelColor(level)) },
-)
+private fun LevelLegend() {
+    val strings = NoticeStrings.current
+    Legend(
+        listOf(3 to strings.picksLevelHigh, 2 to strings.picksLevelMedium, 1 to strings.picksLevelLow)
+            .map { (level, label) -> LegendItem(label, levelColor(level)) },
+    )
+}
 
 @Composable
 private fun levelColor(level: Int) = when (level) {
@@ -132,24 +144,23 @@ private fun levelColor(level: Int) = when (level) {
 /** `2026-11-30` → 「11月30日」；不是今年的带上年份，认不出的原样返回。 */
 private fun shortDate(raw: String, today: LocalDate): String {
     val day = runCatching { LocalDate.parse(raw.trim().take(10)) }.getOrNull() ?: return raw
-    val md = "${day.month.ordinal + 1}月${day.day}日"
-    return if (day.year == today.year) md else "${day.year}年$md"
+    return if (day.year == today.year) L10nFormat.monthDay(day) else L10nFormat.yearMonthDay(day)
 }
 
 /**
  * 截止时间怎么说、要不要用警示色：三天内（含今天）的说「今天 / 明天 / N 天后截止」并强调，
  * 过了的说「已截止」，再远的只写日期。带了钟点的把钟点留着。
  */
-private fun dueLabel(raw: String, today: LocalDate): Pair<String, Boolean> {
-    val day = runCatching { LocalDate.parse(raw.trim().take(10)) }.getOrNull() ?: return "截止 $raw" to false
+private fun dueLabel(raw: String, today: LocalDate, strings: NoticeStringsTable): Pair<String, Boolean> {
+    val day = runCatching { LocalDate.parse(raw.trim().take(10)) }.getOrNull() ?: return strings.picksDueFallback(raw) to false
     val clock = raw.trim().drop(10).trim().takeIf { it.length >= 4 }?.let { " $it" }.orEmpty()
     val left = today.daysUntil(day)
     return when {
-        left < 0 -> "已截止" to false
-        left == 0 -> "今天$clock 截止" to true
-        left == 1 -> "明天$clock 截止" to true
-        left <= 3 -> "$left 天后截止" to true
-        else -> "${shortDate(raw, today)}截止" to false
+        left < 0 -> strings.picksOverdue to false
+        left == 0 -> strings.picksDueToday(clock) to true
+        left == 1 -> strings.picksDueTomorrow(clock) to true
+        left <= 3 -> strings.picksDueInDays(left) to true
+        else -> strings.dueOnDate(shortDate(raw, today)) to false
     }
 }
 
@@ -161,19 +172,20 @@ private fun FilterLabel(text: String) {
 /** 来源多选：按分类分组；一个都不选 = 按身份自动。 */
 @Composable
 private fun SourcePicker(selected: Set<NotificationSource>, onChange: (Set<NotificationSource>) -> Unit) {
-    FilterLabel("来源")
+    val strings = NoticeStrings.current
+    FilterLabel(strings.picksFilterSource)
     InsightChipFlow {
-        AppFilterChip(selected = selected.isEmpty(), onClick = { onChange(emptySet()) }, label = "按身份自动", multi = true)
+        AppFilterChip(selected = selected.isEmpty(), onClick = { onChange(emptySet()) }, label = strings.picksSourceAuto, multi = true)
     }
     SourceCategory.entries.forEach { cat ->
         val list = NotificationSource.entries.filter { it.category == cat }
         if (list.isEmpty()) return@forEach
-        FilterLabel(cat.displayName)
+        FilterLabel(cat.localizedName(strings))
         InsightChipFlow {
             list.forEach { s ->
                 AppFilterChip(selected = s in selected, onClick = {
                     onChange(if (s in selected) selected - s else selected + s)
-                }, label = s.displayName, multi = true)
+                }, label = s.localizedName(strings), multi = true)
             }
         }
     }
@@ -181,6 +193,7 @@ private fun SourcePicker(selected: Set<NotificationSource>, onChange: (Set<Notif
 
 @Composable
 private fun PickRow(pick: JsonObject, onOpen: (String) -> Unit) {
+    val strings = NoticeStrings.current
     val title = pick["title"].safeStringOrNull().orEmpty()
     val link = pick["link"].safeStringOrNull().orEmpty()
     val due = pick["due"].safeStringOrNull()?.takeIf { it.isNotBlank() && it != "null" }
@@ -188,7 +201,7 @@ private fun PickRow(pick: JsonObject, onOpen: (String) -> Unit) {
     var added by remember(title) { mutableStateOf(false) }
     val parsed = due?.let { SelfTodoRules.parseDue(it) }
     val today = remember { todayOnCampus() }
-    val (dueText, urgent) = due?.let { dueLabel(it, today) } ?: ("" to false)
+    val (dueText, urgent) = due?.let { dueLabel(it, today, strings) } ?: ("" to false)
     ListRow(
         title = title,
         // 来源 · 日期 ·（不急的）截止；快到的截止单独用警示色接在后面
@@ -212,7 +225,7 @@ private fun PickRow(pick: JsonObject, onOpen: (String) -> Unit) {
         onClick = if (link.startsWith("https://") || link.startsWith("http://")) ({ onOpen(link) }) else null,
         // 每条都能记待办：有截止时间的带上截止和提醒，没有的记成不限期
         trailing = {
-            InsightIconAction(Icons.Filled.AddTask, if (added) "已记待办" else "记待办", emphasized = true, done = added, onClick = {
+            InsightIconAction(Icons.Filled.AddTask, if (added) strings.picksTodoAdded else strings.picksAddTodo, emphasized = true, done = added, onClick = {
                 added = SelfTodoStore.create(title = title, content = link, dueDate = parsed?.first,
                     source = "agent", allDay = parsed?.second ?: false, remind = parsed != null) != null
             })

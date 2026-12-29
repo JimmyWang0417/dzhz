@@ -53,12 +53,6 @@ class PageStateGuardTest {
             Regex("""\bText\s*\(\s*"(?:暂无|没有找到|没有匹配|没有符合|未找到|加载失败)"""),
             mapOf(
                 "agent/AgentWidget.kt" to "对话卡片里的一行",
-                "pay/PaymentCodeScreen.kt" to "代金券卡片里的一行",
-                "venue/VenueScreen.kt" to "订单卡片里的一行",
-                "jiaocai/JiaocaiSearchContent.kt" to "搜索结果上方的一行说明",
-                "lms/LmsLearningRecordsView.kt" to "记录列表里的一行",
-                "notification/NoticeSourcePicker.kt" to "来源选择弹层里的一行",
-                "community/DiscussionsScreen.kt" to "置顶帖下面的一行",
             ),
         ),
     )

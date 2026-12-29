@@ -13,5 +13,5 @@ internal actual suspend fun saveSkikoText(name: String, text: String): TextSave?
 internal actual suspend fun pickSkikoText(): String? = try {
     Host.call("pickText", "")
 } catch (failure: HostError) {
-    if (failure.message.orEmpty().startsWith("已取消")) null else throw IllegalStateException(TEXT_READ_FAILURE)
+    if (failure.message.orEmpty().startsWith("已取消")) null else throw IllegalStateException(textReadFailure())
 }

@@ -32,6 +32,7 @@ import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.SettingsCard
 import io.github.dzhz.ui.lists.SwitchPreference
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 @Composable
 internal fun DynamicSchedulePreference() {
@@ -64,23 +65,23 @@ internal fun DynamicSchedulePreference() {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         canPost = DynamicScheduleNotifier.canPost(context)
         if (granted) commit(true)
-        else com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，动态通知未开启")
+        else com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.settingsDynNoPermMain)
     }
     val libraryPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         libraryCanPost = LibraryCountdownNotifier.canPost(context)
         if (granted) commitLibraryCountdown(true)
-        else com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，图书馆倒计时通知未开启")
+        else com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.settingsDynNoPermLib)
     }
     fun openSettings(intent: Intent) {
         if (runCatching { context.startActivity(intent) }.isFailure) {
-            com.xjtu.toolbox.platform.showFailure("无法打开系统设置，请在应用信息中调整")
+            com.xjtu.toolbox.platform.showFailure(AppStrings.current.settingsDynOpenSettingsFailed)
         }
     }
-    SmallTitle("动态通知")
+    SmallTitle(AppStrings.current.settingsDynGroup)
     SettingsCard {
             SwitchPreference(
-                title = "动态课程与日程通知",
-                summary = "在通知栏显示当前或下节日程倒计时",
+                title = AppStrings.current.settingsDynScheduleTitle,
+                summary = AppStrings.current.settingsDynScheduleDesc,
                 checked = enabled,
                 startAction = { SettingsIcon(Icons.Default.EventNote, SettingsColors.Blue) },
                 onCheckedChange = { on ->
@@ -90,8 +91,8 @@ internal fun DynamicSchedulePreference() {
                 },
             )
             SwitchPreference(
-                title = "图书馆座位倒计时通知",
-                summary = "待签到或暂离期间，在通知栏常驻显示静默倒计时",
+                title = AppStrings.current.settingsDynLibTitle,
+                summary = AppStrings.current.settingsDynLibDesc,
                 checked = libraryCountdownOn,
                 startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Orange) },
                 onCheckedChange = { on ->
@@ -103,8 +104,8 @@ internal fun DynamicSchedulePreference() {
             if (enabled) {
                 var walkOn by remember { mutableStateOf(DynamicScheduleScheduler.isWalkHintOn(context)) }
                 SwitchPreference(
-                    title = "跨楼时提醒出发",
-                    summary = "上一节和下一节不在一栋楼时，按步行时间提醒你该出发了",
+                    title = AppStrings.current.settingsDynWalkTitle,
+                    summary = AppStrings.current.settingsDynWalkDesc,
                     checked = walkOn,
                     startAction = { SettingsIcon(Icons.Default.EventNote, SettingsColors.Green) },
                     onCheckedChange = { on ->
@@ -113,16 +114,16 @@ internal fun DynamicSchedulePreference() {
                     },
                 )
                 ArrowPreference(
-                    title = "准时切换通知",
-                    summary = if (exact) "已经允许在课程和日程开始时切换" else "还没允许精确闹钟，后台切换可能晚一点，倒计时照常更新",
+                    title = AppStrings.current.settingsDynExactTitle,
+                    summary = if (exact) AppStrings.current.settingsDynExactOn else AppStrings.current.settingsDynExactOff,
                     startAction = { SettingsIcon(Icons.Default.Alarm, SettingsColors.Orange) },
                     onClick = {
                         openSettings(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
                     },
                 )
                 ArrowPreference(
-                    title = "系统通知设置",
-                    summary = if (canPost) "可以单独关掉动态课程和日程的通知" else "系统通知还没允许，现在没法展示",
+                    title = AppStrings.current.settingsDynSysTitle,
+                    summary = if (canPost) AppStrings.current.settingsDynSysOn else AppStrings.current.settingsDynSysOff,
                     startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Teal) },
                     onClick = {
                         openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
@@ -130,12 +131,12 @@ internal fun DynamicSchedulePreference() {
                 )
             }
     }
-    SmallTitle("自动勿扰")
+    SmallTitle(AppStrings.current.settingsDndGroup)
     SettingsCard {
             SwitchPreference(
-                title = "上课、在馆时自动开启勿扰",
-                summary = if (dndGranted) "上课及图书馆入座期间自动勿扰（亮屏时延后开启）"
-                    else "需在系统设置中授予勿扰权限（不读取通知内容）",
+                title = AppStrings.current.settingsDndTitle,
+                summary = if (dndGranted) AppStrings.current.settingsDndOn
+                    else AppStrings.current.settingsDndOff,
                 checked = dndOn,
                 startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Purple) },
                 onCheckedChange = { on ->
@@ -150,8 +151,8 @@ internal fun DynamicSchedulePreference() {
             // 只开自动勿扰、没开动态通知的人，以前看不到上面那一行精确闹钟的入口
             if (dndOn && !exact) {
                 ArrowPreference(
-                    title = "准时切换勿扰",
-                    summary = "还没允许精确闹钟，不打开应用时可能要晚很久才切换，建议允许",
+                    title = AppStrings.current.settingsDndExactTitle,
+                    summary = AppStrings.current.settingsDndExactOff,
                     startAction = { SettingsIcon(Icons.Default.Alarm, SettingsColors.Orange) },
                     onClick = {
                         openSettings(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))

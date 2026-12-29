@@ -24,6 +24,7 @@ import com.xjtu.toolbox.auth.checkSessionGuard
 import com.xjtu.toolbox.auth.withSessionGuard
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.jsonPrimitive
 import com.xjtu.toolbox.util.nowOnCampus
@@ -775,6 +776,8 @@ class AgentViewModel internal constructor(
         }
         private val toolBubbleIndices = mutableListOf<Int>()
         private var turnUserMsg: JsonElement? = null
+        /** 按给定的「此刻」一行拼出这条 user 消息，由 [appendUserMessage] 填好。 */
+        private var userMessage: (nowFacts: String?) -> JsonObject = { error("还没有 user 消息") }
         private fun markBubbleInterrupted(marker: String) {
             if (streamIdx in messages.indices) {
                 val previous = messages[streamIdx]
@@ -921,6 +924,7 @@ class AgentViewModel internal constructor(
                     // 问题一发出就进模型历史并落盘：之后画像联网、请求出错或进程被杀，下次打开这句问话都还在上下文里
                     val retitle = appendUserMessage()
                     persist(turnSid)
+                    attachNowFacts()
                     prepareSystemPrompt(registry)
                     mfaJob = host.mfaRequests?.let { flow -> scope.launch { flow.collect(::onMfaRequest) } }
                     reply = withSessionGuard(current) { runAgent(runner, retitle) }
@@ -975,6 +979,24 @@ class AgentViewModel internal constructor(
             }
         }
 
+        /**
+         * 把「此刻」那一行（[AgentNowFacts]）补进刚发出的这条消息。要读本机缓存，放在消息落盘之后：
+         * 这时被打断，丢的只是这一行，不是用户的话。
+         */
+        private suspend fun attachNowFacts() {
+            if (!host.knowsNow) return
+            if (!config.tellNow) {
+                for (i in llmHistory.indices) llmHistory[i] = AgentNowFacts.without(llmHistory[i])
+                return
+            }
+            val facts = withContext(host.io) { runCatching { host.nowFacts(nowOnCampus()) }.getOrNull() }
+            if (!current()) throw StaleSessionOperation()
+            val line = AgentNowFacts.next(facts, AgentNowFacts.lastIn(llmHistory)) ?: return
+            val at = llmHistory.indexOfLast { it === turnUserMsg }
+            if (at < 0) return
+            llmHistory[at] = userMessage(line).also { turnUserMsg = it }
+        }
+
         private fun appendUserMessage(): ((String, Boolean) -> String)? {
             val llmAnnex = input.annex
             val images = input.images
@@ -987,28 +1009,33 @@ class AgentViewModel internal constructor(
                 ?.let { sid -> sessions.firstOrNull { it.id == sid }?.title }
             val retitle: ((String, Boolean) -> String)? =
                 if (retitleTitle != null && turnSid != null) { raw, byUser -> retitleSession(turnSid, raw, byUser) } else null
-            val llmUser = buildString {
-                val tag = nowTag(config.effectiveModel)
-                val head = when {
-                    retitleTitle == null -> tag
-                    tag == null -> "[" + AgentRetitle.tag(retitleTitle).removePrefix(" · ") + "]"
-                    else -> tag.removeSuffix("]") + AgentRetitle.tag(retitleTitle) + "]"
-                }
-                if (head != null) append(head).append('\n')
-                // 没带快照的消息只交代用户发送时所在页面，内容由模型自己用 read_current_page 取
-                val annex = llmAnnex?.takeIf { it.isNotBlank() }
-                    ?: input.pageTitle?.let(AgentAnnex::where)
-                if (annex != null) {
-                    append(annex.trim())
-                    append("\n\n")
-                }
-                append(userText.ifBlank { IMAGE_ONLY_TEXT })
+            val tag = nowTag(config.effectiveModel)
+            val title = retitleTitle?.takeIf { it != AgentRetitle.lastIn(llmHistory) }
+            val head = when {
+                title == null -> tag
+                tag == null -> "[" + AgentRetitle.tag(title).removePrefix(" · ") + "]"
+                else -> tag.removeSuffix("]") + AgentRetitle.tag(title) + "]"
             }
-            val userMsg = buildJsonObject {
-                put("role", "user")
-                // 无图时这里仍是纯字符串，历史结构和以前完全一致。
-                put("content", AgentVision.userContent(llmUser, images))
+            // 没带快照的消息只交代用户发送时所在页面（换了页才说），内容由模型自己用 read_current_page 取
+            val annex = llmAnnex?.takeIf { it.isNotBlank() }
+                ?: input.pageTitle?.takeIf { it != AgentAnnex.lastPageIn(llmHistory) }?.let(AgentAnnex::where)
+            userMessage = { nowFacts ->
+                val llmUser = buildString {
+                    if (head != null) append(head).append('\n')
+                    if (nowFacts != null) append(nowFacts).append('\n')
+                    if (annex != null) {
+                        append(annex.trim())
+                        append("\n\n")
+                    }
+                    append(userText.ifBlank { IMAGE_ONLY_TEXT })
+                }
+                buildJsonObject {
+                    put("role", "user")
+                    // 无图时这里仍是纯字符串，历史结构和以前完全一致。
+                    put("content", AgentVision.userContent(llmUser, images))
+                }
             }
+            val userMsg = userMessage(null)
             turnUserMsg = userMsg
             llmHistory.add(userMsg)
             sanitizeHistory()   // 自愈：清掉上一次中断留下的 tool_calls 残体

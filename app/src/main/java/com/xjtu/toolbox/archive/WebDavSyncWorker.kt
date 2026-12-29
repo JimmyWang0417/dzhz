@@ -51,7 +51,7 @@ class WebDavSyncWorker(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w(TAG, "WebDAV 后台同步失败：${e.message}")
+        Log.w(TAG, "WebDAV 后台同步失败：${e.message}") // l10n-ignore
         Result.retry()
     }
 

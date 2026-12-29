@@ -37,7 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
@@ -62,7 +64,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
 /** 「功能说明」里支付那一句的默认值（`:app` 的内置浏览器写法）。 */
-const val VENUE_PAY_HINT = "支付在内置浏览器里完成，登录一般自动通过"
+const val VENUE_PAY_HINT = "支付在内置浏览器里完成，登录一般自动通过" // l10n-ignore
 
 /**
  * 体育场馆预订主页面。
@@ -92,6 +94,8 @@ fun VenueScreen(
     onFirstUseHintRead: () -> Unit = {},
 ) {
     val authExpiry = LocalAuthExpiry.current
+    val strings = CampusStrings.current
+    val common = CommonStrings.current
     val vm: VenueViewModel = viewModel { VenueViewModel(source, pages = com.xjtu.toolbox.cache.savedPages(source)) }
     LaunchedEffect(vm) {
         vm.events.collect { event ->
@@ -115,28 +119,36 @@ fun VenueScreen(
     var detailFromSaved by remember { mutableStateOf(false) }
     var cancelTarget by remember { mutableStateOf<OrderInfo?>(null) }
     com.xjtu.toolbox.ui.components.ReportToPidai(
-        "场馆预订",
-        hint = "要我帮你看看今天有哪些空余时段吗？",
+        strings.venueTitle,
+        hint = strings.venuePidaiHint,
         orbBottomClearance = {
             if (selectedTab == 0 && vm.page == VenuePage.SlotSelection && canBook && vm.selectedSlots.isNotEmpty()) 84.dp else 0.dp
         },
     ) {
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
             if (selectedTab == 1) {
-                filter("页面", "我的订单")
-                section("订单", vm.orders.orEmpty(), max = 20) {
+                filter(strings.venuePidaiFilterPage, strings.venueOrdersTitle)
+                section(strings.venuePidaiSectionOrders, vm.orders.orEmpty(), max = 20) {
                     val first = it.details.firstOrNull()
-                    "${it.venueName.ifBlank { "场馆订单" }}｜${first?.date.orEmpty()} ${first?.timeSlot.orEmpty()}｜${it.statusText}｜${it.price} 元"
+                    strings.venuePidaiOrderLine(
+                        it.venueName.ifBlank { strings.venuePidaiOrderFallback },
+                        first?.date.orEmpty(),
+                        first?.timeSlot.orEmpty(),
+                        it.localizedStatusText(strings),
+                        it.price,
+                    )
                 }
             } else if (vm.page == VenuePage.SlotSelection && vm.selectedVenue != null) {
-                filter("场馆", vm.selectedVenue?.name)
-                filter("日期", vm.selectedDate.toString())
+                filter(strings.venuePidaiFilterVenue, vm.selectedVenue?.name)
+                filter(strings.busPidaiFilterDate, vm.selectedDate.toString())
                 val free = vm.availableSlots.filter { it.isAvailable }
-                section("可预订时段", free, max = 30) { "${it.timeSlot}｜${it.areaName}｜余 ${it.surplus}/${it.allCount}｜${it.price} 元" }
+                section(strings.venuePidaiSectionSlots, free, max = 30) {
+                    strings.venuePidaiSlotLine(it.timeSlot, it.areaName, it.surplus, it.allCount, it.price)
+                }
             } else {
-                filter("页面", "场馆列表")
-                section("场馆", vm.venues, max = 25) {
-                    val fav = if (it.id in vm.favoriteIds) "（已收藏）" else ""
+                filter(strings.venuePidaiFilterPage, strings.venueTitle)
+                section(strings.venuePidaiSectionVenues, vm.venues, max = 25) {
+                    val fav = if (it.id in vm.favoriteIds) strings.venuePidaiFavTag else ""
                     "${it.name}$fav${it.address?.let { a -> "｜$a" }.orEmpty()}"
                 }
             }
@@ -170,13 +182,13 @@ fun VenueScreen(
     LaunchedEffect(vm, visible, resumed) { vm.refreshAfterPayment(visible, resumed) }
     BackHandler(enabled = visible && (selectedTab == 1 || vm.page == VenuePage.SlotSelection), onBack = navigateBack)
     PageScaffold(
-        title = if (selectedTab == 1) "我的订单" else when (vm.page) {
-            VenuePage.VenueList -> "场馆预订"
-            VenuePage.SlotSelection -> vm.selectedVenue?.name ?: "选择时段"
+        title = if (selectedTab == 1) strings.venueOrdersTitle else when (vm.page) {
+            VenuePage.VenueList -> strings.venueTitle
+            VenuePage.SlotSelection -> vm.selectedVenue?.name ?: strings.venueSelectSlotTitle
         },
-        largeTitle = if (selectedTab == 1) "我的订单" else when (vm.page) {
-            VenuePage.VenueList -> "场馆预订"
-            VenuePage.SlotSelection -> vm.selectedVenue?.name ?: "选择时段"
+        largeTitle = if (selectedTab == 1) strings.venueOrdersTitle else when (vm.page) {
+            VenuePage.VenueList -> strings.venueTitle
+            VenuePage.SlotSelection -> vm.selectedVenue?.name ?: strings.venueSelectSlotTitle
         },
         subtitle = when {
             selectedTab == 1 -> com.xjtu.toolbox.cache.savedSubtitle(vm.ordersSavedAt, updating = vm.ordersLoading)
@@ -191,7 +203,7 @@ fun VenueScreen(
             CompositionLocalProvider(LocalOnGlassBar provides LocalPageGlassPresent.current) {
                 Column {
                     io.github.dzhz.ui.page.DockedPageTabs(
-                        tabs = listOf("场馆预订", "我的订单"),
+                        tabs = listOf(strings.venueTitle, strings.venueOrdersTitle),
                         selectedTabIndex = selectedTab,
                         onTabSelected = onSelectTab,
                     )
@@ -214,16 +226,12 @@ fun VenueScreen(
     ) { body ->
 
         // 首次使用改为列表内非阻塞提示横幅，不再弹窗拦截首屏
-        val hintSummary = remember(canBook, source.canCancel, payHint) {
-            buildString {
-                if (canBook) {
-                    append("下单前需完成滑块验证；$payHint")
-                } else {
-                    append("本端可看场馆、时段与我的订单")
-                    if (source.canCancel) append("，支持取消已有订单")
-                    append("；预订请在 App 内进行")
-                }
-                append("。尽量在校园网下使用。")
+        val effectivePayHint = if (payHint == VENUE_PAY_HINT) strings.venuePayHint else payHint
+        val hintSummary = remember(canBook, source.canCancel, effectivePayHint, strings) {
+            if (canBook) {
+                strings.venueHintBookable(effectivePayHint)
+            } else {
+                strings.venueHintReadonly(if (source.canCancel) strings.venueHintReadonlyCancel else "")
             }
         }
         // 选时段时底部是确认预订的操作条，切换条先收起
@@ -335,9 +343,9 @@ fun VenueScreen(
             val captchaPageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
             BackHandler(enabled = captchaPageVisible.value, onBack = vm::closeCaptcha)
             RoundDialog(
-                title = "确认并验证",
+                title = strings.venueCaptchaDialogTitle,
                 summary = if (vm.selectedSlots.isNotEmpty()) {
-                    "已选 ${vm.selectedSlots.size} 个时段 · 合计 ¥${money2(vm.selectedSlots.sumOf { it.price })}"
+                    strings.venueCaptchaSummary(vm.selectedSlots.size, money2(vm.selectedSlots.sumOf { it.price }))
                 } else null,
                 show = true,
                 onDismissRequest = vm::closeCaptcha,
@@ -347,8 +355,8 @@ fun VenueScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     when {
-                        vm.bookingInProgress || vm.bookingSubmitted -> LoadingState("正在预订…")
-                        vm.captchaLoading -> LoadingState("加载验证码…")
+                        vm.bookingInProgress || vm.bookingSubmitted -> LoadingState(strings.venueBookingProgress)
+                        vm.captchaLoading -> LoadingState(strings.venueCaptchaLoading)
                         vm.captchaError != null -> {
                             ErrorState(vm.captchaError.orEmpty(), onRetry = vm::startBooking, compact = true)
                         }
@@ -366,7 +374,7 @@ fun VenueScreen(
                             // 一条 SliderResult），桌面传 `DesktopSlideCaptchaHost`（同一条路径）
                             host.CaptchaView(captcha, vm::submitBooking)
                             Spacer(Modifier.height(8.dp))
-                            io.github.dzhz.ui.controls.TextLink(text = "换一张", onClick = vm::reloadCaptcha)
+                            io.github.dzhz.ui.controls.TextLink(text = strings.venueCaptchaReload, onClick = vm::reloadCaptcha)
                         }
                     }
                 }
@@ -394,14 +402,14 @@ fun VenueScreen(
                         io.github.dzhz.ui.motion.DrawCheckmark(size = 56.dp)
                         Text(result.message, style = DzhzTheme.type.small, textAlign = TextAlign.Center)
                         if (result.orderId != null) {
-                            Text("订单号: ${result.orderId}", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+                            Text(strings.venueResultOrderId(result.orderId!!), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                         }
                         if (result.price > 0) {
-                            Text("金额: ¥${money1(result.price)}", style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.accent)
+                            Text(strings.venueResultAmount(money1(result.price)), style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.accent)
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            if (result.price > 0) "订单需要支付，可在订单页继续操作" else "订单已提交",
+                            if (result.price > 0) strings.venueResultNeedPay else strings.venueResultSubmitted,
                             style = DzhzTheme.type.note,
                             color = if (result.price > 0) DzhzTheme.colors.danger
                                     else DzhzTheme.colors.muted,
@@ -452,7 +460,7 @@ fun VenueScreen(
             BackHandler { orderDetail = null }
             RoundSheet(
                 halfFirst = false,
-                title = "订单详情",
+                title = strings.venueOrderDetailTitle,
                 show = true,
                 onDismissRequest = { orderDetail = null }
             ) {
@@ -464,7 +472,7 @@ fun VenueScreen(
                     // 场馆 + 状态
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            order.venueName.ifBlank { "体育场馆订单" },
+                            order.venueName.ifBlank { strings.venueOrderDefaultTitle },
                             modifier = Modifier.weight(1f),
                             style = DzhzTheme.type.body,
                             fontWeight = FontWeight.SemiBold,
@@ -477,26 +485,26 @@ fun VenueScreen(
                     SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (order.details.isEmpty()) {
-                            Text("暂无场地明细", style = DzhzTheme.type.note, color = cs.muted)
+                            Text(strings.venueOrderNoDetails, style = DzhzTheme.type.note, color = cs.muted)
                         } else {
                             order.details.forEach { detail ->
                                 val line = listOf(detail.date, detail.timeSlot, detail.areaName)
                                     .filter { it.isNotBlank() }.joinToString("  ")
                                 Row(Modifier.fillMaxWidth()) {
-                                    Text(line.ifBlank { "场地明细" }, modifier = Modifier.weight(1f), style = DzhzTheme.type.small)
+                                    Text(line.ifBlank { strings.venueOrderDetailFallback }, modifier = Modifier.weight(1f), style = DzhzTheme.type.small)
                                     Text("¥${money2(detail.price)}", style = DzhzTheme.type.small, color = cs.muted)
                                 }
                             }
                         }
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("合计", modifier = Modifier.weight(1f), style = DzhzTheme.type.small, color = cs.muted)
+                            Text(strings.venueOrderTotal, modifier = Modifier.weight(1f), style = DzhzTheme.type.small, color = cs.muted)
                             Text("¥${money2(order.price)}", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                         }
     }
 }
                     // 订单号、下单时间是备查信息，放小字
                     Text(
-                        "订单号 ${order.orderId}" + if (order.createdAt.isNotBlank()) "\n下单时间 ${order.createdAt}" else "",
+                        strings.venueOrderMeta(order.orderId, if (order.createdAt.isNotBlank()) strings.venueOrderCreatedLine(order.createdAt) else ""),
                         style = DzhzTheme.type.note,
                         color = cs.muted,
                     )
@@ -512,10 +520,10 @@ fun VenueScreen(
         // ─── 取消确认 ───
         cancelTarget?.let { order ->
             RoundDialog(
-                show = true, title = "取消订单 ${order.orderId}？", summary = "已支付金额按系统规则原路退回，一般需要 3 个工作日。",
+                show = true, title = strings.venueCancelDialogTitle(order.orderId), summary = strings.venueCancelDialogSummary,
                 onDismissRequest = { if (!vm.orderActionLoading) cancelTarget = null },
             ) {
-                DialogButtons("取消订单", { cancelTarget = null; vm.cancelOrder(order) }, cancel = "返回", onCancel = { cancelTarget = null }, danger = true)
+                DialogButtons(strings.venueCancelOrder, { cancelTarget = null; vm.cancelOrder(order) }, cancel = common.back, onCancel = { cancelTarget = null }, danger = true)
             }
         }
     }
@@ -554,6 +562,7 @@ private fun VenueListContent(
     /** 玻璃顶栏（含标签行）的高度，放进列表顶部留白。 */
     topPadding: Dp = 0.dp,
 ) {
+    val strings = CampusStrings.current
     val sortedVenues = remember(venues, favoriteIds) {
         venues.sortedByDescending { it.id in favoriteIds }
     }
@@ -568,7 +577,7 @@ private fun VenueListContent(
     when {
         isLoading && venues.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { SkeletonList(Modifier.fillMaxSize(), rowHeight = 112.dp) }
         error != null && venues.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { ErrorState(message = error, onRetry = onRetry, modifier = Modifier.fillMaxSize()) }
-        sortedVenues.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { EmptyState(title = "暂无可预订场馆", modifier = Modifier.fillMaxSize()) }
+        sortedVenues.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { EmptyState(title = strings.venueEmptyVenues, modifier = Modifier.fillMaxSize()) }
         // 宽屏场馆卡分两三列（见 AdaptiveCardGrid）
         else -> AdaptiveCardGrid(
             state = gridState,
@@ -580,7 +589,7 @@ private fun VenueListContent(
                 fullLineItem(key = "venue_hint") {
                     NoticeBar(
                         visible = true,
-                        title = "预订说明",
+                        title = strings.venueHintTitle,
                         text = hintText,
                         onClose = onDismissHint,
                     )
@@ -635,7 +644,7 @@ private fun VenueCard(
                     )
                 }
             }
-            AppIconButton(onToggleFavorite) { FillIcon(SoftIcons.Star, isFavorite, if (isFavorite) "取消收藏" else "收藏") }
+            AppIconButton(onToggleFavorite) { FillIcon(SoftIcons.Star, isFavorite, if (isFavorite) CampusStrings.current.venueFavRemove else CampusStrings.current.venueFavAdd) }
         }
     }
 }
@@ -659,6 +668,7 @@ private fun SlotSelectionContent(
     /** 玻璃顶栏（含标签行、日期条）的高度，放进列表顶部留白。日期条在顶栏里，见 VenueScreen。 */
     topPadding: Dp = 0.dp,
 ) {
+    val strings = CampusStrings.current
     Column(modifier = modifier.fillMaxSize()) {
         DropRefresh(
             refreshing = isRefreshing,
@@ -668,9 +678,9 @@ private fun SlotSelectionContent(
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
         when {
-            isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { LoadingState(message = "加载可用时段…", modifier = Modifier.fillMaxSize()) }
+            isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { LoadingState(message = strings.venueSlotsLoading, modifier = Modifier.fillMaxSize()) }
             error != null && availableSlots.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { ErrorState(message = error, onRetry = onRetry, modifier = Modifier.fillMaxSize()) }
-            availableSlots.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { EmptyState(title = "这天没有可预订的时段", subtitle = "没到开放时间、当天不开放时也会这样，可以换个日期，或晚点再看", modifier = Modifier.fillMaxSize()) }
+            availableSlots.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { EmptyState(title = strings.venueSlotsEmptyTitle, subtitle = strings.venueSlotsEmptySubtitle, modifier = Modifier.fillMaxSize()) }
             else -> {
                 // 按时段分组（同一时段可能有多个场地）
                 val slotsByTime = remember(availableSlots) {
@@ -715,19 +725,19 @@ private fun SlotSelectionContent(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "已选 ${selectedSlots.size} 个时段",
+                            strings.venueSelectedCount(selectedSlots.size),
                             style = DzhzTheme.type.small,
                             fontWeight = FontWeight.Medium
                         )
                         val totalPrice = selectedSlots.sumOf { it.price }
                         Text(
-                            "合计 ¥${money1(totalPrice)}",
+                            "${strings.venueOrderTotal} ¥${money1(totalPrice)}",
                             style = DzhzTheme.type.note,
                             color = DzhzTheme.colors.accent,
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    PillButton("确认预订", onClick = onConfirm, primary = true)
+                    PillButton(strings.venueConfirmBooking, onClick = onConfirm, primary = true)
                 }
             }
         }
@@ -742,20 +752,21 @@ private fun DateSelector(
     // 含今天的总天数，不同场馆并不一样
     bookableDays: Int,
 ) {
+    val strings = CampusStrings.current
     val today = remember { todayOnCampus() }
     val dates = remember(bookableDays) { (0 until bookableDays).map { today.plus(it, DateTimeUnit.DAY) } }
-    val dayNames = remember(bookableDays) {
+    val dayNames = remember(bookableDays, strings) {
         (0 until bookableDays).map { offset ->
             when (offset) {
-                0 -> "今天"
-                1 -> "明天"
-                2 -> "后天"
+                0 -> strings.dayToday
+                1 -> strings.dayTomorrow
+                2 -> strings.dayDayAfterTomorrow
                 else -> com.xjtu.toolbox.util.weekdayZh(today.plus(offset, DateTimeUnit.DAY).dayOfWeek.ordinal + 1)
             }
         }
     }
 
-    val days = remember(dayNames, dates) { dates.mapIndexed { i, d -> StripDay(dayNames[i], "${d.day}", if (i == 0 || d.day == 1) "${d.month.ordinal + 1} 月" else "") } }
+    val days = remember(dayNames, dates) { dates.mapIndexed { i, d -> StripDay(dayNames[i], "${d.day}", if (i == 0 || d.day == 1) "${d.month.ordinal + 1} 月" else "") } } // l10n-ignore
     DayStrip(days, dates.indexOf(selectedDate).coerceAtLeast(0), { onDateChange(dates[it]) }, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
 }
 
@@ -786,8 +797,9 @@ private fun TimeSlotGroup(
                 Spacer(Modifier.width(8.dp))
                 val ended = slots.firstOrNull()?.hasEnded(com.xjtu.toolbox.ui.rememberCampusNow()) == true
                 val free = slots.count { it.isAvailable }
+                val strings = CampusStrings.current
                 Text(
-                    if (ended) "已结束" else if (free > 0) "余 $free" else "已满",
+                    if (ended) strings.venueSlotEnded else if (free > 0) strings.venueSlotFree(free) else strings.venueSlotFull,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                     modifier = Modifier.weight(1f),

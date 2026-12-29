@@ -1,3 +1,4 @@
+// l10n-ignore-file (LLM agent tool schema & result text)
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.community.CommunityRepo

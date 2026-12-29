@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.redactUrl
 
@@ -20,7 +21,7 @@ class JwxtLogin(
         if (atSite(response.casUrl)) {
             // 选课时首页常回 502，课表、成绩接口照样能用：登录算成功，真没登上接口那边会再登
             if (response.code in 200..299 || response.code >= 500) return
-            throw kotlinx.io.IOException("教务系统登录没有完成，请重新登录")
+            throw kotlinx.io.IOException(SharedDataStrings.current.authJwxtLoginIncomplete)
         }
         Log.w("JwxtLogin", "postLogin: finalUrl not at jwxt (${finalUrl.redactUrl()}), retry LOGIN_URL with TGC")
         val retryResp: CasResponse
@@ -30,7 +31,7 @@ class JwxtLogin(
             retryBody = retryResp.casText()
         } catch (e: Exception) {
             Log.e("JwxtLogin", "postLogin: retry failed", e)
-            throw RuntimeException("教务系统登录没有完成，请重新登录")
+            throw RuntimeException(SharedDataStrings.current.authJwxtLoginIncomplete)
         }
         val retryUrl = retryResp.casUrl.toString()
         // CAS Safety Verify 二次认证拦截：必须由主 login() 状态机接管转 REQUIRE_MFA。
@@ -44,7 +45,7 @@ class JwxtLogin(
             return
         }
         Log.w("JwxtLogin", "postLogin: retry still not at jwxt, finalUrl=${retryUrl.redactUrl()})")
-        throw RuntimeException("教务系统登录没有完成，请重新登录")
+        throw RuntimeException(SharedDataStrings.current.authJwxtLoginIncomplete)
     }
 
     companion object {

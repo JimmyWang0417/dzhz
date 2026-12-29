@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsOwner
@@ -18,6 +19,15 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.home.HomeCard
+import com.xjtu.toolbox.home.HomeCardGroupScreen
+import com.xjtu.toolbox.home.HomeHost
+import com.xjtu.toolbox.home.HomeIcons
+import com.xjtu.toolbox.home.HomeNextUp
+import com.xjtu.toolbox.home.HomeStat
+import com.xjtu.toolbox.main.BarTab
+import com.xjtu.toolbox.main.BottomTab
+import com.xjtu.toolbox.main.mobileShellTabs
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.shell.AppShell
@@ -96,6 +106,51 @@ class DesktopShellRailJvmTest {
                 )
             }
         }
+
+    @Test
+    fun `实体竖铰链两侧的首页课程和考勤都落在侧栏对面`() {
+        val host = object : HomeHost {
+            override val honoredCards = setOf(HomeCard.NEXT_UP, HomeCard.SERVICE_GRID, HomeCard.CATEGORY_STATS)
+            override val audience = AccountType.UNDERGRADUATE
+            override val greetingName = ""
+            override val dateLabel = ""
+            override val weekNumber = 1
+            override val nextUp = HomeNextUp(HomeIcons.of(AppRoute.Schedule), "大学物理", timeLabel = "14:00")
+            override val stats = mapOf(AppRoute.Attendance.id to HomeStat("本周出勤正常"))
+            override val openableRouteIds = setOf(AppRoute.Schedule.id, AppRoute.Attendance.id)
+        }
+        val tabs = mobileShellTabs(listOf(BarTab.of(BottomTab.HOME), BarTab.of(BottomTab.PROFILE)))
+        fun checkHome(width: Int, height: Int, sideOnRight: Boolean) {
+            val hinge = Rect(width / 2f - 8f, 0f, width / 2f + 8f, height.toFloat())
+            val scene = renderScene(width, height) {
+                CompositionLocalProvider(LocalIsWideLayout provides true) {
+                    AppShell(
+                        nav = ShellNavState(tabs, ShellTarget.App(AppRoute.Main), {}),
+                        pageHost = ShellPageHost.CURRENT_ONLY,
+                        glassStyle = false,
+                        bottomInset = 0.dp,
+                        contentWindowInsets = WindowInsets(0),
+                        sideOnRight = sideOnRight,
+                        fold = hinge,
+                        page = { _, insets -> HomeCardGroupScreen(host, sideInsets = insets.sides) },
+                    )
+                }
+            }
+            try {
+                repeat(8) { scene.render(it * 100_000_000L) }
+                val nodes = nodesOf(scene.semanticsOwners.first())
+                for (label in listOf("大学物理", "本周出勤正常")) {
+                    val bounds = assertNotNull(nodes.labelLeaf(label), "找不到「$label」").boundsInRoot
+                    assertFalse(bounds.isEmpty, "「$label」未显示")
+                    assertTrue(if (sideOnRight) bounds.right <= hinge.left else bounds.left >= hinge.right, "$label $bounds / $hinge")
+                }
+            } finally {
+                scene.close()
+            }
+        }
+        checkHome(720, 840, sideOnRight = false)
+        checkHome(840, 900, sideOnRight = true)
+    }
 
     @Test
     fun `宽窗里五格画在左侧栏里（不是底栏），文字也没被挤掉`() {

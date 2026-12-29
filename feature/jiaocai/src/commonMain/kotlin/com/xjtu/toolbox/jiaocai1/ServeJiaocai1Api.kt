@@ -5,6 +5,7 @@ import com.xjtu.toolbox.core.net.serveData
 import com.xjtu.toolbox.core.net.serveOnly
 import com.xjtu.toolbox.core.net.serveWrite
 import com.xjtu.toolbox.core.net.toolboxJson
+import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStrings
 import com.xjtu.toolbox.util.encodeUrlComponent
 import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeString
@@ -42,16 +43,17 @@ class ServeJiaocai1Api(
     /** `GET /api/jiaocai1/classify`：四级中图法分类树（顶层节点；节点就是 [Jiaocai1Category]）。 */
     suspend fun classify(): List<Jiaocai1Category> {
         requireServe()
-        val data = client.serveData("取教材分类树", baseUrl, CLASSIFY_PATH)
+        val strings = JiaocaiStrings.current
+        val data = client.serveData(strings.actionFetchClassify, baseUrl, CLASSIFY_PATH)
         // `nodes` 不是数组 = 形状漂了（空分类树是 `[]`）：不给个空列表蒙混过去 —— 那会在屏上显示成
         // 「分类目录暂时取不到」而不是真因
         val nodes = data["nodes"] as? JsonArray
-            ?: error("取教材分类树：服务端没有给 nodes 数组（形状变了）")
+            ?: error(strings.serveErrorClassifyMissingNodes)
         return runCatching {
             toolboxJson.decodeFromJsonElement<List<Jiaocai1Category>>(nodes)
         }.getOrElse { error ->
             // 不是「分类树是空的」，是形状不对 —— 静默给空列表会让屏上显示「取不到分类目录」而不是真因
-            error("取教材分类树：nodes 不是分类节点数组（${error.message}）")
+            error(strings.serveErrorClassifyInvalidNodes(error.message.orEmpty()))
         }
     }
 
@@ -69,7 +71,7 @@ class ServeJiaocai1Api(
     ): Jiaocai1SearchResult {
         requireServe()
         val data = client.serveData(
-            "检索教材全文库",
+            JiaocaiStrings.current.actionSearchFullTextLibrary,
             baseUrl,
             SEARCH_PATH,
             listOf(
@@ -98,7 +100,8 @@ class ServeJiaocai1Api(
      */
     suspend fun book(ssno: String): Jiaocai1BookHandle? {
         requireServe()
-        val data = client.serveData("打开这本书", baseUrl, BOOK_PATH, listOf("ssno" to ssno))
+        val strings = JiaocaiStrings.current
+        val data = client.serveData(strings.actionOpenBook, baseUrl, BOOK_PATH, listOf("ssno" to ssno))
         val book = data["book"] as? JsonObject ?: return null
         val ranges = (book["pageRanges"] as? JsonArray).orEmpty().mapNotNull { row ->
             val pair = row as? JsonArray ?: return@mapNotNull null
@@ -107,7 +110,7 @@ class ServeJiaocai1Api(
             from..to
         }
         if (ranges.size != Jiaocai1Paging.TYPE_COUNT) {
-            error("打开这本书：页表不是 ${Jiaocai1Paging.TYPE_COUNT} 组（拿到 ${ranges.size} 组）—— pageRanges 的形状变了")
+            error(strings.serveErrorBookInvalidPageRanges(Jiaocai1Paging.TYPE_COUNT, ranges.size))
         }
         return Jiaocai1BookHandle(
             ssno = ssno,
@@ -123,7 +126,7 @@ class ServeJiaocai1Api(
     /** `GET /api/jiaocai1/shelf`：整份书架（serve 侧按账号落盘，按最近阅读倒序）。 */
     suspend fun shelf(): List<Jiaocai1ShelfRecord> {
         requireServe()
-        return client.serveData("读书架", baseUrl, SHELF_PATH).toShelfRows()
+        return client.serveData(JiaocaiStrings.current.actionReadShelf, baseUrl, SHELF_PATH).toShelfRows()
     }
 
     /** `POST /api/jiaocai1/shelf`：整行插入 / 覆盖（阅读器打开一本书时那一发）。回整份书架。 */
@@ -138,7 +141,7 @@ class ServeJiaocai1Api(
             put("lastReadAt", row.lastReadAt)
             put("addedAt", row.addedAt)
         }.toString()
-        return write("写书架", SHELF_PATH, body)
+        return write(JiaocaiStrings.current.actionWriteShelf, SHELF_PATH, body)
     }
 
     /** `POST /api/jiaocai1/shelf/progress`：只改进度三列（翻页那一发）。回整份书架。 */
@@ -154,7 +157,7 @@ class ServeJiaocai1Api(
             put("totalPages", totalPages)
             put("at", at)
         }.toString()
-        return write("写阅读进度", "$SHELF_PATH/$PROGRESS_SEGMENT", body)
+        return write(JiaocaiStrings.current.actionWriteProgress, "$SHELF_PATH/$PROGRESS_SEGMENT", body)
     }
 
     /** `DELETE /api/jiaocai1/shelf/{ssno}`：移出书架（幂等）。回整份书架。 */
@@ -165,7 +168,8 @@ class ServeJiaocai1Api(
             "$SHELF_PATH/${encodeUrlComponent(ssno)}",
             HttpMethod.Delete,
         )
-        if (!outcome.ok) error("移出书架：${outcome.message}")
+        val strings = JiaocaiStrings.current
+        if (!outcome.ok) error(strings.serveErrorWithReason(strings.actionRemoveFromShelf, outcome.message))
         return outcome.data?.toShelfRows().orEmpty()
     }
 
@@ -179,13 +183,13 @@ class ServeJiaocai1Api(
     private suspend fun write(what: String, path: String, body: String): List<Jiaocai1ShelfRecord> {
         requireServe()
         val outcome = client.serveWrite(baseUrl, path, HttpMethod.Post, body)
-        if (!outcome.ok) error("$what：${outcome.message}")
+        if (!outcome.ok) error(JiaocaiStrings.current.serveErrorWithReason(what, outcome.message))
         return outcome.data?.toShelfRows().orEmpty()
     }
 
     private fun requireServe() {
         if (mode != ApiMode.SERVE) {
-            serveOnly("教材全文库", "GET /api/jiaocai1/{classify,search,book,page,cover,shelf} 与 POST/DELETE /api/jiaocai1/shelf{,/progress}")
+            serveOnly("textbook full-text library", "GET /api/jiaocai1/{classify,search,book,page,cover,shelf} and POST/DELETE /api/jiaocai1/shelf{,/progress}")
         }
     }
 

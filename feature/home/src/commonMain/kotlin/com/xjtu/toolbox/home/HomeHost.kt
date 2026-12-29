@@ -16,6 +16,7 @@ import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
 import kotlin.time.Clock
+import com.xjtu.toolbox.l10n.L10nFormat
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 
@@ -107,6 +108,10 @@ data class HomeNextUp(
 interface HomeHost {
     /** 真实首页可读取公共天气接口。演示和预览宿主默认离线。 */
     val showsCampusWeather: Boolean get() = false
+
+    /** 本地课表中今天的课程。没有可用课表时天气面板仍可单独使用。 */
+    @Composable
+    fun weatherDay(): HomeWeatherDay? = null
 
 
     /** 这一端**真会照着办**的那些块（见 [HomeCard]）。 */
@@ -298,4 +303,4 @@ abstract class MobileHomeHost(
 
 /** 桌面端、Web 端 [HomeHost.dateLabel] 的说法：「10月12日 · 周一」。 */
 fun homeDateLabel(today: LocalDate): String =
-    "${today.month.ordinal + 1}月${today.day}日 · ${WEEKDAY_NAMES_ZH[today.dayOfWeek.ordinal]}"
+    "${L10nFormat.monthDay(today)} · ${L10nFormat.weekdayShort(today.dayOfWeek)}"

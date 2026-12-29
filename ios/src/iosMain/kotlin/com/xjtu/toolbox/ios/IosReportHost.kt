@@ -89,6 +89,7 @@ import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
 import platform.WebKit.WKWebsiteDataStore
 import platform.darwin.NSObject
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 手账页在 iOS 上的那几件事：网页、背景音乐、截图存相册。页面本身在 `:feature:termreport`。 */
 internal class IosReportHost(override val env: TermReportEnv) : TermReportHost {
@@ -186,7 +187,7 @@ private class IosReportPage(paper: Boolean, events: () -> ReportWebEvents, hapti
         } finally {
             eval("window.__setShareMode && window.__setShareMode(false)")
         }
-        if (png == null || !shareIosBytes("term-report.png", png.toByteArray())) showFailure("分享失败，请重试")
+        if (png == null || !shareIosBytes("term-report.png", png.toByteArray())) showFailure(IosStrings.current.commonShareFailedRetry)
     }
 
     /** 逐页定格再截；一屏装不下的长页按屏分几张。做法与安卓相同。 */
@@ -194,7 +195,7 @@ private class IosReportPage(paper: Boolean, events: () -> ReportWebEvents, hapti
         val total = result("window.__slideCount ? window.__slideCount() : 0").toIntOrNull() ?: 0
         if (total <= 0) return ReportExport(0, emptyList()) {}
         if (!canAddPhotos()) {
-            showBriefMessage("请在系统设置中允许添加照片")
+            showBriefMessage(IosStrings.current.commonAllowPhotosSettings)
             return ReportExport(0, emptyList()) {}
         }
         val folder = exportFolder()
@@ -266,7 +267,7 @@ private fun branded(image: UIImage): UIImage? {
         )
         CGGradientRelease(shade)
         CGColorSpaceRelease(space)
-        val text = NSString.create(string = "岱宗盒子 · dzhz.top")
+        val text = NSString.create(string = IosStrings.current.commonAppWatermark)
         val style = mapOf<Any?, Any?>(
             NSFontAttributeName to UIFont.boldSystemFontOfSize(13.0),
             NSForegroundColorAttributeName to UIColor.colorWithWhite(1.0, alpha = 0.9),

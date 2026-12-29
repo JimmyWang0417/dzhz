@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.lms.LMS_API_LOG_TAG as TAG
@@ -7,6 +8,8 @@ import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeStringOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.auth.OneShotBody
 import com.xjtu.toolbox.auth.SiteSession
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -17,6 +20,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 // ════════════════════════════════════════
 
 class LmsApi(private val site: SiteSession) {
+    internal val accountEpoch = AccountContext.switchEpoch
 
     private val baseUrl = LmsLogin.BASE_URL
     private val catalog = LmsCourseCatalog { path -> getJson("$baseUrl/$path") }
@@ -245,6 +249,15 @@ class LmsApi(private val site: SiteSession) {
                 throw LmsBadResponse(it)
             }
         }
+    }
+
+    internal suspend fun putRollcallAnswer(id: Int, json: String): Pair<Int, String> {
+        require(id > 0)
+        val request = authenticatedRequest("$baseUrl/${LmsPath.ANSWER_NUMBER_ROLLCALL.path(id)}")
+            .put(OneShotBody(json.toRequestBody("application/json".toMediaType()))).build()
+        return site.executeWithReAuth(
+            request, followRedirects = false, accountEpoch = accountEpoch, replayOnAuthFailure = false,
+        ).use { it.code to it.body.string() }
     }
 
     private fun authenticatedRequest(url: String): Request.Builder =

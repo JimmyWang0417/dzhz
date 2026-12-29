@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 
 /**
  * 导入存档的弹窗（三端同一个）。
@@ -46,6 +47,7 @@ fun ArchiveImportDialog(
     rowReplacementSummary: String? = null,
 ) {
     var mirrorStep by remember { mutableStateOf(false) }
+    val strings = SettingsStrings.current
     val summary = when {
         note != null -> note
         mirrorStep && rowReplacementSummary != null -> rowReplacementSummary

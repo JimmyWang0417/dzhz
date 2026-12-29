@@ -3,6 +3,7 @@ package com.xjtu.toolbox.browser
 import android.content.Context
 import android.view.MotionEvent
 import android.webkit.WebView
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 手指按下到抬起期间不让外层抢手势：地图拖动、缩放不会被页面外的滑动接走。受控站点用它。 */
 internal class GestureLockedWebView(context: Context) : WebView(context) {
@@ -106,7 +107,7 @@ class BrowserSitePolicy(
     val busy: (url: String) -> Boolean = { false },
     /** [busy] 时在页面里跑的脚本：返回 `false` 才直接离开，其余一律先弹 [leaveMessage] 确认。 */
     val leaveGuard: String? = null,
-    val leaveMessage: String = "离开后网页里进行中的操作可能中断。",
+    val leaveMessage: String = AppStrings.current.browserLeaveDefaultMsg,
     /** 每次加载完成或单页路由变化后注入的脚本。 */
     val pageScript: (url: String) -> String? = { null },
     /** 前提（如账号未切换）仍成立；不成立时拦下全部请求。 */

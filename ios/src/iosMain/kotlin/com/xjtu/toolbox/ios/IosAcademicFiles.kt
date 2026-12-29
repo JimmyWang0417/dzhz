@@ -31,6 +31,7 @@ import platform.Photos.PHAssetResourceTypePhoto
 import platform.Photos.PHAuthorizationStatusAuthorized
 import platform.Photos.PHAuthorizationStatusLimited
 import platform.Photos.PHPhotoLibrary
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 先写进临时目录再弹系统分享面板，每次先清掉上一份。给不用留在下载管理里的文件用。 */
 internal suspend fun shareIosBytes(name: String, bytes: ByteArray): Boolean {
@@ -84,14 +85,14 @@ internal object IosCalendarImages : CalendarImageSource {
 /** 课表壁纸存进相册，只要「添加照片」的权限。系统不允许应用直接换壁纸。 */
 internal suspend fun saveWallpaperToPhotos(image: ImageBitmap, name: String): Boolean {
     if (!canAddPhotos()) {
-        showBriefMessage("请在系统设置中允许添加照片")
+        showBriefMessage(IosStrings.current.commonAllowPhotosSettings)
         return false
     }
     val data = withContext(Dispatchers.Default) {
         Image.makeFromBitmap(image.asSkiaBitmap()).encodeToData(EncodedImageFormat.PNG)?.bytes?.toNSData()
     }
     val saved = data != null && addToPhotos(data)
-    if (!saved) showFailure("保存失败")
+    if (!saved) showFailure(IosStrings.current.commonSaveFailed)
     return saved
 }
 

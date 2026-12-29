@@ -5,6 +5,7 @@ import com.xjtu.toolbox.network.APP_UA
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.webvpn.WebVpnCodec
+import com.xjtu.toolbox.webvpn.l10n.WebVpnStrings
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 
@@ -15,7 +16,7 @@ fun browserHost(url: String): String {
 
 /** The same per-site dark preference is used by both mobile renderers. */
 object BrowserPreferences {
-    const val PRECISE_LOCATION_REQUIRED = "请在应用设置中允许精确定位，再重试网页定位"
+    val PRECISE_LOCATION_REQUIRED: String get() = WebVpnStrings.current.preciseLocationRequired
     const val CAMPUS_DOMAIN = "xjtu.edu.cn"
     const val DESKTOP_WIDTH = 1280
 
@@ -33,7 +34,7 @@ object BrowserPreferences {
 
     fun pageHint(host: String?): String? =
         if (isWeChatMiniProgramHost(host))
-            "小程序链接请用外部浏览器打开" else null
+            WebVpnStrings.current.miniProgramExternalHint else null
 
     fun isCampusHost(host: String, includeRoot: Boolean = true): Boolean =
         (includeRoot && host == CAMPUS_DOMAIN) || host.endsWith(".$CAMPUS_DOMAIN")

@@ -224,10 +224,11 @@ fun CustomCourseDialog(
     // 选色面板：主抽屉里只放入口，色板和 Hex 在面板里（和课程颜色共用同一块面板）
     var showColorPicker by remember { mutableStateOf(false) }
 
+    val strings = com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current
     if (showColorPicker) {
         CourseColorPickerDialog(
-            title = "日程颜色",
-            summary = "同名日程一起生效",
+            title = strings.customColorTitle,
+            summary = strings.customColorSummary,
             initial = color ?: defaultCourseColor(courseName),
             onDismiss = { showColorPicker = false },
             onConfirm = { picked ->
@@ -241,13 +242,13 @@ fun CustomCourseDialog(
     if (existing != null && showDeleteConfirm.value) {
         RoundDialog(
             show = showDeleteConfirm.value,
-            title = "删除日程",
-            summary = "确定要删除「${existing.courseName}」吗？此操作不可恢复。",
+            title = strings.customDeleteTitle,
+            summary = strings.customDeleteConfirm(existing.courseName),
             onDismissRequest = { showDeleteConfirm.value = false }
         ) {
             DialogButtons(
-                "删除", { onDelete?.invoke(existing); onDismiss() },
-                cancel = "取消", onCancel = { showDeleteConfirm.value = false }, danger = true,
+                strings.customActionDelete, { onDelete?.invoke(existing); onDismiss() },
+                cancel = strings.customActionCancel, onCancel = { showDeleteConfirm.value = false }, danger = true,
             )
         }
     }
@@ -256,7 +257,7 @@ fun CustomCourseDialog(
     RoundSheet(
         halfFirst = false,
         show = show.value,
-        title = if (isEdit) "编辑日程" else "添加日程",
+        title = if (isEdit) strings.customTitleEdit else strings.customTitleAdd,
         onDismissRequest = {
             if (!isEdit) onAutoSave?.invoke(buildDraft())
             show.value = false
@@ -280,7 +281,7 @@ fun CustomCourseDialog(
                 TextField(
                     value = courseName,
                     onValueChange = { courseName = it },
-                    label = "活动名称",
+                    label = strings.customFieldName,
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -289,9 +290,9 @@ fun CustomCourseDialog(
                 AppIconButton(
                     {
                         if (useSavedColors) showColorPicker = true
-                        else com.xjtu.toolbox.platform.showBriefMessage("演示模式下该功能暂不可用")
+                        else com.xjtu.toolbox.platform.showBriefMessage(strings.errDemoUnavailable)
                     },
-                    Modifier.size(48.dp).semantics { contentDescription = "日程颜色" },
+                    Modifier.size(48.dp).semantics { contentDescription = strings.customCdColor },
                 ) {
                     Dot(color ?: defaultCourseColor(courseName), size = 22.dp)
                 }
@@ -299,18 +300,18 @@ fun CustomCourseDialog(
             if (!isEdit) {
                 if (slots.size > 1) {
                     val selected = activeSlotIndex
-                    SectionHeader("时段 ${selected + 1} / ${slots.size}")
+                    SectionHeader(strings.customSlotHeader((selected + 1).toString(), slots.size.toString()))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PillButton("上一段", { slots = allSlots(); openSlot(selected - 1) }, Modifier.weight(1f), small = true, enabled = selected > 0)
-                        PillButton("下一段", { slots = allSlots(); openSlot(selected + 1) }, Modifier.weight(1f), small = true, enabled = selected < slots.lastIndex)
-                        PillButton("移除这段", {
+                        PillButton(strings.customSlotPrev, { slots = allSlots(); openSlot(selected - 1) }, Modifier.weight(1f), small = true, enabled = selected > 0)
+                        PillButton(strings.customSlotNext, { slots = allSlots(); openSlot(selected + 1) }, Modifier.weight(1f), small = true, enabled = selected < slots.lastIndex)
+                        PillButton(strings.customSlotRemove, {
                             slots = allSlots().filterIndexed { index, _ -> index != selected }
                             openSlot(selected.coerceAtMost(slots.lastIndex))
                         }, Modifier.weight(1f), danger = true, tonal = true, small = true)
                     }
                 }
                 TextLink(
-                    text = "添加时段",
+                    text = strings.customSlotAdd,
                     onClick = {
                         slots = allSlots() + currentSlot().copy(location = "")
                         openSlot(slots.lastIndex)
@@ -322,19 +323,19 @@ fun CustomCourseDialog(
             TextField(
                 value = location,
                 onValueChange = { location = it },
-                label = "地点（可选）",
+                label = strings.customFieldLocation,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             TextField(
                 value = note,
                 onValueChange = { note = it },
-                label = "备注（可选）",
+                label = strings.customFieldNote,
                 maxLines = 3,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            SectionHeader("星期")
+            SectionHeader(strings.customSectionWeekday)
             WeekdaySelectorRow(
                 dayOfWeek = dayOfWeek,
                 onDaySelect = { dayOfWeek = it }
@@ -343,18 +344,18 @@ fun CustomCourseDialog(
             // ── 时间：平时两块显示钟点，点哪块才在下面展开那一块的滚轮 ──
             val durationMinutes = endTotalMinutes - startTotalMinutes
             SectionHeader(
-                title = "时间",
-                trailing = if (isTimeValid) formatDuration(durationMinutes) else "结束需晚于开始",
+                title = strings.customSectionTime,
+                trailing = if (isTimeValid) formatDuration(durationMinutes, strings) else strings.customTimeInvalid,
                 trailingColor = if (isTimeValid) DzhzTheme.colors.muted
                 else DzhzTheme.colors.danger
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TimeChip(
-                    "开始", "${formatTwoDigits(startHour)}:${formatTwoDigits(startMinute)}",
+                    strings.customTimeStart, "${formatTwoDigits(startHour)}:${formatTwoDigits(startMinute)}",
                     editingTime == TIME_START, Modifier.weight(1f),
                 ) { editingTime = if (editingTime == TIME_START) null else TIME_START }
                 TimeChip(
-                    "结束", "${formatTwoDigits(endHour)}:${formatTwoDigits(safeEndMinute)}",
+                    strings.customTimeEnd, "${formatTwoDigits(endHour)}:${formatTwoDigits(safeEndMinute)}",
                     editingTime == TIME_END, Modifier.weight(1f), error = !isTimeValid,
                 ) { editingTime = if (editingTime == TIME_END) null else TIME_END }
             }
@@ -394,25 +395,25 @@ fun CustomCourseDialog(
             val odd = all.filter { it % 2 == 1 }.toSet()
             val even = all.filter { it % 2 == 0 }.toSet()
             SectionHeader(
-                title = "生效周次",
+                title = strings.customSectionWeeks,
                 trailing = when {
-                    selectedWeeks.isEmpty() -> "至少选一周"
-                    selectedWeeks == all -> "第 1–$totalWeeks 周"
-                    selectedWeeks.size == 1 -> "第 ${selectedWeeks.first()} 周"
-                    else -> "已选 ${selectedWeeks.size} 周"
+                    selectedWeeks.isEmpty() -> strings.customWeeksNone
+                    selectedWeeks == all -> strings.customWeeksAllRange(totalWeeks.toString())
+                    selectedWeeks.size == 1 -> strings.customWeeksSingle(selectedWeeks.first().toString())
+                    else -> strings.customWeeksSelectedCount(selectedWeeks.size)
                 },
                 trailingColor = if (selectedWeeks.isEmpty()) DzhzTheme.colors.danger
                 else DzhzTheme.colors.muted
             )
             if (beyondWeeks.isNotEmpty()) {
                 Text(
-                    "另有第 ${beyondWeeks.sorted().joinToString("、")} 周超出本学期的 $totalWeeks 周，保存时会保留",
+                    strings.customWeeksBeyondNote(beyondWeeks.sorted().joinToString(strings.weeksListSep), totalWeeks.toString()),
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                 )
             }
             AppSegmentedTabs(
-                listOf("全部", "单周", "双周", "自选", "一周"),
+                listOf(strings.customWeeksTabAll, strings.customWeeksTabOdd, strings.customWeeksTabEven, strings.customWeeksTabCustom, strings.customWeeksTabSingle),
                 when {
                     customWeeks -> if (singleWeek) 4 else 3
                     selectedWeeks == odd && odd.isNotEmpty() && odd != all -> 1
@@ -437,8 +438,8 @@ fun CustomCourseDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         // 只排某几周时先清空再点，省得从全选里一个个去掉
                         if (!singleWeek) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextLink("清空", { selectedWeeks = emptySet() }, enabled = selectedWeeks.isNotEmpty())
-                            TextLink("全选", { selectedWeeks = all }, enabled = selectedWeeks != all)
+                            TextLink(strings.customActionClear, { selectedWeeks = emptySet() }, enabled = selectedWeeks.isNotEmpty())
+                            TextLink(strings.customActionSelectAll, { selectedWeeks = all }, enabled = selectedWeeks != all)
                         }
                         WeekCheckboxGrid(totalWeeks = totalWeeks, selectedWeeks = selectedWeeks, onToggle = { week ->
                             selectedWeeks = when {
@@ -460,14 +461,14 @@ fun CustomCourseDialog(
         ) {
         if (isEdit) {
             PillButton(
-                text = "删除",
+                text = strings.customActionDelete,
                 onClick = { showDeleteConfirm.value = true },
                 danger = true, tonal = true,
                 modifier = Modifier.weight(1f)
             )
         }
         PillButton(
-            text = if (isEdit) "保存" else if (slots.size > 1) "添加 ${slots.size} 段日程" else "添加日程",
+            text = if (isEdit) strings.customActionSave else if (slots.size > 1) strings.customBtnAddMulti(slots.size.toString()) else strings.customTitleAdd,
             primary = true,
             onClick = {
                 val summer = XjtuTime.isSummerTime()
@@ -515,13 +516,13 @@ fun CustomCourseDialog(
     }
 }
 
-private fun formatDuration(minutes: Int): String {
+private fun formatDuration(minutes: Int, strings: com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable): String {
     val h = minutes / 60
     val m = minutes % 60
     return when {
-        h == 0 -> "$m 分钟"
-        m == 0 -> "$h 小时"
-        else -> "$h 小时 $m 分"
+        h == 0 -> strings.durationMinutes(m.toString())
+        m == 0 -> strings.durationHours(h)
+        else -> strings.durationHoursMinutes(h.toString(), m.toString())
     }
 }
 
@@ -591,12 +592,13 @@ private fun TimeWheels(
     onMinute: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(0.7f), verticalAlignment = Alignment.CenterVertically) {
             AppWheelPicker(
                 value = hour,
                 range = hourRange,
-                label = "小时",
+                label = strings.customWheelHour,
                 onValueChange = onHour,
                 modifier = Modifier.weight(1f)
             )
@@ -610,7 +612,7 @@ private fun TimeWheels(
             AppWheelPicker(
                 value = minute,
                 range = minuteRange,
-                label = "分钟",
+                label = strings.customWheelMinute,
                 onValueChange = onMinute,
                 modifier = Modifier.weight(1f)
             )

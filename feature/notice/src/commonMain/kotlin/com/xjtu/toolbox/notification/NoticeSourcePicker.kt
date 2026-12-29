@@ -11,6 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.notice.l10n.NoticeStrings
+import com.xjtu.toolbox.notice.l10n.localizedName
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.PillButton
 import io.github.xjtudzhz.pinyin.matchesSearch
 import io.github.dzhz.ui.platform.BackHandler
@@ -29,6 +32,7 @@ internal fun NoticeSourceSheet(
     onDismiss: () -> Unit,
     onConfirm: (Set<NotificationSource>) -> Unit,
 ) {
+    val strings = NoticeStrings.current
     var selected by remember { mutableStateOf(sources) }
     var query by remember { mutableStateOf("") }
     LaunchedEffect(show) {
@@ -42,13 +46,14 @@ internal fun NoticeSourceSheet(
     RoundSheet(
         halfFirst = false,
         show = show,
-        title = "通知来源",
+        title = strings.sourceSheetTitle,
         onDismissRequest = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            SearchField(query = query, onQueryChange = { query = it }, label = "搜索学院或部门", modifier = Modifier.padding(top = 2.dp))
+            SearchField(query = query, onQueryChange = { query = it }, label = strings.sourceSearchLabel, modifier = Modifier.padding(top = 2.dp))
             Text(
-                if (selected.isEmpty()) "还没选来源" else "已选：" + selected.joinToString("、") { it.displayName },
+                if (selected.isEmpty()) strings.sourceNoneSelected
+                else strings.sourceSelectedList(selected.joinToString(strings.listSeparator) { it.localizedName(strings) }),
                 style = DzhzTheme.type.note,
                 color = colors.muted,
                 maxLines = 2,
@@ -61,7 +66,7 @@ internal fun NoticeSourceSheet(
                 var anyMatch = false
                 SourceCategory.entries.forEach { category ->
                     val matching = NotificationSource.byCategory(category)
-                        .filter { keyword.isEmpty() || it.displayName.matchesSearch(keyword) }
+                        .filter { keyword.isEmpty() || it.displayName.matchesSearch(keyword) || it.localizedName(strings).matchesSearch(keyword) }
                     if (matching.isNotEmpty()) {
                         anyMatch = true
                         val allOn = selected.containsAll(matching)
@@ -69,23 +74,23 @@ internal fun NoticeSourceSheet(
                             Modifier.fillMaxWidth().padding(start = 4.dp, top = 14.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(category.displayName, style = DzhzTheme.type.note, fontWeight = FontWeight.SemiBold, color = colors.muted, modifier = Modifier.weight(1f))
-                            TextLink(if (allOn) "清空" else "全选", { selected = if (allOn) selected - matching.toSet() else selected + matching })
+                            Text(category.localizedName(strings), style = DzhzTheme.type.note, fontWeight = FontWeight.SemiBold, color = colors.muted, modifier = Modifier.weight(1f))
+                            TextLink(if (allOn) strings.actionClearAll else strings.actionSelectAll, { selected = if (allOn) selected - matching.toSet() else selected + matching })
                         }
                         AppOptionGroup {
                             matching.forEach { item ->
-                                AppCheckRow(item.displayName, item in selected) {
+                                AppCheckRow(item.localizedName(strings), item in selected) {
                                     selected = if (item in selected) selected - item else selected + item
                                 }
                             }
                         }
                     }
                 }
-                if (!anyMatch) Text("没有匹配的来源", modifier = Modifier.padding(20.dp), color = colors.muted)
+                if (!anyMatch) Text(strings.sourceNoMatch, modifier = Modifier.padding(20.dp), color = colors.muted)
             }
             Spacer(Modifier.height(12.dp))
             PillButton(
-                text = if (selected.isEmpty()) "请至少选择一个来源" else "查看 ${selected.size} 个来源",
+                text = if (selected.isEmpty()) strings.sourcePickAtLeastOne else strings.sourceConfirmCount(selected.size),
                 onClick = { onConfirm(selected) },
                 enabled = selected.isNotEmpty(),
                 primary = true,
@@ -105,6 +110,8 @@ internal fun NoticeRuleSheet(
     onDismiss: () -> Unit,
     onSave: (Map<NotificationSource, NoticeRule>) -> Unit,
 ) {
+    val strings = NoticeStrings.current
+    val common = CommonStrings.current
     var draft by remember { mutableStateOf(rules) }
     LaunchedEffect(show) { if (show) draft = rules }
     val colors = DzhzTheme.colors
@@ -112,12 +119,12 @@ internal fun NoticeRuleSheet(
     RoundSheet(
         halfFirst = false,
         show = show,
-        title = "通知规则",
+        title = strings.ruleSheetTitle,
         onDismissRequest = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             Text(
-                "按标题过滤，列表和站内搜索都生效。多个词用空格或逗号隔开。",
+                strings.ruleSheetDesc,
                 style = DzhzTheme.type.note,
                 color = colors.muted,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -130,21 +137,21 @@ internal fun NoticeRuleSheet(
                         Modifier.fillMaxWidth().padding(start = 4.dp, top = 16.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(source.displayName, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        if (!rule.isEmpty) TextLink(text = "清空", onClick = { update(NoticeRule()) })
+                        Text(source.localizedName(strings), style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        if (!rule.isEmpty) TextLink(text = strings.actionClearAll, onClick = { update(NoticeRule()) })
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextField(
                             value = rule.only,
                             onValueChange = { update(rule.copy(only = it)) },
-                            label = "只看含这些词（留空不限）",
+                            label = strings.ruleOnlyLabel,
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         TextField(
                             value = rule.block,
                             onValueChange = { update(rule.copy(block = it)) },
-                            label = "屏蔽含这些词",
+                            label = strings.ruleBlockLabel,
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -153,7 +160,7 @@ internal fun NoticeRuleSheet(
             }
             Spacer(Modifier.height(16.dp))
             PillButton(
-                text = "保存",
+                text = common.save,
                 onClick = {
                     onSave(draft)
                     onDismiss()

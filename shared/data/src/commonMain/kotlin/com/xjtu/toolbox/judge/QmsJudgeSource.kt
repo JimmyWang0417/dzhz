@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.judge
 
 class QmsJudgeSource(site: QmsSite) : JudgeSource<QmsQuestionnaire> {

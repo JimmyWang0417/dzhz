@@ -7,6 +7,13 @@ import kotlinx.serialization.json.*
 
 // Only presentation choices survive. No card contents, account ID or target URL in form settings.
 internal fun stackForm(command: String, snapshot: (String) -> JsonObject): JsonObject {
+    // The ArkTS stack can only render cards with a registered local snapshot.
+    val templates = mapOf(
+        StackWidgetCard.SCHEDULE to "TwoDayCard",
+        StackWidgetCard.TODO to "TodoCard",
+        StackWidgetCard.BALANCE to "BalanceCard",
+    )
+    fun decode(value: String?) = StackWidgetCard.decode(value).filter { it in templates }.ifEmpty { StackWidgetCard.DEFAULT }
     val parts = command.split(':')
     val id = parts[1]
     require(id.matches(Regex("[0-9]{1,24}")))
@@ -18,9 +25,9 @@ internal fun stackForm(command: String, snapshot: (String) -> JsonObject): JsonO
             return@withFreshSnapshot null
         }
         val old = prefs.getString(id).orEmpty().split('|')
-        var cards = StackWidgetCard.decode(old[0])
+        var cards = decode(old[0])
         var page = old.getOrNull(1)?.toIntOrNull()?.takeIf { it in cards.indices } ?: 0
-        var draft = old.getOrNull(2)?.let(StackWidgetCard::decode)
+        var draft = old.getOrNull(2)?.let(::decode)
         when (action) {
             "next" -> page = (page + 1) % cards.size
             "prev" -> page = (page + cards.size - 1) % cards.size
@@ -29,7 +36,7 @@ internal fun stackForm(command: String, snapshot: (String) -> JsonObject): JsonO
             "save" -> draft?.let { cards = it; page = 0; draft = null }
             "add", "up", "down", "remove" -> {
                 val card = StackWidgetCard.fromKey(parts.getOrNull(3))
-                if (card != null) draft = draft?.let { StackWidgetCard.edit(it, action, card) }
+                if (card != null && card in templates) draft = draft?.let { StackWidgetCard.edit(it, action, card) }
             }
         }
         if (action.isNotEmpty()) {
@@ -40,11 +47,7 @@ internal fun stackForm(command: String, snapshot: (String) -> JsonObject): JsonO
     } ?: return buildJsonObject {}
     val (cards, page, draft) = state
     val target = cards[page]
-    val fields = if (draft == null) snapshot(when (target) {
-        StackWidgetCard.SCHEDULE -> "TwoDayCard"
-        StackWidgetCard.TODO -> "TodoCard"
-        StackWidgetCard.BALANCE -> "BalanceCard"
-    }) else null
+    val fields = if (draft == null) snapshot(templates.getValue(target)) else null
     return buildJsonObject {
         fields?.forEach { (key, value) -> put(key, value) }
         put("selected", target.key)
@@ -52,7 +55,7 @@ internal fun stackForm(command: String, snapshot: (String) -> JsonObject): JsonO
         put("multiple", cards.size > 1)
         put("editing", draft != null)
         putJsonArray("choices") {
-            if (draft != null) (draft + (StackWidgetCard.entries - draft.toSet())).forEachIndexed { i, card ->
+            if (draft != null) (draft + (templates.keys - draft.toSet())).forEachIndexed { i, card ->
                 addJsonObject {
                     put("key", card.key)
                     put("active", i < draft.size)

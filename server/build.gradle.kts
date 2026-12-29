@@ -4,6 +4,7 @@ plugins {
     // `./gradlew :server:run --args="--port 18234 --dist …"`
     application
     alias(libs.plugins.kotlin.serialization)
+    id("toolbox.kmp.l10n")
 }
 
 kotlin {

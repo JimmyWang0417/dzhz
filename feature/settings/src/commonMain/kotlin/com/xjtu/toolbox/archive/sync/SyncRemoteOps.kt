@@ -6,6 +6,7 @@ import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.core.net.webdav.WebDavNotFoundException
 import com.xjtu.toolbox.core.net.webdav.WebDavPreconditionFailedException
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.Sha256
 import io.ktor.http.ContentType
@@ -51,7 +52,7 @@ internal object SyncRemoteOps {
         val stateRes = transport.getObject(config, SyncPaths.STATE_FILE)
         stateRes.onSuccess { obj ->
             val state = SyncLegacyMigration.decodeState(obj.bytes)
-                ?: return SyncStepResult.Err(onFail("远端 state.json 格式无效", null))
+                ?: return SyncStepResult.Err(onFail(SettingsStrings.current.syncErrInvalidStateJson, null))
             return SyncStepResult.Ok(RemoteHead(state, obj.etag, null, migratedLegacy = false))
         }
         val err = stateRes.exceptionOrNull()!!
@@ -89,11 +90,12 @@ internal object SyncRemoteOps {
         } else {
             transport.getObject(config, SyncPaths.profilePath(slotId)).getOrThrow()
         }
+        val strings = SettingsStrings.current
         if (ref.sha256.isNotBlank() && Sha256.hex(obj.bytes) != ref.sha256) {
-            error("远端布局配置校验失败")
+            error(strings.syncErrProfileChecksum)
         }
         val payload = SyncLegacyMigration.decodeProfile(obj.bytes)
-            ?: error("远端布局配置格式无效")
+            ?: error(strings.syncErrProfileFormat)
         SyncLegacyMigration.decodeProfilePayload(payload)
         payload
     }.onFailure { if (it is CancellationException) throw it }
@@ -109,12 +111,13 @@ internal object SyncRemoteOps {
         onFail: (String, Throwable?) -> SyncOutcome,
         supportsBinaryFiles: Boolean = true,
     ): SyncStepResult<SyncBundle> {
+        val strings = SettingsStrings.current
         val includeBinaryFiles = options.syncMedia && supportsBinaryFiles
         if (head.legacyBytes != null) {
             val entries = runCatching { zipCodec.decode(head.legacyBytes) }
                 .getOrElse {
                     if (it is CancellationException) throw it
-                    return SyncStepResult.Err(onFail("旧版备份解包失败", it))
+                    return SyncStepResult.Err(onFail(strings.syncErrLegacyUnpack, it))
                 }
             return runCatching {
                 SyncLegacyMigration.bundleFromArchiveEntries(
@@ -124,7 +127,7 @@ internal object SyncRemoteOps {
                 onSuccess = { SyncStepResult.Ok(it) },
                 onFailure = {
                     if (it is CancellationException) throw it
-                    SyncStepResult.Err(onFail(it.message ?: "旧版备份解码失败", it))
+                    SyncStepResult.Err(onFail(it.message ?: strings.syncErrLegacyDecode, it))
                 },
             )
         }
@@ -135,12 +138,12 @@ internal object SyncRemoteOps {
                 return SyncStepResult.Err(classifyFailure(it, onFail))
             }.bytes
             if (state.sharedSha256.isNotBlank() && Sha256.hex(bytes) != state.sharedSha256) {
-                return SyncStepResult.Err(onFail("远端快照校验失败", null))
+                return SyncStepResult.Err(onFail(strings.syncErrSnapshotChecksum, null))
             }
             runCatching { zipCodec.decode(bytes) }
                 .getOrElse {
                     if (it is CancellationException) throw it
-                    return SyncStepResult.Err(onFail("远端快照解包失败", it))
+                    return SyncStepResult.Err(onFail(strings.syncErrSnapshotUnpack, it))
                 }
         } else emptyMap()
         val profile = if (options.syncProfile && formFactor.slotId in state.profiles) {
@@ -156,7 +159,7 @@ internal object SyncRemoteOps {
                 SyncLegacyMigration.extractBlobShasFromEntries(sharedEntries)
             }.getOrElse {
                 if (it is CancellationException) throw it
-                return SyncStepResult.Err(onFail(it.message ?: "远端快照解码失败", it))
+                return SyncStepResult.Err(onFail(it.message ?: strings.syncErrSnapshotDecode, it))
             }
             val shas = linkedSetOf<String>().apply {
                 addAll(settingsMediaShas)
@@ -175,7 +178,7 @@ internal object SyncRemoteOps {
                     return SyncStepResult.Err(classifyFailure(it, onFail))
                 }.bytes
                 if (Sha256.hex(bytes) != sha) {
-                    return SyncStepResult.Err(onFail("远端媒体校验失败：$sha", null))
+                    return SyncStepResult.Err(onFail(strings.syncErrMediaChecksum(sha), null))
                 }
                 blobs[sha] = bytes
             }
@@ -195,7 +198,7 @@ internal object SyncRemoteOps {
                     ).profileKeys
                 }.getOrElse {
                     if (it is CancellationException) throw it
-                    return SyncStepResult.Err(onFail("旧版备份布局恢复失败", it))
+                    return SyncStepResult.Err(onFail(strings.syncErrLegacyProfile, it))
                 }
             }
         } else null
@@ -207,7 +210,7 @@ internal object SyncRemoteOps {
             onSuccess = { SyncStepResult.Ok(it) },
             onFailure = {
                 if (it is CancellationException) throw it
-                SyncStepResult.Err(onFail(it.message ?: "远端快照解码失败", it))
+                SyncStepResult.Err(onFail(it.message ?: strings.syncErrSnapshotDecode, it))
             },
         )
     }
@@ -227,8 +230,9 @@ internal object SyncRemoteOps {
         ts: Long,
         onFail: (String, Throwable?) -> SyncOutcome,
     ): PushResult {
+        val strings = SettingsStrings.current
         if (head.state != null && head.etag == null) {
-            return PushResult.Error(onFail("远端 state.json 缺少 ETag，无法安全执行条件写入", null))
+            return PushResult.Error(onFail(strings.syncErrMissingEtag, null))
         }
         var uploadedBlobs = 0
         for ((sha, bytes) in ok.blobsToUpload) {
@@ -248,7 +252,7 @@ internal object SyncRemoteOps {
         if (head.migratedLegacy && head.legacyBytes != null && options.syncMedia && !provider.supportsBinaryFiles) {
             val legacyEntries = runCatching { zipCodec.decode(head.legacyBytes) }.getOrElse {
                 if (it is CancellationException) throw it
-                return PushResult.Error(onFail("旧版备份解包失败", it))
+                return PushResult.Error(onFail(strings.syncErrLegacyUnpack, it))
             }
             for ((entryPath, bytes) in legacyEntries) {
                 val (relPath, suffix) = ArchivePaths.parseFilePath(entryPath) ?: continue
@@ -300,7 +304,7 @@ internal object SyncRemoteOps {
                 return PushResult.Error(classifyFailure(getErr, onFail))
             }.bytes
             if (Sha256.hex(existingBytes) != sharedSha) {
-                return PushResult.Error(onFail("远端快照路径内容冲突", null))
+                return PushResult.Error(onFail(strings.syncErrSnapshotConflict, null))
             }
         }
         val profiles = linkedMapOf<String, SyncProfileRef>().apply { head.state?.profiles?.let(::putAll) }
@@ -362,13 +366,14 @@ internal object SyncRemoteOps {
     }
 
     fun classifyFailure(err: Throwable, onFail: (String, Throwable?) -> SyncOutcome): SyncOutcome {
+        val strings = SettingsStrings.current
         val msg = err.message.orEmpty()
         return when {
-            "HTTP 401" in msg || ("401" in msg && "鉴权" in msg) ->
-                SyncOutcome.PausedAuthError(msg.ifBlank { "WebDAV 鉴权失败（401）" }, 401)
-            "HTTP 403" in msg || ("403" in msg && "鉴权" in msg) ->
-                SyncOutcome.PausedAuthError(msg.ifBlank { "WebDAV 拒绝访问（403）" }, 403)
-            else -> onFail(msg.ifBlank { "WebDAV 同步失败" }, err)
+            "HTTP 401" in msg || ("401" in msg && "鉴权" in msg) -> // l10n-ignore
+                SyncOutcome.PausedAuthError(msg.ifBlank { strings.syncErrAuth401 }, 401)
+            "HTTP 403" in msg || ("403" in msg && "鉴权" in msg) -> // l10n-ignore
+                SyncOutcome.PausedAuthError(msg.ifBlank { strings.syncErrAuth403 }, 403)
+            else -> onFail(msg.ifBlank { strings.syncErrWebdavFailed }, err)
         }
     }
 }

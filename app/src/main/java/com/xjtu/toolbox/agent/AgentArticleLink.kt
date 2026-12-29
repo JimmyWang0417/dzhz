@@ -97,5 +97,5 @@ internal object AgentArticleLink {
         return url
     }
 
-    fun prompt(url: String): String = "请阅读这篇文章，概括主要内容和要点：\n$url"
+    fun prompt(url: String): String = "请阅读这篇文章，概括主要内容和要点：\n$url" // l10n-ignore
 }

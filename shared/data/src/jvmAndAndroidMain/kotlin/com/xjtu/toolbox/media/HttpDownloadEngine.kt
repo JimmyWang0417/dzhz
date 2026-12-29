@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.media
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.network.HttpClients
 import java.io.File
 import java.io.IOException
@@ -48,16 +49,16 @@ class HttpDownloadEngine(
             when (val r = transfer(request.url, part, tag, onProgress)) {
                 is Transfer.Done -> {
                     if (r.total >= 0 && r.downloaded != r.total) {
-                        throw IOException("下载不完整（${r.downloaded} / ${r.total} 字节），可以继续下载")
+                        throw IOException(SharedDataStrings.current.downloadIncompleteBytes(r.downloaded, r.total))
                     }
                     if (file.exists()) file.delete()
-                    if (!part.renameTo(file)) throw IOException("没能把下载好的文件改成正式文件名")
+                    if (!part.renameTo(file)) throw IOException(SharedDataStrings.current.downloadRenameFailed)
                     tag.delete()
                     return@withContext DownloadOutcome(r.downloaded, if (r.total >= 0) r.total else r.downloaded)
                 }
                 Transfer.Restart -> {
                     // 本地半截和服务器对不上：丢掉从头来，只来一次，免得服务器一直乱回时死循环
-                    if (restarted) throw IOException("服务器返回的续传内容和本地对不上")
+                    if (restarted) throw IOException(SharedDataStrings.current.downloadResumeMismatch)
                     restarted = true
                     part.delete()
                     tag.delete()

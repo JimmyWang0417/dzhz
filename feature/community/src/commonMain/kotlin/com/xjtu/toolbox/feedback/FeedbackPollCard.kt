@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.feedback
 
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
+
 import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -49,6 +52,7 @@ import kotlin.time.Instant
 @Composable
 internal fun PollSection(polls: FeedbackPolls, refreshKey: Int) {
     val scope = rememberCoroutineScope()
+    val strings = CommunityStrings.current
     var items by remember { mutableStateOf(polls.cached()) }
     var votes by remember { mutableStateOf(items.associate { it.id to polls.myVote(it.id) }) }
     LaunchedEffect(refreshKey) {
@@ -76,13 +80,13 @@ internal fun PollSection(polls: FeedbackPolls, refreshKey: Int) {
     }
     if (open.isEmpty()) {
         io.github.dzhz.ui.feedback.EmptyState(
-            title = "现在没有进行中的投票",
-            subtitle = "新的投票会同时出现在首页公告里",
+            title = strings.pollNoneActiveTitle,
+            subtitle = strings.pollNoneActiveSubtitle,
             modifier = Modifier.fillMaxWidth().height(220.dp),
         )
     }
     if (closed.isNotEmpty()) {
-        SectionHeader("往期投票")
+        SectionHeader(strings.pastPollsHeader)
         PastPolls(closed, votes)
     }
 }
@@ -97,11 +101,12 @@ private fun OpenPollCard(
     onVote: (selected: List<String>, onDone: (Boolean) -> Unit) -> Unit,
 ) {
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
     var changing by remember(myVote) { mutableStateOf(false) }
     val voting = myVote == null || changing
     PollCardShell {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Pill(if (myVote == null) "投票中" else "已投票", colors.accent)
+            Pill(if (myVote == null) strings.pollStatusVoting else strings.pollStatusVoted, colors.accent)
             Spacer(Modifier.weight(1f))
             poll.remainingText(now)?.let {
                 Text(it, style = DzhzTheme.type.note, color = colors.muted)
@@ -119,12 +124,12 @@ private fun OpenPollCard(
             PollResults(poll, myVote.orEmpty())
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    footer(poll, "结果每 4 天统计一次"),
+                    footer(poll, strings.pollTallyInterval),
                     style = DzhzTheme.type.note,
                     color = colors.muted,
                     modifier = Modifier.weight(1f),
                 )
-                TextLink("改投", { changing = true }, color = colors.accent)
+                TextLink(strings.pollChangeVote, { changing = true }, color = colors.accent)
             }
         }
     }
@@ -138,28 +143,30 @@ private fun PollChoices(
     onVote: (List<String>, (Boolean) -> Unit) -> Unit,
 ) {
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
+    val common = CommonStrings.current
     val choice = rememberChoiceState(poll.id, poll.options, poll.allowMultiple, previous)
     var sending by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     Text(
-        if (poll.allowMultiple) "可多选" else "单选",
+        if (poll.allowMultiple) strings.pollMultipleChoice else strings.pollSingleChoice,
         style = DzhzTheme.type.note,
         color = colors.muted,
     )
     ChoiceList(choice, poll.options, poll.allowOther)
     val selected = choice.answers
     if (failed) {
-        NoticeBar("投票失败，请检查网络后重试", tone = NoticeTone.Danger)
+        NoticeBar(strings.pollVoteFailed, tone = NoticeTone.Danger)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (onCancel != null) {
-            PillButton(text = "取消", onClick = onCancel, modifier = Modifier.weight(1f))
+            PillButton(text = common.cancel, onClick = onCancel, modifier = Modifier.weight(1f))
         }
         PillButton(
             text = when {
-                choice.otherMissing -> "请填写「其他」"
-                selected.isEmpty() -> "请选择一项"
-                else -> "投票"
+                choice.otherMissing -> strings.pollFillOther
+                selected.isEmpty() -> strings.pollSelectOne
+                else -> strings.pollVoteAction
             },
             onClick = {
                 sending = true
@@ -180,12 +187,13 @@ private fun PollChoices(
 @Composable
 private fun PollResults(poll: Bulletin, mine: List<String>) {
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
     if (poll.results.isEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             poll.options.forEach { ResultBar(it, null, 0f, it in mine, leading = false) }
-            mine.filter { it !in poll.options }.forEach { ResultBar("其他：${it.removePrefix("其他：")}", null, 0f, mine = true, leading = false) }
+            mine.filter { it !in poll.options }.forEach { ResultBar(strings.pollOtherWithDetail(it.removePrefix("其他：")), null, 0f, mine = true, leading = false) } // l10n-ignore
         }
-        Text("首轮统计后显示票数", style = DzhzTheme.type.note, color = colors.muted)
+        Text(strings.pollCountsAfterFirstTally, style = DzhzTheme.type.note, color = colors.muted)
         return
     }
     val total = poll.results.sumOf { it.votes }.coerceAtLeast(1)
@@ -193,7 +201,7 @@ private fun PollResults(poll: Bulletin, mine: List<String>) {
     val mineOther = mine.any { it !in poll.options }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         poll.results.forEach { r ->
-            val isMine = r.option in mine || (r.option == "其他" && mineOther && r.option !in poll.options)
+            val isMine = r.option in mine || (r.option == "其他" && mineOther && r.option !in poll.options) // l10n-ignore
             ResultBar(r.option, r, r.votes.toFloat() / total, isMine, leading = top > 0 && r.votes == top)
         }
     }
@@ -201,7 +209,7 @@ private fun PollResults(poll: Bulletin, mine: List<String>) {
 
 @Composable
 private fun ResultBar(option: String, result: PollResult?, share: Float, mine: Boolean, leading: Boolean) =
-    PollOption(option, mine, {}, share = if (result != null) share else null, leading = leading, enabled = false, note = if (result != null) "${result.votes} 票" else "")
+    PollOption(option, mine, {}, share = if (result != null) share else null, leading = leading, enabled = false, note = if (result != null) CommunityStrings.current.pollVoteCount(result.votes) else "")
 
 // ---------------------------------------------------------------- 往期
 
@@ -222,6 +230,7 @@ private fun PastPolls(polls: List<Bulletin>, votes: Map<String, List<String>?>) 
 @Composable
 private fun PastPollRow(poll: Bulletin, mine: List<String>, expanded: Boolean, onToggle: () -> Unit) {
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
     ExpandRow(
         expanded, onToggle,
         header = {
@@ -241,7 +250,7 @@ private fun PastPollRow(poll: Bulletin, mine: List<String>, expanded: Boolean, o
             }
             PollResults(poll, mine)
             Text(
-                footer(poll, if (mine.isEmpty()) "你没有参与" else "你投了 ${mine.joinToString("、")}"),
+                footer(poll, if (mine.isEmpty()) strings.pollDidNotVote else strings.pollYouVoted(mine.joinToString(strings.listSeparator))),
                 style = DzhzTheme.type.note,
                 color = colors.muted,
             )
@@ -263,22 +272,23 @@ private fun Pill(text: String, tint: Color) {
 
 /** 往期一句话：「X」最多 · 63% · 128 人参与；还没出最终统计就说一声。 */
 private fun verdict(poll: Bulletin): String {
-    val ended = poll.endsAt?.let { "${dateText(it)}截止" }
+    val strings = CommunityStrings.current
+    val ended = poll.endsAt?.let { strings.pollEndedAt(dateText(it)) }
     val total = poll.results.sumOf { it.votes }
     val top = poll.results.maxByOrNull { it.votes }
-    if (top == null || total == 0) return listOfNotNull(ended, "等待最终统计").joinToString(" · ")
+    if (top == null || total == 0) return listOfNotNull(ended, strings.pollWaitingFinalTally).joinToString(" · ")
     val tie = poll.results.count { it.votes == top.votes } > 1
     return listOfNotNull(
-        if (tie) "多项并列最多" else "「${top.option}」最多 ${top.votes * 100 / total}%",
-        "${poll.voters} 人参与",
+        if (tie) strings.pollTie else strings.pollTopOption(top.option, top.votes * 100 / total),
+        strings.pollParticipantsCount(poll.voters),
         ended,
     ).joinToString(" · ")
 }
 
 private fun footer(poll: Bulletin, tail: String): String =
-    listOfNotNull(poll.voters.takeIf { it > 0 }?.let { "$it 人参与" }, tail).joinToString(" · ")
+    listOfNotNull(poll.voters.takeIf { it > 0 }?.let { CommunityStrings.current.pollParticipantsCount(it) }, tail).joinToString(" · ")
 
 private fun dateText(t: Instant): String {
     val d = campusDateTimeOf(t.toEpochMilliseconds())
-    return "${d.date.monthNumber}月${d.date.dayOfMonth}日"
+    return CommunityStrings.current.dateMonthDay(d.date.monthNumber, d.date.dayOfMonth)
 }

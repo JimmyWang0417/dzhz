@@ -21,7 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.SettingsCard
@@ -136,23 +138,25 @@ internal fun BulletinHistoryScreen(source: BulletinHistorySource, onBack: () -> 
             delay(next - now)
         }
     }
+    val strings = HomeStrings.current
+    val common = CommonStrings.current
     BackHandler(enabled = LocalPageVisible.current.value, onBack = onBack)
-    PageScaffold(title = "历史通知", onBack = onBack, scrollBehavior = scroll) { page ->
+    PageScaffold(title = strings.bulletinHistoryTitle, onBack = onBack, scrollBehavior = scroll) { page ->
         Column(Modifier.fillMaxSize().verticalScroll(rememberReportedScrollState(scroll))) {
             Spacer(Modifier.height(page.top))
             when {
-                notices.isEmpty() && loading -> LoadingState("正在更新通知…")
-                notices.isEmpty() && failed -> ErrorState("通知更新失败，请检查网络后重试", onRetry = { attempt++ })
-                notices.isEmpty() -> EmptyState("暂无可回看的通知")
-                failed -> NoticeBar("更新失败，显示的是上次的内容", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), tone = NoticeTone.Warning, trailing = { PillButton("重试", { attempt++ }, small = true) })
+                notices.isEmpty() && loading -> LoadingState(strings.bulletinHistoryLoading)
+                notices.isEmpty() && failed -> ErrorState(strings.bulletinHistoryLoadFailed, onRetry = { attempt++ })
+                notices.isEmpty() -> EmptyState(strings.bulletinHistoryEmpty)
+                failed -> NoticeBar(strings.bulletinHistoryStaleFallback, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), tone = NoticeTone.Warning, trailing = { PillButton(common.retry, { attempt++ }, small = true) })
             }
             if (notices.isNotEmpty()) SettingsCard {
                 notices.forEach { notice ->
                     ArrowPreference(
                         title = notice.title,
                         summary = when {
-                            notice.isClosedAt(now) -> "已过期"
-                            notice.id in dismissed -> "已关闭"
+                            notice.isClosedAt(now) -> strings.bulletinStatusExpired
+                            notice.id in dismissed -> strings.bulletinStatusDismissed
                             else -> null
                         },
                         onClick = { onRoute(AppRoute.NoticeDetail.of(notice)) },

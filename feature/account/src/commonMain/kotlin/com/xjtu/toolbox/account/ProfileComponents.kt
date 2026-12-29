@@ -41,11 +41,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.Dp
+import com.xjtu.toolbox.settings.SponsorPrefs
+import io.github.dzhz.ui.page.LocalPageVisible
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -60,8 +67,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.account.l10n.AccountStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.rememberSeamlessOpen
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.lists.PreferenceSpec
@@ -91,6 +100,7 @@ fun ProfileHeroCard(
     modifier: Modifier = Modifier,
     onAvatarClick: (() -> Unit)? = null,
 ) {
+    val strings = AccountStrings.current
     val primary = DzhzTheme.colors.accent
     val muted = DzhzTheme.colors.muted
     SolidCard(
@@ -124,7 +134,7 @@ fun ProfileHeroCard(
                     modifier = Modifier
                         .clip(CircleShape)
                         .border(3.dp, AppCardColor, CircleShape)
-                        .then(if (isLoggedIn && onAvatarClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "更换头像", onClick = onAvatarClick) else Modifier),
+                        .then(if (isLoggedIn && onAvatarClick != null) Modifier.clickable(role = Role.Button, onClickLabel = strings.avatarDialogTitle, onClick = onAvatarClick) else Modifier),
                     size = 76.dp,
                     color = primary,
                     loaded = !isLoggedIn || avatar != null,
@@ -132,7 +142,7 @@ fun ProfileHeroCard(
                     if (!isLoggedIn) Icon(Icons.Default.Person, null, Modifier.size(38.dp), tint = Color.White)
                     else if (avatar != null) Image(
                         bitmap = avatar,
-                        contentDescription = "头像",
+                        contentDescription = strings.avatarContentDesc,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                     )
@@ -142,7 +152,7 @@ fun ProfileHeroCard(
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (isLoggedIn) name else "岱宗盒子",
+                    if (isLoggedIn) name else strings.appName,
                     style = DzhzTheme.type.title,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -150,7 +160,7 @@ fun ProfileHeroCard(
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    if (isLoggedIn) subtitle else "登录以使用全部功能",
+                    if (isLoggedIn) subtitle else strings.heroLoginPrompt,
                     style = DzhzTheme.type.note,
                     color = muted,
                     maxLines = 2,
@@ -169,7 +179,7 @@ fun ProfileHeroCard(
                             }
                         }
                     } else {
-                        Text("点这里管理账号", style = DzhzTheme.type.note, color = primary)
+                        Text(strings.heroManageAccountHint, style = DzhzTheme.type.note, color = primary)
                     }
                 }
             }
@@ -219,36 +229,73 @@ fun ProfileMenuGroup(modifier: Modifier = Modifier, content: @Composable ColumnS
 
 /** 账号管理那一行；[accountCount] 为 0 时说明退回「切换或添加账号」。 */
 @Composable
-fun ProfileAccountsRow(tint: Color, accountCount: Int, onNavigate: (AppRoute) -> Unit, summary: String? = null) =
+fun ProfileAccountsRow(tint: Color, accountCount: Int, onNavigate: (AppRoute) -> Unit, summary: String? = null) {
+    val strings = AccountStrings.current
     ProfileMenuRow(
-        Icons.Default.ManageAccounts, tint, "账号管理",
+        Icons.Default.ManageAccounts, tint, strings.menuAccountsTitle,
         onClick = { onNavigate(AppRoute.Accounts) },
-        subtitle = summary ?: if (accountCount > 0) "已保存 $accountCount 个账号" else "切换或添加账号",
+        subtitle = summary ?: if (accountCount > 0) strings.menuAccountsSubtitleCount(accountCount) else strings.menuAccountsSubtitleEmpty,
         route = AppRoute.Accounts,
     )
+}
 
 @Composable
-fun ProfileDownloadsRow(tint: Color, summary: String?, onNavigate: (AppRoute) -> Unit) =
+fun ProfileDownloadsRow(tint: Color, summary: String?, onNavigate: (AppRoute) -> Unit) {
+    val strings = AccountStrings.current
     ProfileMenuRow(
-        Icons.Default.Download, tint, "下载管理",
+        Icons.Default.Download, tint, strings.menuDownloadsTitle,
         onClick = { onNavigate(AppRoute.DownloadManager()) },
-        subtitle = summary ?: "查看下载进度和记录",
+        subtitle = summary ?: strings.menuDownloadsSubtitle,
         route = AppRoute.DownloadManager(),
     )
+}
 
 @Composable
-fun ProfileTipsRow(tint: Color, onNavigate: (AppRoute) -> Unit) =
+fun ProfileTipsRow(tint: Color, onNavigate: (AppRoute) -> Unit) {
+    val strings = AccountStrings.current
     ProfileMenuRow(
-        Icons.Default.Lightbulb, tint, "小贴士", subtitle = "冷门功能和常见问题",
+        Icons.Default.Lightbulb, tint, strings.menuTipsTitle, subtitle = strings.menuTipsSubtitle,
         onClick = { onNavigate(AppRoute.Tips) }, route = AppRoute.Tips,
     )
+}
+
+/** 「投喂小岱」只在第一次看到「我的」时出现，离开后不再显示，之后在设置里找。[gap] 是和上一组的间距。 */
+@Composable
+fun ProfileSponsorOnce(tint: Color, onNavigate: (AppRoute) -> Unit, modifier: Modifier = Modifier, gap: Dp = 0.dp) {
+    var show by remember { mutableStateOf(!SponsorPrefs.seen) }
+    if (!show) return
+    val visible = LocalPageVisible.current.value
+    var looked by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            looked = true
+            SponsorPrefs.seen = true
+        } else if (looked) {
+            show = false
+        }
+    }
+    if (gap > 0.dp) Spacer(Modifier.height(gap))
+    val strings = AccountStrings.current
+    ProfileMenuGroup(modifier) {
+        ProfileMenuRow(
+            Icons.Default.Favorite, tint, strings.menuSponsorTitle, subtitle = strings.menuSponsorSubtitle,
+            onClick = {
+                SponsorPrefs.requestOpen()
+                onNavigate(AppRoute.Settings)
+            },
+            route = AppRoute.Settings,
+        )
+    }
+}
 
 @Composable
-fun ProfileFeedbackRow(tint: Color, onNavigate: (AppRoute) -> Unit, summary: String? = null) =
+fun ProfileFeedbackRow(tint: Color, onNavigate: (AppRoute) -> Unit, summary: String? = null) {
+    val strings = AccountStrings.current
     ProfileMenuRow(
-        Icons.Default.Feedback, tint, "反馈中心", subtitle = summary ?: "不用登录，提反馈、看回复、参与投票",
+        Icons.Default.Feedback, tint, strings.menuFeedbackTitle, subtitle = summary ?: strings.menuFeedbackSubtitle,
         onClick = { onNavigate(AppRoute.Feedback) }, route = AppRoute.Feedback,
     )
+}
 
 /** Profile layout for hosts with an account summary and the common actions. */
 @Composable
@@ -260,8 +307,12 @@ fun AccountProfileContent(
     bottomPadding: androidx.compose.ui.unit.Dp,
     onNavigate: (AppRoute) -> Unit,
     topPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    /** 演示账号不显示投喂入口。 */
+    sponsor: Boolean = false,
     extra: @Composable ColumnScope.() -> Unit = {},
 ) {
+    val strings = AccountStrings.current
+    val commonStrings = CommonStrings.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
@@ -291,16 +342,17 @@ fun AccountProfileContent(
                 ProfileFeedbackRow(Color(0xFF42A5F5), onNavigate)
                 SectionDivider()
                 ProfileMenuRow(
-                    Icons.Default.Forum, Color(0xFF26A69A), "社区", subtitle = "提建议 · 报问题",
+                    Icons.Default.Forum, Color(0xFF26A69A), strings.menuCommunityTitle, subtitle = strings.menuCommunitySubtitle,
                     onClick = { onNavigate(AppRoute.Community) }, route = AppRoute.Community,
                 )
             }
             ProfileMenuGroup {
                 ProfileMenuRow(
-                    Icons.Default.Settings, Color(0xFF7E57C2), "设置", subtitle = "外观及应用偏好",
+                    Icons.Default.Settings, Color(0xFF7E57C2), commonStrings.settings, subtitle = strings.menuSettingsSubtitle,
                     onClick = { onNavigate(AppRoute.Settings) }, route = AppRoute.Settings,
                 )
             }
+            if (sponsor) ProfileSponsorOnce(Color(0xFFFFA726), onNavigate)
             extra()
         }
     }

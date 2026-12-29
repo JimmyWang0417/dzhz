@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.lms.l10n.LmsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import androidx.compose.foundation.layout.Arrangement
 import io.github.dzhz.ui.controls.ChoiceTile
 import io.github.dzhz.ui.overlay.DialogButtons
@@ -92,14 +97,17 @@ internal fun ActivityListPage(
     onActivitySelected: (LmsActivity) -> Unit,
     onBulletinSelected: (LmsBulletin) -> Unit,
     onOpenUrl: ((String) -> Unit)? = null,
+    onOpenTask: ((LmsClassroomTask) -> Unit)? = null,
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
 ) {
+    val strings = LmsStrings.current
+    val common = CommonStrings.current
     val authExpiry = LocalAuthExpiry.current
     val lmsRoute = LocalLmsRoute.current
     val activities = cache.activities[course.id].orEmpty()
     val bulletins = cache.bulletins[course.id].orEmpty()
     var isLoading by remember { mutableStateOf(cache.activities[course.id] == null && cache.bulletins[course.id] == null) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<UiText?>(null) }
     var filter by remember {
         mutableStateOf<CourseContentFilter>(
             when (val key = cache.selectedCategories[course.id]) {
@@ -115,7 +123,7 @@ internal fun ActivityListPage(
     var selecting by remember { mutableStateOf(false) }
     val picked = remember { mutableStateListOf<Int>() }
     var showBatchDialog by remember { mutableStateOf(false) }
-    var openExtra by remember { mutableStateOf<LmsExtra?>(null) }
+    var openExtra by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<LmsExtra?>(null) }
     val batchState by LmsBatchDownload.state.collectAsStateWithLifecycle()
     BackHandler(enabled = selecting) { selecting = false; picked.clear() }
 
@@ -134,7 +142,7 @@ internal fun ActivityListPage(
     fun loadActivities() {
         scope.launch {
             isLoading = true
-            errorMsg = null
+            errorText = null
             try {
                 supervisorScope {
                     val load = async { cache.syncActivities(source, course.id) }
@@ -151,7 +159,7 @@ internal fun ActivityListPage(
                     authExpiry.onAuthExpired(lmsRoute, onBack)
                 } else {
                     Log.e(TAG, "loadActivities error", e)
-                    errorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载课程内容")
+                    errorText = FriendlyError.uiText(e) { LmsStrings.of(it).actionLoadCourseContent }
                 }
             } finally {
                 isLoading = false
@@ -197,7 +205,7 @@ internal fun ActivityListPage(
     // 作业栏按待交 / 已交分组，其余按月份（列表已是新到旧）
     val groups = if (homeworkOnly) {
         filteredActivities.partition { cache.submitted(it) != true }
-            .let { (todo, done) -> listOf("待交" to todo, "已交" to done) }.filter { it.second.isNotEmpty() }
+            .let { (todo, done) -> listOf(strings.groupHomeworkTodo to todo, strings.groupHomeworkDone to done) }.filter { it.second.isNotEmpty() }
     } else {
         filteredActivities.groupBy(::monthLabel).toList()
     }
@@ -224,7 +232,7 @@ internal fun ActivityListPage(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 GlassToolbarActionButton(onClick = { pickColor = true }) {
-                    Icon(Icons.Default.Palette, contentDescription = "课程颜色", tint = lmsAccent(course))
+                    Icon(Icons.Default.Palette, contentDescription = strings.courseColorDesc, tint = lmsAccent(course))
                 }
                 // 批量下载要能把文件落下来（`source.saveDownload` = 取字节 + 写下载位置）：
                 // serve 形态两样都没有 ⇒ 这一档整个不出现 —— 与「课堂回放」那一行
@@ -244,7 +252,7 @@ internal fun ActivityListPage(
                         androidx.compose.animation.Crossfade(selecting, label = "batchIcon") { on ->
                             Icon(
                                 if (on) Icons.Default.Close else Icons.Default.Download,
-                                contentDescription = if (on) "退出批量下载" else "批量下载",
+                                contentDescription = if (on) strings.batchExitDesc else strings.batchDownloadDesc,
                             )
                         }
                     }
@@ -257,8 +265,8 @@ internal fun ActivityListPage(
             if (filters.size > 2) io.github.dzhz.ui.page.DockedPageTabs(
                 tabs = filters.map {
                     when (it) {
-                        CourseContentFilter.All -> "全部"
-                        CourseContentFilter.Bulletin -> "公告"
+                        CourseContentFilter.All -> common.all
+                        CourseContentFilter.Bulletin -> strings.tabBulletin
                         is CourseContentFilter.Category -> lmsCategoryTitle(it.key)
                     }
                 },
@@ -277,8 +285,10 @@ internal fun ActivityListPage(
         val openUrl: ((String) -> Unit)? = onOpenUrl?.let { open -> { url -> openExtra = null; open(url) } }
         LmsExtraSheet(openExtra, onDismiss = { openExtra = null }) { extra ->
             when (extra) {
-                LmsExtra.ATTENDANCE -> LmsClassroomSection(source, course.id, attendance = true, openUrl)
-                LmsExtra.INTERACTION -> LmsClassroomSection(source, course.id, attendance = false, openUrl)
+                LmsExtra.ATTENDANCE -> LmsClassroomSection(source, course.id, onOpenTask, openUrl, cache.rollcallOutcomes)
+                LmsExtra.INTERACTION -> LmsClassroomSection(source, course.id, onOpenTask, openUrl) {
+                    openExtra = LmsExtra.ATTENDANCE
+                }
                 LmsExtra.STUDY_STATS -> LmsStudyStatsSection(source, course.id)
                 LmsExtra.AI_ASSISTANT -> LmsAiAssistantSection(source, course.id, openUrl)
                 LmsExtra.KNOWLEDGE -> LmsKnowledgeSection(source, course.id, openUrl)
@@ -308,12 +318,12 @@ internal fun ActivityListPage(
         val allPicked = pickable.isNotEmpty() && pickable.all { it.id in picked }
         AppSelectionBarHost(
             selecting = selecting,
-            status = "已选 ${picked.size}",
+            status = strings.selectedCountShort(picked.size),
             actions = listOf(
-                if (allPicked) SelectionAction(BatchAction.PICK_ALL, "取消全选", Icons.Default.Deselect)
-                else SelectionAction(BatchAction.PICK_ALL, "全选", Icons.Default.SelectAll, enabled = pickable.isNotEmpty()),
+                if (allPicked) SelectionAction(BatchAction.PICK_ALL, strings.deselectAll, Icons.Default.Deselect)
+                else SelectionAction(BatchAction.PICK_ALL, strings.selectAll, Icons.Default.SelectAll, enabled = pickable.isNotEmpty()),
                 SelectionAction(
-                    BatchAction.DOWNLOAD, if (LmsBatchDownload.isRunning) "下载中" else "下载", Icons.Default.Download,
+                    BatchAction.DOWNLOAD, if (LmsBatchDownload.isRunning) strings.downloadingStatus else strings.downloadAction, Icons.Default.Download,
                     enabled = picked.isNotEmpty() && !LmsBatchDownload.isRunning,
                 ),
             ),
@@ -332,9 +342,9 @@ internal fun ActivityListPage(
             when {
                 // 两边都到了才出列表：先回来的一边单独露面，另一边再插进来，整页会跳
                 isLoading && (cache.activities[course.id] == null || cache.bulletins[course.id] == null) ->
-                    LoadingState("加载课程内容…", modifier = Modifier.align(Alignment.Center))
-                errorMsg != null && !hasContent -> ErrorState(errorMsg!!, onRetry = { loadActivities() }, modifier = Modifier.align(Alignment.Center))
-                !hasContent -> EmptyState("暂无活动或公告", modifier = Modifier.align(Alignment.Center))
+                    LoadingState(strings.loadingCourseContent, modifier = Modifier.align(Alignment.Center))
+                errorText != null && !hasContent -> ErrorState(errorText!!.resolve(), onRetry = { loadActivities() }, modifier = Modifier.align(Alignment.Center))
+                !hasContent -> EmptyState(strings.emptyCourseContent, modifier = Modifier.align(Alignment.Center))
                 else -> {
                     // 宽屏卡片分两三列（见 AdaptiveCardGrid）；卡片自带外边距，间距给 0
                     AdaptiveCardGrid(
@@ -346,9 +356,9 @@ internal fun ActivityListPage(
                     ) {
                         // 课程色带：从课程卡飞过来的那一块（一镜到底）
                         fullLineItem(key = "hero") { CourseHero(course) }
-                        errorMsg?.let { message ->
+                        errorText?.let { err ->
                             fullLineItem(key = "activity_retry") {
-                                NoticeBar(message, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), tone = NoticeTone.Danger, trailing = { PillButton("重试", { loadActivities() }, small = true) })
+                                NoticeBar(err.resolve(), Modifier.padding(horizontal = 16.dp, vertical = 6.dp), tone = NoticeTone.Danger, trailing = { PillButton(common.retry, { loadActivities() }, small = true) })
                             }
                         }
                         val batch = batchState
@@ -357,14 +367,14 @@ internal fun ActivityListPage(
                         }
                         fullLineItem(key = "count") {
                             val countLabel = when {
-                                selecting -> "勾选要下载的活动（课件、作业、回放）"
+                                selecting -> strings.batchPickHint
                                 else -> {
                                     val count = when (filter) {
                                         CourseContentFilter.All -> activities.size + bulletins.size
                                         CourseContentFilter.Bulletin -> sortedBulletins.size
                                         is CourseContentFilter.Category -> filteredActivities.size
                                     }
-                                    "共 $count 个项目"
+                                    strings.itemsCount(count)
                                 }
                             }
                             Text(
@@ -380,7 +390,7 @@ internal fun ActivityListPage(
                                     options = listOf("") + typesInCategory,
                                     selected = typeFilter.orEmpty(),
                                     onSelect = { cache.selectedTypes[typeFilterKey] = it.ifEmpty { null } },
-                                    label = { if (it.isEmpty()) "全部" else typeLabel(it) },
+                                    label = { if (it.isEmpty()) common.all else typeLabel(it) },
                                 )
                             }
                         }
@@ -480,6 +490,8 @@ private fun BatchDownloadDialog(
     var submissions by remember { mutableStateOf(true) }
     var marked by remember { mutableStateOf(false) }
     var replays by remember { mutableStateOf(false) }
+    val strings = LmsStrings.current
+    val common = CommonStrings.current
     BackHandler(onBack = onDismiss)
     io.github.dzhz.ui.overlay.RoundDialog(
         show = true,
@@ -493,8 +505,8 @@ private fun BatchDownloadDialog(
             }
             BatchOptionRow("课件与作业附件", "老师上传的文件", uploads) { uploads = it }
             if (hasHomework) {
-                BatchOptionRow("我的提交", "自己交过的作业文件", submissions) { submissions = it }
-                BatchOptionRow("批阅附件", "老师批改后的标注版", marked) { marked = it }
+                BatchOptionRow(strings.batchOptSubmissionsTitle, strings.batchOptSubmissionsDesc, submissions) { submissions = it }
+                BatchOptionRow(strings.batchOptMarkedTitle, strings.batchOptMarkedDesc, marked) { marked = it }
             }
             if (hasLesson && source.supportsVideoQueue) {
                 BatchOptionRow("课堂回放", "视频较大，加入下载管理排队下载", replays) { replays = it }
@@ -521,6 +533,7 @@ internal fun LmsSource.batchDestination(course: String? = null): String = when {
 
 @Composable
 private fun BatchProgressCard(state: LmsBatchDownload.State, source: LmsSource) {
+    val strings = LmsStrings.current
     SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Column(Modifier.padding(14.dp)) {
             when (state) {
@@ -537,9 +550,9 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, source: LmsSource) 
                 }
                 is LmsBatchDownload.State.Downloading -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("正在下载 ${state.done}/${state.total}" + if (state.failed > 0) "，失败 ${state.failed}" else "",
+                        Text(strings.batchDownloading(state.done, state.total) + if (state.failed > 0) strings.batchDownloadingFailedSuffix(state.failed) else "",
                             style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        PillButton("停止", { LmsBatchDownload.cancel() }, small = true)
+                        PillButton(strings.batchStop, { LmsBatchDownload.cancel() }, small = true)
                     }
                     Text(state.current, style = DzhzTheme.type.note, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = DzhzTheme.colors.muted)
@@ -550,7 +563,7 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, source: LmsSource) 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                (if (state.cancelled) "已停止" else "下载完成") + "：${state.ok} 个文件",
+                                strings.batchFinishedFiles(if (state.cancelled) strings.batchStopped else strings.batchFinished, state.ok),
                                 style = DzhzTheme.type.small, fontWeight = FontWeight.Medium,
                             )
                             val notes = buildList {
@@ -567,7 +580,7 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, source: LmsSource) 
                             if (state.ok > 0) Text(source.batchDestination(state.courseName),
                                 style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                         }
-                        io.github.dzhz.ui.controls.TextLink(text = "知道了", onClick = { LmsBatchDownload.dismiss() })
+                        io.github.dzhz.ui.controls.TextLink(text = strings.ackGotIt, onClick = { LmsBatchDownload.dismiss() })
                     }
                 }
                 LmsBatchDownload.State.Idle -> Unit
@@ -584,12 +597,13 @@ private fun typeLabel(key: String): String =
 
 /** 「2026 年 6 月」：按开始时间，没有就按创建时间。 */
 private fun monthLabel(a: LmsActivity): String {
+    val s = LmsStrings.of(AppLocale.current)
     val raw = a.startTime?.takeIf { it.isNotBlank() } ?: a.createdAt
-    if (raw.isBlank()) return "未注明时间"
+    if (raw.isBlank()) return s.unknownDate
     val day = formatLmsTime(raw)
     val year = day.take(4)
     val month = day.drop(5).take(2).trimStart('0')
-    return if (year.length == 4 && month.isNotEmpty()) "$year 年 $month 月" else "未注明时间"
+    return if (year.length == 4 && month.isNotEmpty()) s.yearMonth(year, month) else s.unknownDate
 }
 
 /** 一组活动连成一整块：组头写「几月 · 几项」，组内用细线隔开，首尾两行圆角。 */
@@ -600,7 +614,7 @@ private fun LazyStaggeredGridScope.activityGroups(
     groups.forEach { (label, list) ->
         fullLineItem(key = "group_$label") {
             Text(
-                "$label · ${list.size} 项",
+                LmsStrings.current.groupHeaderCount(label, list.size),
                 fontSize = TextSizes.Note,
                 fontWeight = FontWeight.Medium,
                 color = DzhzTheme.colors.muted,
@@ -617,9 +631,10 @@ private fun LazyStaggeredGridScope.activityGroups(
 /** 课程页顶上的大色带：课程卡上那条色带长成的，写着老师、学分、学期。 */
 @Composable
 private fun CourseHero(course: LmsCourseSummary) {
+    val strings = LmsStrings.current
     val facts = listOfNotNull(
         course.instructorNames.takeIf { it.isNotBlank() },
-        course.credit.takeIf { it.isNotEmpty() }?.let { "$it 学分" },
+        course.credit.takeIf { it.isNotEmpty() }?.let { strings.creditLabel(it) },
         course.semesterLabel.takeIf { it.isNotBlank() },
     ).joinToString(" · ")
     CourseBand(
@@ -675,7 +690,7 @@ private fun LmsActivityCard(
                 onDismissRequest = { menuOpen = false },
                 morph = io.github.dzhz.ui.overlay.MenuMorph.FromRow,
             ) {
-                option("问小岱") { onAskAgent() }
+                option(LmsStrings.current.askXiaodai) { onAskAgent() }
             }
         }
     }
@@ -693,6 +708,7 @@ private fun LmsActivityCardBody(
     onLongPress: (() -> Unit)?,
     onClick: () -> Unit,
 ) {
+    val strings = LmsStrings.current
     val (icon, color) = activityTypeVisual(activity.type)
     val cs = DzhzTheme.colors
     Box(
@@ -712,15 +728,15 @@ private fun LmsActivityCardBody(
         val due = activity.deadline?.takeIf { it.isNotBlank() } ?: activity.endTime?.takeIf { it.isNotBlank() }
         // 标题里已经有时间段（课堂录播）的，这一行只写日期，不再重复开始时间
         val titleHasRange = lmsTitleParts(activity.title, courseName).range != null
-        val time = if (activity.type == LmsActivityType.HOMEWORK) due?.let { "截止 " + formatLmsTime(it) }
+        val time = if (activity.type == LmsActivityType.HOMEWORK) due?.let { strings.duePrefixTime(formatLmsTime(it)) }
         else activity.startTime?.takeIf { it.isNotBlank() }?.let { formatLmsTime(it) }
             ?.let { if (titleHasRange) it.substringBefore(' ') else it }
         ListRow(
             lmsShortTitle(activity.title, courseName, activity.type.displayName()),
-            note = listOfNotNull(activity.type.displayName(), time, "${activity.topicCount} 帖".takeIf { activity.type == LmsActivityType.FORUM && activity.topicCount > 0 }).joinToString(" · "),
+            note = listOfNotNull(activity.type.displayName(), time, strings.topicCount(activity.topicCount).takeIf { activity.type == LmsActivityType.FORUM && activity.topicCount > 0 }).joinToString(" · "),
             leading = { IconTile(icon, color, size = 40.dp) },
             trailing = {
-                if (submitted) Tag("已提交", color = SemanticColors.current.success.foreground) else if (activity.isClosed) Tag("已结束")
+                if (submitted) Tag(strings.tagSubmitted, color = SemanticColors.current.success.foreground) else if (activity.isClosed) Tag(strings.tagEnded)
                 if (selected != null && enabled) AppCheckbox(selected, null)
             },
             chevron = selected == null, titleModifier = Modifier.sharedText(activityTitleKey(activity.id)),

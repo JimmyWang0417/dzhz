@@ -28,7 +28,7 @@ internal fun MobileLiquidBackground(
 ) {
     val shader = remember {
         runCatching { RuntimeShader(LIQUID_AGSL) }
-            .onFailure { Log.w("LiquidBackground", "液体着色器编译失败，退回渐变", it) }
+            .onFailure { Log.w("LiquidBackground", "Liquid shader failed to compile; falling back to gradient", it) }
             .getOrNull()
     }
         ?: return FallbackLiquidBackground(modifier = modifier, colors = colors)
@@ -56,7 +56,7 @@ uniform float3 c2;
 $AGSL_GRADIENT_NOISE_FBM
 
 half4 main(float2 fragCoord) {
-    // 站点用的是 gl_FragCoord（左下角原点），这里翻一下 y 保持同样的流向。
+    // Web uses gl_FragCoord (bottom-left origin); flip y to preserve flow direction.
     float2 uv = float2(fragCoord.x / size.x, 1.0 - fragCoord.y / size.y);
     float2 p = (uv - 0.5) * float2(size.x / size.y, 1.0) * 1.6 * zoom + seed;
     float2 d = uv - mouse;

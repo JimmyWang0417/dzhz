@@ -29,7 +29,7 @@ object LmsDownloadStore {
     const val PUBLIC_DIR_NAME = "XJTUToolBox"
     const val RELATIVE_PATH = "Download/$PUBLIC_DIR_NAME"
     const val RELATIVE_PATH_WITH_SLASH = "$RELATIVE_PATH/"
-    private const val LEGACY_RELATIVE_PATH = "Download/岱宗盒子/"
+    private const val LEGACY_RELATIVE_PATH = "Download/岱宗盒子/" // l10n-ignore
 
     fun getAll(context: Context): List<LmsDownloadRecord> =
         readDownloads(context, publishedOnly = false, includeOlderZyxf = false).orEmpty()
@@ -284,7 +284,7 @@ object LmsDownloadStore {
         val lowerName = name.lowercase()
         val lowerMime = mimeType.lowercase()
         return when {
-            lowerName.contains("成绩单") || lowerName.contains("transcript") -> CATEGORY_TRANSCRIPT
+            lowerName.contains("成绩单") || lowerName.contains("transcript") -> CATEGORY_TRANSCRIPT // l10n-ignore
             lowerMime == "application/pdf" && (lowerName.contains("score") || lowerName.contains("grade")) -> CATEGORY_TRANSCRIPT
             else -> CATEGORY_LMS
         }

@@ -2,6 +2,7 @@ package com.xjtu.toolbox.archive
 
 import android.content.Context
 import java.io.File
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * `:app` 侧的导入编排：自校验 → 「已经导过」→ 行数组预检 → 算差异 →（用户确认 / 启动队列）落地 → 记进已导入清单。
@@ -109,9 +110,9 @@ object AppArchiveImport {
         mode: ArchiveImportMode,
         allowCredentials: Boolean = true,
     ): Pair<ArchivePlanOutcome, List<String>> {
-        if (zipBytes.isEmpty()) return ArchivePlanOutcome.Failed("压缩包是空的") to emptyList()
+        if (zipBytes.isEmpty()) return ArchivePlanOutcome.Failed(AppStrings.current.archiveEmptyZip) to emptyList()
         val entries = runCatching { ArchiveIo.unzipBytes(zipBytes) }.getOrElse {
-            return ArchivePlanOutcome.Failed("压缩包读不出来：${it.message ?: it::class.simpleName}") to emptyList()
+            return ArchivePlanOutcome.Failed(AppStrings.current.archiveUnreadable(it.message ?: it::class.simpleName.orEmpty())) to emptyList()
         }
         val source = archiveSourceOfBytes(entries)
         val validated = StoreArchive.inspect(source)
@@ -178,7 +179,7 @@ object AppArchiveImport {
             val (relPath, _) = ArchivePaths.parseFilePath(path) ?: return@forEach
             val failure = runCatching { RoomArchiveFamilies.checkRows(relPath, content) }.exceptionOrNull()
                 ?: return@forEach
-            return "$path 解不开：${failure.message ?: failure::class.simpleName}"
+            return AppStrings.current.archiveEntryUnreadable(path, failure.message ?: failure::class.simpleName.orEmpty())
         }
         return null
     }
@@ -191,7 +192,7 @@ object AppArchiveImport {
                 val content = bytes.decodeToString(throwOnInvalidSequence = true)
                 RoomArchiveFamilies.checkRows(relPath, content)
             }.exceptionOrNull() ?: return@forEach
-            return "$path 解不开：${failure.message ?: failure::class.simpleName}"
+            return AppStrings.current.archiveEntryUnreadable(path, failure.message ?: failure::class.simpleName.orEmpty())
         }
         return null
     }

@@ -77,7 +77,7 @@ internal class AppForeground(private val app: Context, private val scope: Corout
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            Log.w(TAG, "前台自动同步失败：${e.message}")
+            Log.w(TAG, "前台自动同步失败：${e.message}") // l10n-ignore
         }
     }
 

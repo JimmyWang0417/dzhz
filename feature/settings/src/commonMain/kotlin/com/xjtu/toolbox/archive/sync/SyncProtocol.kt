@@ -13,6 +13,7 @@ import com.xjtu.toolbox.core.net.webdav.deleteObject
 import com.xjtu.toolbox.core.net.webdav.getObject
 import com.xjtu.toolbox.core.net.webdav.headObject
 import com.xjtu.toolbox.core.net.webdav.putObject
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import io.ktor.http.ContentType
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
@@ -74,13 +75,13 @@ private object SyncVersionSerializer : JsonTransformingSerializer<Int>(Int.seria
     override fun transformSerialize(element: JsonElement): JsonElement = when (element) {
         legacy -> legacy
         current -> header
-        else -> error("不支持的同步版本")
+        else -> error(SettingsStrings.current.syncErrUnsupportedVersion)
     }
 
     override fun transformDeserialize(element: JsonElement): JsonElement = when (element) {
         legacy -> legacy
         header -> current
-        else -> error("不支持的同步版本")
+        else -> error(SettingsStrings.current.syncErrUnsupportedVersion)
     }
 }
 

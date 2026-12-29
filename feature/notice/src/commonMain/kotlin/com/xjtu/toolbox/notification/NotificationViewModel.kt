@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.notice.l10n.NoticeStrings
+import com.xjtu.toolbox.notice.l10n.localizedName
 import com.xjtu.toolbox.platform.KeyValueStore
 
 /**
@@ -103,9 +106,9 @@ internal class NotificationViewModel(
     var notifications by mutableStateOf<List<Notification>>(emptyList()); private set
     var isLoading by mutableStateOf(true); private set
     var isLoadingMore by mutableStateOf(false); private set
-    var errorMessage by mutableStateOf<String?>(null); private set
+    var errorMessage by mutableStateOf<UiText?>(null); private set
     /** 本轮被静默跳过的来源（域名级失败）：告诉用户可能没拉到，不是没人发通知。 */
-    var skippedSourceNotice by mutableStateOf<String?>(null); private set
+    var skippedSourceNotice by mutableStateOf<UiText?>(null); private set
     var hasMorePages by mutableStateOf(true); private set
     private var page = 1
 
@@ -114,7 +117,7 @@ internal class NotificationViewModel(
 
     var searchResults by mutableStateOf<List<Notification>?>(null); private set
     var searchLoading by mutableStateOf(false); private set
-    var searchNotice by mutableStateOf<String?>(null); private set
+    var searchNotice by mutableStateOf<UiText?>(null); private set
 
     /** 每次换来源后的重新加载完成就加一，界面据此滚回顶部。 */
     var reloadGeneration by mutableIntStateOf(0); private set
@@ -207,8 +210,12 @@ internal class NotificationViewModel(
             val fetched = api.merged(sources, page)
             // 换了来源 / 刷新了：这一页属于旧的那一轮，整份丢掉
             if (!isCurrent) return
-            skippedSourceNotice = fetched.skipped.takeIf { it.isNotEmpty() }
-                ?.joinToString("、") { it.displayName }?.let { "$it 暂不可达，可能是网络问题或站点维护" }
+            skippedSourceNotice = fetched.skipped.takeIf { it.isNotEmpty() }?.let { skipped ->
+                UiText.dynamic { lang ->
+                    val s = NoticeStrings.of(lang)
+                    s.skippedSourcesNotice(skipped.joinToString(s.listSeparator) { it.localizedName(s) })
+                }
+            }
             if (append && fetched.nothingFetched()) {
                 loadMoreFailed = true
                 return
@@ -228,7 +235,7 @@ internal class NotificationViewModel(
                 val kept = cache[key]
                 notifications = kept.orEmpty()
                 if (kept == null) {
-                    errorMessage = skippedSourceNotice ?: "通知暂时拉不到，可能是网络问题或站点维护"
+                    errorMessage = skippedSourceNotice ?: UiText.dynamic { lang -> NoticeStrings.of(lang).errorLoadNoticesFallback }
                 } else {
                     this@NotificationViewModel.page = cachedPages[key] ?: 1
                 }
@@ -250,7 +257,7 @@ internal class NotificationViewModel(
             throw e
         } catch (e: Exception) {
             if (!isCurrent) return
-            if (append) loadMoreFailed = true else errorMessage = FriendlyError.of(e, "加载通知")
+            if (append) loadMoreFailed = true else errorMessage = FriendlyError.uiText(e) { NoticeStrings.of(it).actionLoadNotices }
         } finally {
             // 只有当前这一轮能收起加载态：旧轮结束时新轮可能还在加载
             if (isCurrent) {
@@ -272,12 +279,19 @@ internal class NotificationViewModel(
             val sources = selectedSources.toList()
             val r = api.search(sources, kw)
             searchResults = r.items
-            searchNotice = r.skipped.takeIf { it.isNotEmpty() }
-                ?.joinToString("、") { it.displayName }?.let { "$it 这次没搜成，可能是网络问题或站点维护" }
+            searchNotice = r.skipped.takeIf { it.isNotEmpty() }?.let { skipped ->
+                UiText.dynamic { lang ->
+                    val s = NoticeStrings.of(lang)
+                    s.searchSkippedSourcesNotice(skipped.joinToString(s.listSeparator) { it.localizedName(s) })
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            searchNotice = "${FriendlyError.of(e, "站内搜索")}，下面只是已加载通知里的匹配"
+            searchNotice = UiText.dynamic { lang ->
+                val s = NoticeStrings.of(lang)
+                s.searchFailedLocalFallback(FriendlyError.of(e, s.actionSiteSearch, lang))
+            }
         } finally {
             searchLoading = false
         }

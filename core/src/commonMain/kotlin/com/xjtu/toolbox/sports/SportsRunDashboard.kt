@@ -24,6 +24,7 @@ import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.schedule.TermWeeks
 import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.datetime.LocalDate
+import com.xjtu.toolbox.core.l10n.CoreStrings
 
 @Composable
 internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWeek: Int) {
@@ -34,10 +35,10 @@ internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWee
     val fontScale = LocalDensity.current.fontScale
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("每周计次", Modifier.weight(1f), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
-            Text("14 周 · 每周 4 次", style = DzhzTheme.type.note, color = summary)
+            Text(CoreStrings.current.sportsDashWeeklyTitle, Modifier.weight(1f), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+            Text(CoreStrings.current.sportsDashWeeklySub, style = DzhzTheme.type.note, color = summary)
         }
-        Legend(listOf(LegendItem("A 类 · 1 分 / 次", primary), LegendItem("B 类 · 0.5 分 / 次", bColor)))
+        Legend(listOf(LegendItem(CoreStrings.current.sportsDashLegendA, primary), LegendItem(CoreStrings.current.sportsDashLegendB, bColor)))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = (maxWidth / (40.dp * fontScale.coerceAtLeast(1f))).toInt().coerceIn(3, 7)
             MiniBars(
@@ -45,7 +46,7 @@ internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWee
                     val known = value.complete || week.number in value.observedWeeks
                     MiniBar(
                         listOf(week.a.toFloat() to primary, week.b.toFloat() to bColor), label = "${week.number}", known = known,
-                        note = if (known) "第 ${week.number} 周，${if (value.complete) "" else "已读取 "}A 类 ${week.a} 次，B 类 ${week.b} 次" else "第 ${week.number} 周，记录待同步",
+                        note = if (known) CoreStrings.current.sportsDashWeekCd(week.number, if (value.complete) "" else CoreStrings.current.sportsDashReadPrefix, week.a, week.b) else CoreStrings.current.sportsDashWeekSyncCd(week.number),
                     )
                 },
                 max = value.weeks.maxOf { it.a + it.b }.coerceAtLeast(3).toFloat(),
@@ -54,9 +55,9 @@ internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWee
         }
         SectionDivider(0.dp, 0.dp, Modifier.padding(top = 2.dp))
         val week = value.weeks[selected - 1]
-        Text("第 $selected 周 · ${TermWeeks.dateOf(start, selected, 1)} 至 ${TermWeeks.dateOf(start, selected, 7)}", style = DzhzTheme.type.small)
+        Text(CoreStrings.current.sportsDashWeekRange(selected, TermWeeks.dateOf(start, selected, 1), TermWeeks.dateOf(start, selected, 7)), style = DzhzTheme.type.small)
         Text(if (value.complete || selected in value.observedWeeks) {
-            "${if (value.complete) "" else "已读取 "}A 类 ${week.a} 次 · B 类 ${week.b} 次 · ${sportsPoints(week.a + week.b * .5)} 分"
-        } else "该周记录待同步", style = DzhzTheme.type.note, color = summary)
+            CoreStrings.current.sportsDashWeekSummary(if (value.complete) "" else CoreStrings.current.sportsDashReadPrefix, week.a, week.b, sportsPoints(week.a + week.b * .5))
+        } else CoreStrings.current.sportsDashWeekPending, style = DzhzTheme.type.note, color = summary)
     }
 }

@@ -59,9 +59,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.platform.decodeImage
 import io.github.dzhz.ui.platform.decodeImageSize
+import com.xjtu.toolbox.l10n.UiText
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.settings.SettingsStore
 import io.github.dzhz.ui.overlay.RoundSheet
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.ui.skin.AppSkins
 import io.github.dzhz.ui.skin.skinHeroSubject
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
@@ -115,14 +117,17 @@ data class HeroAppearance(
 
     /** 设置页那一行右侧的摘要：只报样式名（主题自带 / 液体 / 森林 / 像素 / 纯色 / 自定义 / 无）。 */
     val summary: String
-        get() = when (style) {
-            "skin" -> "主题自带"
-            "solid" -> "纯色"
-            "forest" -> "森林"
-            "pixel" -> "像素"
-            "custom" -> "自定义"
-            "none" -> "无"
-            else -> "液体"
+        get() {
+            val s = CommonStrings.current
+            return when (style) {
+                "skin" -> s.heroStyleSkinBuiltin
+                "solid" -> s.heroStyleSolid
+                "forest" -> s.heroStyleForest
+                "pixel" -> s.heroStylePixel
+                "custom" -> s.heroStyleCustom
+                "none" -> s.heroStyleNone
+                else -> s.heroStyleLiquid
+            }
         }
 
     fun save(store: SettingsStore, dark: Boolean) {
@@ -200,11 +205,12 @@ fun HeroAppearanceDialog(
     /** 非 null 时在底部给一行「打开主页设置」（#434）；草稿不落盘，跟取消一样。 */
     onOpenHomeSettings: (() -> Unit)? = null,
 ) {
+    val strings = CommonStrings.current
     val dark = LocalIsDarkTheme.current
     var draft by remember(current, dark) { mutableStateOf(current) }
     var cropSource by remember { mutableStateOf<ImageBitmap?>(null) }
     var imageBusy by remember { mutableStateOf(false) }
-    var imageError by remember { mutableStateOf<String?>(null) }
+    var imageError by remember { mutableStateOf<UiText?>(null) }
     val scope = rememberCoroutineScope()
     val skinHero = AppSkins.current?.look?.hero
     val image = rememberHeadImage(draft, skinHero.takeIf { draft.skin }, nextStartAt, examSoon)
@@ -216,13 +222,17 @@ fun HeroAppearanceDialog(
                 decodeImageSize(bytes)?.let { decodeImage(bytes, it, maxDim = 1600) }
             }
             imageBusy = false
-            if (bitmap != null) cropSource = bitmap else imageError = "这张图片读不出来"
+            if (bitmap != null) {
+                cropSource = bitmap
+            } else {
+                imageError = UiText.dynamic { CommonStrings.of(it).heroImageUnreadable }
+            }
         }
     }
     RoundSheet(
         halfFirst = false,
         show = true,
-        title = if (cropSource != null) "截取头图" else "首页头图",
+        title = if (cropSource != null) strings.heroCropTitle else strings.heroDialogTitle,
         onDismissRequest = onDismiss,
     ) {
         val source = cropSource
@@ -235,7 +245,7 @@ fun HeroAppearanceDialog(
                 busy = imageBusy,
                 aspect = frame.aspect,
                 guide = { drawHeroGuide(frame, page) },
-                hint = if (!frame.card.isEmpty) "白框是大卡的位置，主体尽量露在它上面" else "拖动调整位置，双指或滑块缩放",
+                hint = if (!frame.card.isEmpty) strings.heroCropHintCard else strings.heroCropHintDefault,
                 onCancel = { cropSource = null },
                 onCrop = { cropped ->
                     imageBusy = true
@@ -251,7 +261,7 @@ fun HeroAppearanceDialog(
                                 imageBrightness = SettingsStore.HERO_IMAGE_BRIGHTNESS_MAX,
                             )
                         } else {
-                            imageError = "保存图片失败"
+                            imageError = UiText.dynamic { CommonStrings.of(it).heroImageSaveFailed }
                         }
                         cropSource = null
                     }
@@ -262,7 +272,7 @@ fun HeroAppearanceDialog(
                 // 放在标题下：长按卡片后手指就在上半屏，不用再够到底部
                 if (onOpenHomeSettings != null) {
                     Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
-                        TextLink("打开主页设置", onOpenHomeSettings)
+                        TextLink(strings.heroOpenHomeSettings, onOpenHomeSettings)
                     }
                 }
                 Column(
@@ -270,7 +280,15 @@ fun HeroAppearanceDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     HeroPreview(draft, image)
-                    val styles = listOfNotNull(("skin" to "主题").takeIf { skinHero != null }, "liquid" to "液体", "pixel" to "像素", "forest" to "森林", "solid" to "纯色", "custom" to "自定义", "none" to "无")
+                    val styles = listOfNotNull(
+                        ("skin" to strings.heroStyleSkinShort).takeIf { skinHero != null },
+                        "liquid" to strings.heroStyleLiquid,
+                        "pixel" to strings.heroStylePixel,
+                        "forest" to strings.heroStyleForest,
+                        "solid" to strings.heroStyleSolid,
+                        "custom" to strings.heroStyleCustom,
+                        "none" to strings.heroStyleNone,
+                    )
                     fun styled(key: String) = if (key == "skin") draft.copy(skin = true) else draft.copy(background = key, skin = false)
                     PictureChoices(styles.map { it.second }, styles.indexOfFirst { it.first == draft.style }, { draft = styled(styles[it].first) }) {
                         val one = styled(styles[it].first)
@@ -278,35 +296,35 @@ fun HeroAppearanceDialog(
                     }
                     if (draft.style == "custom") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("自定义图片", style = DzhzTheme.type.small)
+                            Text(strings.heroCustomImage, style = DzhzTheme.type.small)
                             Text(
-                                imageError.orEmpty(),
+                                imageError?.resolve().orEmpty(),
                                 style = DzhzTheme.type.note,
                                 color = DzhzTheme.colors.danger,
                                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                             )
                             TextLink(
-                                text = if (imageBusy) "处理中…" else if (draft.imageData.isEmpty()) "选择图片" else "更换图片",
+                                text = if (imageBusy) strings.heroImageProcessing else if (draft.imageData.isEmpty()) strings.heroChooseImage else strings.heroChangeImage,
                                 enabled = !imageBusy,
                                 onClick = pickImage,
                             )
                         }
                         if (draft.imageData.isNotEmpty()) {
-                            HeroSlider("模糊程度", if (draft.imageBlur == 0) "无" else "${draft.imageBlur} dp", draft.imageBlur, SettingsStore.HERO_IMAGE_BLUR_MIN, SettingsStore.HERO_IMAGE_BLUR_MAX) { draft = draft.copy(imageBlur = it) }
-                            HeroSlider("亮度", "${draft.imageBrightness}%", draft.imageBrightness, SettingsStore.HERO_IMAGE_BRIGHTNESS_MIN, SettingsStore.HERO_IMAGE_BRIGHTNESS_MAX) { draft = draft.copy(imageBrightness = it) }
+                            HeroSlider(strings.heroBlurLevel, if (draft.imageBlur == 0) strings.heroStyleNone else "${draft.imageBlur} dp", draft.imageBlur, SettingsStore.HERO_IMAGE_BLUR_MIN, SettingsStore.HERO_IMAGE_BLUR_MAX) { draft = draft.copy(imageBlur = it) }
+                            HeroSlider(strings.heroBrightness, "${draft.imageBrightness}%", draft.imageBrightness, SettingsStore.HERO_IMAGE_BRIGHTNESS_MIN, SettingsStore.HERO_IMAGE_BRIGHTNESS_MAX) { draft = draft.copy(imageBrightness = it) }
                         }
                     }
                     if (draft.style == "liquid" || draft.style == "solid") {
                         Text(
-                            if (dark) "颜色 · 深色模式" else "颜色 · 浅色模式",
+                            if (dark) strings.heroColorDarkMode else strings.heroColorLightMode,
                             style = DzhzTheme.type.small,
                         )
                     }
                     if (draft.style == "liquid") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(
-                                "auto" to "自动", "midnight" to "午夜蓝", "orchid" to "兰紫",
-                                "blossom" to "樱粉", "lagoon" to "湖绿", "honey" to "蜜橙", "custom" to "自选色",
+                                "auto" to strings.heroPaletteAuto, "midnight" to strings.heroPaletteMidnight, "orchid" to strings.heroPaletteOrchid,
+                                "blossom" to strings.heroPaletteBlossom, "lagoon" to strings.heroPaletteLagoon, "honey" to strings.heroPaletteHoney, "custom" to strings.heroPaletteCustom,
                             ).forEach { (key, label) -> AppFilterChip(selected = draft.palette == key, onClick = { draft = draft.copy(palette = key) }, label = label) }
                         }
                     }
@@ -315,7 +333,7 @@ fun HeroAppearanceDialog(
                         AppFilterChip(
                             selected = draft.colorHex.isEmpty(),
                             onClick = { draft = draft.copy(colorHex = "") },
-                            label = "跟随主题色",
+                            label = strings.heroFollowThemeColor,
                         )
                         AppColorPicker(
                             color = draft.solidColorOn(DzhzTheme.colors.accent),
@@ -334,20 +352,20 @@ fun HeroAppearanceDialog(
                         )
                     }
                     if (draft.style == "liquid") {
-                        val motions = listOf("still" to "静止", "gentle" to "轻柔", "flowing" to "舒缓", "lively" to "活跃")
+                        val motions = listOf("still" to strings.heroMotionStill, "gentle" to strings.heroMotionGentle, "flowing" to strings.heroMotionFlowing, "lively" to strings.heroMotionLively)
                         val auto = draft.motion == "auto"
-                        HeroSwitch("流动方式随时间变化", auto, { draft = draft.copy(motion = if (it) "auto" else "flowing") })
-                        if (!auto) AppSlider(motions.map { it.second }, motions.indexOfFirst { it.first == draft.motion }.coerceAtLeast(0), { draft = draft.copy(motion = motions[it].first) }, title = "流动方式")
+                        HeroSwitch(strings.heroMotionAutoSwitch, auto, { draft = draft.copy(motion = if (it) "auto" else "flowing") })
+                        if (!auto) AppSlider(motions.map { it.second }, motions.indexOfFirst { it.first == draft.motion }.coerceAtLeast(0), { draft = draft.copy(motion = motions[it].first) }, title = strings.heroMotionTitle)
                         // 关掉就把此刻的纹理固定下来，「换一种」再抽一次
                         fun another() = (draft.seed.coerceAtLeast(0) + Random.nextInt(1, 10000)) % 10000
-                        HeroSwitch("纹理每天更换", draft.seed < 0, { draft = draft.copy(seed = if (it) -1 else another()) })
-                        if (draft.seed >= 0) PillButton("换一种纹理", { draft = draft.copy(seed = another()) }, small = true)
+                        HeroSwitch(strings.heroSeedDailySwitch, draft.seed < 0, { draft = draft.copy(seed = if (it) -1 else another()) })
+                        if (draft.seed >= 0) PillButton(strings.heroSeedShuffle, { draft = draft.copy(seed = another()) }, small = true)
                     }
                 }
                 Spacer(Modifier.height(16.dp))
                 // 「跟随主题色」时 colorHex 是空串，那不是非法输入，不该把确定按钮卡住
                 DialogButtons(
-                    "确定", { onApply(draft) }, cancel = "取消", onCancel = onDismiss,
+                    strings.ok, { onApply(draft) }, cancel = strings.cancel, onCancel = onDismiss,
                     enabled = (draft.style != "custom" || draft.imageData.isNotEmpty()) && (draft.colorHex.isEmpty() || CourseColors.parseHex(draft.colorHex) != null),
                 )
             }
@@ -399,11 +417,12 @@ private fun HeroPreview(draft: HeroAppearance, image: HeadImage) {
                     .skinHeroSubject(skin, dark),
             )
 
+            val strings = CommonStrings.current
             CompositionLocalProvider(LocalDensity provides full) {
             Spacer(Modifier.matchParentSize().drawBehind { drawHeroCard(frame, ink) })
             val note = when {
-                draft.style == "none" -> "不显示头图，露出整页背景"
-                draft.style == "custom" && draft.imageData.isEmpty() -> "还没选图片"
+                draft.style == "none" -> strings.heroPreviewNone
+                draft.style == "custom" && draft.imageData.isEmpty() -> strings.heroPreviewNoImage
                 else -> null
             }
             if (note != null) Text(note, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), color = ink, style = DzhzTheme.type.note)
@@ -436,6 +455,7 @@ private fun HeroHexField(
             text = committed
         }
     }
+    val strings = CommonStrings.current
     val valid = text.isBlank() || CourseColors.parseHex(text) != null
     TextField(
         value = text,
@@ -450,11 +470,11 @@ private fun HeroHexField(
                 onHex(parsed)
             }
         },
-        label = if (hex.isEmpty()) "Hex 色值（留空 = 跟随主题色）" else "Hex 色值（#RRGGBB）",
+        label = if (hex.isEmpty()) strings.heroHexLabelFollow else strings.hexColorLabel,
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
     if (!valid) {
-        Text("这个 Hex 认不出来，格式是 #RRGGBB", style = DzhzTheme.type.note, color = DzhzTheme.colors.danger)
+        Text(strings.heroHexInvalid, style = DzhzTheme.type.note, color = DzhzTheme.colors.danger)
     }
 }

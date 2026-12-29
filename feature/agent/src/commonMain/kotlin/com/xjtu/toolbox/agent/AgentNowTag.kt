@@ -42,15 +42,18 @@ object AgentNowTag {
     }
 
     /** 历史里最近一条带标签的 user 消息开头的标签。 */
-    fun lastIn(history: List<JsonElement>): String? = history.asReversed().firstNotNullOfOrNull { el ->
-        val msg = el as? JsonObject ?: return@firstNotNullOfOrNull null
-        if ((msg["role"] as? JsonPrimitive)?.contentOrNull != "user") return@firstNotNullOfOrNull null
-        val text = when (val c = msg["content"]) {
+    fun lastIn(history: List<JsonElement>): String? =
+        userTextsBackward(history).firstNotNullOfOrNull { text -> text.takeIf { it.startsWith(PREFIX) }?.substringBefore('\n') }
+
+    /** 历史里 user 消息发给模型的原文，从最近一条往前。 */
+    internal fun userTextsBackward(history: List<JsonElement>): Sequence<String> = history.asReversed().asSequence().mapNotNull { el ->
+        val msg = el as? JsonObject ?: return@mapNotNull null
+        if ((msg["role"] as? JsonPrimitive)?.contentOrNull != "user") return@mapNotNull null
+        when (val c = msg["content"]) {
             is JsonPrimitive -> c.contentOrNull
             is JsonArray -> c.firstNotNullOfOrNull { part -> (part as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull }
             else -> null
         }
-        text?.takeIf { it.startsWith(PREFIX) }?.substringBefore('\n')
     }
 
     private fun stamp(t: LocalDateTime) = "${t.date} ${formatTwoDigits(t.hour)}:${formatTwoDigits(t.minute)}"

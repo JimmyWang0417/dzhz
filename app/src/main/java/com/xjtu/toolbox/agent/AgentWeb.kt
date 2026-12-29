@@ -43,7 +43,7 @@ internal object AgentWeb {
 
     fun requirePublicHttpUrl(raw: String) {
         if (!isPublicHttpUrl(raw)) {
-            throw java.io.IOException("拒绝访问非公开 HTTP(S) 地址")
+            throw java.io.IOException("拒绝访问非公开 HTTP(S) 地址") // l10n-ignore
         }
     }
 
@@ -107,7 +107,7 @@ internal object AgentWeb {
      *
      * 在 [Socket.connect] 时检查的是**即将连接的真实 IP**：不管它来自 DNS 解析（包括解析到
      * 内网的域名、DNS 重绑定）、URL 里的字面 IP，还是重定向后的新地址，都绕不过去。
-     * 以前只在 URL 字符串上判断，域名一律放行，响应回来后才复查——那时请求早已发出。
+     * 以前只在 URL 字符串上判断，域名一律放行，响应回来后才复查——那时请求早已发出。 // l10n-ignore
      *
      * 走系统 HTTP 代理（Clash 的代理模式等）时，这里连的是代理本身，通常在 127.0.0.1——
      * 这一个地址放行（见 [isSystemProxyEndpoint]），否则开着代理的人屁岱完全上不了网。
@@ -131,7 +131,7 @@ internal object AgentWeb {
             val target = endpoint as? InetSocketAddress
             val addr = target?.address
             if (addr == null || (isNonPublicAddress(addr) && !isSystemProxyEndpoint(target))) {
-                throw java.io.IOException("拒绝访问非公开地址")
+                throw java.io.IOException("拒绝访问非公开地址") // l10n-ignore
             }
             super.connect(endpoint, timeout)
         }
@@ -213,17 +213,17 @@ internal object AgentWeb {
             t.contains("recaptcha") ||
             t.contains("antispider") ||
             t.contains("sg_anti") ||
-            t.contains("验证码") ||
-            t.contains("滑动验证") ||
-            t.contains("请完成验证") ||
-            t.contains("访问过于频繁") ||
+            t.contains("验证码") || // l10n-ignore
+            t.contains("滑动验证") || // l10n-ignore
+            t.contains("请完成验证") || // l10n-ignore
+            t.contains("访问过于频繁") || // l10n-ignore
             t.contains("unusual traffic") ||
             (t.contains("enable javascript") && t.contains("challenge"))
     }
 
     fun looksLikeWeChatBlock(html: String): Boolean {
         val t = html.lowercase()
-        if (t.contains("环境异常") || t.contains("请在微信客户端打开链接") || t.contains("该内容已被发布者删除")) {
+        if (t.contains("环境异常") || t.contains("请在微信客户端打开链接") || t.contains("该内容已被发布者删除")) { // l10n-ignore
             return true
         }
         if (!t.contains("js_content") && !t.contains("rich_media")) return false

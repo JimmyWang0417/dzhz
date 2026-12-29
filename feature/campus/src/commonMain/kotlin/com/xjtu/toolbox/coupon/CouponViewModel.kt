@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.cache.SavedPages
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import kotlinx.coroutines.CancellationException
@@ -109,9 +110,9 @@ internal class CouponViewModel(
                 if (e is SessionExpiredFailure) {
                     authExpiredChannel.send(Unit)
                 } else if (append) {
-                    loadMoreError = FriendlyError.of(e, "加载更多")
+                    loadMoreError = FriendlyError.of(e, CampusStrings.current.couponActionLoadMore)
                 } else {
-                    errorMessage = FriendlyError.of(e, "加载加餐券")
+                    errorMessage = FriendlyError.of(e, CampusStrings.current.couponActionLoad)
                 }
             } finally {
                 // 被新请求（切分类）顶掉的旧任务不收尾：不然新请求还在路上就把加载态清了，先闪一下「暂无」（#1028）
@@ -165,7 +166,7 @@ internal class CouponViewModel(
                 if (e is SessionExpiredFailure) {
                     authExpiredChannel.send(Unit)
                 } else {
-                    statusMessage = FriendlyError.of(e, "领取")
+                    statusMessage = FriendlyError.of(e, CampusStrings.current.couponActionClaim)
                 }
             } finally {
                 receivingIds = receivingIds - id

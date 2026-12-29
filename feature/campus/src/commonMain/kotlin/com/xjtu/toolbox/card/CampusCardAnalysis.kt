@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.card
 
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.util.formatFixed
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.DateTimeUnit
@@ -38,15 +39,15 @@ object CampusCardAnalysis {
         val endMonth = end.yearMonth
         val thisMonthStart = thisMonth.firstDay
         val thisMonthEnd = minOf(thisMonth.lastDay, today)
-        if (start == thisMonthStart && end == thisMonthEnd) return "本月消费"
+        if (start == thisMonthStart && end == thisMonthEnd) return CampusStrings.current.cardPeriodThisMonth
         if (startMonth == endMonth && start == startMonth.firstDay && end == minOf(endMonth.lastDay, today)) {
-            return if (startMonth == thisMonth) "本月消费" else "${start.year}年${start.month.number}月消费"
+            return if (startMonth == thisMonth) CampusStrings.current.cardPeriodThisMonth else CampusStrings.current.cardPeriodYearMonth(start.year, start.month.number)
         }
-        return "区间消费"
+        return CampusStrings.current.cardPeriodRange
     }
 
     fun periodSubtitle(start: LocalDate, end: LocalDate, today: LocalDate = todayOnCampus()): String? {
-        if (periodTitle(start, end, today) == "本月消费") return null
+        if (periodTitle(start, end, today) == CampusStrings.current.cardPeriodThisMonth) return null
         return "${start.year}/${start.month.number}/${start.day}–${end.year}/${end.month.number}/${end.day}"
     }
 
@@ -57,10 +58,11 @@ object CampusCardAnalysis {
     ): String {
         val thisMonth = today.yearMonth
         val rangeEndMonth = rangeEnd.yearMonth
+        val strings = CampusStrings.current
         return when {
-            month == thisMonth && rangeEndMonth == thisMonth -> "本月"
-            month == thisMonth.minus(1, DateTimeUnit.MONTH) && rangeEndMonth == thisMonth -> "上月"
-            else -> "${month.year}年${month.month.number}月"
+            month == thisMonth && rangeEndMonth == thisMonth -> strings.cardMonthThis
+            month == thisMonth.minus(1, DateTimeUnit.MONTH) && rangeEndMonth == thisMonth -> strings.cardMonthLast
+            else -> strings.cardMonthYearMonth(month.year, month.month.number)
         }
     }
 
@@ -89,7 +91,7 @@ object CampusCardAnalysis {
             transactionCount = stats.sumOf { it.transactionCount },
             avgDailySpend = stats.sumOf { it.totalSpend } / days,
             changePercent = change?.third,
-            changeCaption = change?.let { "日均比${monthName(it.second.month, end, today)}" },
+            changeCaption = change?.let { CampusStrings.current.cardChangeCaption(monthName(it.second.month, end, today)) },
         )
     }
 
@@ -99,9 +101,16 @@ object CampusCardAnalysis {
         today: LocalDate = todayOnCampus(),
     ): String? {
         val (latest, prev, percent) = monthChange(stats) ?: return null
-        val direction = if (percent > 0) "增长" else "减少"
-        return "${monthName(latest.month, end, today)}刷卡日均比${monthName(prev.month, end, today)}$direction " +
-            "${percent0(abs(percent))}（¥${money1(prev.perSpendDay)} → ¥${money1(latest.perSpendDay)}）"
+        val strings = CampusStrings.current
+        val direction = if (percent > 0) strings.cardChangeUp else strings.cardChangeDown
+        return strings.cardMonthChangeInsight(
+            monthName(latest.month, end, today),
+            monthName(prev.month, end, today),
+            direction,
+            percent0(abs(percent)),
+            money1(prev.perSpendDay),
+            money1(latest.perSpendDay),
+        )
     }
 
     /** 每顿均价：各顿（同一天同一顿的几笔算一顿）的花费 ÷ 顿数。 */
@@ -125,26 +134,27 @@ object CampusCardAnalysis {
         taste: TasteProfile? = null,
     ): List<Pair<String, String>> {
         if (activeDays < 7) return emptyList()
+        val strings = CampusStrings.current
         val tags = mutableListOf<Pair<String, String>>()
         val foodTotal = food.values.sum()
         if (foodTotal > 0) {
             val (top, amount) = food.maxBy { it.value }
             when {
-                amount / foodTotal >= 0.3 -> FOOD_PERSONA[top]?.let(tags::add)
-                food.values.count { it / foodTotal >= 0.08 } >= 4 -> tags += "🍽️" to "什么都吃"
+                amount / foodTotal >= 0.3 -> foodPersonaOf(top, strings)?.let(tags::add)
+                food.values.count { it / foodTotal >= 0.08 } >= 4 -> tags += "🍽️" to strings.cardPersonaOmnivore
             }
         }
-        val breakfastRate = (meals["早餐"]?.count ?: 0).toDouble() / activeDays
+        val breakfastRate = (meals["早餐"]?.count ?: 0).toDouble() / activeDays // l10n-ignore
         when {
-            breakfastRate >= 0.6 -> tags += "🌅" to "早饭从不落"
-            breakfastRate <= 0.2 -> tags += "😴" to "基本不吃早饭"
+            breakfastRate >= 0.6 -> tags += "🌅" to strings.cardPersonaBreakfastRegular
+            breakfastRate <= 0.2 -> tags += "😴" to strings.cardPersonaBreakfastRare
         }
-        val night = meals["夜宵"]?.count ?: 0
-        if (night >= 5 && night >= activeDays * 0.15) tags += "🌙" to "夜宵常客"
+        val night = meals["夜宵"]?.count ?: 0 // l10n-ignore
+        if (night >= 5 && night >= activeDays * 0.15) tags += "🌙" to strings.cardPersonaNightOwl
         val avg = perMeal(meals)
         if (avg != null && meals.values.sumOf { it.count } >= 10) {
-            if (avg < 9) tags += "🪙" to "精打细算"
-            else if (avg > 20) tags += "🍱" to "吃得不含糊"
+            if (avg < 9) tags += "🪙" to strings.cardPersonaFrugal
+            else if (avg > 20) tags += "🍱" to strings.cardPersonaGenerous
         }
         // 每顿里最集中的那个钟点占几成；早饭常在两个钟点间摆动，三顿平均六成就算准
         if (hourly.size == 24) {
@@ -152,22 +162,31 @@ object CampusCardAnalysis {
                 val n = r.sumOf { hourly[it] }
                 if (n < 10) null else r.maxOf { hourly[it] }.toDouble() / n
             }
-            if (shares.size >= 2 && shares.average() >= 0.6) tags += "⏰" to "饭点很准"
+            if (shares.size >= 2 && shares.average() >= 0.6) tags += "⏰" to strings.cardPersonaPunctual
         }
-        taste?.hometown?.takeIf { it.second >= 5 }?.let { (stall, _) -> tags += "🏠" to "家乡味「${stall.take(6)}」" }
-        regular?.let { (slot, name) -> tags += "📌" to "${slot}常去「${name.take(6)}」" }
+        taste?.hometown?.takeIf { it.second >= 5 }?.let { (stall, _) -> tags += "🏠" to strings.cardPersonaHometown(stall.take(6)) }
+        regular?.let { (slot, name) -> tags += "📌" to strings.cardPersonaSlotRegular(mealSlotLabel(slot, strings), name.take(6)) }
         return tags.take(4)
     }
 
-    private val FOOD_PERSONA = mapOf(
-        "面食" to ("🍜" to "面食派"),
-        "米饭" to ("🍚" to "米饭党"),
-        "自选" to ("🥗" to "自选党"),
-        "汤粥" to ("🥣" to "汤粥党"),
-        "饺包" to ("🥟" to "饺子包子党"),
-        "小吃" to ("🍢" to "小吃党"),
-        "饮品" to ("🧋" to "奶茶续命"),
-    )
+    private fun foodPersonaOf(top: String, strings: com.xjtu.toolbox.campus.l10n.CampusStringsTable): Pair<String, String>? = when (top) {
+        "面食" -> "🍜" to strings.cardPersonaNoodle // l10n-ignore
+        "米饭" -> "🍚" to strings.cardPersonaRice // l10n-ignore
+        "自选" -> "🥗" to strings.cardPersonaBuffet // l10n-ignore
+        "汤粥" -> "🥣" to strings.cardPersonaSoup // l10n-ignore
+        "饺包" -> "🥟" to strings.cardPersonaDumpling // l10n-ignore
+        "小吃" -> "🍢" to strings.cardPersonaSnack // l10n-ignore
+        "饮品" -> "🧋" to strings.cardPersonaDrink // l10n-ignore
+        else -> null
+    }
+
+    private fun mealSlotLabel(slot: String, strings: com.xjtu.toolbox.campus.l10n.CampusStringsTable): String = when (slot) {
+        "早餐" -> strings.cardMealBreakfast // l10n-ignore
+        "午餐" -> strings.cardMealLunch // l10n-ignore
+        "晚餐" -> strings.cardMealDinner // l10n-ignore
+        "夜宵" -> strings.cardMealSupper // l10n-ignore
+        else -> slot
+    }
 
     private fun consecutiveTail(stats: List<MonthlyStats>): Pair<MonthlyStats, MonthlyStats>? {
         val sorted = stats.sortedByDescending { it.month }
@@ -194,19 +213,19 @@ object CampusCardAnalysis {
 
 /** 食堂档口/品牌名碎片。顺序不重要；「超市」类必须在 classify 里先判。 */
 private val FOOD_MERCHANT_KEYS = arrayOf(
-    "食", "餐", "食堂", "面", "饭", "粥", "菜", "吧台", "咖啡",
-    "饮", "小面", "米线", "饸络", "凉皮", "卤", "削筋", "称量",
-    "自助", "档口", "窗口", "烧烤", "奶茶", "豆浆", "包子", "饺子",
-    "炒", "烩", "煮", "蒸", "时光", "美食", "小吃", "麻辣", "烤", "煎",
-    "馒头", "饼", "糕", "果汁", "茶", "鸡", "鱼", "肉", "蛋",
+    "食", "餐", "食堂", "面", "饭", "粥", "菜", "吧台", "咖啡", // l10n-ignore
+    "饮", "小面", "米线", "饸络", "凉皮", "卤", "削筋", "称量", // l10n-ignore
+    "自助", "档口", "窗口", "烧烤", "奶茶", "豆浆", "包子", "饺子", // l10n-ignore
+    "炒", "烩", "煮", "蒸", "时光", "美食", "小吃", "麻辣", "烤", "煎", // l10n-ignore
+    "馒头", "饼", "糕", "果汁", "茶", "鸡", "鱼", "肉", "蛋", // l10n-ignore
     // 2026-08 缓存里漏进「其他」的档口
-    "苑", "粉", "粉丝", "瓦罐", "寿司", "日料", "小笼", "馄饨", "汤包",
+    "苑", "粉", "粉丝", "瓦罐", "寿司", "日料", "小笼", "馄饨", "汤包", // l10n-ignore
     // 「饺」而不是「饺子」：珍念水饺、轻食水饺这类写的是「水饺」，
     // 只配「饺子」会整家店漏进「其他」（实测 8 笔 ¥144 就是这么漏的）
-    "饺", "自选", "豆花", "豆苗", "江记", "旧迹", "丸子", "肠粉",
-    "迈德思客", "麦当劳", "肯德基", "汉堡", "披萨", "必胜客",
-    "风味", "拉面", "米皮", "凉粉", "胡辣汤", "砂锅", "麻食",
-    "瑞幸", "库迪", "蜜雪", "星巴克",
+    "饺", "自选", "豆花", "豆苗", "江记", "旧迹", "丸子", "肠粉", // l10n-ignore
+    "迈德思客", "麦当劳", "肯德基", "汉堡", "披萨", "必胜客", // l10n-ignore
+    "风味", "拉面", "米皮", "凉粉", "胡辣汤", "砂锅", "麻食", // l10n-ignore
+    "瑞幸", "库迪", "蜜雪", "星巴克", // l10n-ignore
 )
 
 /**
@@ -214,23 +233,23 @@ private val FOOD_MERCHANT_KEYS = arrayOf(
  * 米饭排在饮品前（茶泡饭）；饮品不用单字「饮」，它会吃掉「饮食中心」。
  */
 private val FOOD_SUB_RULES: List<Pair<String, Array<String>>> = listOf(
-    "饺包" to arrayOf("饺", "包子", "汤包", "小笼", "生煎", "馒头"),
-    "汤粥" to arrayOf("粥", "汤", "瓦罐", "砂锅", "胡辣", "馄饨", "丸子"),
-    "自选" to arrayOf("自选", "自助", "称量", "智盘", "菜组", "小碗菜", "蒸菜"),
-    "米饭" to arrayOf("饭", "盖浇", "烧腊", "煲"),
-    "饮品" to arrayOf("水吧", "吧台", "咖啡", "奶茶", "茶", "果汁", "豆浆", "饮品", "瑞幸", "库迪", "蜜雪", "星巴克"),
-    "面食" to arrayOf("面", "粉", "米线", "饸络", "凉皮", "米皮", "麻食", "削筋"),
+    "饺包" to arrayOf("饺", "包子", "汤包", "小笼", "生煎", "馒头"), // l10n-ignore
+    "汤粥" to arrayOf("粥", "汤", "瓦罐", "砂锅", "胡辣", "馄饨", "丸子"), // l10n-ignore
+    "自选" to arrayOf("自选", "自助", "称量", "智盘", "菜组", "小碗菜", "蒸菜"), // l10n-ignore
+    "米饭" to arrayOf("饭", "盖浇", "烧腊", "煲"), // l10n-ignore
+    "饮品" to arrayOf("水吧", "吧台", "咖啡", "奶茶", "茶", "果汁", "豆浆", "饮品", "瑞幸", "库迪", "蜜雪", "星巴克"), // l10n-ignore
+    "面食" to arrayOf("面", "粉", "米线", "饸络", "凉皮", "米皮", "麻食", "削筋"), // l10n-ignore
     // 小吃排在最后，当兜底用：这里的「卤」「鱼」「炒」不会抢走前面的分类，
     // 卤肉饭/酸菜鱼米饭先被「米饭」接走，五谷鱼粉先被「面食」接走。
-    "小吃" to arrayOf(
-        "小吃", "肉夹馍", "肠粉", "饼", "糕", "烧烤", "串", "寿司", "日料", "豆花",
-        "快餐", "炒", "卤", "鱼", "迈德思客",
+    "小吃" to arrayOf( // l10n-ignore
+        "小吃", "肉夹馍", "肠粉", "饼", "糕", "烧烤", "串", "寿司", "日料", "豆花", // l10n-ignore
+        "快餐", "炒", "卤", "鱼", "迈德思客", // l10n-ignore
     ),
 )
 
 /** 这笔餐饮属于哪类主食。 */
 fun foodSubCategory(tx: Transaction): String? {
-    if (classifyMerchant(tx.displayMerchant, tx.description, tx.time) != "餐饮") return null
+    if (classifyMerchant(tx.displayMerchant, tx.description, tx.time) != "餐饮") return null // l10n-ignore
     val m = tx.displayMerchant.lowercase()
     return FOOD_SUB_RULES.firstOrNull { (_, keys) -> keys.any { m.contains(it) } }?.first
 }
@@ -321,17 +340,17 @@ fun hourlyMeals(transactions: List<Transaction>): List<Int> {
     val out = IntArray(24)
     for (tx in transactions) {
         if (tx.amount >= 0) continue
-        if (classifyMerchant(tx.displayMerchant, tx.description, tx.time) != "餐饮") continue
+        if (classifyMerchant(tx.displayMerchant, tx.description, tx.time) != "餐饮") continue // l10n-ignore
         tx.hour()?.let { out[it]++ }
     }
     return out.toList()
 }
 
 /** 三顿正餐的钟点。15、16 点是下午茶不算正餐，22 点到凌晨 4 点是夜宵。全模块分顿都用这一份。 */
-internal val MEAL_HOURS = linkedMapOf("早餐" to 5..10, "午餐" to 11..14, "晚餐" to 17..21)
+internal val MEAL_HOURS = linkedMapOf("早餐" to 5..10, "午餐" to 11..14, "晚餐" to 17..21) // l10n-ignore
 
 internal fun mealSlotOf(hour: Int): String? =
-    MEAL_HOURS.entries.firstOrNull { hour in it.value }?.key ?: if (hour >= 22 || hour <= 4) "夜宵" else null
+    MEAL_HOURS.entries.firstOrNull { hour in it.value }?.key ?: if (hour >= 22 || hour <= 4) "夜宵" else null // l10n-ignore
 
 private fun Transaction.hour(): Int? = time.substringAfter(" ").substringBefore(":").toIntOrNull()?.takeIf { it in 0..23 }
 
@@ -340,7 +359,7 @@ private fun Transaction.hour(): Int? = time.substringAfter(" ").substringBefore(
  * 返回（顿，店名）。没带商户名的「电子账户」不算一家店。
  */
 fun slotRegular(transactions: List<Transaction>): Pair<String, String>? =
-    transactions.filter { it.amount < 0 && categoryOf(it) == "餐饮" && "电子账户" !in it.displayMerchant }
+    transactions.filter { it.amount < 0 && categoryOf(it) == "餐饮" && "电子账户" !in it.displayMerchant } // l10n-ignore
         .groupBy { tx -> tx.hour()?.let(::mealSlotOf) }
         .mapNotNull { (slot, txs) ->
             if (slot == null || txs.size < 20) return@mapNotNull null
@@ -354,23 +373,23 @@ fun slotRegular(transactions: List<Transaction>): Pair<String, String>? =
 fun analyzeMealTimes(transactions: List<Transaction>): Pair<Map<String, MealTimeStats>, Int> {
     // 先按时段收集所有交易，再按日期聚合
     val rawMeals = mutableMapOf<String, MutableMap<String, MutableList<Double>>>()
-    for (period in listOf("早餐", "午餐", "晚餐", "夜宵")) {
+    for (period in listOf("早餐", "午餐", "晚餐", "夜宵")) { // l10n-ignore
         rawMeals[period] = mutableMapOf()
     }
 
     for (tx in transactions) {
         if (tx.amount >= 0) continue
         val category = classifyMerchant(tx.displayMerchant, tx.description, tx.time)
-        if (category != "餐饮") continue
+        if (category != "餐饮") continue // l10n-ignore
         val period = tx.hour()?.let(::mealSlotOf) ?: continue
         val date = tx.time.substringBefore(" ")
         rawMeals[period]?.getOrPut(date) { mutableListOf() }?.add(-tx.amount)
     }
 
     // 在校天数 = 任意正餐时段（早/午/晚）有消费记录的 distinct 日期数
-    val activeDates = (rawMeals["早餐"]?.keys.orEmpty() +
-            rawMeals["午餐"]?.keys.orEmpty() +
-            rawMeals["晚餐"]?.keys.orEmpty()).toSet()
+    val activeDates = (rawMeals["早餐"]?.keys.orEmpty() + // l10n-ignore
+            rawMeals["午餐"]?.keys.orEmpty() + // l10n-ignore
+            rawMeals["晚餐"]?.keys.orEmpty()).toSet() // l10n-ignore
     val activeCampusDays = activeDates.size
 
     val mealStats = rawMeals.filter { it.value.isNotEmpty() }.mapValues { (_, dateMap) ->
@@ -405,7 +424,7 @@ fun analyzeWeekdayVsWeekend(transactions: List<Transaction>): Pair<DayTypeStats,
         }
     }
 
-    return DayTypeStats.from("工作日", weekday) to DayTypeStats.from("周末", weekend)
+    return DayTypeStats.from("工作日", weekday) to DayTypeStats.from("周末", weekend) // l10n-ignore
 }
 
 /** 没有商户名的「电子账户消费」按时段判。 */
@@ -422,20 +441,20 @@ private fun classifyMerchant(merchant: String, description: String, time: String
     val d = description.lowercase()
     fun hit(haystack: String, keys: Array<String>): Boolean = keys.any { haystack.contains(it) }
     return when {
-        hit(m, arrayOf("浴室", "澡堂", "淋浴", "浴池")) -> "洗浴"
-        hit(m, arrayOf("能源", "电控", "水控", "电量")) ||
-            hit(d, arrayOf("电费", "水费", "能源")) -> "水电"
+        hit(m, arrayOf("浴室", "澡堂", "淋浴", "浴池")) -> "洗浴" // l10n-ignore
+        hit(m, arrayOf("能源", "电控", "水控", "电量")) || // l10n-ignore
+            hit(d, arrayOf("电费", "水费", "能源")) -> "水电" // l10n-ignore
         // 「超级市场」不含连续「超市」二字（松林超级市场曾漏进其他）
-        hit(m, arrayOf("超市", "超级市场", "便利", "商店", "售卖", "小卖", "便民", "百货", "卖场")) -> "超市"
-        hit(m, arrayOf("图书", "打印", "复印", "文印", "书店", "文具")) -> "学习"
-        hit(m, arrayOf("洗衣", "洗涤", "干洗", "洗鞋")) -> "洗衣"
-        hit(m, arrayOf("班车", "通勤", "校车")) -> "交通"
-        hit(m, FOOD_MERCHANT_KEYS) -> "餐饮"
-        hit(m, arrayOf("医院", "药", "诊所", "卫生")) -> "医疗"
-        hit(d, arrayOf("圈存", "充值", "转账")) -> "充值"
+        hit(m, arrayOf("超市", "超级市场", "便利", "商店", "售卖", "小卖", "便民", "百货", "卖场")) -> "超市" // l10n-ignore
+        hit(m, arrayOf("图书", "打印", "复印", "文印", "书店", "文具")) -> "学习" // l10n-ignore
+        hit(m, arrayOf("洗衣", "洗涤", "干洗", "洗鞋")) -> "洗衣" // l10n-ignore
+        hit(m, arrayOf("班车", "通勤", "校车")) -> "交通" // l10n-ignore
+        hit(m, FOOD_MERCHANT_KEYS) -> "餐饮" // l10n-ignore
+        hit(m, arrayOf("医院", "药", "诊所", "卫生")) -> "医疗" // l10n-ignore
+        hit(d, arrayOf("圈存", "充值", "转账")) -> "充值" // l10n-ignore
         // 只有渠道名、没有档口名，且发生在饭点，见 [mealHour]
-        hit(m, arrayOf("电子账户")) && mealHour(time) -> "餐饮"
-        else -> "其他"
+        hit(m, arrayOf("电子账户")) && mealHour(time) -> "餐饮" // l10n-ignore
+        else -> "其他" // l10n-ignore
     }
 }
 
@@ -447,15 +466,15 @@ fun todaySummaryOf(transactions: List<Transaction>, today: LocalDate = todayOnCa
     fun sumIn(slot: String) = spends.filter { tx -> tx.hour()?.let(::mealSlotOf) == slot }.sumOf { -it.amount }
     return TodaySpendSummary(
         total = spends.sumOf { -it.amount },
-        breakfast = sumIn("早餐"),
-        lunch = sumIn("午餐"),
-        dinner = sumIn("晚餐"),
+        breakfast = sumIn("早餐"), // l10n-ignore
+        lunch = sumIn("午餐"), // l10n-ignore
+        dinner = sumIn("晚餐"), // l10n-ignore
     )
 }
 
 /** 「照现在的吃法约够 N 天」。三天以内改口催充值。 */
 fun runwayText(days: Int): String =
-    if (days <= 2) "照现在的吃法撑不过 3 天" else "照现在的吃法约够 $days 天"
+    if (days <= 2) CampusStrings.current.cardRunwayLow else CampusStrings.current.cardRunwayDays(days)
 
 
 /** `"%.2f".format(value)` —— 金额两位小数。 */

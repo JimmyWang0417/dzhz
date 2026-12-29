@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.inbox.InboxStore
@@ -52,7 +53,7 @@ class LmsReminder(
             if (all.size == before || page.size < LMS_MESSAGE_PAGE_SIZE || page.last().timestamp < since)
                 return all.values.toList()
         }
-        Log.w("ReminderChecks", "学堂消息翻了 $MAX_MESSAGE_PAGES 页还没到两周前，先报这些")
+        Log.w("ReminderChecks", "LMS messages reached $MAX_MESSAGE_PAGES pages before 2-week cutoff; reporting collected items")
         return all.values.toList()
     }
 
@@ -97,7 +98,7 @@ class LmsReminder(
         val lines = fresh.map { it.second }
         return Batch(ReminderMessage(
             tag = ReminderMessage.LMS,
-            title = if (lines.size == 1) "作业快截止了" else "${lines.size} 份作业快截止了",
+            title = DataStrings.current.lmsReminderDueTitle(lines.size),
             text = lines.first(), route = AppRoute.Lms(), lines = lines,
         ), fresh.map { it.first })
     }
@@ -120,7 +121,7 @@ class LmsReminder(
                 }
                 Batch(ReminderMessage(
                     tag = ReminderMessage.LMS_MESSAGE,
-                    title = if (items.size == 1) "学堂${group.title}" else "学堂${group.title} · ${items.size} 条",
+                    title = DataStrings.current.lmsReminderMessageTitle(items.size, group.title),
                     text = lines.first(), route = ReminderRules.lmsMessageRoute(items), lines = lines, key = group.key,
                     inboxIds = items.map { "lms:ntf:${it.id}" }, recipient = owner,
                 ), items.map { "ntf:${it.id}" })
@@ -129,18 +130,29 @@ class LmsReminder(
 
     private val pending = mutableListOf<ReminderState.LmsReceipt>()
 
-    /** 每轮每类只保留最新一批。即使文案相同，也不能用上一轮的回执提交这一轮的游标。 */
+    /** 每个账号每类只保留最新一批。即使文案相同，也不能用上一轮的回执提交这一轮的游标。 */
     private fun prepare(
         kind: ReminderKind,
         owner: String,
         expected: Int?,
+        session: String? = null,
         post: (Set<String>, Boolean) -> List<Batch>,
     ): List<ReminderMessage> = synchronizedBlock(pending) {
-        pending.removeAll { it.kind == kind }
-        val receipts = state.prepareLmsCheck(kind, owner, expected, post)
+        pending.removeAll { it.kind == kind && it.account == owner }
+        val receipts = state.prepareLmsCheck(kind, owner, expected, session, post)
         pending.addAll(receipts)
         receipts.map { it.batch.message }
     }
+
+    // Android 和桌面已在采集阶段写入缓存，无需再合并待办或写一次收纳。
+    // 与异步宿主共用按账号生成的回执，投递成功后才推进各自的游标。
+    internal fun prepareCollectedDue(items: List<LmsDue>, owner: String, generation: Int, session: String) =
+        prepare(ReminderKind.LMS, owner, generation, session) { seen, _ -> listOfNotNull(dueBatch(items, seen)) }
+
+    internal fun prepareVisibleMessages(items: List<LmsNotification>, owner: String, generation: Int, session: String) =
+        prepare(ReminderKind.LMS_MESSAGE, owner, generation, session) { seen, dueOn ->
+            messageBatches(items, seen, dueOn, owner)
+        }
 
     fun onDelivery(message: ReminderMessage, delivered: Boolean) {
         val receipt = synchronizedBlock(pending) {
@@ -195,8 +207,8 @@ class LmsReminder(
                 batch.ids.mapIndexed { index, id ->
                     val notification = items.getValue(id)
                     InboxItem(
-                        id = "lms:$id", category = InboxCategories.school("思源学堂"), source = "思源学堂",
-                        title = "学堂" + LmsNotificationGroups.of(notification.type).title,
+                        id = "lms:$id", category = InboxCategories.school(DataStrings.current.lmsReminderInboxSource), source = DataStrings.current.lmsReminderInboxSource,
+                        title = DataStrings.current.lmsReminderInboxTitle(LmsNotificationGroups.of(notification.type).title),
                         body = batch.message.lines[index], time = notification.timestamp,
                         route = ReminderRules.lmsMessageRoute(listOf(notification)).id,
                     )

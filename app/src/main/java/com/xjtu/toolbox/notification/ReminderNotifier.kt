@@ -9,6 +9,7 @@ import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.RequestCodes
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 三类后台提醒的系统通知。
@@ -21,6 +22,7 @@ import com.xjtu.toolbox.util.RequestCodes
 internal object ReminderNotifier {
     private val options = com.xjtu.toolbox.dev.DemoOptions
     private const val TAG_PERSONAL = "personal_reminder"
+    private const val EXTRA_OWNER = "xjtu.owner"
 
     /** 演示模式的「通知剧本」（开发者选项）：只在演示期间发，退出演示即撤，和真实个人通知分开打标。 */
     private const val TAG_DEMO = "demo_script"
@@ -59,10 +61,10 @@ internal object ReminderNotifier {
         requestCode = RequestCodes.REMINDER_LIBRARY,
         channel = AppNotificationChannels.CHANNEL_REMINDER,
         icon = R.drawable.ic_notification_seat,
-        title = if (isLibrarySign(action)) "图书馆座位要$action" else "图书馆座位 · $action",
+        title = if (isLibrarySign(action)) AppStrings.current.notifLibSeatTitleSign(action) else AppStrings.current.notifLibSeatTitleOther(action),
         text = status ?: buildString {
-            seat?.takeIf { it.isNotBlank() }?.let { append("座位 $it · ") }
-            append(if (action == "入馆签到") "超时没签到今天就不能再线上预约了" else "还没返座，记得回去签一下")
+            seat?.takeIf { it.isNotBlank() }?.let { append(AppStrings.current.notifLibSeatPrefix(it)) }
+            append(if (action == "入馆签到") AppStrings.current.notifLibCheckinWarning else AppStrings.current.notifLibReturnWarning) // l10n-ignore
         },
         route = AppRoute.Library,
         // 离座、取消预约（来自桌面卡片）没办成时不给按钮：点通知进图书馆页再操作
@@ -94,6 +96,31 @@ internal object ReminderNotifier {
         // 换了教室再提醒是另一件事，要再响一次
         alertOnce = false,
     )
+
+    /** 场馆快开始、校车快发车。一条提醒一个通知，同时到点也不互相顶掉；[owner] 已经不是当前账号就不发。 */
+    fun notifyTimed(context: Context, owner: String, item: TimedReminder): Boolean {
+        val bus = item.route == AppRoute.CampusBus.id
+        return post(
+            context = context,
+            id = ("timed:${item.id}").hashCode(),
+            requestCode = if (bus) RequestCodes.REMINDER_BUS else RequestCodes.REMINDER_VENUE,
+            channel = AppNotificationChannels.CHANNEL_REMINDER,
+            icon = R.drawable.ic_notification_app,
+            title = item.title,
+            text = item.text,
+            route = if (bus) AppRoute.CampusBus else AppRoute.Venue,
+            alertOnce = false,
+            owner = owner,
+        )
+    }
+
+    /** 收掉 [notifyTimed] 发的、不属于 [owner] 的那些（null = 都收）。 */
+    fun cancelTimedExcept(context: Context, owner: String?) {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager.activeNotifications.filter { shown ->
+            shown.tag == TAG_PERSONAL && shown.notification.extras.getString(EXTRA_OWNER).let { it != null && it != owner }
+        }.forEach { manager.cancel(it.tag, it.id) }
+    }
 
     /** 下课前还没查到刷卡记录：要趁还没下课处理，走会响的渠道。 */
     fun notifySwipe(context: Context, title: String, text: String): Boolean = post(
@@ -172,7 +199,7 @@ internal object ReminderNotifier {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val label = if (action == LibraryReminderWorker.ACTION_RETURN) "返座签到" else "签到"
+        val label = if (action == LibraryReminderWorker.ACTION_RETURN) AppStrings.current.notifLibBtnReturnSign else AppStrings.current.notifLibVerbCheckIn
         return NotificationCompat.Action.Builder(0, label, pending).build()
     }
 
@@ -182,7 +209,7 @@ internal object ReminderNotifier {
         requestCode = RequestCodes.REMINDER_SCHEDULE,
         channel = AppNotificationChannels.CHANNEL_APP,
         icon = R.drawable.ic_notification_app,
-        title = "课表有变动",
+        title = AppStrings.current.notifScheduleChanged,
         text = summary,
         route = AppRoute.Schedule,
         demoScript = demoScript,
@@ -239,7 +266,7 @@ internal object ReminderNotifier {
             requestCode = RequestCodes.REMINDER_EXAM_CHANGE,
             channel = AppNotificationChannels.CHANNEL_APP,
             icon = R.drawable.ic_notification_app,
-            title = "考试安排有变",
+            title = AppStrings.current.notifExamChanged,
             text = changes.first(),
             route = AppRoute.Schedule,
             style = inbox,
@@ -256,7 +283,7 @@ internal object ReminderNotifier {
             requestCode = RequestCodes.REMINDER_LMS,
             channel = AppNotificationChannels.CHANNEL_APP,
             icon = R.drawable.ic_notification_app,
-            title = if (items.size == 1) "作业快截止了" else "${items.size} 份作业快截止了",
+            title = if (items.size == 1) AppStrings.current.notifHomeworkDueOne else AppStrings.current.notifHomeworkDueMany(items.size),
             text = items.first(),
             route = AppRoute.Lms(),
             style = inbox,
@@ -313,7 +340,7 @@ internal object ReminderNotifier {
         requestCode = RequestCodes.REMINDER_GRADE,
         channel = AppNotificationChannels.CHANNEL_APP,
         icon = R.drawable.ic_notification_app,
-        title = "出新成绩了",
+        title = AppStrings.current.notifNewGrades,
         text = summary,
         route = AppRoute.JwappScore,
         demoScript = demoScript,
@@ -366,6 +393,8 @@ internal object ReminderNotifier {
         demoScript: Boolean = false,
         /** 同一件事多轮复查时只响第一次；每次都是新内容的（学堂新消息）传 false。 */
         alertOnce: Boolean = true,
+        /** 这条属于哪个账号：发的那一刻换了账号就不发，并记在通知上供 [cancelTimedExcept] 认。 */
+        owner: String? = null,
     ): Boolean {
         val generation = options.generation
         // 真实通知只在非演示时发，剧本通知只在演示时发
@@ -394,10 +423,12 @@ internal object ReminderNotifier {
             .setOnlyAlertOnce(alertOnce)
             .setContentIntent(pending)
         actions.forEach { builder.addAction(it) }
+        if (owner != null) builder.addExtras(android.os.Bundle().apply { putString(EXTRA_OWNER, owner) })
         if (style != null) builder.setStyle(style) else builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
         var posted = false
         options.publishIfCurrent(generation) {
-            if (options.isActive() == demoScript) {
+            val current = owner == null || owner == com.xjtu.toolbox.account.AccountStore().activeAccountId()
+            if (options.isActive() == demoScript && current) {
                 val manager = context.getSystemService(android.app.NotificationManager::class.java)
                 if (!demoScript && id != NoticeNotifier.NOTIFICATION_ID && manager.activeNotifications.any {
                     it.id == id && it.tag == null && it.notification.channelId == channel

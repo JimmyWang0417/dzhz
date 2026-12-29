@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
+import com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable
 import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
 import kotlin.math.min
 
@@ -35,7 +37,13 @@ private fun blend(a: Int, b: Int, fraction: Float): Int {
 }
 
 /** 壁纸底色。 */
-internal enum class WallpaperTheme(val label: String) { LIGHT("浅色"), DARK("深色"), ACCENT("主题色") }
+internal enum class WallpaperTheme { LIGHT, DARK, ACCENT }
+
+internal fun WallpaperTheme.localizedLabel(strings: ScheduleStringsTable = ScheduleStrings.current): String = when (this) {
+    WallpaperTheme.LIGHT -> strings.wallpaperThemeLight
+    WallpaperTheme.DARK -> strings.wallpaperThemeDark
+    WallpaperTheme.ACCENT -> strings.wallpaperThemeAccent
+}
 
 /**
  * @param top 课表卡片上沿在屏幕高度上的位置（0–1），默认让开锁屏时钟。
@@ -132,8 +140,9 @@ internal object ScheduleWallpaper {
         }
         drawRoundRect(Color(background), card.topLeft, card.size, CornerRadius(radius))
         val titleBase = card.top + pad + headerH * 0.62f
-        label("课表", card.left + pad, titleBase, 18 * u * s, ink, bold = true, anchor = 0f)
-        label("第 $week 周 · ${shown.size} 节课", card.right - pad, titleBase, 12 * u * s, sub, anchor = 1f)
+        val strings = ScheduleStrings.current
+        label(strings.wallpaperTitle, card.left + pad, titleBase, 18 * u * s, ink, bold = true, anchor = 0f)
+        label(strings.wallpaperSubtitle(shown.size, week.toString()), card.right - pad, titleBase, 12 * u * s, sub, anchor = 1f)
 
         val timeW = 34 * u * s
         val gridLeft = card.left + pad + timeW

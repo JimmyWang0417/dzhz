@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import java.util.Base64
 
 /**
@@ -33,7 +34,7 @@ internal class ProtectedKeyValueStore(
             open(stored)
         } catch (e: SecretProtectionException) {
             if (!unreadableAsMissing) throw e
-            Log.w("SecureStore", "「$key」解不开，按没有处理", e)
+            Log.w("SecureStore", "「$key」解不开，按没有处理", e) // l10n-ignore
             null
         }
     }
@@ -57,7 +58,7 @@ internal class ProtectedKeyValueStore(
     /** 取不到钥匙环里的密钥只是暂时的，不能拿明文盖掉之后还解得开的密文。 */
     private fun refuseDowngrade(key: String) {
         if (protector == null && KEYRING_PREFIXES.any { delegate.getString(key)?.startsWith(it) == true }) {
-            throw SecretProtectionException("系统钥匙环不可用，「$key」没有写入")
+            throw SecretProtectionException(SharedDataStrings.current.platformKeyringUnavailableNoWrite(key))
         }
     }
 
@@ -88,7 +89,7 @@ internal class ProtectedKeyValueStore(
         val sealed = try {
             local.protect(value.encodeToByteArray())
         } catch (e: Exception) {
-            throw SecretProtectionException("「${local.id}」保护不了这个值，本次写入失败：$e", e)
+            throw SecretProtectionException(SharedDataStrings.current.platformProtectorWriteFailed(local.id, e), e)
         }
         return ENVELOPE_PREFIX + local.id + ID_SEPARATOR + Base64.getEncoder().encodeToString(sealed)
     }
@@ -99,28 +100,27 @@ internal class ProtectedKeyValueStore(
         val rest = stored.removePrefix(ENVELOPE_PREFIX)
         val separator = rest.indexOf(ID_SEPARATOR)
         if (separator <= 0) {
-            throw SecretProtectionException("这份凭据的信封坏了（没有保护器 id）：${rest.take(32)}…")
+            throw SecretProtectionException(SharedDataStrings.current.platformEnvelopeCorruptedNoId(rest.take(32)))
         }
         val id = rest.substring(0, separator)
         val payload = rest.substring(separator + 1)
         val local = protector
         if (local == null || local.id != id) {
-            val mine = if (local == null) "本机没有凭据保护器" else "本机的保护器是「${local.id}」"
+            val mine = if (local == null) SharedDataStrings.current.platformProtectorLocalNone else SharedDataStrings.current.platformProtectorLocalId(local.id)
             throw SecretProtectionException(
-                "这份凭据由「$id」保护，但$mine ⇒ 解不开。" +
-                    "换用户 / 换机器 / 把数据目录跨平台复制过来都会这样，这是保护本身在生效：请重新登录。",
+                SharedDataStrings.current.platformProtectorMismatch(id, mine),
             )
         }
         val sealed = try {
             Base64.getDecoder().decode(payload)
         } catch (e: IllegalArgumentException) {
-            throw SecretProtectionException("这份凭据的信封不是合法 base64：$e", e)
+            throw SecretProtectionException(SharedDataStrings.current.platformEnvelopeBadBase64(e), e)
         }
         return try {
             local.unprotect(sealed).decodeToString()
         } catch (e: Exception) {
             throw SecretProtectionException(
-                "「$id」解不开这份凭据（密文被改过，或用的不是同一台机器的同一个用户）：$e",
+                SharedDataStrings.current.platformProtectorDecryptFailed(id, e),
                 e,
             )
         }

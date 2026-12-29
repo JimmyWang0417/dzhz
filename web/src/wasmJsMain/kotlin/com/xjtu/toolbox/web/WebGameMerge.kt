@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import com.xjtu.toolbox.game.GameIds
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.merge.clearMergeGameBestScore
+import com.xjtu.toolbox.web.l10n.WebStrings
 import io.github.dzhz.ui.controls.BackButton
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlinx.browser.localStorage
@@ -46,7 +47,7 @@ internal fun WebGameMergeScreen(onBack: () -> Unit) {
     AppPageScaffold(
         topBar = {
             GlassPageTopAppBar(
-                title = "合成西交大",
+                title = WebStrings.current.gameMergeTitle,
                 // 与 Android 那一屏同一句话、同一个位置。
                 color = DzhzTheme.colors.page,
                 pinned = true,
@@ -148,7 +149,7 @@ internal fun mergeFrameMount(rect: MergeFrameRect, src: String, dark: Boolean) {
 
 /** 上面那一份的 JS 面：参数逐个传（跨边界只能传 JS 认识的值，数据类不行）。 */
 @JsFun(
-    """
+    """ // l10n-ignore
 (top, left, width, height, src, dark) => {
   let el = document.getElementById('xjtu-merge-frame');
   if (!el) {

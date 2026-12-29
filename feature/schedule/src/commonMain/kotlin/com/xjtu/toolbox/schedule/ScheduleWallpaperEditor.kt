@@ -56,8 +56,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.luminance
 import io.github.dzhz.ui.overlay.ImmersiveDialog
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.L10nFormat
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
 import io.github.dzhz.ui.controls.AppSegmentedTabs
-import com.xjtu.toolbox.util.weekdayXingqiZh
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,6 +78,7 @@ fun ScheduleWallpaperEditor(
     setWallpaper: (suspend (ImageBitmap, Boolean) -> Boolean)? = null,
     saveAndViewImage: (suspend (ImageBitmap, String) -> AlbumHandoff)? = null,
 ) {
+    val strings = ScheduleStrings.current
     val measurer = rememberTextMeasurer()
     // Export may overlap a preview redraw. Never share a mutable text layout cache across threads.
     val exportMeasurer = rememberTextMeasurer(cacheSize = 0)
@@ -93,7 +96,7 @@ fun ScheduleWallpaperEditor(
     val screenW = screen.width.coerceAtLeast(1)
     val screenH = screen.height.coerceAtLeast(1)
 
-    fun imageName() = "课表壁纸_${Clock.System.now().toEpochMilliseconds()}.png"
+    fun imageName() = "${strings.wallpaperFilePrefix}_${Clock.System.now().toEpochMilliseconds()}.png"
 
     fun export(action: suspend (ImageBitmap) -> String?) {
         if (busy || screen.width <= 0 || screen.height <= 0) return
@@ -112,7 +115,7 @@ fun ScheduleWallpaperEditor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                showBriefMessage("没成功，请稍后再试")
+                showBriefMessage(strings.errTryAgainLater)
             } finally {
                 busy = false
             }
@@ -120,19 +123,19 @@ fun ScheduleWallpaperEditor(
     }
 
     fun applyTo(lock: Boolean) {
-        val target = if (lock) "锁屏" else "桌面"
+        val target = if (lock) strings.wallpaperTargetLock else strings.wallpaperTargetHome
         when {
             setWallpaper != null -> export { image ->
-                if (setWallpaper(image, lock)) "已设为${target}壁纸" else null
+                if (setWallpaper(image, lock)) strings.wallpaperSetSuccess(target) else null
             }
             saveAndViewImage != null -> export { image ->
                 when (saveAndViewImage(image, imageName())) {
-                    AlbumHandoff.VIEWER_OPENED -> "图片已保存，请在查看器中设为${target}壁纸"
-                    AlbumHandoff.SAVED -> "图片已保存，请到图库手动设为${target}壁纸"
+                    AlbumHandoff.VIEWER_OPENED -> strings.wallpaperSavedOpenViewer(target)
+                    AlbumHandoff.SAVED -> strings.wallpaperSavedManual(target)
                     AlbumHandoff.CANCELLED -> null
                 }
             }
-            else -> showBriefMessage("暂不能直接设置，请存到相册后在系统中设置")
+            else -> showBriefMessage(strings.wallpaperNotSupported)
         }
     }
 
@@ -145,8 +148,8 @@ fun ScheduleWallpaperEditor(
                 .navigationBarsPadding(),
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                AppIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "关闭") }
-                Text("课表壁纸", style = DzhzTheme.type.title, fontWeight = FontWeight.Medium)
+                AppIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = strings.actionClose) }
+                Text(strings.wallpaperEditorTitle, style = DzhzTheme.type.title, fontWeight = FontWeight.Medium)
             }
 
             Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -165,39 +168,39 @@ fun ScheduleWallpaperEditor(
                 }
             }
             Text(
-                "拖动调位置，双指缩放；时钟和指纹仅作示意",
+                strings.wallpaperPreviewHint,
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted,
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp),
             )
 
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OptionRow("底色") {
-                    AppSegmentedTabs(WallpaperTheme.entries.map { it.label }, theme.ordinal, { theme = WallpaperTheme.entries[it] }, compact = true)
+                OptionRow(strings.wallpaperOptTheme) {
+                    AppSegmentedTabs(WallpaperTheme.entries.map { it.localizedLabel(strings) }, theme.ordinal, { theme = WallpaperTheme.entries[it] }, compact = true)
                 }
-                OptionRow("天数") {
-                    AppSegmentedTabs(listOf("整周", "工作日"), if (weekdaysOnly) 1 else 0, { weekdaysOnly = it == 1 }, compact = true)
+                OptionRow(strings.wallpaperOptDays) {
+                    AppSegmentedTabs(listOf(strings.wallpaperDaysFull, strings.wallpaperDaysWeekdays), if (weekdaysOnly) 1 else 0, { weekdaysOnly = it == 1 }, compact = true)
                 }
-                OptionRow("节次") {
-                    AppSegmentedTabs(listOf("全天", "只要白天"), if (daytimeOnly) 1 else 0, { daytimeOnly = it == 1 }, compact = true)
+                OptionRow(strings.wallpaperOptSections) {
+                    AppSegmentedTabs(listOf(strings.wallpaperSectionsAll, strings.wallpaperSectionsDaytime), if (daytimeOnly) 1 else 0, { daytimeOnly = it == 1 }, compact = true)
                 }
             }
 
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PillButton(
-                    text = "存相册",
+                    text = strings.wallpaperBtnSaveAlbum,
                     enabled = !busy,
-                    onClick = { export { if (saveImage(it, imageName())) "已保存到相册" else null } },
+                    onClick = { export { if (saveImage(it, imageName())) strings.wallpaperSavedToAlbum else null } },
                     modifier = Modifier.weight(1f),
                 )
                 PillButton(
-                    text = "设为桌面",
+                    text = strings.wallpaperBtnSetHome,
                     enabled = !busy,
                     onClick = { applyTo(false) },
                     modifier = Modifier.weight(1f),
                 )
                 PillButton(
-                    text = "设为锁屏",
+                    text = strings.wallpaperBtnSetLock,
                     enabled = !busy,
                     primary = true,
                     onClick = { applyTo(true) },
@@ -226,8 +229,9 @@ private fun LockScreenHints(dark: Boolean) {
         val h = maxHeight
         Column(Modifier.align(Alignment.TopCenter).padding(top = h * 0.1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${now.hour}:${now.minute.toString().padStart(2, '0')}", color = ink, fontSize = (w.value * 0.17f).sp, fontWeight = FontWeight.Light)
+            val lang = AppLocale.current
             Text(
-                "${now.month.ordinal + 1}月${now.day}日 ${weekdayXingqiZh(now.dayOfWeek.ordinal + 1)}",
+                "${L10nFormat.monthDay(now.date, lang)} ${L10nFormat.weekdayFull(now.dayOfWeek, lang)}",
                 color = ink,
                 fontSize = (w.value * 0.04f).sp,
             )

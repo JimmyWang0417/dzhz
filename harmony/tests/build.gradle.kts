@@ -12,8 +12,20 @@ fun stringsTask(module: String, pkg: String, name: String) =
         outputDir.set(layout.buildDirectory.dir("generated/l10n/$name"))
     }
 
-val networkStrings = stringsTask("shared/network", "network", "NetworkStrings")
-val navigationStrings = stringsTask("shared/navigation", "navigation", "NavigationStrings")
+val stringTables = listOf(
+    stringsTask("shared/model", "model", "ModelStrings"),
+    stringsTask("shared/network", "network", "NetworkStrings"),
+    stringsTask("shared/navigation", "navigation", "NavigationStrings"),
+    stringsTask("shared/data", "shared.data", "SharedDataStrings"),
+    stringsTask("data", "data", "DataStrings"),
+    stringsTask("feature/lms", "lms", "LmsStrings"),
+    stringsTask("feature/schedule", "schedule", "ScheduleStrings"),
+    stringsTask("feature/settings", "settings", "SettingsStrings"),
+    stringsTask("feature/webvpn", "webvpn", "WebVpnStrings"),
+    stringsTask("feature/home", "home", "HomeStrings"),
+    stringsTask("feature/notice", "notice", "NoticeStrings"),
+    stringsTask("shared/designsystem", "ui", "CommonStrings"),
+)
 
 // Compile the production parsers and original model against JVM actuals, without the SDK or AGP.
 val campusSources = tasks.register<Sync>("campusSources") {
@@ -32,7 +44,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
     }
     from("../../feature/settings/src/commonMain/kotlin") { include("**/archive/StoredArchiveZip.kt") }
     from("../../data/src/commonMain/kotlin") { include("**/archive/ArchiveIo.kt") }
-    from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt", "**/ScheduleDiff.kt") }
+    from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt", "**/ScheduleDiff.kt", "**/ScheduleL10nHelpers.kt") }
     from("../../shared/data/src/commonMain/kotlin")
     from("../../shared/navigation/src/commonMain/kotlin") { include("**/home/AppServices.kt", "**/home/EnrollmentCertificate.kt", "**/nav/AppRoute.kt", "**/nav/NoticeCardRoute.kt", "**/nav/TodoCardRoute.kt", "**/widget/StackWidgetCard.kt", "**/widget/smart/*.kt") }
     from("../../shared/network/src/commonMain/kotlin") {
@@ -45,7 +57,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
         include("**/notification/GradeReminder.kt", "**/notification/ScheduleReminder.kt", "**/notification/ExamChangeTracker.kt")
         include("**/notification/LmsNoticeHandoff.kt", "**/notification/LmsNoticeAckState.kt")
     }
-    from("../../feature/notice/src/commonMain/kotlin") { include("**/inbox/OwnInbox.kt") }
+    from("../../feature/notice/src/commonMain/kotlin") { include("**/inbox/OwnInbox.kt", "**/notice/l10n/NoticeModelL10n.kt") }
     from("../../data/src/reportMain/kotlin") {
         include("**/termreport/TermReportGrades.kt", "**/termreport/TermReportCalendar.kt", "**/termreport/ReportAnalysisEnv.kt")
         include("**/termreport/ProjectStoryData.kt", "**/termreport/ReportAvailability.kt", "**/termreport/ReportDocuments.kt", "**/termreport/ReportAssets.kt")
@@ -102,8 +114,7 @@ kotlin {
     sourceSets {
         commonMain {
             kotlin.srcDir(campusSources)
-            kotlin.srcDir(networkStrings)
-            kotlin.srcDir(navigationStrings)
+            stringTables.forEach { kotlin.srcDir(it) }
             kotlin.srcDir("../../shared/model/src/commonMain/kotlin")
             kotlin.srcDir("../../thirdparty/pinyin/src/commonMain/kotlin")
             resources.srcDir("../../shared/model/src/commonMain/resources")

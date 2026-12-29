@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.home.l10n.HomeStrings
+import com.xjtu.toolbox.home.l10n.HomeStringsTable
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.searchRanked
 
@@ -30,29 +32,29 @@ sealed class SearchEntry {
 }
 
 object GlobalSearchIndex {
-    private val quickRoutes: List<Pair<String, AppRoute>> = listOf(
-        "课表" to AppRoute.Schedule,
-        "空教室" to AppRoute.EmptyRoom,
-        "校园卡" to AppRoute.CampusCard,
-        "成绩" to AppRoute.JwappScore,
-        "付款码" to AppRoute.PaymentCode,
-        "通知" to AppRoute.Notification,
+    private fun quickRoutes(s: HomeStringsTable): List<Pair<String, AppRoute>> = listOf(
+        s.searchChipSchedule to AppRoute.Schedule,
+        s.searchChipEmptyRoom to AppRoute.EmptyRoom,
+        s.searchChipCampusCard to AppRoute.CampusCard,
+        s.searchChipScore to AppRoute.JwappScore,
+        s.searchChipPaymentCode to AppRoute.PaymentCode,
+        s.searchChipNotification to AppRoute.Notification,
     )
 
     internal fun quickChips(openable: Set<String>?): List<String> =
-        quickRoutes.mapNotNull { (label, route) -> label.takeIf { openable == null || route.id in openable } }
+        quickRoutes(HomeStrings.current).mapNotNull { (label, route) -> label.takeIf { openable == null || route.id in openable } }
 
-    private val agentPrompts = listOf(
-        SearchEntry.AgentPrompt("问小岱", "我的校园卡余额还有多少？", "我的校园卡余额还有多少？",
-            listOf("余额", "还有多少")),
-        SearchEntry.AgentPrompt("问小岱", "今天我还有哪些课？", "今天我还有哪些课？",
-            listOf("今天", "课程")),
-        SearchEntry.AgentPrompt("问小岱", "GPA 怎么算？", "GPA 怎么算？",
-            listOf("gpa 算法", "绩点算法")),
-        SearchEntry.AgentPrompt("问小岱", "最近教务处有什么通知？", "教务处最近有什么通知？",
-            listOf("新通知", "最新通知")),
-        SearchEntry.AgentPrompt("问小岱", "帮我查空教室", "帮我查空教室",
-            listOf("找空教室", "哪里空")),
+    private fun agentPrompts(s: HomeStringsTable) = listOf(
+        SearchEntry.AgentPrompt(s.searchAgentTitle, s.searchAgentBalanceSubtitle, s.searchAgentBalancePrompt,
+            listOf("余额", "还有多少", "balance")), // l10n-ignore
+        SearchEntry.AgentPrompt(s.searchAgentTitle, s.searchAgentCoursesSubtitle, s.searchAgentCoursesPrompt,
+            listOf("今天", "课程", "classes", "today")), // l10n-ignore
+        SearchEntry.AgentPrompt(s.searchAgentTitle, s.searchAgentGpaSubtitle, s.searchAgentGpaPrompt,
+            listOf("gpa 算法", "绩点算法", "gpa")), // l10n-ignore
+        SearchEntry.AgentPrompt(s.searchAgentTitle, s.searchAgentNoticesSubtitle, s.searchAgentNoticesPrompt,
+            listOf("新通知", "最新通知", "notices")), // l10n-ignore
+        SearchEntry.AgentPrompt(s.searchAgentTitle, s.searchAgentEmptyRoomSubtitle, s.searchAgentEmptyRoomPrompt,
+            listOf("找空教室", "哪里空", "empty room")), // l10n-ignore
     )
 
     fun entries(
@@ -69,9 +71,9 @@ object GlobalSearchIndex {
                 subtitle = svc.subtitle,
                 route = svc.route,
                 // 页内功能的名称也能搜到，比如「干饭人账单」直达校园卡
-                aliases = svc.aliases + svc.features.map { it.substringBefore('：') },
+                aliases = svc.aliases + svc.features.map { it.substringBefore('：').substringBefore(':') },
             )
-        } + if (openable == null || AppRoute.Agent.id in openable) agentPrompts else emptyList()
+        } + if (openable == null || AppRoute.Agent.id in openable) agentPrompts(HomeStrings.current) else emptyList()
     }
 
     fun search(

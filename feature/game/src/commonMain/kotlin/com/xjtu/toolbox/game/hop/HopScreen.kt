@@ -49,6 +49,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -83,8 +86,6 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** 画面宽度对应多少个世界单位。 */
-private const val VIEW_UNITS = 5.0f
 /** 蓄满时台面最多被压下去多深。 */
 private const val MAX_PRESS = 0.12f
 
@@ -155,9 +156,8 @@ fun HopScreen(
     val asker = rememberRunAsker(GameIds.HOP)
     var best by remember { mutableIntStateOf(GameStore.bestScore(GameIds.HOP)) }
     var tip by remember { mutableStateOf(hint(game)) }
-    // 镜头对准的世界坐标，逐帧向「脚下和下一块之间」靠拢
-    var camX by remember { mutableFloatStateOf(game.focusX) }
-    var camZ by remember { mutableFloatStateOf(game.focusZ) }
+    var viewport by remember { mutableStateOf(Size.Zero) }
+    var camera by remember(game) { mutableStateOf<Iso?>(null) }
     val fx = remember(game) { HopFx() }
     val shownScore by animateIntAsState(score, tween(300), label = "score")
     val measurer = rememberTextMeasurer()
@@ -174,8 +174,6 @@ fun HopScreen(
         confirmRestart = false
         score = 0
         streak = 0
-        camX = game.focusX
-        camZ = game.focusZ
         tip = hint(game)
     }
 
@@ -228,9 +226,7 @@ fun HopScreen(
                 fx.step(dt)
                 // 选角色时游戏停着，但预览里的角色还要动
                 if (picking) fx.time += real
-                val k = (dt * 5f).coerceAtMost(1f)
-                camX += (game.focusX - camX) * k
-                camZ += (game.focusZ - camZ) * k
+                if (dt > 0f && !viewport.isEmpty()) camera = game.projection(viewport, camera, dt)
                 if (game.phase == HopPhase.CHARGING) fx.gather(game, random)
             }
             // 蓄力音跟着状态走：松手、切后台、打开选角色都会离开蓄力，统一在这里停
@@ -295,6 +291,10 @@ fun HopScreen(
         Canvas(
             Modifier
                 .fillMaxSize()
+                .onSizeChanged {
+                    viewport = it.toSize()
+                    camera = null
+                }
                 .pointerInput(game) {
                     val sideOf = { x: Float -> if (x < size.width / 2) -1 else 1 }
                     awaitEachGesture {
@@ -311,17 +311,10 @@ fun HopScreen(
         ) {
             if (frame < 0) return@Canvas // 游戏状态不是 Compose state，读一下帧号让画布每帧重画
             drawSky(game.score, fx.time)
-            // 按竖屏手机的视野取景：横屏平板只按宽度算会把台子放得过大
-            val scale = minOf(size.width, size.height * 0.6f) / VIEW_UNITS
+            val iso = camera ?: game.projection(size)
             if (landmarkIndex >= 0) {
-                drawLandmark(landmarkImages[landmarkIndex], (fx.time - landmarkShownAt) / 1.2f, night, -(camX - camZ) * scale * 0.05f)
+                drawLandmark(landmarkImages[landmarkIndex], (fx.time - landmarkShownAt) / 1.2f, night, iso.landmarkShift(size))
             }
-            // 镜头对准的点落在屏幕中下部
-            val iso = Iso(
-                size.width / 2 - (camX - camZ) * COS30 * scale,
-                size.height * 0.62f + (camX + camZ) * SIN30 * scale,
-                scale,
-            )
             val charging = game.phase == HopPhase.CHARGING
             val squash = if (charging) game.charge / MAX_CHARGE else 0f
             fun pressOf(pad: Pad): Float = when {

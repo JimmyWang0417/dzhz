@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
@@ -15,7 +16,7 @@ fun initDataPlatform(context: Context) {
 private var appContext: Context? = null
 
 private fun requireContext(): Context = appContext
-    ?: error("initDataPlatform(context) 还没被调用 —— 见 :data 的 platform/SecureStore.kt")
+    ?: error("initDataPlatform(context) 还没被调用 —— 见 :data 的 platform/SecureStore.kt") // l10n-ignore // l10n-ignore
 
 /** 同一个句柄给 `:data` 其余 Android actual 用（如 `DataFiles.android.kt` 的 `Context.filesDir`）。 */
 internal fun requireDataPlatformContext(): Context = requireContext()
@@ -38,7 +39,7 @@ private class PrefsKeyValueStore(
     override fun putStringDurably(key: String, value: String?) {
         val preferences = prefs
         if (preferences is com.xjtu.toolbox.data.InMemorySharedPreferences) {
-            error("安全存储暂不可用，无法持久保存")
+            error(SharedDataStrings.current.platformSecureStoreUnavailable)
         }
         val previous = preferences.getString(key, null)
         val editor = preferences.edit()
@@ -47,7 +48,7 @@ private class PrefsKeyValueStore(
             // commit 先改进程内的值。即使回写磁盘也失败，下一轮仍应读到旧值。
             val rollback = preferences.edit()
             if (previous == null) rollback.remove(key).commit() else rollback.putString(key, previous).commit()
-            error("安全存储写入失败")
+            error(SharedDataStrings.current.platformSecureStoreWriteFailed)
         }
     }
 

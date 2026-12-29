@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.jwapp
 
 import com.xjtu.toolbox.platform.Log

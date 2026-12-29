@@ -6,6 +6,7 @@ import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveRegistry.SyncClass
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 
 internal data class TypedEntry(
     val rawName: String,
@@ -85,12 +86,13 @@ internal object SyncLocalApply {
         val keyMutations = p.keyMutations
         val fileMutations = p.fileMutations
         if (!journaled) record(rollbackStore, p, ok, rev, ts)
+        val strings = SettingsStrings.current
         keyMutations.forEach { m ->
             if (m.value == null) {
                 if (!ArchiveRedLines.isProtected(m.rawName)) {
                     val removed = target.removeKey(m.rawName, m.key)
                     if (!removed && target.readStore(m.rawName)?.keys?.containsKey(m.key) == true) {
-                        error("删除设置失败：${m.rawName}/${m.key}")
+                        error(strings.syncErrRemoveKey(m.rawName, m.key))
                     }
                 }
             } else {
@@ -101,7 +103,7 @@ internal object SyncLocalApply {
             if (m.content == null) {
                 val removed = target.removeFile(m.suffix, m.relPath)
                 if (!removed && target.readFile(m.suffix, m.relPath) != null) {
-                    error("删除文件失败：${m.relPath}")
+                    error(strings.syncErrRemoveFile(m.relPath))
                 }
             } else {
                 target.putFile(m.suffix, m.relPath, m.content)
@@ -111,7 +113,7 @@ internal object SyncLocalApply {
             if (m.bytes == null) {
                 val removed = target.removeFile(m.suffix, m.relPath)
                 if (!removed && target.readBinaryFile(m.suffix, m.relPath) != null) {
-                    error("删除二进制文件失败：${m.relPath}")
+                    error(strings.syncErrRemoveBinary(m.relPath))
                 }
             } else {
                 target.putBinaryFile(m.suffix, m.relPath, m.bytes)
@@ -119,7 +121,7 @@ internal object SyncLocalApply {
         }
         ok.localRowMutations.forEach { m ->
             if (!SyncRowMerger.applyMutation(target, m)) {
-                error("写入数据表失败：${m.relPath}")
+                error(strings.syncErrWriteRows(m.relPath))
             }
         }
     }

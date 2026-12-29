@@ -23,12 +23,14 @@ import com.xjtu.toolbox.core.net.CampusAccountsApi
 import com.xjtu.toolbox.core.net.CampusApi
 import com.xjtu.toolbox.demo.AccountPageScope
 import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.CustomCourse
 import com.xjtu.toolbox.schedule.ScheduleHost
 import io.github.dzhz.ui.controls.TextLink
 import com.xjtu.toolbox.util.Sha256
+import com.xjtu.toolbox.web.l10n.WebStrings
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -44,25 +46,32 @@ internal suspend fun readScheduleOwner(client: HttpClient, mode: ApiMode): WebSc
             if (!snapshot.authenticated) return null
             val active = snapshot.accounts.singleOrNull { it.active } ?: return null
             val key = snapshot.activeScheduleKey ?: return null
-            WebScheduleOwner("web:serve:$key", "Serve 账号 ${active.id}")
+            WebScheduleOwner("web:serve:$key", WebStrings.current.scheduleOwnerServe(active.id))
         }
         ApiMode.CAMPUS_API -> {
             val status = CampusApi(client, API_BASE, mode).status()
             val user = status.username?.trim()?.takeIf { it.isNotEmpty() && status.authenticated } ?: return null
-            WebScheduleOwner("web:campus:$user", "campus-api 账号 ****${user.takeLast(4)}")
+            WebScheduleOwner("web:campus:$user", WebStrings.current.scheduleOwnerCampus(user.takeLast(4)))
         }
     }
 }
 
+private const val SCHEDULE_OWNER_KEY = "web_schedule_owner"
+
+/** 天气面板只读缓存，不认领或清空其他账号的课表。 */
+internal fun ownsScheduleCache(
+    owner: WebScheduleOwner,
+    cache: KeyValueStore = keyValueStore(WebScheduleHost.SCHEDULE_CACHE_STORE),
+): Boolean = cache.getString(SCHEDULE_OWNER_KEY) == Sha256.hex(owner.key)
+
 /** 学校课表缓存仍与首页共用。其他设备切号不会触发本地清缓存，要在挂载新账号前补查。 */
 private fun bindScheduleCache(owner: WebScheduleOwner) {
     val cache = keyValueStore(WebScheduleHost.SCHEDULE_CACHE_STORE)
-    val key = "web_schedule_owner"
     val next = Sha256.hex(owner.key)
-    val previous = cache.getString(key)
+    val previous = cache.getString(SCHEDULE_OWNER_KEY)
     if (previous == next) return
     if (previous != null) cache.clear()
-    cache.putString(key, next)
+    cache.putString(SCHEDULE_OWNER_KEY, next)
 }
 
 /** 直接打开日程或刷新也要确认账号，不能依赖用户先进入账号管理页。 */
@@ -97,11 +106,12 @@ internal fun WebSchedulePage(
                 }
             }
             val active = owner
+            val strings = WebStrings.current
             val host = remember(active, loading) {
                 WebScheduleHost(client, mode, active, cacheOnly = loading) { fresh ->
                     if (current()) {
                         owner = runCatching { fresh?.also(::bindScheduleCache) }.getOrNull()
-                        showBriefMessage("日程账号已变化或无法确认，已停止原操作")
+                        showBriefMessage(WebStrings.current.scheduleOwnerChangedNotice)
                     }
                 }
             }
@@ -125,10 +135,10 @@ internal fun WebSchedulePage(
             }
             if (active == null) {
                 WebGapNote(
-                    if (loading) "正在确认日程账号，暂时只显示缓存课表…"
-                    else "暂时无法确认账号，已隐藏自建日程。请确认已登录并使用新版服务器。",
+                    if (loading) strings.scheduleOwnerLoading
+                    else strings.scheduleOwnerUnavailable,
                 )
-                TextLink(text = "重试", onClick = { reset() })
+                TextLink(text = strings.scheduleRetry, onClick = { reset() })
             } else {
                 UnassignedCourses(host, active)
             }
@@ -144,6 +154,7 @@ private fun UnassignedCourses(
     owner: WebScheduleOwner,
 ) {
     val scope = rememberCoroutineScope()
+    val strings = WebStrings.current
     var pending by remember(host) { mutableStateOf(emptyList<CustomCourse>()) }
     var busy by remember(host) { mutableStateOf(false) }
     LaunchedEffect(host) {
@@ -152,24 +163,24 @@ private fun UnassignedCourses(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            showBriefMessage("旧日程读取失败，未更改归属")
+            showBriefMessage(WebStrings.current.scheduleUnassignedReadFailed)
         }
     }
     if (pending.isEmpty()) return
-    WebGapNote("此浏览器有 ${pending.size} 条旧版自建日程未分配账号。确认都属于你后，可将所有学期的这些日程归入${owner.label}。暂不归入会保留原数据。请先刷新其他标签页，旧版后续编辑不会同步到新版。")
+    WebGapNote(strings.scheduleUnassignedNote(pending.size, owner.label))
     Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        TextLink(text = "暂不归入", enabled = !busy, onClick = { pending = emptyList() })
-        TextLink(text = "归入当前账号", enabled = !busy, onClick = {
+        TextLink(text = strings.scheduleUnassignedSkip, enabled = !busy, onClick = { pending = emptyList() })
+        TextLink(text = strings.scheduleUnassignedClaim, enabled = !busy, onClick = {
             busy = true
             scope.launch {
                 try {
                     host.claimCourses(owner, pending)
                     pending = emptyList()
-                    showBriefMessage("已将旧日程归入当前账号")
+                    showBriefMessage(WebStrings.current.scheduleUnassignedClaimed)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    showBriefMessage("归属未更改，请刷新后核对账号和日程")
+                    showBriefMessage(WebStrings.current.scheduleUnassignedClaimFailed)
                 } finally {
                     busy = false
                 }

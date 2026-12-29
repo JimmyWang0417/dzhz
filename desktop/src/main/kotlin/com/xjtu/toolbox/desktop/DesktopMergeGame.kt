@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.desktop.jiaocai1.desktopCacheRoot
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.desktop.web.AppWindow
 import com.xjtu.toolbox.desktop.web.MergeGamePage
 import com.xjtu.toolbox.game.GameIds
@@ -42,6 +43,7 @@ private val TOP_DARK = Color(0xFF0E141D)
 @Composable
 internal fun DesktopMergeGameScreen(onBack: () -> Unit) {
     val dark = LocalIsDarkTheme.current
+    val strings = DesktopStrings.current
     val session = remember { MergeGameSession() }
     val page = remember { MergeGamePage(session) }
     var window by remember { mutableStateOf<AppWindow?>(null) }
@@ -68,19 +70,19 @@ internal fun DesktopMergeGameScreen(onBack: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                if (window?.dedicated == false) "游戏已在默认浏览器打开" else "游戏已在独立窗口打开",
+                if (window?.dedicated == false) strings.mergeGameOpenedBrowser else strings.mergeGameOpenedWindow,
                 color = DzhzTheme.colors.ink,
                 style = DzhzTheme.type.title,
             )
             val (score, _) = session.progress
             val best = remember(GameStore.version) { session.bestScore() }
             Text(
-                "最高分 ${maxOf(best, score)}" + if (session.inProgress) " · 本局 $score" else "",
+                strings.mergeGameBestScore(maxOf(best, score)) + if (session.inProgress) strings.mergeGameCurrentScore(score) else "",
                 color = DzhzTheme.colors.muted,
             )
-            PillButton("重新打开", onClick = ::openWindow, primary = true)
+            PillButton(strings.mergeGameReopen, onClick = ::openWindow, primary = true)
             if (Leaderboard.enabled) {
-                PillButton(text = "排行榜", onClick = { Leaderboard.openRanking(GameIds.MERGE) })
+                PillButton(text = strings.mergeGameLeaderboard, onClick = { Leaderboard.openRanking(GameIds.MERGE) })
             }
         }
         flow.Overlays()

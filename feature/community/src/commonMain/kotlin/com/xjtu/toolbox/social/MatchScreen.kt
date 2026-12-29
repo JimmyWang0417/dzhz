@@ -2,6 +2,9 @@
 
 package com.xjtu.toolbox.social
 
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
+
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.Icon
@@ -116,6 +119,7 @@ fun MatchScreen(
     gapNote: String? = null,
 ) {
     val clipboard = LocalClipboardManager.current
+    val strings = CommunityStrings.current
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     // 名字默认空着，不拿档案里的真名：码常被截图发到群里、表白墙，真名加课表等于把人定位到教室
@@ -146,7 +150,7 @@ fun MatchScreen(
         val read = withContext(host.io) { runCatching { MatchData.read(host, pickedTerm) } }
         read.getOrNull()?.let { local = it }
         loadError = read.exceptionOrNull()?.let {
-            "本机的课表缓存没读出来"
+            CommunityStrings.current.matchLoadError
         }
         loading = false
     }
@@ -165,17 +169,17 @@ fun MatchScreen(
         val theirs = MatchProfile.decode(compact)
         when {
             theirs == null -> {
-                decodeError = "读不出这段码。确认是对方在此页生成的，且版本不旧于你"
+                decodeError = CommunityStrings.current.matchDecodeFailed
                 result = null
             }
             // 自己跟自己算必然是满分，与其展示一个假的 100%，不如说穿。
             compact == myCode -> {
-                decodeError = "这是你自己的码"
+                decodeError = CommunityStrings.current.matchOwnCode
                 result = null
             }
             else -> {
                 decodeError = null
-                theirName = theirs.nickname.ifBlank { "对方" }
+                theirName = theirs.nickname.ifBlank { CommunityStrings.current.matchPartnerFallback }
                 theirTimetable = theirs.takeIf { it.timetable.isNotEmpty() }
                 result = MatchProfile.compare(myProfile, theirs)
             }
@@ -203,8 +207,8 @@ fun MatchScreen(
     // 扫码取景（ScannerOverlay）是相机预览，采不到像素，不做玻璃。
     Box(Modifier.fillMaxSize()) {
         PageScaffold(
-            title = "匹配交友",
-            largeTitle = "匹配交友",
+            title = strings.matchTitle,
+            largeTitle = strings.matchTitle,
             onBack = onBack,
             scrollBehavior = scrollBehavior,
         ) { page ->
@@ -256,16 +260,16 @@ fun MatchScreen(
                     ) {
                         loadError?.let { msg ->
                             item {
-                                NoticeBar("课表数据读取失败，请到日程页刷新后重试。", tone = NoticeTone.Warning)
+                                NoticeBar(strings.matchLoadErrorBanner, tone = NoticeTone.Warning)
                             }
                         }
                         // 一条缓存都没有时，码里只剩一个名字，出了也没用。
                         // 与其给一张"能扫但算不出东西"的码，不如先说清楚该去哪把数据攒出来。
                         if (!local.hasAnything) {
                             item {
-                                SectionCard("还没有可分享的数据") {
+                                SectionCard(strings.matchNoShareableTitle) {
                                     Text(
-                                        "匹配只看本机存下的课表和校园卡流水，现在一样都还没有。",
+                                        strings.matchNoShareableBody,
                                         style = DzhzTheme.type.note,
                                         color = DzhzTheme.colors.muted,
                                     )
@@ -309,9 +313,9 @@ fun MatchScreen(
                                 item { resultItem() }
                             } else {
                                 item {
-                                    SectionCard("等对方的码") {
+                                    SectionCard(strings.matchWaitingTitle) {
                                         Text(
-                                            "扫码或粘贴后点「算一算」",
+                                            strings.matchWaitingBody,
                                             style = DzhzTheme.type.note,
                                             color = DzhzTheme.colors.muted,
                                         )
@@ -344,7 +348,7 @@ fun MatchScreen(
                         onSave = save@{ name ->
                             host.friendTimetables.save(name, theirs.timetableTerm, theirs.timetable) ?: return@save
                             savingFriend = false
-                            com.xjtu.toolbox.platform.showBriefMessage("已存，可在日程「更多 › 好友课表」中叠加")
+                            com.xjtu.toolbox.platform.showBriefMessage(CommunityStrings.current.matchFriendSavedToast)
                         },
                         onDismiss = { savingFriend = false },
                     )
@@ -386,6 +390,7 @@ private fun MyCodeCard(
     onEditShare: () -> Unit,
     onCopy: () -> Unit,
 ) {
+    val strings = CommunityStrings.current
     val state by produceState<QrState>(QrState.Loading, code) {
         // 换了维度就先回到加载态：produceState 不会自己把 value 复位，
         // 不显式写一次的话，新码没画出来之前显示的还是上一张旧码。
@@ -394,18 +399,18 @@ private fun MyCodeCard(
             // 正常不会走到：encode 至少会带版本号。但空串喂给 zxing 是直接抛异常，
             // 与其让它炸在协程里变成永远的加载态，不如在这说清楚。
             code.isEmpty() ->
-                QrState.Failed("没能生成分享码。退出去重进一次试试。")
+                QrState.Failed(CommunityStrings.current.matchEmptyCodeError)
 
             code.length > MatchProfile.CODE_MAX_SCANNABLE ->
-                QrState.Failed("码太长（${code.length} 字），扫不出来。少开几项，或复制文字发给对方")
+                QrState.Failed(CommunityStrings.current.matchCodeTooLong(code.length))
 
             else -> withContext(Dispatchers.Default) { qrCodeModules(code) }
                 ?.let { QrState.Ready(it) }
-                ?: QrState.Failed("生成二维码失败。少开几项再试，或复制文字发给对方")
+                ?: QrState.Failed(CommunityStrings.current.matchQrFailed)
         }
     }
 
-    SectionCard("我的码") {
+    SectionCard(strings.matchMyCode) {
         when (val s = state) {
             is QrState.Loading -> Box(Modifier.fillMaxWidth(), Alignment.Center) {
                 Box(Modifier.size(232.dp), Alignment.Center) { LoadingState(message = null, compact = true) }
@@ -417,8 +422,8 @@ private fun MyCodeCard(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    if (code.length <= MatchProfile.CODE_COMFORTABLE) "让对方用「扫一扫」扫这张"
-                    else "开的项多，码有点密，扫的时候凑近点",
+                    if (code.length <= MatchProfile.CODE_COMFORTABLE) strings.matchQrComfortableHint
+                    else strings.matchQrDenseHint,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                     modifier = Modifier.fillMaxWidth(),
@@ -436,14 +441,14 @@ private fun MyCodeCard(
         Spacer(Modifier.height(14.dp))
         // 一项没开时码里只有个名字，对方算不出任何东西；太长了扫不出来，也在这里说
         ListRow(
-            if (sharedCount == 0) "还没有选择要分享的内容" else "分享 $sharedCount 项",
-            note = if (code.length > MatchProfile.CODE_COMFORTABLE) "内容较多，二维码偏密，可减少几项" else "",
+            if (sharedCount == 0) strings.matchShareNothing else strings.matchShareCount(sharedCount),
+            note = if (code.length > MatchProfile.CODE_COMFORTABLE) strings.matchCodeDenseHint else "",
             chevron = true, contentPadding = PaddingValues(0.dp), onClick = onEditShare,
         )
         Spacer(Modifier.height(8.dp))
         // 这一端出不了码时复制出来是空串（wasmJs）⇒ 那一颗就禁用，别让人复制一段空文本再去问为什么。
         PillButton(
-            text = "复制文字",
+            text = strings.matchCopyText,
             onClick = onCopy,
             enabled = code.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
@@ -461,13 +466,14 @@ private fun TheirCodeCard(
     onPickImage: (() -> Unit)?,
     onCompute: () -> Unit,
 ) {
-    SectionCard("对方的码") {
+    val strings = CommunityStrings.current
+    SectionCard(strings.matchTheirCode) {
         // 两种取码并排：都是「拿到对方的码」，竖着叠三颗整宽按钮看不出主次
         if (onScan != null || onPickImage != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (onScan != null) {
                     PillButton(
-                        text = "扫一扫",
+                        text = strings.matchScanQr,
                         onClick = onScan,
                         modifier = Modifier.weight(1f),
                         primary = true,
@@ -475,7 +481,7 @@ private fun TheirCodeCard(
                 }
                 if (onPickImage != null) {
                     PillButton(
-                        text = "从相册选图",
+                        text = strings.matchPickImage,
                         onClick = onPickImage,
                         modifier = Modifier.weight(1f),
                         primary = true, tonal = true,
@@ -488,7 +494,7 @@ private fun TheirCodeCard(
             // 如实说明：这一端没有相机，也没有相册（桌面）。**不画**两颗点了只会失败的按钮，
             // 但也不能让人以为"这功能只能粘文字"是这个页面本来的样子。
             Text(
-                "当前版本不支持扫码，请粘贴对方的文字码。",
+                strings.matchScanUnsupported,
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted,
             )
@@ -497,7 +503,7 @@ private fun TheirCodeCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionDivider(0.dp, 0.dp, Modifier.weight(1f))
                 Text(
-                    "  也可以粘一段文字  ",
+                    strings.matchOrPasteText,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                 )
@@ -506,8 +512,8 @@ private fun TheirCodeCard(
             Spacer(Modifier.height(10.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextField(value = code, onValueChange = onCode, label = "粘贴对方的文字码", modifier = Modifier.weight(1f), singleLine = true)
-            SendKey(onCompute, enabled = code.isNotBlank(), label = "开始匹配")
+            TextField(value = code, onValueChange = onCode, label = strings.matchPastePlaceholder, modifier = Modifier.weight(1f), singleLine = true)
+            SendKey(onCompute, enabled = code.isNotBlank(), label = strings.matchStartCompute)
         }
         error?.let { Text(it, Modifier.padding(top = 6.dp), style = DzhzTheme.type.note, color = DzhzTheme.colors.danger) }
     }
@@ -533,24 +539,25 @@ private fun ShareSettingsDialog(
     onTermPicked: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val strings = CommunityStrings.current
     val hasSchedule = local.courses.isNotEmpty()
     val termLabel = local.term?.let { t ->
-        (local.termNames[t] ?: t) + if (t == local.currentTerm) "（本学期）" else ""
-    } ?: "本学期"
+        (local.termNames[t] ?: t) + if (t == local.currentTerm) strings.matchCurrentTermSuffix else ""
+    } ?: strings.matchCurrentTerm
     val hasBuildings = hasSchedule && local.courses.any { MatchProfile.buildingOf(it.location) != null }
     val hasTeachers = local.courses.any { it.teacher.isNotBlank() }
-    val noSchedule = "还没读到课表，去日程页转一圈就有了"
+    val noSchedule = strings.matchNoSchedule
     // 那两维的数据源只有 Android 有（学工档案 / 校园卡消费）⇒ 桌面上的说法与"没逛过那个页面"不同。
-    val noDining = "还没读到消费记录，去校园卡页看一眼"
-    val noIdentity = "学籍信息还没同步，联网后稍等再来"
+    val noDining = strings.matchNoDining
+    val noIdentity = strings.matchNoIdentity
 
     val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     BackHandler(enabled = pageVisible.value, onBack = onDismiss)
     RoundSheet(
         halfFirst = false,
         show = true,
-        title = "分享哪些",
-        summary = "本机计算，不上传；关掉的项不进码",
+        title = strings.matchShareSettingsTitle,
+        summary = strings.matchShareSettingsSummary,
         onDismissRequest = onDismiss, sideMargin = 0.dp,
     ) {
         Column {
@@ -562,112 +569,112 @@ private fun ShareSettingsDialog(
                 TextField(
                     value = nickname,
                     onValueChange = onNickname,
-                    label = "昵称（对方会看到，不填就不显示名字）",
+                    label = strings.matchNicknameLabel,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     singleLine = true,
                 )
 
-                SmallTitle("课")
+                SmallTitle(strings.matchGroupCourses)
                 SettingsCard {
                 // 拿哪个学期来比：默认本学期；想和老同学对一对以前的课表，可以换成历史学期。
                 // 只列本地有课表缓存的学期（在日程页翻到过的才有）。
                 if (local.availableTerms.size > 1) {
                     io.github.dzhz.ui.overlay.AppDropdownPreference(
-                        title = "学期",
+                        title = strings.matchTermLabel,
                         summary = termLabel,
                         items = local.availableTerms.map {
-                            com.xjtu.toolbox.schedule.compactTermName(local.termNames[it] ?: it) + if (it == local.currentTerm) "（本学期）" else ""
+                            com.xjtu.toolbox.schedule.compactTermName(local.termNames[it] ?: it) + if (it == local.currentTerm) strings.matchCurrentTermSuffix else ""
                         },
                         selectedIndex = local.availableTerms.indexOf(local.term).coerceAtLeast(0),
                         onSelectedIndexChange = { onTermPicked(local.availableTerms[it]) },
                     )
                 }
                 DimRow(
-                    "空课时间",
-                    if (hasSchedule) "${local.termNames[local.term] ?: "本学期"} ${local.courses.size} 节课，用来算你俩什么时候都空" else noSchedule,
+                    strings.matchDimFreeTime,
+                    if (hasSchedule) strings.matchDimFreeTimeSummary(local.termNames[local.term] ?: strings.matchCurrentTerm, local.courses.size) else noSchedule,
                     dims.schedule, hasSchedule,
                 ) { onDims(dims.copy(schedule = it)) }
                 DimRow(
-                    "上的课",
-                    if (hasSchedule) "课名和课程号，成绩不在里面" else noSchedule,
+                    strings.matchDimCourses,
+                    if (hasSchedule) strings.matchDimCoursesSummary else noSchedule,
                     dims.sameCourses, hasSchedule,
                 ) { onDims(dims.copy(sameCourses = it)) }
                 DimRow(
-                    "教学楼",
-                    if (hasBuildings) "仅精确到教学楼（不含教室），包含每周各时段所在楼栋" else "课表里没写教室",
+                    strings.matchDimBuildings,
+                    if (hasBuildings) strings.matchDimBuildingsSummary else strings.matchDimNoBuildings,
                     dims.buildings, hasBuildings,
                 ) { onDims(dims.copy(buildings = it)) }
                 DimRow(
-                    "老师",
-                    if (hasTeachers) "只有姓名" else "课表里没写老师",
+                    strings.matchDimTeachers,
+                    if (hasTeachers) strings.matchDimTeachersSummary else strings.matchDimNoTeachers,
                     dims.teachers, hasTeachers,
                 ) { onDims(dims.copy(teachers = it)) }
                 DimRow(
-                    "完整课表",
-                    if (hasSchedule) "含教室，对方可存为好友课表；码外传会暴露上课位置" else noSchedule,
+                    strings.matchDimTimetable,
+                    if (hasSchedule) strings.matchDimTimetableSummary else noSchedule,
                     dims.timetable, hasSchedule,
                 ) { onDims(dims.copy(timetable = it)) }
                 DimRow(
-                    "以前的课",
-                    if (local.pastCourseCodes.isEmpty()) "缓存里只有这一个学期"
-                    else "另外 ${local.pastTermCount} 个学期的 ${local.pastCourseCodes.size} 门，只带课程号，不带课名",
+                    strings.matchDimPastCourses,
+                    if (local.pastCourseCodes.isEmpty()) strings.matchDimOnlyOneTerm
+                    else strings.matchDimPastCoursesSummary(local.pastTermCount, local.pastCourseCodes.size),
                     dims.pastCourses, local.pastCourseCodes.isNotEmpty(),
                 ) { onDims(dims.copy(pastCourses = it)) }
                 DimRow(
-                    "考试",
-                    if (local.exams.isEmpty()) "还没读到考试表，去日程页转一圈"
-                    else "${local.exams.size} 场考试的科目和日期，考场座位不带",
+                    strings.matchDimExams,
+                    if (local.exams.isEmpty()) strings.matchDimNoExams
+                    else strings.matchDimExamsSummary(local.exams.size),
                     dims.exams, local.exams.isNotEmpty(),
                 ) { onDims(dims.copy(exams = it)) }
                 DimRow(
-                    "教材",
-                    if (local.textbooks.isEmpty()) "还没读到教材，去日程页的教材看一眼"
-                    else "${local.textbooks.size} 本书名",
+                    strings.matchDimTextbooks,
+                    if (local.textbooks.isEmpty()) strings.matchDimNoTextbooks
+                    else strings.matchDimTextbooksSummary(local.textbooks.size),
                     dims.textbooks, local.textbooks.isNotEmpty(),
                 ) { onDims(dims.copy(textbooks = it)) }
 
                 }
-                SmallTitle("吃")
+                SmallTitle(strings.matchGroupDining)
                 SettingsCard {
                 DimRow(
-                    "常在几点吃饭",
+                    strings.matchDimDiningHours,
                     if (local.diningHourCounts.isEmpty()) noDining
-                    else "只有钟点，没有金额和商户",
+                    else strings.matchDimDiningHoursSummary,
                     dims.diningHours, local.diningHourCounts.isNotEmpty(),
                 ) { onDims(dims.copy(diningHours = it)) }
                 DimRow(
-                    "常去哪个食堂",
+                    strings.matchDimCanteens,
                     if (local.canteens.isEmpty()) noDining
-                    else "只到食堂，不到窗口：${local.canteens.joinToString("、")}",
+                    else strings.matchDimCanteensSummary(local.canteens.joinToString(strings.listSeparator)),
                     dims.canteens, local.canteens.isNotEmpty(),
                 ) { onDims(dims.copy(canteens = it)) }
-                DimRow("口味", "自己写，想写什么写什么", dims.dietTags, true) {
+                DimRow(strings.matchDimDietTags, strings.matchDimDietTagsSummary, dims.dietTags, true) {
                     onDims(dims.copy(dietTags = it))
                 }
                 if (dims.dietTags) {
                     TextField(
                         value = dietInput,
                         onValueChange = onDietInput,
-                        label = "辣、面食、咖啡、不吃香菜…",
+                        label = strings.matchDietTagsPlaceholder,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         singleLine = true,
                     )
                 }
 
                 }
-                SmallTitle("人")
+                SmallTitle(strings.matchGroupIdentity)
                 SettingsCard {
                 DimRow(
-                    "年级 专业 校区 生源地",
+                    strings.matchDimIdentity,
                     if (local.identity == null) noIdentity
-                    else "不带学号，只有年级、专业、书院、校区和生源地省份",
+                    else strings.matchDimIdentitySummary,
                     dims.identity, local.identity != null,
                 ) { onDims(dims.copy(identity = it)) }
                 }
             }
             Spacer(Modifier.height(16.dp))
             PillButton(
-                text = "完成",
+                text = strings.doneAction,
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 primary = true,
@@ -692,16 +699,17 @@ private fun ResultCard(
     onSaveFriend: () -> Unit,
     onCopy: () -> Unit,
 ) {
+    val strings = CommunityStrings.current
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             if (result.empty) {
-                Text("和 $theirName", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
+                Text(strings.matchWithPartner(theirName), style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     if (result.commonDims == 0) {
-                        "没有双方都分享的项，多勾几项再生成码"
+                        strings.matchNoCommonDims
                     } else {
-                        "课程、老师、考试和时间表都没有重合。"
+                        strings.matchNoOverlap
                     },
                     style = DzhzTheme.type.small,
                     color = DzhzTheme.colors.muted,
@@ -725,10 +733,10 @@ private fun ResultCard(
             } else {
                 // 双方都没分享课表时没有分数可给。硬画一个 0 分的圆环等于说"你俩不合"，
                 // 而实际情况只是没得比——下面的交集照常展示。
-                Text("和 $theirName 的交集", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
+                Text(strings.matchOverlapWithPartner(theirName), style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "双方都没分享课表，无法打分",
+                    strings.matchCannotScore,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                 )
@@ -749,10 +757,10 @@ private fun ResultCard(
 
             if (result.discoveries.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
-                Text("翻到的交集", style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
+                Text(strings.matchDiscoveriesTitle, style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "不计入分数",
+                    strings.matchNotScoredNote,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                 )
@@ -762,7 +770,7 @@ private fun ResultCard(
 
             result.overlapGrid?.let { grid ->
                 Spacer(Modifier.height(16.dp))
-                Text("什么时候能凑一块", style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
+                Text(strings.matchWhenToMeet, style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 OverlapGrid(grid)
                 Spacer(Modifier.height(8.dp))
@@ -770,7 +778,7 @@ private fun ResultCard(
                 Spacer(Modifier.height(10.dp))
                 if (result.freeBlocks.isEmpty()) {
                     Text(
-                        "工作日没有连续两节的共同空闲",
+                        strings.matchNoWeekdayFreeBlocks,
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted,
                     )
@@ -781,14 +789,14 @@ private fun ResultCard(
 
             if (result.facets.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
-                Text("分数是怎么来的", style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
+                Text(strings.matchScoreBreakdown, style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 result.facets.forEachIndexed { index, f -> FacetBar(f, index) }
                 Spacer(Modifier.height(6.dp))
                 Text(
                     // 说清这个数是怎么来的。只对双方都开的项算，
                     // 否则"对方注重隐私"会被读成"你俩不合"。
-                    "共同空闲权重最高，只算工作日",
+                    strings.matchScoreBreakdownNote,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                 )
@@ -797,7 +805,7 @@ private fun ResultCard(
             Spacer(Modifier.height(12.dp))
             FriendTimetableAction(hasTimetable, onSaveFriend)
             PillButton(
-                text = "复制结果",
+                text = strings.matchCopyResult,
                 onClick = onCopy,
                 modifier = Modifier.fillMaxWidth(),
                 primary = true, tonal = true,
@@ -809,9 +817,10 @@ private fun ResultCard(
 /** 结果卡底部：对方带了完整课表就能存，没带就说清怎么让他带上。 */
 @Composable
 private fun FriendTimetableAction(hasTimetable: Boolean, onSave: () -> Unit) {
+    val strings = CommunityStrings.current
     if (hasTimetable) {
         PillButton(
-            text = "存为好友课表",
+            text = strings.matchSaveFriendTimetable,
             onClick = onSave,
             modifier = Modifier.fillMaxWidth(),
             primary = true, tonal = true,
@@ -819,7 +828,7 @@ private fun FriendTimetableAction(hasTimetable: Boolean, onSave: () -> Unit) {
         Spacer(Modifier.height(8.dp))
     } else {
         Text(
-            "对方打开「完整课表」后，可存为好友课表",
+            strings.matchSaveFriendHint,
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted,
         )
@@ -829,26 +838,27 @@ private fun FriendTimetableAction(hasTimetable: Boolean, onSave: () -> Unit) {
 
 @Composable
 private fun SaveFriendDialog(initialName: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    val strings = CommunityStrings.current
     var name by remember { mutableStateOf(initialName) }
     val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     BackHandler(enabled = pageVisible.value, onBack = onDismiss)
     RoundDialog(
         show = true,
-        title = "存为好友课表",
-        summary = "仅存本机，同名覆盖",
+        title = strings.matchSaveFriendTimetable,
+        summary = strings.matchSaveFriendSummary,
         onDismissRequest = onDismiss,
     ) {
         Column {
             TextField(
                 value = name,
                 onValueChange = { name = it.take(12) },
-                label = "备注名",
+                label = strings.matchFriendRemarkLabel,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
             Spacer(Modifier.height(16.dp))
             PillButton(
-                text = "存下",
+                text = strings.matchSaveAction,
                 onClick = { onSave(name.trim()) },
                 enabled = name.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
@@ -862,10 +872,12 @@ private fun SaveFriendDialog(initialName: String, onSave: (String) -> Unit, onDi
 @Composable
 private fun FriendListCard(store: FriendTimetables, termNames: Map<String, String>) {
     val friends = remember(store, store.revision) { store.all() }
+    val strings = CommunityStrings.current
+    val common = CommonStrings.current
     if (friends.isEmpty()) return
-    SectionCard("好友课表") {
+    SectionCard(strings.matchFriendListTitle) {
         Text(
-            "在日程「更多 › 好友课表」中叠加查看",
+            strings.matchFriendListHint,
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted,
         )
@@ -873,8 +885,8 @@ private fun FriendListCard(store: FriendTimetables, termNames: Map<String, Strin
         var deleting by remember { mutableStateOf<FriendTimetable?>(null) }
         friends.forEach { f ->
             ListRow(
-                f.name, note = "${termNames[f.term] ?: f.term.ifBlank { "学期未知" }} · ${f.courses.size} 节课", contentPadding = PaddingValues(vertical = 8.dp),
-                trailing = { AppIconButton({ deleting = f }, danger = true) { Icon(SoftIcons.Trash.outline, "删除 ${f.name} 的课表", Modifier.size(20.dp)) } },
+                f.name, note = strings.matchFriendMeta(termNames[f.term] ?: f.term.ifBlank { strings.matchUnknownTerm }, f.courses.size), contentPadding = PaddingValues(vertical = 8.dp),
+                trailing = { AppIconButton({ deleting = f }, danger = true) { Icon(SoftIcons.Trash.outline, strings.matchDeleteFriendDesc(f.name), Modifier.size(20.dp)) } },
             )
         }
         RoundDialog(deleting, { deleting = null }, title = { "删除 ${it.name} 的课表？" }, summary = { "删除后无法恢复。" }) { f ->
@@ -886,6 +898,7 @@ private fun FriendListCard(store: FriendTimetables, termNames: Map<String, Strin
 /** 一条交集。标题一行，具体名字排成胶囊。 */
 @Composable
 private fun DiscoveryRow(d: MatchProfile.Discovery, index: Int) {
+    val strings = CommunityStrings.current
     val entrance = rememberStaggeredEntrance(d.title, index, durationMillis = 360)
     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).graphicsLayer { alpha = entrance.value }) {
         Text("${d.emoji}  ${d.title}", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
@@ -893,7 +906,7 @@ private fun DiscoveryRow(d: MatchProfile.Discovery, index: Int) {
             Spacer(Modifier.height(4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 d.items.take(8).forEach { TagChip(it) }
-                if (d.items.size > 8) TagChip("还有 ${d.items.size - 8} 项")
+                if (d.items.size > 8) TagChip(strings.matchMoreItems(d.items.size - 8))
             }
         }
     }
@@ -902,15 +915,16 @@ private fun DiscoveryRow(d: MatchProfile.Discovery, index: Int) {
 /** 大圆环。数字从 0 扫到分数，是这个页面唯一一处"发生了什么"的动效。 */
 @Composable
 private fun ScoreRing(score: Int, verdict: String, theirName: String) {
+    val strings = CommunityStrings.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         RingChart(
-            listOf(RingPart(score.toFloat(), DzhzTheme.colors.accent)), description = "匹配 $score 分", total = 100f,
-            title = "分", format = { "${it.toInt()}" }, size = 148.dp,
+            listOf(RingPart(score.toFloat(), DzhzTheme.colors.accent)), description = strings.matchScoreDesc(score), total = 100f,
+            title = strings.matchScoreUnit, format = { "${it.toInt()}" }, size = 148.dp,
         )
         Spacer(Modifier.height(8.dp))
         Text(verdict, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
         Text(
-            "和 $theirName",
+            strings.matchWithPartner(theirName),
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted,
         )
@@ -936,11 +950,14 @@ private fun gridColors(): GridColors {
     return GridColors(primary, primary.copy(alpha = 0.22f), SAME_BUILDING_COLOR, DzhzTheme.colors.ink.copy(alpha = 0.06f))
 }
 
-private fun cellMeaning(cell: Char) = when (cell) {
-    MatchProfile.Cell.BOTH_FREE -> "你俩都空"
-    MatchProfile.Cell.ONE_FREE -> "只有一个人空"
-    MatchProfile.Cell.SAME_BUILDING -> "都有课，在同一栋楼"
-    else -> "都有课"
+private fun cellMeaning(cell: Char): String {
+    val strings = CommunityStrings.current
+    return when (cell) {
+        MatchProfile.Cell.BOTH_FREE -> strings.matchCellBothFree
+        MatchProfile.Cell.ONE_FREE -> strings.matchCellOneFree
+        MatchProfile.Cell.SAME_BUILDING -> strings.matchCellSameBuilding
+        else -> strings.matchCellBothBusy
+    }
 }
 
 /** 网格几何（px）：上午 / 下午 / 晚上之间、工作日与周末之间各多留一道缝，点击和绘制共用。 */
@@ -974,6 +991,7 @@ private class GridGeometry(width: Float, density: Density) {
 @Composable
 private fun OverlapGrid(grid: String) {
     val colors = gridColors()
+    val strings = CommunityStrings.current
     val labelStyle = DzhzTheme.type.note.copy(color = DzhzTheme.colors.muted)
     val ring = DzhzTheme.colors.ink
     val measurer = rememberTextMeasurer()
@@ -995,7 +1013,7 @@ private fun OverlapGrid(grid: String) {
                     },
             ) {
                 MatchProfile.DAY_NAMES.forEachIndexed { day, name ->
-                    val text = measurer.measure(name.removePrefix("周"), labelStyle)
+                    val text = measurer.measure(name.removePrefix(strings.weekdayShortPrefix), labelStyle)
                     drawText(text, topLeft = Offset(geometry.x(day) + (geometry.cellW - text.size.width) / 2, 0f))
                 }
                 for (section in 0 until MatchProfile.SECTIONS) {
@@ -1029,10 +1047,10 @@ private fun OverlapGrid(grid: String) {
         Spacer(Modifier.height(6.dp))
         Text(
             picked?.let { (day, section) ->
-                "${MatchProfile.DAY_NAMES[day]} 第 ${section + 1} 节 · " +
+                "${MatchProfile.DAY_NAMES[day]} ${strings.matchPeriodLabel(section + 1)} · " +
                     "${XjtuTime.getTimeRangeStr(section + 1, section + 1)} · " +
                     cellMeaning(grid[day * MatchProfile.SECTIONS + section])
-            } ?: "点一格看是哪天哪节",
+            } ?: strings.matchTapCellHint,
             style = DzhzTheme.type.note,
             color = if (picked != null) DzhzTheme.colors.ink else DzhzTheme.colors.muted,
         )
@@ -1042,15 +1060,17 @@ private fun OverlapGrid(grid: String) {
 @Composable
 private fun GridLegend(hasEncounters: Boolean) {
     val colors = gridColors()
+    val strings = CommunityStrings.current
     Legend(
         listOfNotNull(
-            LegendItem("都空", colors.both), LegendItem("一个人空", colors.one), LegendItem("同一栋楼", colors.same).takeIf { hasEncounters }, LegendItem("都有课", colors.none),
+            LegendItem(strings.matchLegendBothFree, colors.both), LegendItem(strings.matchLegendOneFree, colors.one), LegendItem(strings.matchLegendSameBuilding, colors.same).takeIf { hasEncounters }, LegendItem(strings.matchLegendBothBusy, colors.none),
         ),
     )
 }
 
 @Composable
 private fun FreeBlockRow(block: MatchProfile.FreeBlock) {
+    val strings = CommunityStrings.current
     Row(
         Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1059,7 +1079,7 @@ private fun FreeBlockRow(block: MatchProfile.FreeBlock) {
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                "${block.from}-${block.to} 节，连着 ${block.length} 节都空",
+                strings.matchFreeBlockPeriods(block.from, block.to, block.length),
                 style = DzhzTheme.type.note,
             )
             Text(

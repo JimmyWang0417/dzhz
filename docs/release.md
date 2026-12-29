@@ -8,9 +8,9 @@
 |---|---|---|---|
 | 正式版 | 推送 `main` | `release` 变体 | `vX.Y.Z` tag、GitHub Latest Release、R2 `stable.json`，附桌面安装包 |
 | 测试版 | `beta-sync` 每 2 天（北京时间 00:17）检查，`dev` 比最近一个 `v*-beta.*` tag 有新提交时触发 `build.yml`（`track=beta`） | `preview` 变体 | `vX.Y.Z-beta.N` tag、GitHub Pre-release、R2 `preview.json`；只保留最近 5 个 |
-| 开发版 | 每次推送 `dev`；head commit 带 `[skip dev]` 或 `[skip preview]` 时不发 | `assembleDebug -PdevApp`（独立应用「岱宗盒子 Dev」） | `vX.Y.Z-dev.N` tag、名为 `Dev-X.Y.Z-dev.N` 的 GitHub Pre-release，不传 R2；只保留最近 3 个 |
+| 开发版 | 每次推送 `dev`；head commit 带 `[skip dev]` 或 `[skip preview]` 时不发 | `assembleDebug -PdevApp`（独立应用「岱宗盒子 Dev」） | `vX.Y.Z-dev.N` tag、名为 `Dev-X.Y.Z-dev.N` 的 GitHub Pre-release，R2 仅传 `dev.json`；保留清单指向的版本和其余最新的 2 个 |
 
-主应用只在正式版与测试版之间切换；Dev 应用固定开发版，只走 GitHub。Dev 应用的约定见 CONTRIBUTING 1.9。
+主应用只在正式版与测试版之间切换；Dev 应用固定开发版，与主应用的「安装开发版」一样，优先读 `dev.json`，清单不可用时查 GitHub Releases API。清单里的版本发布满 6 小时，或发布时间异常时，再向 GitHub 核对，限流或断网时仍用有效清单。APK 始终从 GitHub 下载。Dev 应用的约定见 CONTRIBUTING 1.9。
 
 `preview` 构建类型 `initWith(release)`：混淆、资源收缩与正式版同一套，能提前暴露只在 R8 后才出现的 keep / 序列化问题；非 debuggable；正式签名、同包名，可与正式版互相覆盖安装。堆栈是混淆过的，CI 按版本上传 `mapping.txt` 供 retrace。
 
@@ -46,6 +46,7 @@
 | `apk/latest/app-release.apk` | 正式版固定别名，每次发版覆盖，`Cache-Control: no-cache`；CI 核对它的大小与本次 APK 一致 |
 | `stable.json`、`history/stable-<versionName>.json` | 更新清单（`no-cache`）与历史清单 |
 | `apk/preview/<version>/app-preview.apk`、`preview.json` | 预览版，不写别名，只保留最近 5 个版本目录 |
+| `dev.json` | Dev 独立应用的更新清单（`no-cache`），版本码、下载地址和 SHA-256 来自 GitHub Pre-release。GitHub 发布完成后写入并回读校验，失败时停止清理旧包，重跑失败的构建即可。 |
 | `project_story.json` | 学期手账「关于岱宗盒子」的线上数据，失败不影响发版 |
 
 固定下载链接（官网、二维码等长期入口使用）：
@@ -54,7 +55,7 @@
 https://dl.dzhz.top/apk/latest/app-release.apk
 ```
 
-更新链路是：客户端读 `stable.json` / `preview.json`，按 `publishedAt` / `versionName` 比对版本，再从清单里的 `apkUrl` 下载。安装包按版本归档、内容不变，长缓存不会读到旧包；清单带 `no-cache`，版本号一变客户端立刻能看到。
+主应用检查更新时读 `stable.json` / `preview.json`，按 `publishedAt` / `versionName` 比对版本，再从清单里的 `apkUrl` 下载。安装包按版本归档、内容不变，长缓存不会读到旧包；清单带 `no-cache`，版本号一变客户端立刻能看到。
 
 R2 是默认渠道：正式版（`main`）或预览版的 R2 发布失败时，`build.yml` 最后的 `Fail if R2 publish failed` 会判红，提示重跑。凭据放在仓库 secrets：
 

@@ -31,7 +31,7 @@ class LmsDeadlineWorker(context: Context, params: WorkerParameters) : CoroutineW
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w("LmsDeadline", "本轮检查失败：${e.message}")
+        Log.w("LmsDeadline", "本轮检查失败：${e.message}") // l10n-ignore
         Result.retry()
     }
 }

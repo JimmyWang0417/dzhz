@@ -16,19 +16,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.lms.l10n.LmsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import kotlin.coroutines.cancellation.CancellationException
 
 @Composable
 internal fun LmsRecentCourses(source: LmsSource, onOpenCourse: (LmsCourseSummary) -> Unit) {
     if (!source.supportsLearningRecords) return
+    val strings = LmsStrings.current
     key(source) {
         LearningRecordCard {
             RecordResult(source::recentCourses) { courses ->
-                if (courses.isEmpty()) RecordLine("还没有访问记录")
+                if (courses.isEmpty()) RecordLine(strings.recentCoursesEmpty)
                 for (course in courses) {
                     ListRow(
                         course.name,
                         Modifier.clip(ContinuousRoundedShape(Corners.Block)),
+                        note = course.courseCode,
                         titleLines = Int.MAX_VALUE,
                         chevron = true,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
@@ -40,28 +44,18 @@ internal fun LmsRecentCourses(source: LmsSource, onOpenCourse: (LmsCourseSummary
     }
 }
 
-/** 录播、在线视频的课件小测。每道题的提交记录点开才取。 */
+/** 课件、录播、在线视频的小测。每个小测的提交记录点开才取。 */
 @Composable
 internal fun LmsCoursewareQuizzes(source: LmsSource, activity: LmsActivity) {
-    val online = activity.type == LmsActivityType.ONLINE_VIDEO
-    key(source, activity.id, online) {
+    // 官方 H5 的课件和在线视频共用 activity/{id}/quizzes 和 quiz/{id}/my-submission。
+    val strings = LmsStrings.current
+    key(source, activity.id) {
         LearningRecordCard {
-            RecordResult({ source.coursewareQuizzes(activity.id, online) }) { quizzes ->
-                if (quizzes.isEmpty()) RecordLine("暂无课件小测")
+            RecordResult({ source.coursewareQuizzes(activity.id) }) { quizzes ->
+                if (quizzes.isEmpty()) RecordLine(strings.quizzesEmpty)
                 quizzes.forEachIndexed { index, quiz ->
                     key(quiz.id) {
-                        val title = quiz.title.ifBlank { "小测 ${index + 1}" }
-                        val time = quiz.timeSeconds?.let { "${videoTime(it)} · " }.orEmpty()
-                        Text(time + title, Modifier.padding(top = 8.dp))
-                        RecordSection("我的提交", { source.quizSubmission(quiz.id, online) }) { submission ->
-                            if (submission == null) {
-                                Text("暂无提交记录")
-                            } else {
-                                Text(submission.submittedAt?.let { "提交于 ${formatLmsTime(it)}" } ?: "已提交")
-                                submission.score?.let { Text("得分 $it") }
-                                submission.answer?.let { Text("我的回答 · $it") }
-                            }
-                        }
+                        QuizRecord(quiz, index, activity) { source.quizSubmission(quiz.id) }
                     }
                 }
             }
@@ -69,13 +63,59 @@ internal fun LmsCoursewareQuizzes(source: LmsSource, activity: LmsActivity) {
     }
 }
 
+@Composable
+private fun QuizRecord(quiz: LmsCoursewareQuiz, index: Int, activity: LmsActivity, load: suspend () -> LmsQuizSubmission?) {
+    val strings = LmsStrings.current
+    val file = activity.uploads.firstOrNull { it.referenceId == quiz.uploadReferenceId }
+    val title = quiz.title.ifBlank { file?.name.orEmpty() }.ifBlank { strings.quizFallbackTitle(index + 1) }
+    val time = quiz.timeSeconds?.let { "${videoTime(it)} · " }.orEmpty()
+    Text(time + title, Modifier.padding(top = 8.dp))
+    val times = quiz.submittedTimes ?: 0
+    val status = when {
+        times > 0 -> strings.quizSubmittedTimes(times)
+        quiz.hasSubmission == true -> strings.tagSubmitted
+        quiz.hasSubmission == false -> strings.quizNotSubmitted
+        else -> null
+    }
+    val summary = listOfNotNull(quiz.subjectCount?.let { strings.quizQuestionCount(it) }, status)
+    if (summary.isNotEmpty()) RecordLine(summary.joinToString(" · "), DzhzTheme.colors.muted)
+    if (quiz.hasSubmission == false && times == 0) return
+    RecordSection(strings.mySubmission, load) { submission ->
+        if (submission == null) {
+            Text(strings.quizNoSubmissionRecords)
+        } else {
+            val count = submission.submittedTimes?.let { times ->
+                submission.submitLimit?.let { strings.quizSubmittedTimesLimit(times, it) } ?: strings.quizSubmittedTimes(times)
+            }
+            Text(count ?: strings.tagSubmitted)
+            submission.submittedAt?.let { Text(strings.submittedAt(formatLmsTime(it))) }
+            submission.score?.let { Text(strings.scoreLabel(it)) }
+            submission.answer?.let { Text(strings.myAnswer(it)) }
+            submission.subjectAnswers.forEach { RecordLine(it) }
+        }
+    }
+}
+
+/** 学堂 H5 的活动入口。由用户在官方页播放、作答。 */
+internal fun learningActivityUrl(activity: LmsActivity): String? {
+    if (activity.courseId <= 0 || activity.id <= 0) return null
+    val path = when (activity.type) {
+        LmsActivityType.MATERIAL -> "material"
+        LmsActivityType.LESSON -> "lesson"
+        LmsActivityType.ONLINE_VIDEO -> "online-video"
+        else -> return null
+    }
+    return "$LMS_H5_BASE_URL/course/${activity.courseId}/$path/${activity.id}/info"
+}
+
 /** 在线视频还没看的片段。 */
 @Composable
 internal fun LmsUnplayedSegments(source: LmsSource, activity: LmsActivity) {
+    val strings = LmsStrings.current
     key(source, activity.id) {
         LearningRecordCard {
             RecordResult({ source.unplayedSegments(activity.id) }) { segments ->
-                if (segments.isEmpty()) RecordLine("没有未看片段")
+                if (segments.isEmpty()) RecordLine(strings.unplayedEmpty)
                 for (segment in segments) {
                     RecordLine("${videoTime(segment.startSeconds)} – ${videoTime(segment.endSeconds)}")
                 }
@@ -105,6 +145,8 @@ internal fun <T> RecordSection(title: String, load: suspend () -> T, content: @C
 @Composable
 internal fun <T> RecordResult(load: suspend () -> T, content: @Composable (T) -> Unit) {
     val colors = DzhzTheme.colors
+    val strings = LmsStrings.current
+    val common = CommonStrings.current
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember(attempt) { mutableStateOf<Result<T>?>(null) }
     LaunchedEffect(attempt) {
@@ -118,8 +160,8 @@ internal fun <T> RecordResult(load: suspend () -> T, content: @Composable (T) ->
     }
     val value = result
     when {
-        value == null -> RecordLine("正在加载…", colors.muted)
-        value.isFailure -> ErrorState("加载失败", onRetry = { attempt++ }, compact = true)
+        value == null -> RecordLine(strings.loadingDots, colors.muted)
+        value.isFailure -> ErrorState(common.loadFailed, onRetry = { attempt++ }, compact = true)
         else -> content(value.getOrThrow())
     }
 }

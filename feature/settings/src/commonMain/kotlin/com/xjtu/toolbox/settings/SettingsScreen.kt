@@ -8,6 +8,7 @@ import io.github.dzhz.ui.lists.PreferenceItem
 import com.xjtu.toolbox.ui.PrivateThings
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.VisibilityOff
 import io.github.dzhz.ui.page.PageLevelContent
@@ -104,6 +105,7 @@ import io.github.dzhz.ui.overlay.AppDropdownPreference
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import com.xjtu.toolbox.l10n.AppLanguage
 import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.ui.components.BuildNotice
@@ -159,6 +161,7 @@ fun SettingsScreen(
     var bottomTabs by remember(appearanceRevision, accountType, barRules) { mutableStateOf(BottomBarTabs.barIds(store.bottomBar, accountType, barRules)) }
     var defaultTab by remember(appearanceRevision, accountType, barRules) { mutableStateOf(BottomBarTabs.defaultTab(store.defaultTab, bottomTabs)) }
     var showBottomBarDialog by remember { mutableStateOf(false) }
+    var showSponsor by remember { mutableStateOf(host.sponsorSource != null && SponsorPrefs.takeOpen()) }
     var networkMode by remember { mutableStateOf(store.networkMode) }
     var allSitesViaWebVpn by remember { mutableStateOf(store.allSitesViaWebVpn) }
     var showQuickActionsOn by remember(appearanceRevision) { mutableStateOf(store.showQuickActions) }
@@ -204,6 +207,7 @@ fun SettingsScreen(
     if (showHomeHeroDialog) {
         HomeHeroAppearanceDialog(store = store, onDismiss = { showHomeHeroDialog = false })
     }
+    host.sponsorSource?.let { SponsorSheet(showSponsor, it, host.onOpenUrl, onDismiss = { showSponsor = false }) }
     if (showBottomBarDialog) {
         BottomBarDialog(
             candidates = BottomBarTabs.candidates(accountType, barRules),
@@ -221,10 +225,12 @@ fun SettingsScreen(
         )
     }
 
+    val strings = SettingsStrings.current
+    val commonStrings = CommonStrings.current
     val versionText = host.versionText
 
     // ── 选项数据 ──
-    val darkModeOptions = listOf("跟随系统", "始终浅色", "始终深色")
+    val darkModeOptions = listOf(strings.darkModeSystem, strings.darkModeLight, strings.darkModeDark)
     val darkModeValues = listOf(
         SettingsStore.DARK_MODE_SYSTEM,
         SettingsStore.DARK_MODE_LIGHT,
@@ -233,7 +239,7 @@ fun SettingsScreen(
     // 启动页只能选底栏上有的格子
     val tabValues = bottomTabs
     val tabOptions = tabValues.map(BottomBarTabs::labelOf)
-    val networkOptions = listOf("自动检测", "强制直连", "强制 WebVPN")
+    val networkOptions = listOf(strings.networkAuto, strings.networkDirect, strings.networkVpn)
     val networkValues = listOf(
         SettingsStore.NETWORK_AUTO,
         SettingsStore.NETWORK_DIRECT,
@@ -243,11 +249,11 @@ fun SettingsScreen(
     // 外观一页分三段：主题（全局配色与质感）→ 首页 → 底栏
     val appearanceGroup: @Composable () -> Unit = {
         val themeRows = showDarkMode || showDynamicColor || showNavStyle || showWideNavigation || showChannelBanner || sharedViewKitProtocol != null
-        if (themeRows) SmallTitle("主题")
+        if (themeRows) SmallTitle(strings.sectionTheme)
         if (themeRows) SettingsCard {
             AppDropdownPreference(
-                title = "主题",
-                items = listOf("默认") + AppSkins.all.map { it.name },
+                title = strings.themeSkinTitle,
+                items = listOf(strings.optionDefault) + AppSkins.all.map { it.name },
                 selectedIndex = AppSkins.all.indexOfFirst { it.id == AppSkins.current?.id } + 1,
                 startAction = { SettingsIcon(Icons.Default.Style, cPurple) },
                 onSelectedIndexChange = change@{ idx ->
@@ -302,7 +308,7 @@ fun SettingsScreen(
                 val darkNow = LocalIsDarkTheme.current
                 val systemDark = isSystemInDarkTheme()
                 AppDropdownPreference(
-                    title = "深色模式",
+                    title = strings.darkModeTitle,
                     items = darkModeOptions,
                     selectedIndex = darkModeValues.indexOf(darkMode).coerceAtLeast(0),
                     startAction = { SettingsIcon(Icons.Default.DarkMode, cPurple) },
@@ -323,8 +329,8 @@ fun SettingsScreen(
                 )
                 if (SettingsRow.BROWSER_DARK in honoredRows && darkMode != SettingsStore.DARK_MODE_LIGHT) {
                     SwitchPreference(
-                        title = "网页跟随深色模式",
-                        summary = "内置网页跟随深色模式（可在网页菜单中单站关闭）",
+                        title = strings.browserFollowDarkTitle,
+                        summary = strings.browserFollowDarkSummary,
                         checked = browserFollowDark,
                         startAction = { SettingsIcon(Icons.Default.Language, cPurple) },
                         onCheckedChange = { v ->
@@ -339,8 +345,8 @@ fun SettingsScreen(
                 val skinned = AppSkins.current != null
                 val sources = if (skinned) listOf(0, 2) else listOf(0, 1, 2, 3)
                 AppDropdownPreference(
-                    title = "主题取色",
-                    items = sources.map { listOf(if (skinned) "主题自带" else "默认配色", "跟随系统", "自定义颜色", "从首页背景取色")[it] },
+                    title = strings.colorSourceTitle,
+                    items = sources.map { listOf(if (skinned) strings.colorSourceSkin else strings.colorSourceDefault, strings.colorSourceSystem, strings.colorSourceCustom, strings.colorSourceWallpaper)[it] },
                     selectedIndex = sources.indexOf(if (customColorEnabled) 2 else if (colorFromHomeWallpaper) 3 else if (dynamicColor) 1 else 0).coerceAtLeast(0),
                     startAction = { SettingsIcon(Icons.Default.Palette, cPink) },
                     onSelectedIndexChange = { at ->
@@ -361,8 +367,8 @@ fun SettingsScreen(
                 )
                 if (customColorEnabled) {
                     ArrowPreference(
-                        title = "自定义主题色",
-                        summary = "浅色 $customLightHex · 深色 $customDarkHex",
+                        title = strings.customThemeColorTitle,
+                        summary = strings.customThemeColorSummary(customLightHex, customDarkHex),
                         startAction = {
                             // 两个色点：左浅右深，一眼看出两档各设了什么。
                             // 尺寸照 SettingsIcon 那套（32dp 内容 + 12dp 间隔），标题才和上下行对齐。
@@ -379,8 +385,8 @@ fun SettingsScreen(
             }
             if (showNavStyle) {
                 SwitchPreference(
-                    title = "简化光效",
-                    summary = "保留玻璃与模糊，去掉光晕、投影和背景流动",
+                    title = strings.reducedEffectsTitle,
+                    summary = strings.reducedEffectsSummary,
                     checked = reducedEffects,
                     startAction = { SettingsIcon(Icons.Default.AutoAwesome, cBlue) },
                     onCheckedChange = { v ->
@@ -392,9 +398,9 @@ fun SettingsScreen(
             }
             if (showWideNavigation) {
                 AppDropdownPreference(
-                    title = "导航位置",
-                    summary = "平板、折叠屏和电脑的宽屏布局",
-                    items = listOf("左侧", "右侧"),
+                    title = strings.wideNavPositionTitle,
+                    summary = strings.wideNavPositionSummary,
+                    items = listOf(strings.wideNavLeft, strings.wideNavRight),
                     selectedIndex = if (wideNavigationOnRight) 1 else 0,
                     startAction = { SettingsIcon(Icons.Default.Layers, cBlue) },
                     onSelectedIndexChange = { idx ->
@@ -407,8 +413,8 @@ fun SettingsScreen(
             sharedViewKitProtocol?.let { SeamlessPreference(store, it) }
             if (showChannelBanner) {
                     SwitchPreference(
-                        title = "频道 Badge",
-                        summary = "预览版在首页显示版本角标",
+                        title = strings.channelBannerTitle,
+                        summary = strings.channelBannerSummary,
                         checked = channelBannerOn,
                     startAction = { SettingsIcon(Icons.Default.Flag, cPink) },
                     onCheckedChange = { v ->
@@ -421,7 +427,7 @@ fun SettingsScreen(
         }
         if (showHomeHero) HomeSettingsBody(onDismiss = {}, showTips = SettingsRow.HOME_TIPS in honoredRows)
         if (showHomeHero || showQuickActions) {
-            SmallTitle("首页内容")
+            SmallTitle(strings.sectionHomeContent)
             SettingsCard {
                 if (showHomeHero) {
                     val dark = LocalIsDarkTheme.current
@@ -429,7 +435,7 @@ fun SettingsScreen(
                         HeroAppearance.read(store, dark)
                     }
                     ArrowPreference(
-                        title = "首页头图",
+                        title = strings.homeHeroTitle,
                         summary = heroAppearance.summary,
                         startAction = { SettingsIcon(Icons.Default.Wallpaper, cPink) },
                         onClick = { showHomeHeroDialog = true },
@@ -437,7 +443,7 @@ fun SettingsScreen(
                 }
                 if (showQuickActions) {
                     SwitchPreference(
-                        title = "常用功能",
+                        title = strings.quickActionsTitle,
                         checked = showQuickActionsOn,
                         startAction = { SettingsIcon(Icons.Default.Star, cTeal) },
                         onCheckedChange = { v ->
@@ -450,11 +456,11 @@ fun SettingsScreen(
             }
         }
         if (showBottomTabs || showDefaultTab) {
-            SmallTitle("底栏")
+            SmallTitle(strings.sectionBottomBar)
             SettingsCard {
                 if (showBottomTabs) {
                     ArrowPreference(
-                        title = "底栏页面",
+                        title = strings.bottomBarPagesTitle,
                         summary = tabOptions.joinToString(" "),
                         startAction = { SettingsIcon(Icons.Default.Tab, cIndigo) },
                         onClick = { showBottomBarDialog = true },
@@ -462,7 +468,7 @@ fun SettingsScreen(
                 }
                 if (showDefaultTab) {
                     AppDropdownPreference(
-                        title = "打开应用时进入",
+                        title = strings.defaultTabTitle,
                         items = tabOptions,
                         selectedIndex = tabValues.indexOf(defaultTab).coerceAtLeast(0),
                         startAction = { SettingsIcon(Icons.Default.Home, cTeal) },
@@ -479,27 +485,27 @@ fun SettingsScreen(
 
     // 通用一页：全局开关在前，只对某一个功能生效的按功能分小节
     val generalGroup: @Composable () -> Unit = {
-        SmallTitle("通用")
+        SmallTitle(strings.groupGeneral)
         SettingsCard {
             // 触感和下面两个隐藏的开关自带偏好存储，不经 SettingsStore
             if (showHaptics) androidx.compose.runtime.key(appearanceRevision) { HapticsSettingItem() }
             SwitchPreference(
-                title = "隐藏手机号和证件号",
-                summary = "点按后显示",
+                title = strings.hideIdentityTitle,
+                summary = strings.hideIdentitySummary,
                 checked = PrivacyVeilPrefs.hides(PrivateThings.Identity),
                 startAction = { SettingsIcon(Icons.Default.VisibilityOff, cGreen) },
                 onCheckedChange = { PrivacyVeilPrefs.setHides(PrivateThings.Identity, it) }
             )
             SwitchPreference(
-                title = "隐藏余额和成绩",
-                summary = "校园卡页和成绩页，点按后显示",
+                title = strings.hideAmountsTitle,
+                summary = strings.hideAmountsSummary,
                 checked = PrivacyVeilPrefs.hides(PrivateThings.Amounts),
                 startAction = { SettingsIcon(Icons.Default.AccountBalanceWallet, cOrange) },
                 onCheckedChange = { PrivacyVeilPrefs.setHides(PrivateThings.Amounts, it) }
             )
             if (showNetworkMode) {
                 AppDropdownPreference(
-                    title = "连接模式",
+                    title = strings.networkModeTitle,
                     items = networkOptions,
                     selectedIndex = networkValues.indexOf(networkMode).coerceAtLeast(0),
                     startAction = { SettingsIcon(Icons.Default.Wifi, cIndigo) },
@@ -511,8 +517,8 @@ fun SettingsScreen(
                     }
                 )
                 SwitchPreference(
-                    title = "校外全部经 WebVPN（实验）",
-                    summary = "只登录一次网关；网关故障时各项服务都无法使用",
+                    title = strings.allSitesWebvpnTitle,
+                    summary = strings.allSitesWebvpnSummary,
                     checked = allSitesViaWebVpn,
                     startAction = { SettingsIcon(Icons.Default.Wifi, cIndigo) },
                     onCheckedChange = {
@@ -524,11 +530,11 @@ fun SettingsScreen(
             }
             launcherShortcuts?.invoke()
         }
-        SmallTitle("日程")
+        SmallTitle(strings.sectionSchedule)
         SettingsCard {
             if (showScheduleSource) {
                 AppDropdownPreference(
-                    title = "当前学期课表来源",
+                    title = strings.scheduleSourceTitle,
                     items = scheduleOptions.map { it.label },
                     selectedIndex = scheduleOptions.indexOfFirst { it.key == scheduleSource }.coerceAtLeast(0),
                     startAction = { SettingsIcon(Icons.Default.CalendarMonth, cBlue) },
@@ -540,8 +546,8 @@ fun SettingsScreen(
                 )
             }
             SwitchPreference(
-                title = "默认打开周视图",
-                summary = "进日程时直接看本周课表，不停在「今日」",
+                title = strings.openWeekViewTitle,
+                summary = strings.openWeekViewSummary,
                 checked = openWeekView,
                 startAction = { SettingsIcon(Icons.Default.CalendarMonth, cBlue) },
                 onCheckedChange = {
@@ -551,7 +557,7 @@ fun SettingsScreen(
             )
             if (showScheduleAttendance) {
                 SwitchPreference(
-                    title = "课表显示考勤",
+                    title = strings.scheduleAttendanceTitle,
                     checked = attendanceBadge,
                     startAction = { SettingsIcon(Icons.AutoMirrored.Filled.FactCheck, cGreen) },
                     onCheckedChange = {
@@ -565,7 +571,7 @@ fun SettingsScreen(
 
     val aboutGroup: @Composable () -> Unit = {
         val copy = rememberCopyText()
-        SmallTitle("关于")
+        SmallTitle(strings.groupAbout)
         SettingsCard {
             // 五击版本号解锁开发者选项（#843），与系统进入开发者选项的节奏一致：
             // 2 秒内点满 5 次触发；没有开发者选项的端（host.onDevOptionsUnlocked == null）不计数
@@ -587,46 +593,46 @@ fun SettingsScreen(
             }
             PreferenceItem(
                 modifier = Modifier.copyOnLongPress(versionText, copy, onTap = onVersionTap),
-                title = "版本号",
+                title = strings.versionTitle,
                 summary = versionText,
                 icon = { SettingsIcon(Icons.Default.Info, cGreen) },
             )
             if (host.changelog.isNotEmpty()) {
                 ArrowPreference(
-                    title = "更新日志",
+                    title = strings.changelogTitle,
                     summary = null,
                     startAction = { SettingsIcon(Icons.Default.History, cTeal) },
                     onClick = { page = CHANGELOG_PAGE }
                 )
             }
             ArrowPreference(
-                title = "项目主页",
+                title = strings.projectHomeTitle,
                 summary = "GitHub · xjtu-dzhz/dzhz",
                 startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
                 onClick = { host.onOpenUrl("https://github.com/xjtu-dzhz/dzhz") }
             )
             if (host.projectStoryPage != null) {
                 ArrowPreference(
-                    title = STORY_TITLE,
-                    summary = "缘起、星标与同行的人",
+                    title = strings.storyTitle,
+                    summary = strings.storySummary,
                     startAction = { SettingsIcon(Icons.Default.AutoStories, cOrange) },
                     onClick = { page = STORY_PAGE }
                 )
             }
             ArrowPreference(
-                title = CREDITS_TITLE,
-                summary = "图标形象、贡献者与许可证",
+                title = strings.creditsTitle,
+                summary = strings.creditsSummary,
                 startAction = { SettingsIcon(Icons.Default.Star, cPurple) },
                 onClick = { page = CREDITS_PAGE }
             )
             ArrowPreference(
-                title = "天气数据来源",
-                summary = "Open-Meteo · CC BY 4.0 · 经格式转换",
+                title = strings.weatherSourceTitle,
+                summary = strings.weatherSourceSummary,
                 startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
                 onClick = { host.onOpenUrl("https://open-meteo.com/") },
             )
             ArrowPreference(
-                title = "用户协议与隐私政策",
+                title = strings.eulaTitle,
                 startAction = { SettingsIcon(Icons.Default.Description, cPurple) },
                 onClick = { page = EULA_PAGE }
             )
@@ -637,24 +643,27 @@ fun SettingsScreen(
     // 组的顺序与标题（窄屏首页、宽屏左栏都是这一列）。宿主没有那一组时整条不出现。
     val groups = buildList {
         if (showDarkMode || showDynamicColor || showNavStyle || showWideNavigation || showHomeHero || showQuickActions || showBottomTabs || showDefaultTab || showChannelBanner) {
-            add(SettingsGroup(GROUP_APPEARANCE, "外观", Icons.Default.Palette, cPurple, appearanceGroup))
+            add(SettingsGroup(GROUP_APPEARANCE, strings.groupAppearance, Icons.Default.Palette, cPurple, appearanceGroup))
         }
         // 「默认打开周视图」三端都有日程页，「通用」这一组总要画
-        add(SettingsGroup(GROUP_GENERAL, "通用", Icons.Default.Settings, cTeal, generalGroup))
+        add(SettingsGroup(GROUP_GENERAL, strings.groupGeneral, Icons.Default.Settings, cTeal, generalGroup))
         host.noticeSection?.let {
-            add(SettingsGroup(GROUP_NOTICE, "通知与提醒", Icons.Default.Notifications, cOrange, it))
+            add(SettingsGroup(GROUP_NOTICE, strings.groupNotice, Icons.Default.Notifications, cOrange, it))
         }
         host.agentPage?.let {
-            add(SettingsGroup(GROUP_AGENT, "小岱", Icons.Default.SmartToy, cPurple, fullPage = true))
+            add(SettingsGroup(GROUP_AGENT, strings.groupAgent, Icons.Default.SmartToy, cPurple, fullPage = true))
         }
         host.dataPrivacySection?.let {
-            add(SettingsGroup(GROUP_DATA_PRIVACY, "数据与隐私", Icons.Default.CloudSync, cTeal, it))
+            add(SettingsGroup(GROUP_DATA_PRIVACY, strings.groupDataPrivacy, Icons.Default.CloudSync, cTeal, it))
         }
-        add(SettingsGroup(GROUP_ABOUT, "关于", Icons.Default.Info, cBlue, aboutGroup))
+        if (host.sponsorSource != null) {
+            add(SettingsGroup(GROUP_SPONSOR, strings.groupSponsor, Icons.Default.Favorite, cOrange, fullPage = true, fullPageTarget = SPONSOR_SHEET))
+        }
+        add(SettingsGroup(GROUP_ABOUT, strings.groupAbout, Icons.Default.Info, cBlue, aboutGroup))
         // 开发者选项（#843）放列表**末尾**；选中态和二级页都按稳定键保存，动态增删分类不会错位。
         // 主开关关着（或异常退出保持旧值）时整条不出现
         if (host.developerPage != null && host.developerOptionsEnabled) {
-            add(SettingsGroup(GROUP_DEVELOPER, "开发者选项", Icons.Default.Code, cTeal, fullPage = true, fullPageTarget = DEVELOPER_PAGE))
+            add(SettingsGroup(GROUP_DEVELOPER, strings.groupDeveloper, Icons.Default.Code, cTeal, fullPage = true, fullPageTarget = DEVELOPER_PAGE))
         }
     }
 
@@ -710,7 +719,9 @@ fun SettingsScreen(
             twoPane = twoPane,
             onOpenAccounts = onOpenAccounts,
             onOpenGroup = { key -> openGroupKey = key; page = NO_PAGE },
-            onOpenFullPage = { target -> openGroupKey = null; page = target },
+            onOpenFullPage = { target ->
+                if (target == SPONSOR_SHEET) showSponsor = true else { openGroupKey = null; page = target }
+            },
             modifier = Modifier.underPageLevel(groupLevel, aboutLevel, customLevel, agentLevel, pluginsLevel, developerLevel),
         )
         PageLevelContent(groupLevel, onBack = { openGroupKey = null }) {
@@ -727,12 +738,12 @@ fun SettingsScreen(
         }
         PageLevelContent(aboutLevel, onBack = close) {
             when (shownAboutChild) {
-                CHANGELOG_PAGE -> SettingsSubPage(title = "更新日志", onBack = close) { ChangelogBody(host.changelog) }
-                EULA_PAGE -> SettingsSubPage(title = "用户协议与隐私政策", onBack = close) {
+                CHANGELOG_PAGE -> SettingsSubPage(title = strings.changelogTitle, onBack = close) { ChangelogBody(host.changelog) }
+                EULA_PAGE -> SettingsSubPage(title = strings.eulaTitle, onBack = close) {
                     BuildNotice(LocalBuildNotices.current.eula, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     com.xjtu.toolbox.legal.Eula.Body(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 }
-                STORY_PAGE -> SettingsSubPage(title = STORY_TITLE, onBack = close) { host.projectStoryPage?.invoke() }
+                STORY_PAGE -> SettingsSubPage(title = strings.storyTitle, onBack = close) { host.projectStoryPage?.invoke() }
                 else -> CreditsScreen(host = host, onBack = close)
             }
         }
@@ -790,13 +801,13 @@ private fun SettingsHome(
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
         modifier = modifier,
-        title = "设置",
+        title = CommonStrings.current.settings,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         actions = {
             onOpenAccounts?.let { open ->
                 GlassToolbarActionButton(onClick = open) {
-                    Icon(Icons.Default.ManageAccounts, contentDescription = "账号管理")
+                    Icon(Icons.Default.ManageAccounts, contentDescription = SettingsStrings.current.accountManagement)
                 }
             }
         },
@@ -919,16 +930,17 @@ private const val STORY_PAGE = -6
 private const val PLUGINS_PAGE = -7
 /** 开发者选项整页（#843）：host.developerPage 接了才有。 */
 private const val DEVELOPER_PAGE = -8
+/** 不是页，点了打开投喂面板。 */
+private const val SPONSOR_SHEET = -9
 
 private const val GROUP_APPEARANCE = "appearance"
 private const val GROUP_GENERAL = "general"
 private const val GROUP_NOTICE = "notice"
 private const val GROUP_AGENT = "agent"
 private const val GROUP_DATA_PRIVACY = "data_privacy"
+private const val GROUP_SPONSOR = "sponsor"
 private const val GROUP_ABOUT = "about"
 private const val GROUP_DEVELOPER = "developer"
-
-private const val STORY_TITLE = "岱宗盒子的故事"
 
 /** 从「关于」点进去、叠在它上面的那几页。 */
 private val ABOUT_CHILD_PAGES = setOf(CREDITS_PAGE, CHANGELOG_PAGE, EULA_PAGE, STORY_PAGE)
@@ -966,101 +978,100 @@ private fun ChangelogBody(entries: List<ChangelogEntry>) {
     }
 }
 
-private const val CREDITS_TITLE = "致谢与开源许可"
-
 /** 致谢二级页：贡献者、许可证与上游项目。 */
 @Composable
 private fun CreditsScreen(host: SettingsHost, onBack: () -> Unit) {
-    SettingsSubPage(title = CREDITS_TITLE, onBack = onBack) {
+    val strings = SettingsStrings.current
+    SettingsSubPage(title = strings.creditsTitle, onBack = onBack) {
         // 交小西制作组的授权要求：版权归属与「非制作组出品」两句必须同时可见，
         // 文案不要删减，出处见 THIRD_PARTY_NOTICES.md「美术素材」。
-        SmallTitle("图标形象")
+        SmallTitle(strings.creditsMascotSection)
         SettingsCard {
             PreferenceItem(
-                title = "交小西",
-                summary = "图标形象版权归交小西制作组所有",
+                title = strings.creditsMascotName,
+                summary = strings.creditsMascotCopyright,
                 icon = {
                     JiaoxiaoxiAvatar(Modifier.size(32.dp))
                     Spacer(Modifier.width(12.dp))
                 }
             )
             ArrowPreference(
-                title = "B 站主页",
+                title = strings.creditsBilibiliTitle,
                 summary = "space.bilibili.com/3494379805215567",
                 startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
                 onClick = { host.onOpenUrl("https://space.bilibili.com/3494379805215567") }
             )
         }
         Text(
-            text = "已获得交小西制作组授权使用该形象。本应用为开源项目，不由交小西制作组出品。",
+            text = strings.creditsMascotNotice,
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted,
             modifier = Modifier.padding(horizontal = 32.dp, vertical = 6.dp)
         )
-        SmallTitle("贡献者")
+        SmallTitle(strings.creditsContributorsSection)
         SettingsCard {
             ArrowPreference(
-                title = "项目贡献者",
+                title = strings.creditsContributorsTitle,
                 summary = null,
                 startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
                 onClick = { host.onOpenUrl("https://github.com/xjtu-dzhz/dzhz/graphs/contributors") }
             )
         }
-        SmallTitle("许可证")
+        SmallTitle(strings.creditsLicenseSection)
         SettingsCard {
             ArrowPreference(
-                title = "岱宗盒子",
+                title = strings.appName,
                 summary = "GPL-3.0",
                 startAction = { SettingsIcon(Icons.Default.Description, cPurple) },
                 onClick = { host.onOpenUrl("https://github.com/xjtu-dzhz/dzhz/blob/main/LICENSE") }
             )
             ArrowPreference(
-                title = "第三方声明",
-                summary = "上游项目的改动说明与许可证全文",
+                title = strings.creditsThirdPartyTitle,
+                summary = strings.creditsThirdPartySummary,
                 startAction = { SettingsIcon(Icons.Default.Description, cPurple) },
                 onClick = { host.onOpenUrl("https://github.com/xjtu-dzhz/dzhz/blob/main/THIRD_PARTY_NOTICES.md") }
             )
         }
-        SmallTitle("致谢")
+        SmallTitle(strings.creditsAckSection)
         SettingsCard {
             ArrowPreference(
                 title = "XJTUToolBox by yan-xiaoo",
-                summary = "开源社区项目",
+                summary = strings.creditsOssCommunitySummary,
                 startAction = { SettingsIcon(Icons.Default.Info, cLime) },
                 onClick = { host.onOpenUrl("https://github.com/yan-xiaoo/XJTUToolBox") }
             )
         }
         // 小游戏并入或参考的上游项目。完整的改动说明与许可证全文见仓库根目录的
         // THIRD_PARTY_NOTICES.md，这里只放跳转，避免在设置页里塞进几千字许可证。
-        SmallTitle("小游戏的上游项目")
+        SmallTitle(strings.creditsGamesUpstreamSection)
         SettingsCard {
             ArrowPreference(
                 title = "suika-game by moonfloof",
-                summary = "「合成西交大」的玩法与实现基础 · Unlicense",
+                summary = strings.creditsSuikaSummary,
                 startAction = { SettingsIcon(Icons.Default.Info, cLime) },
                 onClick = { host.onOpenUrl("https://github.com/moonfloof/suika-game") }
             )
             ArrowPreference(
                 title = "Matter.js by liabru",
-                summary = "「合成西交大」的物理引擎 · MIT",
+                summary = strings.creditsMatterSummary,
                 startAction = { SettingsIcon(Icons.Default.Info, cLime) },
                 onClick = { host.onOpenUrl("https://github.com/liabru/matter-js") }
             )
             ArrowPreference(
                 title = "chinese-chess-fish-android by zfdang",
-                summary = "象棋规则引擎 · MIT",
+                summary = strings.creditsChessSummary,
                 startAction = { SettingsIcon(Icons.Default.Info, cLime) },
                 onClick = { host.onOpenUrl("https://github.com/zfdang/chinese-chess-fish-android") }
             )
             ArrowPreference(
                 title = "Etoile by JoyinJoester",
-                summary = "社区讨论区与 GitHub 登录 · GPL-3.0",
+                summary = strings.creditsEtoileSummary,
                 startAction = { SettingsIcon(Icons.Default.Info, cLime) },
                 onClick = { host.onOpenUrl("https://github.com/JoyinJoester/Etoile") }
             )
             ArrowPreference(
                 title = "blackstone by haslam22",
-                summary = "五子棋 AI 的思路来源（未并入代码）· MIT",
+                summary = strings.creditsBlackstoneSummary,
                 startAction = { SettingsIcon(Icons.Default.Info, cLime) },
                 onClick = { host.onOpenUrl("https://github.com/haslam22/blackstone") }
             )

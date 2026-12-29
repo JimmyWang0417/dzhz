@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import kotlinx.serialization.json.JsonPrimitive
 import com.xjtu.toolbox.util.requireArr
 import com.xjtu.toolbox.util.requireObj
@@ -150,7 +151,7 @@ internal class HolidayCalendar(private val get: suspend (String) -> String?) : H
     private fun recordFallbackDay(dObj: JsonObject, holidays: MutableMap<LocalDate, String>) {
         if (!dObj.get("isOffDay").booleanValue) return
         val nameObj = dObj.get("name")
-        val name = if (nameObj != null && !nameObj.isNull) nameObj.stringValue else "节假日"
+        val name = if (nameObj != null && !nameObj.isNull) nameObj.stringValue else SharedDataStrings.current.holidayDefaultName
         holidays[LocalDate.parse(dObj.get("date").stringValue)] = name
     }
 

@@ -8,6 +8,7 @@ import com.xjtu.toolbox.util.safeParseJsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 // ─────────────────────────────────────────────────────────────────────
 //  :app 侧的 SiteSession 实现（其余站点在 :shared:data，同包同名）。
@@ -23,7 +24,7 @@ import okhttp3.Response
  * hello.xjtu.edu.cn。凭据是登录落地 URL 上的 JWT，不是 cookie，所以必须在
  * [onLoginSuccess] 里把它转存到 localToken 供 [com.xjtu.toolbox.hello.HelloApi] 取用。
  */
-class HelloSession : CasSiteSession("hello", "个人信息", mustUseWebVpn = true) {
+class HelloSession : CasSiteSession("hello", AppStrings.current.authHelloSiteName, mustUseWebVpn = true) {
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         com.xjtu.toolbox.hello.HelloLogin(session = client, visitorId = visitorId, cachedRsaKey = cachedRsaKey)
 
@@ -36,7 +37,7 @@ class HelloSession : CasSiteSession("hello", "个人信息", mustUseWebVpn = tru
         // 没拿到令牌就不算登上：否则站点被记成已登录，HelloApi 每次都在发请求前报「缺少访问令牌」，
         // 连重登的机会都没有
         val token = hello.accessToken.takeIf { it.isNotBlank() }
-            ?: throw java.io.IOException("个人信息系统没有返回访问令牌")
+            ?: throw java.io.IOException(AppStrings.current.authHelloMissingToken)
         localToken["access_token"] = token
         localToken["system_type"] = hello.systemType
         android.util.Log.d(
@@ -92,8 +93,8 @@ class HelloSession : CasSiteSession("hello", "个人信息", mustUseWebVpn = tru
         if ("/yingxin/user/" in path) return true
         val message = json.get("message")?.takeIf { !it.isNull }?.stringValue.orEmpty()
         return state == 401 || state == 403 ||
-            message.contains("未登录") ||
-            message.contains("过期") ||
+            message.contains("未登录") || // l10n-ignore
+            message.contains("过期") || // l10n-ignore
             message.contains("token", ignoreCase = true)
     }
 }

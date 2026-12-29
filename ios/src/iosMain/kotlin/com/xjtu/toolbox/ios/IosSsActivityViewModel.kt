@@ -26,6 +26,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 internal class IosSsActivityViewModel(site: SsActivitySite, private val pages: SavedPages? = null) : ViewModel() {
     /** 正显示着上次的活动列表、报名记录，各是什么时候的。 */
@@ -61,7 +62,7 @@ internal class IosSsActivityViewModel(site: SsActivitySite, private val pages: S
 
     private fun message(e: Throwable): String {
         if (e is AuthExpiredException) expired.trySend(Unit)
-        return e.message?.takeIf { it.isNotBlank() } ?: "加载失败"
+        return e.message?.takeIf { it.isNotBlank() } ?: IosStrings.current.commonLoadFailed
     }
 
     /** 「集体活动」：按讲座类关键词合并搜出未结束的活动（#465 的本意），一次给全、不分页。 */
@@ -177,12 +178,12 @@ internal class IosSsActivityViewModel(site: SsActivitySite, private val pages: S
     fun apply() {
         val d = detail ?: return
         d.applyBlocker(nowOnCampus())?.let { toast = it; return }
-        act("报名成功${if (d.needReview) "，等待审核" else ""}") { api.apply(it) }
+        act(if (d.needReview) IosStrings.current.ssApplySuccessReview else IosStrings.current.ssApplySuccess) { api.apply(it) }
     }
 
-    fun cancel() = act("已取消报名") { api.cancel(it) }
+    fun cancel() = act(IosStrings.current.ssCancelSuccess) { api.cancel(it) }
 
-    fun signIn(code: String) = act("签到 / 签退成功") { api.signIn(it, code) }
+    fun signIn(code: String) = act(IosStrings.current.ssSignSuccess) { api.signIn(it, code) }
 
     /** 封面缩略图：按地址缓存解码结果（含取不到的 null），最多留 120 张。 */
     private val covers = LinkedHashMap<String, ImageBitmap?>()

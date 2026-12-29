@@ -66,7 +66,7 @@ actual fun rememberPickTextFile(onLoaded: (String) -> Unit, onError: (String) ->
                     context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 }.getOrNull()
             }
-            if (text == null) failed.value(TEXT_READ_FAILURE) else loaded.value(text)
+            if (text == null) failed.value(textReadFailure()) else loaded.value(text)
         }
     }
     // 不限 MIME：各家文件选择器对 .txt 的标注并不统一（有的报 application/octet-stream），

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.auth.casSha256
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
@@ -34,7 +35,7 @@ internal class SecureAgentConfig(
         val fields = try {
             Json.decodeFromString<Map<String, String>>(saved)
         } catch (_: IllegalArgumentException) {
-            error("模型配置损坏")
+            error(SharedDataStrings.current.agentConfigCorrupted)
         }
         check(fields["owner"] == key && fields["version"] == "1")
         val snapshot = Snapshot(fields.toMutableMap())
@@ -57,7 +58,7 @@ internal class SecureAgentConfig(
         val encoded = Json.encodeToString(snapshot.fields.toMap())
         val vault = open()
         vault.putStringDurably(key, encoded)
-        check(vault.getString(key) == encoded) { "模型配置保存未确认" }
+        check(vault.getString(key) == encoded) { SharedDataStrings.current.agentConfigSaveUnconfirmed }
     }
 
     /** 供 AgentConfigStore 使用的临时投影，仅读取其中的字符串与布尔字段。 */

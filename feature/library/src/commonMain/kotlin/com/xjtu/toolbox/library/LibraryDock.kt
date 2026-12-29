@@ -61,6 +61,9 @@ import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.page.ownsHorizontalDrag
+import com.xjtu.toolbox.library.l10n.LibraryStrings
+import com.xjtu.toolbox.library.l10n.LibraryStringsTable
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.util.campusClockText
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
@@ -88,9 +91,9 @@ internal sealed interface DockAction {
 
 internal object LibraryDockRules {
 
-    fun isCancelAction(label: String) = "取消" in label || "退座" in label
+    fun isCancelAction(label: String) = "取消" in label || "退座" in label // l10n-ignore
 
-    fun isLeaving(label: String) = "取消" in label || "离开" in label || "退座" in label
+    fun isLeaving(label: String) = "取消" in label || "离开" in label || "退座" in label // l10n-ignore
 
     /**
      * 学校给的预约操作（排除「换座」，换座由地图/列表选空座触发）：
@@ -100,9 +103,9 @@ internal object LibraryDockRules {
      */
     fun bookingActions(booking: MyBookingInfo?, expired: Boolean, canBook: Boolean): DockAction.BookingActions? {
         if (booking == null || expired || !canBook) return null
-        val actions = booking.actionUrls.filter { (label, _) -> "换座" !in label }.toList()
+        val actions = booking.actionUrls.filter { (label, _) -> "换座" !in label }.toList() // l10n-ignore
         val nonCancel = actions.filter { (label, _) -> !isCancelAction(label) }
-        val primary = nonCancel.firstOrNull { (label, _) -> label in URGENT_BOOKING_ACTIONS || label == "签到" }
+        val primary = nonCancel.firstOrNull { (label, _) -> label in URGENT_BOOKING_ACTIONS || label == "签到" } // l10n-ignore
             ?: nonCancel.firstOrNull()
         val cancel = actions.firstOrNull { (label, _) -> isCancelAction(label) }
         if (primary == null && cancel == null) return null
@@ -122,15 +125,16 @@ internal object LibraryDockRules {
         foreign: Boolean,
         canBook: Boolean,
         planMode: Boolean,
+        strings: LibraryStringsTable = LibraryStrings.current,
     ): DockAction {
         if (!canBook) return DockAction.None
         if (selectedFree != null) return when {
-            active && foreign -> DockAction.Foreign(selectedFree, booking?.area?.takeIf { it.isNotBlank() } ?: "别的校区")
+            active && foreign -> DockAction.Foreign(selectedFree, booking?.area?.takeIf { it.isNotBlank() } ?: strings.otherCampusFallback)
             active -> DockAction.Swap(selectedFree)
             else -> DockAction.Book(selectedFree)
         }
         if (active) return bookingActions(booking, expired = false, canBook = true) ?: DockAction.None
-        return DockAction.Hint(if (planMode) "点地图上的空座选座" else "点一个空座选座")
+        return DockAction.Hint(if (planMode) strings.hintSelectSeatOnPlan else strings.hintSelectSeatInList)
     }
 }
 
@@ -170,6 +174,8 @@ internal fun LibraryDock(
     onBookingAction: (label: String, url: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LibraryStrings.current
+    val common = CommonStrings.current
     val muted = DzhzTheme.colors.muted
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SolidCard(
@@ -192,8 +198,8 @@ internal fun LibraryDock(
                         BookingRow(shownBooking, bookingActive, bookingTimer, extraActions, busy, onBookingAction)
                     } else {
                         NoticeBar(
-                            "预约状态没查到", tone = NoticeTone.Danger,
-                            trailing = { PillButton("重试", onRetryBooking, small = true, tonal = true, phase = if (bookingLoading) ButtonPhase.Busy else ButtonPhase.Idle) },
+                            strings.bookingStatusUnavailable, tone = NoticeTone.Danger,
+                            trailing = { PillButton(common.retry, onRetryBooking, small = true, tonal = true, phase = if (bookingLoading) ButtonPhase.Busy else ButtonPhase.Idle) },
                         )
                     }
                     SectionDivider(0.dp, 0.dp)
@@ -204,7 +210,7 @@ internal fun LibraryDock(
                     Text(location, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (freeText != null) Text(freeText, style = DzhzTheme.type.note, color = muted, maxLines = 1)
                 }
-                TextLink("切换区域", onSwitchArea)
+                TextLink(strings.switchArea, onSwitchArea)
             }
             // 已选座位 ⇄ 推荐 ⇄ 都没有：互换时淡入淡出，卡片高度跟着平滑变
             androidx.compose.animation.AnimatedContent(
@@ -256,8 +262,9 @@ private fun dockLabelOf(a: DockAction): String = when (a) {
 /** 「推荐」那一行：胶囊颜色就是状态——空座主色、有人灰色；点哪个都在图上定位到那个座位。 */
 @Composable
 private fun SuggestionRow(suggestions: List<DockSuggestion>) {
+    val strings = LibraryStrings.current
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("推荐", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
+        Text(strings.suggestionsLabel, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
         Spacer(Modifier.width(10.dp))
         Row(Modifier.ownsHorizontalDrag().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             suggestions.forEach { sug ->
@@ -277,6 +284,7 @@ private fun BookingRow(
     busy: Boolean,
     onBookingAction: (label: String, url: String) -> Unit,
 ) {
+    val strings = LibraryStrings.current
     val muted = DzhzTheme.colors.muted
     val matchingTimer = timer?.takeIf { active && it.seatId == booking.seatId }
     val deadline = matchingTimer?.deadlineEpochMs
@@ -291,8 +299,8 @@ private fun BookingRow(
     }
     val overdue = deadline != null && nowMs >= deadline
     ListRow(
-        listOfNotNull(booking.seatId, booking.statusText).joinToString(" · ").ifEmpty { "我的预约" },
-        note = listOfNotNull(booking.area, matchingTimer?.takeIf { deadline == null }?.let { "上次查到 ${campusClockText(it.observedAtEpochMs)}" }, "可能已超时，请刷新".takeIf { overdue }).joinToString(" · "),
+        listOfNotNull(booking.seatId, booking.statusText).joinToString(" · ").ifEmpty { strings.myBooking },
+        note = listOfNotNull(booking.area, matchingTimer?.takeIf { deadline == null }?.let { strings.lastCheckedAt(campusClockText(it.observedAtEpochMs)) }, strings.mayHaveExpired.takeIf { overdue }).joinToString(" · "),
         noteColor = if (overdue) DzhzTheme.colors.danger else Color.Unspecified, titleLines = 1, noteLines = 1, contentPadding = PaddingValues(vertical = 6.dp),
         leading = { Icon(Icons.Default.EventSeat, null, tint = if (active) DzhzTheme.colors.accent else muted, modifier = Modifier.size(22.dp)) },
         trailing = {
@@ -301,7 +309,7 @@ private fun BookingRow(
             var open by remember { mutableStateOf(false) }
             Box {
                 AppIconButton(onClick = { open = true }, enabled = !busy) {
-                    Icon(Icons.Default.MoreHoriz, contentDescription = "预约的其他操作", tint = muted)
+                    Icon(Icons.Default.MoreHoriz, contentDescription = strings.moreBookingActionsDesc, tint = muted)
                 }
                 AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     extraActions.forEach { (label, url) ->
@@ -317,6 +325,7 @@ private fun BookingRow(
 /** 已选座位：座号、状态与设施，收藏和取消选中。 */
 @Composable
 private fun SelectedSeatRow(seat: DockSeat, onToggleFavorite: (String) -> Unit, onClear: () -> Unit) {
+    val strings = LibraryStrings.current
     val muted = DzhzTheme.colors.muted
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(seat.seatId, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -332,13 +341,13 @@ private fun SelectedSeatRow(seat: DockSeat, onToggleFavorite: (String) -> Unit, 
         AppIconButton(onClick = { onToggleFavorite(seat.seatId) }, modifier = Modifier.size(40.dp)) {
             Icon(
                 if (seat.favorite) Icons.Default.Star else Icons.Default.StarBorder,
-                contentDescription = if (seat.favorite) "取消收藏" else "收藏座位",
+                contentDescription = if (seat.favorite) strings.unfavoriteSeatDesc else strings.favoriteSeatDesc,
                 tint = if (seat.favorite) DzhzTheme.colors.accent else muted,
                 modifier = Modifier.size(22.dp),
             )
         }
         AppIconButton(onClick = onClear, modifier = Modifier.size(40.dp)) {
-            Icon(Icons.Default.Close, contentDescription = "取消选中", tint = muted)
+            Icon(Icons.Default.Close, contentDescription = strings.clearSelectionDesc, tint = muted)
         }
     }
 }
@@ -349,12 +358,13 @@ private fun BookingActionsRow(
     busy: Boolean,
     onBookingAction: (label: String, url: String) -> Unit,
 ) {
+    val strings = LibraryStrings.current
     val primary = action.primary
     val cancel = action.cancel
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (primary != null) {
             PillButton(
-                text = if (busy) "提交中…" else primary.first,
+                text = if (busy) strings.submitting else primary.first,
                 onClick = { onBookingAction(primary.first, primary.second) },
                 modifier = Modifier.weight(if (cancel != null) 1.6f else 1f),
                 primary = true,
@@ -363,7 +373,7 @@ private fun BookingActionsRow(
         }
         if (cancel != null) {
             PillButton(
-                text = if (busy && primary == null) "提交中…" else cancel.first,
+                text = if (busy && primary == null) strings.submitting else cancel.first,
                 onClick = { onBookingAction(cancel.first, cancel.second) },
                 modifier = Modifier.weight(1f),
                 danger = true, tonal = true,
@@ -381,14 +391,15 @@ private fun DockButton(
     onAction: (DockAction) -> Unit,
     onBookingAction: (label: String, url: String) -> Unit,
 ) {
+    val strings = LibraryStrings.current
     if (action is DockAction.BookingActions) {
         BookingActionsRow(action, busy, onBookingAction)
         return
     }
     val label = when (action) {
-        is DockAction.Book -> "预约 ${action.seatId}"
-        is DockAction.Swap -> "换到 ${action.seatId}"
-        is DockAction.Foreign -> "已在${action.where}有预约"
+        is DockAction.Book -> strings.bookSeatAction(action.seatId)
+        is DockAction.Swap -> strings.swapToSeatAction(action.seatId)
+        is DockAction.Foreign -> strings.alreadyBookedForeign(action.where)
         is DockAction.Hint -> {
             Text(
                 action.text,
@@ -402,7 +413,7 @@ private fun DockButton(
         DockAction.None -> return
     }
     PillButton(
-        text = if (busy) "提交中…" else label,
+        text = if (busy) strings.submitting else label,
         onClick = { onAction(action) },
         modifier = Modifier.fillMaxWidth(),
         primary = action !is DockAction.Foreign,
@@ -442,10 +453,11 @@ internal fun AreaPickerSheet(
     showFloorPlan: Boolean,
     onToggleFloorPlan: () -> Unit,
 ) {
+    val strings = LibraryStrings.current
     var floor by remember { mutableStateOf(currentFloor) }
     // 每次打开都从页面所在的那层看起
     androidx.compose.runtime.LaunchedEffect(show) { if (show) floor = currentFloor }
-    RoundSheet(show = show, title = "切换区域", onDismissRequest = onDismiss) {
+    RoundSheet(show = show, title = strings.switchArea, onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (floors.size > 1) AppSegmentedTabs(
@@ -459,7 +471,7 @@ internal fun AreaPickerSheet(
                     AppIconButton(onClick = onToggleFloorPlan, modifier = Modifier.size(40.dp)) {
                         Icon(
                             if (showFloorPlan) Icons.AutoMirrored.Filled.ViewList else Icons.Default.Map,
-                            contentDescription = if (showFloorPlan) "看区域列表" else "看整层图",
+                            contentDescription = if (showFloorPlan) strings.showAreaListDesc else strings.showFloorPlanDesc,
                             tint = DzhzTheme.colors.muted,
                         )
                     }
@@ -515,6 +527,7 @@ private fun AreaSheetBody(
     onShowList: () -> Unit,
     waiting: Boolean = false,
 ) {
+    val strings = LibraryStrings.current
     val (plan, planDone) = floorPlan
     val loading = waiting || rows == null || (wantPlan && !planDone)
     val dim by androidx.compose.animation.core.animateFloatAsState(if (loading) 0.45f else 1f, label = "areaSheetDim")
@@ -531,8 +544,8 @@ private fun AreaSheetBody(
                 onPick = onPick,
                 modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)),
             )
-            wantPlan && planDone -> AreaSheetNote("这一层没有整层图", "看列表", onShowList)
-            rows != null && shown.isEmpty() -> AreaSheetNote("这一层没有开放的区域")
+            wantPlan && planDone -> AreaSheetNote(strings.noFloorPlan, strings.viewListLink, onShowList)
+            rows != null && shown.isEmpty() -> AreaSheetNote(strings.noOpenAreas)
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(shown, key = { it.code }) { row ->
                     AreaPickerRow(row, row.code == selectedArea) { onPick(row.code) }
@@ -555,6 +568,7 @@ private fun AreaSheetNote(text: String, action: String? = null, onAction: () -> 
 
 @Composable
 private fun AreaPickerRow(row: AreaRow, selected: Boolean, onClick: () -> Unit) {
+    val strings = LibraryStrings.current
     val muted = DzhzTheme.colors.muted
     val primary = DzhzTheme.colors.accent
     val stats = row.stats
@@ -565,12 +579,12 @@ private fun AreaPickerRow(row: AreaRow, selected: Boolean, onClick: () -> Unit) 
             Text(
                 when {
                     stats == null -> "—"
-                    full -> "满"
-                    else -> "空 ${stats.available} / ${stats.total}"
+                    full -> strings.areaFull
+                    else -> strings.areaFreeCount(stats.available, stats.total)
                 },
                 style = DzhzTheme.type.note, color = if (full) muted else DzhzTheme.colors.ink,
             )
-            if (selected) Icon(Icons.Default.Check, "已选中", tint = primary, modifier = Modifier.size(18.dp))
+            if (selected) Icon(Icons.Default.Check, strings.selectedDesc, tint = primary, modifier = Modifier.size(18.dp))
         },
         onClick = onClick,
     )

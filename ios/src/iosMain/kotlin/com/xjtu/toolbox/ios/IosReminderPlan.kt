@@ -15,6 +15,7 @@ import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderRules
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.notification.SelfTodoReminderPlan
+import com.xjtu.toolbox.notification.TimedReminders
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.CourseItem
@@ -40,6 +41,7 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 internal fun iosNowMs(): Long = Clock.System.now().toEpochMilliseconds()
 
@@ -90,6 +92,7 @@ internal object IosReminderPlan {
             }
             addAll(IosTodoReminders.plan(accountId, now))
             addAll(studySeat(accountId, now))
+            addAll(timed(accountId, now))
             addAll(IosLibraryReminders.plan(accountId))
         }
         return IosScheduledNotices(notices, reservation)
@@ -117,7 +120,7 @@ internal object IosReminderPlan {
         return IosNotice(
             id = "class:$date:$index",
             // 自建日程没有节次，不一定是课
-            title = if (course.startSection > 0) "$ahead 分钟后上课：${course.name}" else "$ahead 分钟后：${course.name}",
+            title = if (course.startSection > 0) IosStrings.current.reminderClassTitle(ahead, course.name) else IosStrings.current.reminderEventTitle(ahead, course.name),
             body = listOfNotNull("${minuteOfDayText(course.startMinute)}–${minuteOfDayText(course.endMinute)}", course.location, rain)
                 .filter { it.isNotBlank() }.joinToString(" · "),
             link = SCHEDULE_LINK,
@@ -147,7 +150,7 @@ internal object IosReminderPlan {
             val start = ExamCountdown.startTimeOf(next.exam) ?: return@mapIndexedNotNull null
             IosNotice(
                 id = "exam:${next.date}:soon:$index",
-                title = "1 小时后考试：${next.exam.courseName}",
+                title = IosStrings.current.reminderExamTitle(next.exam.courseName),
                 body = ReminderRules.examDetail(next.exam),
                 link = SCHEDULE_LINK,
                 at = campusEpochMsOf(LocalDateTime(next.date, start)) - BEFORE_EXAM_MS,
@@ -166,6 +169,11 @@ internal object IosReminderPlan {
         val at = StudySeatRules.remindAt(seat, time) ?: return emptyList()
         val (title, text) = StudySeatRules.reminderText(seat, campusDateTimeOf(at))
         return listOf(IosNotice("seat", title, text, "xjtu://empty_room", at, "seat"))
+    }
+
+    /** 场馆快开始、校车快发车。过了点的系统已经弹过，不再排。 */
+    private fun timed(accountId: String, now: Long): List<IosNotice> = TimedReminders.all(accountId, now).filter { it.at > now }.map {
+        IosNotice("timed:${it.id}", it.title, it.text, "xjtu://${it.route}", it.at, it.route)
     }
 
     const val SCHEDULE_LINK = "xjtu://schedule"
@@ -241,7 +249,7 @@ internal object IosLibraryReminders {
 
     private fun noticesOf(item: LibraryReminderDeadline): List<IosNotice> {
         val title = LibraryReminderPlan.title(item.action)
-        val done = if (item.action == LibraryReminderPlan.CHECK_IN) "已签到请忽略" else "已返座请忽略"
+        val done = if (item.action == LibraryReminderPlan.CHECK_IN) IosStrings.current.reminderLibCheckedIn else IosStrings.current.reminderLibReturned
         val text = LibraryReminderPlan.text(item.action, item.seat) + "。$done"
         fun notice(id: String, at: Long) = IosNotice(id, title, text, "xjtu://library", at, "library")
         return if (item.action == LibraryReminderPlan.CHECK_IN) {

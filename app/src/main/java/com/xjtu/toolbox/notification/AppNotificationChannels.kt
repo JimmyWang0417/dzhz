@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.getSystemService
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 系统通知渠道。
@@ -51,12 +52,12 @@ object AppNotificationChannels {
 
     /** 学堂消息：一个渠道分组，按新站分组各一个渠道，系统设置里能单独关某一类。 */
     private fun ensureLmsChannels(nm: NotificationManager) {
-        nm.createNotificationChannelGroup(android.app.NotificationChannelGroup("lms_messages", "学堂消息"))
+        nm.createNotificationChannelGroup(android.app.NotificationChannelGroup("lms_messages", AppStrings.current.notifGroupLms))
         com.xjtu.toolbox.lms.LmsNotificationGroups.ALL.forEach { group ->
             nm.createNotificationChannel(
-                NotificationChannel(lmsChannel(group.key), "学堂${group.title}", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                NotificationChannel(lmsChannel(group.key), AppStrings.current.notifChannelLmsName(group.title), NotificationManager.IMPORTANCE_DEFAULT).apply {
                     this.group = "lms_messages"
-                    description = "思源学堂发来的${group.title}类消息"
+                    description = AppStrings.current.notifChannelLmsDesc(group.title)
                 }
             )
         }
@@ -66,26 +67,16 @@ object AppNotificationChannels {
         val nm = context.getSystemService<NotificationManager>() ?: return
         ensureLmsChannels(nm)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_STUDY, "小岱督学", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "督学期间常驻，点按停止"
+            NotificationChannel(CHANNEL_STUDY, AppStrings.current.notifChannelStudyName, NotificationManager.IMPORTANCE_LOW).apply {
+                description = AppStrings.current.notifChannelStudyDesc
                 setShowBadge(false)
                 setSound(null, null)
             }
         )
 
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_AGENT, "小岱回复中", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "生成回复期间保持运行，切出应用也不中断"
-                setShowBadge(false)
-                enableVibration(false)
-                enableLights(false)
-                setSound(null, null)
-            }
-        )
-
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_UPDATE, "应用更新", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "更新包的下载进度，下载完成后点按安装"
+            NotificationChannel(CHANNEL_AGENT, AppStrings.current.notifChannelAgentName, NotificationManager.IMPORTANCE_LOW).apply {
+                description = AppStrings.current.notifChannelAgentDesc
                 setShowBadge(false)
                 enableVibration(false)
                 enableLights(false)
@@ -94,8 +85,18 @@ object AppNotificationChannels {
         )
 
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_DYNAMIC_SCHEDULE, "动态课程与日程", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "今日正在进行或接下来的课程、日程与倒计时"
+            NotificationChannel(CHANNEL_UPDATE, AppStrings.current.notifChannelUpdateName, NotificationManager.IMPORTANCE_LOW).apply {
+                description = AppStrings.current.notifChannelUpdateDesc
+                setShowBadge(false)
+                enableVibration(false)
+                enableLights(false)
+                setSound(null, null)
+            }
+        )
+
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_DYNAMIC_SCHEDULE, AppStrings.current.notifChannelDynamicScheduleName, NotificationManager.IMPORTANCE_LOW).apply {
+                description = AppStrings.current.notifChannelDynamicScheduleDesc
                 setShowBadge(false)
                 enableVibration(false)
                 enableLights(false)
@@ -105,8 +106,8 @@ object AppNotificationChannels {
         )
 
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_LIBRARY_COUNTDOWN, "图书馆座位倒计时", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "图书馆待签到或暂离期间的静默倒计时"
+            NotificationChannel(CHANNEL_LIBRARY_COUNTDOWN, AppStrings.current.notifChannelLibraryCountdownName, NotificationManager.IMPORTANCE_LOW).apply {
+                description = AppStrings.current.notifChannelLibraryCountdownDesc
                 setShowBadge(false)
                 enableVibration(false)
                 enableLights(false)
@@ -118,10 +119,10 @@ object AppNotificationChannels {
         nm.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_APP,
-                "应用通知",
+                AppStrings.current.notifChannelBusinessName,
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                description = "余额变动、新通知、新成绩等业务消息"
+                description = AppStrings.current.notifChannelBusinessDesc
                 enableLights(true)
                 enableVibration(true)
             }
@@ -130,10 +131,10 @@ object AppNotificationChannels {
         nm.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_REMINDER,
-                "上课提醒",
+                AppStrings.current.notifChannelClassName,
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
-                description = "上课前 15 分钟提醒，锁屏可见"
+                description = AppStrings.current.notifChannelClassDesc
                 enableLights(true)
                 enableVibration(true)
                 setShowBadge(true)
@@ -144,10 +145,10 @@ object AppNotificationChannels {
         nm.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_SILENT,
-                "静默消息",
+                AppStrings.current.notifChannelSilentName,
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Agent 主动拉新的备份通道，不响不弹"
+                description = AppStrings.current.notifChannelSilentDesc
                 setShowBadge(false)
                 enableVibration(false)
                 enableLights(false)

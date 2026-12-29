@@ -116,7 +116,7 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 **日常开发**
 
 - 功能分支从 `dev` 拉出，通过 PR 合回 `dev`。
-- 每次推送 `dev` 发布一个开发版（Dev 应用，只发 GitHub）。测试版由 `beta-sync` 每 2 天检查一次，`dev` 有新提交才发。序号由构建流程按同一核心版本递增，开发人员不需要手动修改 `N`。
+- 每次推送 `dev` 发布一个开发版（Dev 应用，APK 只发 GitHub，R2 仅发布 `dev.json`）。测试版由 `beta-sync` 每 2 天检查一次，`dev` 有新提交才发。序号由构建流程按同一核心版本递增，开发人员不需要手动修改 `N`。
 - 如果本次改动包含新的用户可见功能或修复，确认 `shared/model/src/commonMain/resources/content/changelog.json` 中对应核心版本的条目已更新。
 - 不得为了让版本号「看起来更新」而手动修改 beta 序号或核心版本号。
 

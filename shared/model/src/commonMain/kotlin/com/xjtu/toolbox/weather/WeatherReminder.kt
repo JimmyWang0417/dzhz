@@ -54,7 +54,8 @@ suspend fun CampusWeather.cachedReservationRainHint(cache: ScheduleCacheStore, o
         ?.let { it.copy(validUntil = minOf(it.validUntil, expiry)) }
 }
 
-private fun OrderDetail.minutes(): Pair<Int, Int>? {
+/** `19:00-20:00` 的起止分钟；认不出来返回 null。 */
+internal fun OrderDetail.minutes(): Pair<Int, Int>? {
     val parts = timeSlot.split('-', '–', '—', '~', '～')
     if (parts.size != 2) return null
     fun parse(value: String): Int? {

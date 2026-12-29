@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.stringValue
@@ -14,10 +15,10 @@ fun AgentConfig.streamPath(): String = when (effectiveApiFormat) {
 fun parseAgentModels(body: String): List<String> {
     val data = runCatching {
         AppJson.parseToJsonElement(body).jsonObject.arr("data")
-    }.getOrNull() ?: throw RuntimeException("响应格式无法解析")
+    }.getOrNull() ?: throw RuntimeException(SharedDataStrings.current.agentResponseUnparseable)
 
     return data.mapNotNull { it.jsonObject.get("id")?.stringValue }
         .distinct()
         .sorted()
-        .ifEmpty { throw RuntimeException("服务商未返回任何模型") }
+        .ifEmpty { throw RuntimeException(SharedDataStrings.current.agentNoModelsReturned) }
 }

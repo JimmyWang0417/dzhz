@@ -3,6 +3,7 @@ package com.xjtu.toolbox.server
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.card.AppCampusCardSource
 import com.xjtu.toolbox.card.Transaction
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -33,7 +34,7 @@ internal fun Route.cardRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载校园卡")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadCampusCard)
             }
         }
 
@@ -44,13 +45,13 @@ internal fun Route.cardRoutes(session: ServeSession) {
             val from = params["from"]?.trim()?.parseLocalDate()
             val to = params["to"]?.trim()?.parseLocalDate()
             if (from == null || to == null) {
-                return@get call.respondBadRequestMessage("from/to 必填，形如 2026-10-01")
+                return@get call.respondBadRequestMessage(ServerStrings.current.cardFromToRequired)
             }
             if (from > to) {
-                return@get call.respondBadRequestMessage("from 不能晚于 to")
+                return@get call.respondBadRequestMessage(ServerStrings.current.cardFromAfterTo)
             }
-            val page = params.positiveInt("page", 1) ?: return@get call.respondBadRequestMessage("page 需要是正整数")
-            val size = params.positiveInt("size", 50) ?: return@get call.respondBadRequestMessage("size 需要是正整数")
+            val page = params.positiveInt("page", 1) ?: return@get call.respondBadRequestMessage(ServerStrings.current.paramPagePositiveInt)
+            val size = params.positiveInt("size", 50) ?: return@get call.respondBadRequestMessage(ServerStrings.current.paramSizePositiveInt)
             try {
                 val (total, rows) = session.cardSource().transactions(from = from, to = to, page = page, pageSize = size)
                 call.respond(
@@ -64,7 +65,7 @@ internal fun Route.cardRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载流水")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadCardTransactions)
             }
         }
     }

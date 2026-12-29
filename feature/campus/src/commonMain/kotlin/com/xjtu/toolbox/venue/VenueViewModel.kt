@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.nav.PendingBrowserReturn
@@ -111,7 +112,7 @@ internal class VenueViewModel(
                 throw e
             } catch (e: Exception) {
                 if (e is SessionExpiredFailure) send(VenueEvent.AuthExpired)
-                else venueError = FriendlyError.of(e, "加载场馆列表")
+                else venueError = FriendlyError.of(e, CampusStrings.current.venueActionLoadVenues)
             } finally {
                 venueLoading = false
                 venueRefreshing = false
@@ -136,7 +137,8 @@ internal class VenueViewModel(
     fun toggleFavorite(venue: Venue) {
         val nowFavorite = venue.id !in favoriteIds
         favoriteIds = if (nowFavorite) favoriteIds + venue.id else favoriteIds - venue.id
-        send(VenueEvent.Message(if (nowFavorite) "已收藏 ${venue.name}" else "已取消收藏 ${venue.name}"))
+        val strings = CampusStrings.current
+        send(VenueEvent.Message(if (nowFavorite) strings.venueFavAddedToast(venue.name) else strings.venueFavRemovedToast(venue.name)))
         viewModelScope.launch {
             try {
                 val isFavorite = source.toggleFavorite(venue.id)
@@ -144,7 +146,7 @@ internal class VenueViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                send(VenueEvent.Message(FriendlyError.of(e, "收藏")))
+                send(VenueEvent.Message(FriendlyError.of(e, CampusStrings.current.venueActionFavorite)))
             }
         }
     }
@@ -200,7 +202,7 @@ internal class VenueViewModel(
             } catch (e: Exception) {
                 if (!isActive || !payment.isCurrent()) return@launch
                 if (e is SessionExpiredFailure) send(VenueEvent.AuthExpired)
-                else slotsError = FriendlyError.of(e, "加载时段")
+                else slotsError = FriendlyError.of(e, CampusStrings.current.venueActionLoadSlots)
             } finally {
                 if (isActive) {
                     slotsLoading = false
@@ -218,7 +220,7 @@ internal class VenueViewModel(
         val date = selectedDate.toString()
         if (selectedSlots.isEmpty() || selectedSlots.any { it.date != date || it.serviceid != venue.id.toString() }) {
             selectedSlots = emptySet()
-            send(VenueEvent.Message("所选时段已失效，请重新选择"))
+            send(VenueEvent.Message(CampusStrings.current.venueSlotsInvalidToast))
             return
         }
         showCaptcha = true
@@ -249,7 +251,7 @@ internal class VenueViewModel(
                 if (e is SessionExpiredFailure) {
                     closeCaptcha(); send(VenueEvent.AuthExpired)
                 } else {
-                    captchaError = FriendlyError.of(e, "获取验证码")
+                    captchaError = FriendlyError.of(e, CampusStrings.current.venueActionGetCaptcha)
                 }
             } finally {
                 if (token == captchaToken) {
@@ -387,7 +389,7 @@ internal class VenueViewModel(
             } catch (e: Exception) {
                 if (!isActive || !payment.isCurrent() || ordersStale) return@launch
                 if (e is SessionExpiredFailure) send(VenueEvent.AuthExpired)
-                else ordersError = FriendlyError.of(e, "加载订单")
+                else ordersError = FriendlyError.of(e, CampusStrings.current.venueActionLoadOrders)
             } finally {
                 if (reset) ordersLoading = false else ordersLoadingMore = false
                 if (ordersStale && isActive) {
@@ -426,7 +428,7 @@ internal class VenueViewModel(
             } catch (e: Exception) {
                 if (!isActive || !payment.isCurrent()) return@launch
                 if (e is SessionExpiredFailure) send(VenueEvent.AuthExpired)
-                else send(VenueEvent.Message(FriendlyError.of(e, "取消订单")))
+                else send(VenueEvent.Message(FriendlyError.of(e, CampusStrings.current.venueActionCancelOrder)))
             } finally {
                 orderActionLoading = false
             }

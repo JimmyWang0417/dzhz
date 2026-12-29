@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.auth.AccountSwitchedException
@@ -28,11 +29,14 @@ internal class LmsActivityReader(
         if (brief?.type == LmsActivityType.EXAM) {
             return brief.copy(description = "测试需要在思源学堂网页端作答，这里只显示时间安排。")
         }
+        // 随堂测试的编号属于 classroom-exams，请求同号 activities 可能拿到另一项活动。
+        if (brief?.type == LmsActivityType.CLASSROOM) return brief
         val row = activity(id)
         val data = row.obj("data")
         val summary = extractActivityBrief(row)
         val detail = summary.copy(
             description = lmsActivityBody(data),
+            interactionMaterial = if (summary.type == LmsActivityType.INTERACTION) parseInteractionMaterial(row) else null,
             topicCategoryId = summary.topicCategoryId ?: data?.get("category_id").safeIntOrNull(),
             uploads = row["uploads"].safeArray().mapNotNull { item ->
                 try {

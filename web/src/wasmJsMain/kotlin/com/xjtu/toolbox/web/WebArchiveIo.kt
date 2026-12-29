@@ -6,6 +6,7 @@ import com.xjtu.toolbox.archive.ArchivePaths
 import com.xjtu.toolbox.platform.base64UrlDecode
 import com.xjtu.toolbox.platform.base64UrlEncode
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.web.l10n.WebStrings
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -36,16 +37,17 @@ internal object WebArchiveIo {
 
     /** 纯 Kotlin CRC32 + STORE(method=0) ZIP32 编码（零依赖、固定 mtime=0，字节确定性）。 */
     fun zipBytes(entries: Map<String, ByteArray>): ByteArray {
-        require(entries.size <= 0xFFFF) { "压缩包条目数超出 ZIP32 上限" }
+        val strings = WebStrings.current
+        require(entries.size <= 0xFFFF) { strings.archiveIoTooManyEntries }
         val local = LeBuf()
         val cd = LeBuf()
         var offset = 0L
         entries.forEach { (name, data) ->
-            require(ArchivePaths.isSafeRelativePath(name)) { "档案包含非法路径：$name" }
+            require(ArchivePaths.isSafeRelativePath(name)) { strings.archiveIoIllegalPath(name) }
             val nameBytes = name.encodeToByteArray()
-            require(nameBytes.size <= 0xFFFF) { "文件名过长：$name" }
+            require(nameBytes.size <= 0xFFFF) { strings.archiveIoNameTooLong(name) }
             val size = data.size.toLong()
-            require(offset + 30L + nameBytes.size + size <= 0xFFFFFFFFL) { "压缩包超出 ZIP32 上限" }
+            require(offset + 30L + nameBytes.size + size <= 0xFFFFFFFFL) { strings.archiveIoZip32Overflow }
             val crc = crc32(data)
             val lOff = offset.toInt()
             local.u32(0x04034b50).u16(20).u16(0x0800).u16(0).u16(0).u16(0x0021)
@@ -57,7 +59,7 @@ internal object WebArchiveIo {
             offset += 30L + nameBytes.size + size
         }
         val cdBytes = cd.toByteArray()
-        require(offset + cdBytes.size + 22L <= 0xFFFFFFFFL) { "压缩包超出 ZIP32 上限" }
+        require(offset + cdBytes.size + 22L <= 0xFFFFFFFFL) { strings.archiveIoZip32Overflow }
         val out = LeBuf()
         out.bytes(local.toByteArray()).bytes(cdBytes)
         out.u32(0x06054b50).u16(0).u16(0).u16(entries.size).u16(entries.size)
@@ -71,7 +73,7 @@ internal object WebArchiveIo {
         maxEntries: Int = MAX_ZIP_ENTRIES,
         maxTotalBytes: Int = MAX_ZIP_TOTAL_BYTES,
     ): Result<Map<String, ByteArray>> {
-        if (zipBytes.isEmpty()) return Result.failure(IllegalArgumentException("压缩包是空的"))
+        if (zipBytes.isEmpty()) return Result.failure(IllegalArgumentException(WebStrings.current.archiveIoEmptyZip))
         val expected = runCatching { parseCentralDirectory(zipBytes, maxEntries) }.getOrElse {
             return Result.failure(it)
         }
@@ -89,14 +91,15 @@ internal object WebArchiveIo {
     }
 
     internal fun decodeUnzipPayload(payload: String): Result<Map<String, ByteArray>> = runCatching {
-        val obj = AppJson.parseToJsonElement(payload) as? JsonObject ?: error("解压结果不是 JSON")
+        val strings = WebStrings.current
+        val obj = AppJson.parseToJsonElement(payload) as? JsonObject ?: error(strings.archiveIoUnzipNotJson)
         (obj["error"] as? JsonPrimitive)?.content?.let { error(it) }
-        val rawEntries = obj["entries"] as? JsonObject ?: error("压缩包里没有条目")
+        val rawEntries = obj["entries"] as? JsonObject ?: error(strings.archiveIoNoEntries)
         val out = linkedMapOf<String, ByteArray>()
         rawEntries.forEach { (name, value) ->
-            require(ArchivePaths.isSafeRelativePath(name)) { "压缩包包含非法路径：$name" }
-            val b64 = (value as? JsonPrimitive)?.content ?: error("条目格式无效：$name")
-            out[name] = base64UrlDecode(b64) ?: error("条目解码失败：$name")
+            require(ArchivePaths.isSafeRelativePath(name)) { strings.archiveIoZipIllegalPath(name) }
+            val b64 = (value as? JsonPrimitive)?.content ?: error(strings.archiveIoInvalidEntryFormat(name))
+            out[name] = base64UrlDecode(b64) ?: error(strings.archiveIoEntryDecodeFailed(name))
         }
         out
     }
@@ -120,10 +123,11 @@ internal object WebArchiveIo {
                 return i
             }
         }
-        throw IllegalArgumentException("压缩包缺少有效的目录结尾")
+        throw IllegalArgumentException(WebStrings.current.archiveIoMissingEocd)
     }
 
     private fun parseCentralDirectory(zipBytes: ByteArray, maxEntries: Int): Map<String, CdEntry> {
+        val strings = WebStrings.current
         val eocd = findEocd(zipBytes)
         val count = u16(zipBytes, eocd + 10)
         val cdOffsetLong = u32(zipBytes, eocd + 16)
@@ -133,7 +137,7 @@ internal object WebArchiveIo {
             count <= maxEntries &&
             cdOffsetLong <= eocd.toLong() &&
             cdOffsetLong + cdSizeLong == eocd.toLong()
-        require(cdValid) { "压缩包目录超限或损坏" }
+        require(cdValid) { strings.archiveIoDirCorrupted }
 
         val entries = linkedMapOf<String, CdEntry>()
         var off = cdOffsetLong.toInt()
@@ -141,40 +145,42 @@ internal object WebArchiveIo {
             val (name, recordLen, entry) = readCentralEntry(zipBytes, off, eocd)
             off += recordLen
             if (name.endsWith('/')) {
-                require(entry.compressedSize == 0L && entry.uncompressedSize == 0L) { "压缩包目录条目异常：$name" }
+                require(entry.compressedSize == 0L && entry.uncompressedSize == 0L) { strings.archiveIoDirEntryInvalid(name) }
                 return@repeat
             }
-            require(ArchivePaths.isSafeRelativePath(name)) { "压缩包包含非法路径：$name" }
-            require(name !in entries) { "压缩包包含重名条目：$name" }
+            require(ArchivePaths.isSafeRelativePath(name)) { strings.archiveIoZipIllegalPath(name) }
+            require(name !in entries) { strings.archiveIoDuplicateEntry(name) }
             entries[name] = entry
         }
-        require(off == eocd) { "压缩包目录长度不匹配" }
+        require(off == eocd) { strings.archiveIoDirLengthMismatch }
         return entries
     }
 
     private fun readCentralEntry(zipBytes: ByteArray, off: Int, eocd: Int): Triple<String, Int, CdEntry> {
-        require(off <= eocd - CD_HEADER_SIZE && u32(zipBytes, off) == CD_SIG) { "压缩包目录项损坏" }
+        val strings = WebStrings.current
+        require(off <= eocd - CD_HEADER_SIZE && u32(zipBytes, off) == CD_SIG) { strings.archiveIoDirRecordCorrupted }
         val crc = u32(zipBytes, off + 16)
         val compressedSize = u32(zipBytes, off + 20)
         val uncompressedSize = u32(zipBytes, off + 24)
         val nameLen = u16(zipBytes, off + 28)
         val recordLen = CD_HEADER_SIZE + nameLen + u16(zipBytes, off + 30) + u16(zipBytes, off + 32)
-        require(nameLen > 0 && recordLen <= eocd - off) { "压缩包目录头不支持" }
+        require(nameLen > 0 && recordLen <= eocd - off) { strings.archiveIoDirHeaderUnsupported }
         val name = try {
             zipBytes.decodeToString(off + CD_HEADER_SIZE, off + CD_HEADER_SIZE + nameLen, throwOnInvalidSequence = true)
         } catch (e: CharacterCodingException) {
-            throw IllegalArgumentException("压缩包文件名编码无效", e)
+            throw IllegalArgumentException(strings.archiveIoFilenameEncodingInvalid, e)
         }
         return Triple(name, recordLen, CdEntry(crc, compressedSize, uncompressedSize))
     }
 
     private fun verifyDecodedEntries(expected: Map<String, CdEntry>, decoded: Map<String, ByteArray>) {
-        require(decoded.size == expected.size) { "压缩包条目数与目录不一致" }
+        val strings = WebStrings.current
+        require(decoded.size == expected.size) { strings.archiveIoEntryCountMismatch }
         decoded.forEach { (name, data) ->
-            val entry = expected[name] ?: throw IllegalArgumentException("压缩包目录缺少条目：$name")
-            require(data.size.toLong() == entry.uncompressedSize) { "压缩包条目长度校验失败：$name" }
+            val entry = expected[name] ?: throw IllegalArgumentException(strings.archiveIoDirMissingEntry(name))
+            require(data.size.toLong() == entry.uncompressedSize) { strings.archiveIoEntryLengthMismatch(name) }
             val actualCrc = crc32(data).toLong() and 0xFFFFFFFFL
-            require(actualCrc == entry.crc32) { "压缩包条目 CRC32 校验失败：$name" }
+            require(actualCrc == entry.crc32) { strings.archiveIoEntryCrcMismatch(name) }
         }
     }
 
@@ -217,12 +223,13 @@ internal object WebArchiveIo {
 
     /** JS 交回来的 JSON 信封 → [PickedArchive]（`{"entries": {...}}` 或 `{"error": "..."}`）。 */
     internal fun decodePicked(fileName: String, payload: String): PickedArchive {
+        val strings = WebStrings.current
         val obj = runCatching { AppJson.parseToJsonElement(payload) as? JsonObject }.getOrNull()
-            ?: return PickedArchive.Failed(fileName, "选回来的内容不是 JSON")
+            ?: return PickedArchive.Failed(fileName, strings.archiveIoPickedNotJson)
         (obj["error"] as? JsonPrimitive)?.content?.let { return PickedArchive.Failed(fileName, it) }
         val entries = (obj["entries"] as? JsonObject)
             ?.mapValues { (it.value as? JsonPrimitive)?.content ?: "" }
-            ?: return PickedArchive.Failed(fileName, "解出来的档案里没有条目")
+            ?: return PickedArchive.Failed(fileName, strings.archiveIoPickedNoEntries)
         return PickedArchive.Entries(fileName, entries)
     }
 }
@@ -328,7 +335,7 @@ external fun downloadZip(fileName: String, entriesJson: String)
 
 /** 选一份 zip 并在内存里解开（`<input type=file>` + 中央目录解析 + `DecompressionStream`）。 */
 @JsFun(
-    """
+    """ // l10n-ignore
 (accept, onPicked) => {
   const input = document.createElement('input');
   input.type = 'file';
@@ -392,7 +399,7 @@ external fun pickArchiveFile(accept: String, onPicked: (String, String) -> Unit)
 
 /** 异步有界解压 Base64URL ZIP（STORE/DEFLATE，逐块统计解压总字节防 zip bomb）。 */
 @JsFun(
-    """
+    """ // l10n-ignore
 (b,me,mt,cb)=>{(async()=>{
 const n=b.replace(/-/g,'+').replace(/_/g,'/');
 const r=atob(n+'='.repeat((4-n.length%4)%4));

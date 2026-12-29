@@ -8,12 +8,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xjtu.toolbox.agent.PidaiStage
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.LocalPidaiPageHost
 import com.xjtu.toolbox.ui.components.PidaiPageContext
 
-val LocalPidaiStage = staticCompositionLocalOf<PidaiStage> { error("PidaiStage 没装") }
+val LocalPidaiStage = staticCompositionLocalOf<PidaiStage> { error(CoreStrings.current.errorPidaiStageMissing) }
 
 /**
  * 装上这个窗口的小岱：本窗口的页面登记时记下它（[LocalPidaiPageHost]），
@@ -52,16 +53,20 @@ fun pidaiPageTitle(route: AppRoute?, tabTitle: () -> String?): String? {
 }
 
 /** 不在 [AppServices.all] 里的压栈页，兜底页名。 */
-private fun fallbackRouteTitle(route: AppRoute): String? = when (route) {
-    AppRoute.Inbox -> "消息"
-    AppRoute.Plugins -> "插件"
-    is AppRoute.PluginDetail -> "插件详情"
-    is AppRoute.PluginWeb -> "插件网页"
-    is AppRoute.PluginTools -> "插件工具"
-    is AppRoute.Plugin -> "插件"
-    is AppRoute.NoticeDetail -> "通知详情"
-    is AppRoute.CommunityPost -> "社区帖子"
-    AppRoute.Jiaocai1 -> "教材全文"
-    is AppRoute.Jiaocai1Reader -> route.title.ifBlank { "教材阅读" }
-    else -> null
+private fun fallbackRouteTitle(route: AppRoute): String? {
+    val strings = CoreStrings.current
+    return when (route) {
+        AppRoute.Inbox -> strings.routeTitleInbox
+        AppRoute.Plugins -> strings.routeTitlePlugins
+        is AppRoute.PluginDetail -> strings.routeTitlePluginDetail
+        is AppRoute.PluginWeb -> strings.routeTitlePluginWeb
+        is AppRoute.PluginTools -> strings.routeTitlePluginTools
+        is AppRoute.Plugin -> strings.routeTitlePlugin
+        is AppRoute.NoticeDetail -> strings.routeTitleNoticeDetail
+        is AppRoute.CommunityPost -> strings.routeTitleCommunityPost
+        is AppRoute.CampusMap -> strings.routeTitleCampusMap
+        AppRoute.Jiaocai1 -> strings.routeTitleJiaocai1
+        is AppRoute.Jiaocai1Reader -> route.title.ifBlank { strings.routeTitleJiaocai1Reader }
+        else -> null
+    }
 }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jiaocai1
 
+import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStrings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -24,7 +25,7 @@ fun localPdfShelfRecord(
     ) ?: Jiaocai1ShelfRecord(
         ssno = ssno,
         title = title,
-        author = "本地 PDF",
+        author = JiaocaiStrings.current.localPdfAuthor,
         coverUrl = "",
         totalPages = pageCount,
         lastReadIndex = 0,

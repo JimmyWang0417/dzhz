@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.l10n.CommonStrings
+import com.xjtu.toolbox.webvpn.l10n.WebVpnStrings
 import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 
@@ -57,6 +59,8 @@ fun MobileBrowserToolbar(
     onMenuExpandedChange: (Boolean) -> Unit = {},
     opensOriginalEntry: Boolean = false,
 ) {
+    val strings = WebVpnStrings.current
+    val common = CommonStrings.current
     val host = remember(currentUrl, vpn) { browserDisplayHost(currentUrl, vpn) }
     var menuOpen by remember { mutableStateOf(false) }
     Box(Modifier.background(DzhzTheme.colors.page), propagateMinConstraints = true) {
@@ -66,7 +70,7 @@ fun MobileBrowserToolbar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 GlassToolbarActionButton(onClick = onClose) {
-                    Icon(Icons.Default.Close, contentDescription = "关闭")
+                    Icon(Icons.Default.Close, contentDescription = common.close)
                 }
                 Column(
                     Modifier.weight(1f),
@@ -104,27 +108,31 @@ fun MobileBrowserToolbar(
                     GlassIconMenu(
                         expanded = menuOpen,
                         onExpandedChange = { menuOpen = it; onMenuExpandedChange(it) },
-                        icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
+                        icon = { Icon(Icons.Default.MoreHoriz, contentDescription = common.more) },
                     ) {
-                        option("刷新", icon = Icons.Default.Refresh, onClick = onRefresh)
+                        option(common.refresh, icon = Icons.Default.Refresh, onClick = onRefresh)
                         option(
-                            if (desktop) "切回手机版" else "桌面版",
+                            if (desktop) strings.switchToMobile else strings.desktopSite,
                             icon = Icons.Default.DesktopWindows,
                             onClick = onToggleDesktop,
                         )
                         val isWeb = currentUrl.startsWith("http")
                         if (isWeb && siteDark != null && onToggleSiteDark != null) {
                             option(
-                                if (siteDark) "此网站不用深色" else "此网站使用深色",
+                                if (siteDark) strings.siteDarkOff else strings.siteDarkOn,
                                 icon = if (siteDark) Icons.Default.LightMode else Icons.Default.DarkMode,
                                 onClick = onToggleSiteDark,
                             )
                         }
                         if (isWeb) {
-                            option("分享", icon = Icons.Default.Share, onClick = onShare)
-                            if (onAskAgent != null) option("问小岱", icon = Icons.Default.SmartToy, onClick = onAskAgent)
-                            if (onUseWebVpn != null) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey, onClick = onUseWebVpn)
-                            option(if (opensOriginalEntry) OPEN_ORIGINAL else "在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew, onClick = onExternal)
+                            option(strings.actionShare, icon = Icons.Default.Share, onClick = onShare)
+                            if (onAskAgent != null) option(strings.askAgent, icon = Icons.Default.SmartToy, onClick = onAskAgent)
+                            if (onUseWebVpn != null) option(strings.openViaWebvpn, icon = Icons.Default.VpnKey, onClick = onUseWebVpn)
+                            option(
+                                if (opensOriginalEntry) strings.openOriginalInSystemBrowser else strings.openInExternalBrowser,
+                                icon = Icons.AutoMirrored.Filled.OpenInNew,
+                                onClick = onExternal,
+                            )
                         }
                     }
                 }
@@ -141,14 +149,13 @@ fun MobileBrowserToolbar(
 
 @Composable
 fun BrowserLeaveDialog(show: Boolean, message: String?, stay: () -> Unit, leave: () -> Unit) {
+    val strings = WebVpnStrings.current
     io.github.dzhz.ui.overlay.RoundDialog(
-        show = show, title = "确认离开？", summary = message, onDismissRequest = stay,
+        show = show, title = strings.leaveDialogTitle, summary = message, onDismissRequest = stay,
     ) {
-        DialogButtons("离开", leave, cancel = "留在页面", onCancel = stay, danger = true)
+        DialogButtons(strings.leaveDialogConfirm, leave, cancel = strings.leaveDialogStay, onCancel = stay, danger = true)
     }
 }
-
-private const val OPEN_ORIGINAL = "用系统浏览器打开原入口"
 
 @Composable
 fun MobileBrowserError(
@@ -157,10 +164,11 @@ fun MobileBrowserError(
     openOriginal: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val strings = WebVpnStrings.current
     io.github.dzhz.ui.feedback.ErrorState(
         message, retry, modifier,
         secondaryAction = if (openOriginal == null) null else {
-            { PillButton(OPEN_ORIGINAL, openOriginal) }
+            { PillButton(strings.openOriginalInSystemBrowser, openOriginal) }
         },
     )
 }

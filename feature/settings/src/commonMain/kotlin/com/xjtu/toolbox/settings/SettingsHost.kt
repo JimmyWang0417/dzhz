@@ -5,10 +5,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 
 /** 设置页显示和长按复制共用同一个版本标识。预览标记由构建变体提供。 */
 fun mobileVersionText(name: String, code: Int, preview: Boolean): String =
-    "v$name ($code)" + if (preview) "（预览版）" else ""
+    "v$name ($code)" + if (preview) SettingsStrings.current.versionPreviewSuffix else ""
 
 /** 设置页里那些只有某些端才真会照着办的行。 */
 enum class SettingsRow {
@@ -111,6 +112,9 @@ interface SettingsHost {
 
     /** 打开一个外链（关于与致谢那几行的项目主页 / 许可证）。 */
     val onOpenUrl: (String) -> Unit
+
+    /** 投喂订单里附的来源，写「版本_系统」；null = 不显示投喂入口（演示账号）。 */
+    val sponsorSource: String? get() = null
 
     /** 底栏的约束（哪些功能能放、小岱占不占一格）；默认不限。 */
     val bottomBarRules: BottomBarRules get() = BottomBarRules()

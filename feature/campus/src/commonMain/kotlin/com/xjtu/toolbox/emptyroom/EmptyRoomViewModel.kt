@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
@@ -263,9 +264,9 @@ internal class EmptyRoomViewModel(
                     }
                     schedule = rows.associateBy { it.name }
                     // 查的就是上面楼栋胶囊里那几栋，不再把楼名列一遍
-                    note = if (rows.isNotEmpty()) "CDN 课表不可用，已改直查教务" else null
+                    note = if (rows.isNotEmpty()) CampusStrings.current.emptyRoomDirectFallbackNote else null
                 }
-                if (schedule.isEmpty()) note = "当天课表暂时拿不到，只按此刻实况列出"
+                if (schedule.isEmpty()) note = CampusStrings.current.emptyRoomLiveOnlyNote
             }
             if (latest()) {
                 liveSchedule = schedule
@@ -279,7 +280,7 @@ internal class EmptyRoomViewModel(
                 val stale = source.readStaleLive(campus)
                 if (stale != null) {
                     liveSnapshot = stale
-                    staleNote = "实时状态没刷出来，下面是 ${campusClockText(stale.fetchedAt)} 的状态（${rawError(e)}）"
+                    staleNote = CampusStrings.current.emptyRoomStaleLive(campusClockText(stale.fetchedAt), rawError(e))
                     errorMessage = null
                 } else {
                     liveSnapshot = null
@@ -415,14 +416,14 @@ internal class EmptyRoomViewModel(
         }
         rooms = stale.first.sortedBy { it.name }
         roomsDate = date
-        staleNote = "数据可能不是最新 · 缓存于${savedAtText(stale.second)} · $reason"
+        staleNote = CampusStrings.current.emptyRoomStaleRooms(savedAtText(stale.second), reason)
         return true
     }
 
     /** 今天存的只写时刻，更早的带上日期。 */
     private fun savedAtText(epochMs: Long): String {
         val day = campusDateTimeOf(epochMs).date
-        val dayText = if (day == todayOnCampus()) "今天" else " ${day.month.ordinal + 1} 月 ${day.day} 日"
+        val dayText = if (day == todayOnCampus()) CampusStrings.current.dayToday else " ${day.month.ordinal + 1} 月 ${day.day} 日" // l10n-ignore
         return "$dayText ${campusClockText(epochMs)}"
     }
 

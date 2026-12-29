@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.glass.rememberGlassPageBackdrop
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.navigation.l10n.NavigationStrings
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.nav.zoomOrigin
 import com.xjtu.toolbox.settings.HomeLayoutRevision
@@ -199,7 +200,7 @@ fun HomeClassicScreen(
                                 if (plugins.isNotEmpty()) {
                                     add(
                                         IndexCategorySection(
-                                            title = "插件",
+                                            title = NavigationStrings.current.homeGroupPlugins,
                                             accent = serviceColor(PLUGIN_ACCENT_KEY),
                                             rows = plugins.map { indexRow(it.service, it.stat, it.statDetail) },
                                         ),

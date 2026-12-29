@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * web 插件的那一页：就是盒子自己的内置浏览器，外面套一层「地址准备」。
@@ -35,7 +36,7 @@ internal fun PluginWebScreen(
     val context = LocalContext.current
     val manager = remember { PluginManager.get(context) }
     var state by remember(pluginId) { mutableStateOf<WebState>(WebState.Loading) }
-    var pluginName by remember(pluginId) { mutableStateOf("插件") }
+    var pluginName by remember(pluginId) { mutableStateOf(AppStrings.current.pluginDefaultTitle) }
 
     LaunchedEffect(pluginId) {
         state = resolveWebState(manager, pluginId, loginState, demo) { pluginName = it }
@@ -73,14 +74,14 @@ private suspend fun resolveWebState(
         manager.records.firstOrNull { it.id == pluginId }
     }
     val manifest = record?.manifest
-    if (record == null || manifest == null) return WebState.Error("插件不存在")
+    if (record == null || manifest == null) return WebState.Error(AppStrings.current.pluginWebNotFound)
     onName(manifest.name)
-    if (!record.enabled) return WebState.Error("插件已停用，请先启用")
+    if (!record.enabled) return WebState.Error(AppStrings.current.pluginWebDisabled)
     val startUrl = manifest.webStartUrl
-    if (startUrl.isBlank()) return WebState.Error("这个插件没有声明网页地址")
+    if (startUrl.isBlank()) return WebState.Error(AppStrings.current.pluginWebNoUrl)
 
     if (demo && (manifest.webVpn == "required" || WebVpnUtil.isWebVpnUrl(startUrl))) {
-        return WebState.Error("这个插件需要先登录校园账号才能使用 WebVPN。")
+        return WebState.Error(AppStrings.current.pluginWebNeedLogin)
     }
     val cookies = if (demo) SiteCookies() else prepareCasSites(manager, record, loginState)
     fun ready(): WebState.Ready {
@@ -98,7 +99,7 @@ private suspend fun resolveWebState(
     return if (client != null) {
         ready()
     } else {
-        WebState.Error("WebVPN 没登录上，校园账号可能过期了")
+        WebState.Error(AppStrings.current.pluginWebVpnFailed)
     }
 }
 
@@ -128,7 +129,7 @@ private suspend fun prepareCasSites(manager: PluginManager, record: PluginRecord
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w("PluginWeb", "插件站点 ${site.id} 登录失败：${e.message}")
+                    Log.w("PluginWeb", "插件站点 ${site.id} 登录失败：${e.message}") // l10n-ignore
                 }
             }
             session

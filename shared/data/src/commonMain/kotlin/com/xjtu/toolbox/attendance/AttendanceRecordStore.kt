@@ -208,6 +208,6 @@ object AttendanceRecordStore {
 
     fun logPlan(termCode: String, plan: Plan, shard: Shard?) {
         val age = shard?.let { (kotlin.time.Clock.System.now().toEpochMilliseconds() - it.fetchedAt) / 60000 }
-        Log.d(TAG, "$termCode: $plan（缓存 ${shard?.records?.size ?: 0} 条，${age ?: "-"} 分钟前）")
+        Log.d(TAG, "$termCode: $plan（缓存 ${shard?.records?.size ?: 0} 条，${age ?: "-"} 分钟前）") // l10n-ignore
     }
 }

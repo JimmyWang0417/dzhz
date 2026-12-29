@@ -43,11 +43,12 @@ import platform.QuickLook.QLPreviewItemProtocol
 import platform.UIKit.UIApplication
 import platform.UIKit.UIBackgroundTaskInvalid
 import platform.darwin.NSObject
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** App 的 Documents。开了文件共享后，就是「文件」App 里「岱宗盒子」那个文件夹。 */
 internal val iosDocumentsPath: String by lazy {
     checkNotNull(NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true).firstOrNull() as? String) {
-        "无法访问文档目录"
+        IosStrings.current.filesDocsUnavailable
     }
 }
 
@@ -116,7 +117,7 @@ internal class IosFiles(private val workspace: IosWorkspace) : DownloadedFilesHo
     fun openUri(uri: String): Boolean {
         if (!workspace.isCurrent()) return false
         if (!fileExists(uri)) {
-            showBriefMessage("文件已不在本机")
+            showBriefMessage(IosStrings.current.commonFileMissingLocal)
             return false
         }
         val path = iosFilePath(uri)
@@ -126,7 +127,7 @@ internal class IosFiles(private val workspace: IosWorkspace) : DownloadedFilesHo
 
     fun shareUri(uri: String) {
         workspace.scope.launch {
-            if (!shareIosFile(iosFilePath(uri))) showFailure("无法打开分享面板")
+            if (!shareIosFile(iosFilePath(uri))) showFailure(IosStrings.current.commonSharePanelFailed)
         }
     }
 
@@ -154,7 +155,7 @@ internal class IosFiles(private val workspace: IosWorkspace) : DownloadedFilesHo
         fetch: suspend (write: (ByteArray) -> Unit) -> IosReceived,
         commit: suspend (IosStoredFile) -> T,
     ): T =
-        withIosBackgroundTime("下载文件") {
+        withIosBackgroundTime(IosStrings.current.filesBgDownload) {
             withContext(Dispatchers.IO) {
                 val part = Path(NSTemporaryDirectory(), "download-${Uuid.random()}.part")
                 try {
@@ -247,7 +248,7 @@ internal class IosFiles(private val workspace: IosWorkspace) : DownloadedFilesHo
 
     private suspend fun requireCurrent() {
         currentCoroutineContext().ensureActive()
-        if (!workspace.isCurrent()) throw CancellationException("账号已切换")
+        if (!workspace.isCurrent()) throw CancellationException(IosStrings.current.commonAccountSwitched)
     }
 
     /** 下载的东西都能重新下，不占用户的 iCloud 备份。 */
@@ -258,10 +259,10 @@ internal class IosFiles(private val workspace: IosWorkspace) : DownloadedFilesHo
         private val placing = Mutex()
 
         fun folderOf(category: String): String = when (category) {
-            DownloadedFile.CATEGORY_LMS -> "思源学堂"
-            DownloadedFile.CATEGORY_TRANSCRIPT -> "成绩单"
-            DownloadedFile.CATEGORY_ZYXF -> "学辅资料"
-            else -> "其他"
+            DownloadedFile.CATEGORY_LMS -> IosStrings.current.filesCatLms
+            DownloadedFile.CATEGORY_TRANSCRIPT -> IosStrings.current.filesCatTranscript
+            DownloadedFile.CATEGORY_ZYXF -> IosStrings.current.filesCatZyxf
+            else -> IosStrings.current.commonOther
         }
     }
 }
@@ -293,7 +294,7 @@ private const val MAX_NAME_BYTES = 230
 
 /** 变成一段能用的文件名：去掉路径分隔符等，太长的从中间截、保住扩展名。登记表不收带 `#` 的路径，也换掉。 */
 private fun safeSegment(raw: String): String {
-    val clean = runCatching { safeDocumentName(raw.replace('#', '_')) }.getOrDefault("未命名").trimStart('.').ifBlank { "未命名" }
+    val clean = runCatching { safeDocumentName(raw.replace('#', '_')) }.getOrDefault(IosStrings.current.commonUnnamed).trimStart('.').ifBlank { IosStrings.current.commonUnnamed }
     if (clean.encodeToByteArray().size <= MAX_NAME_BYTES) return clean
     val extension = clean.substringAfterLast('.', "").takeIf { it.length in 1..12 }?.let { ".$it" }.orEmpty()
     return fitIosBytes(clean.removeSuffix(extension), MAX_NAME_BYTES - extension.encodeToByteArray().size) + extension
@@ -386,7 +387,7 @@ internal suspend fun clearIosStudyData(accountId: String) = withContext(Dispatch
         {
             val root = iosDownloadsRoot(accountId)
             val files = NSFileManager.defaultManager
-            check(!files.fileExistsAtPath(root) || files.removeItemAtPath(root, null)) { "下载目录未能删除" }
+            check(!files.fileExistsAtPath(root) || files.removeItemAtPath(root, null)) { IosStrings.current.filesDirDeleteFailed }
         },
         { clearIosTextbookPages(accountId) },
     ).mapNotNull { step -> runCatching { step() }.exceptionOrNull() }

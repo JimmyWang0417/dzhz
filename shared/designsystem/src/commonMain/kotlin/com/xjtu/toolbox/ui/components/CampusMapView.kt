@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.campusmap.CampusMapData
 import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.campusmap.CampusPlace
-import com.xjtu.toolbox.campusmap.PlaceKind
 import com.xjtu.toolbox.campusmap.decodePolyline
 import kotlin.math.PI
 import kotlin.math.cos
@@ -64,16 +63,6 @@ fun CampusMapView(
     val colors = DzhzTheme.colors
     val accent = colors.accent
     val measurer = rememberTextMeasurer()
-    val kindColor = { k: PlaceKind ->
-        when (k) {
-            PlaceKind.CANTEEN -> Color(0xFFF2A65A)
-            PlaceKind.LIBRARY -> Color(0xFF7C8CF8)
-            PlaceKind.DORM -> Color(0xFF9CC5A1)
-            PlaceKind.SPORT -> Color(0xFF6CC3B5)
-            PlaceKind.BUILDING -> Color(0xFFB8B8C8)
-            else -> Color(0xFFCFCFCF)
-        }
-    }
     Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(16.dp))) {
         Canvas(Modifier.fillMaxWidth().height(height)) {
             // 视野：标记的外包框（外扩 40%），没有标记就整个校区
@@ -100,7 +89,7 @@ fun CampusMapView(
             drawRect(colors.card)
             boundary.forEach { drawPath(pathOf(it, true), colors.card) }
             paths.forEach { drawPath(pathOf(it, false), colors.outline.copy(alpha = 0.5f), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round)) }
-            outlines.forEach { (p, line) -> drawPath(pathOf(line, true), kindColor(p.kind).copy(alpha = 0.55f)) }
+            outlines.forEach { (p, line) -> drawPath(pathOf(line, true), placeColor(p.kind).copy(alpha = 0.55f)) }
             if (route && marks.size >= 2) {
                 val r = Path()
                 marks.forEachIndexed { i, m -> at(m.place.lat, m.place.lon).let { if (i == 0) r.moveTo(it.x, it.y) else r.lineTo(it.x, it.y) } }

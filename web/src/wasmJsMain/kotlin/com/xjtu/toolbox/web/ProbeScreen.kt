@@ -27,36 +27,37 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.schedule.CampusScheduleApi
+import com.xjtu.toolbox.web.l10n.WebStrings
 
 /** 后端自检：CORS 检查。 */
 @Composable
 fun ProbeScreen() {
     val cs = DzhzTheme.colors
+    val strings = WebStrings.current
     var results by remember { mutableStateOf<List<ProbeResult>?>(null) }
 
     LaunchedEffect(Unit) {
         val client = toolboxWebClient()
         val list = mutableListOf<ProbeResult>()
-        list += probe(client, "同源 · CAS 登录态（裸对象）", "$API_BASE/api/status")
-        list += probe(client, "同源 · 当前学期", "$API_BASE/api/jwxt/term")
-        list += probe(client, "同源 · 开学日 / 总周数", "$API_BASE/api/jwxt/term-start")
+        list += probe(client, strings.probeSameOriginStatus, "$API_BASE/api/status")
+        list += probe(client, strings.probeSameOriginTerm, "$API_BASE/api/jwxt/term")
+        list += probe(client, strings.probeSameOriginTermStart, "$API_BASE/api/jwxt/term-start")
         // 课表要用当前学期；拿不到就退化成不带 term 的请求，让失败结果自己说话
         val term = runCatching { CampusScheduleApi(client, API_BASE).load().term }.getOrNull()
-        list += probe(client, "同源 · 本学期课表行", "$API_BASE/api/jwxt/schedule" + (term?.let { "?term=$it" } ?: ""))
-        list += probe(client, "跨源直连 :3099（预期失败）", "$DIRECT_BASE/api/status")
+        list += probe(client, strings.probeSameOriginSchedule, "$API_BASE/api/jwxt/schedule" + (term?.let { "?term=$it" } ?: ""))
+        list += probe(client, strings.probeCrossOriginStatus, "$DIRECT_BASE/api/status")
         results = list
     }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text(
-            "Web 数据源自检",
+            strings.probeTitle,
             color = cs.ink,
             fontSize = 17.sp,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
         )
         Text(
-            "同一个 :core 客户端（Ktor JS 引擎）分别打同源反代与跨源直连；" +
-                "下面最后一行的失败就是「浏览器必须同源」的证据。",
+            strings.probeSubtitle,
             color = cs.muted,
             fontSize = 11.sp,
             modifier = Modifier.padding(horizontal = 14.dp),
@@ -65,7 +66,7 @@ fun ProbeScreen() {
 
         val list = results
         if (list == null) {
-            Text("探测中…", color = cs.ink, modifier = Modifier.padding(14.dp))
+            Text(strings.probeLoading, color = cs.ink, modifier = Modifier.padding(14.dp))
             return@Column
         }
         list.forEach { r ->
@@ -87,7 +88,7 @@ fun ProbeScreen() {
         SolidCard(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), padding = PaddingValues(12.dp)) {
             Column {
                 Text(
-                    "本端支持的路由类型（${WebSupport.openableRouteTypes.size} 条）",
+                    strings.probeRoutesTitle(WebSupport.openableRouteTypes.size),
                     color = cs.ink,
                     fontSize = 13.sp,
                 )
@@ -98,22 +99,26 @@ fun ProbeScreen() {
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "服务目录里能点进去的（${WebSupport.openableCatalog.size}/${AppServices.all.size}）：" +
+                    strings.probeCatalogOpenable(
+                        WebSupport.openableCatalog.size,
+                        AppServices.all.size,
                         WebSupport.openableCatalog.joinToString(" · ") { it.title },
+                    ),
                     color = cs.muted,
                     fontSize = 10.sp,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "目录里有、本端还没有屏的（${WebSupport.unsupportedCatalog.size}）：" +
+                    strings.probeCatalogUnsupported(
+                        WebSupport.unsupportedCatalog.size,
                         WebSupport.unsupportedCatalog.joinToString(" · ") { it.title },
+                    ),
                     color = cs.muted,
                     fontSize = 10.sp,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "这张清单与 `AppPage` 的 `when` 分支必须同时改（加一屏要改哪两处，见 `WebSupport` 的 KDoc）：" +
-                        "只加分支不加清单 = 那一屏没有入口；只加清单不加分支 = 点进去会看到「清单与分支对不上」。",
+                    strings.probeRoutesHint,
                     color = cs.accent,
                     fontSize = 10.sp,
                 )
@@ -122,10 +127,9 @@ fun ProbeScreen() {
         Spacer(Modifier.height(8.dp))
         SolidCard(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), padding = PaddingValues(12.dp)) {
             Column {
-                Text("浏览器能力（这一份部署的）", color = cs.ink, fontSize = 13.sp)
+                Text(strings.probeCapabilitiesTitle, color = cs.ink, fontSize = 13.sp)
                 Text(
-                    "这几条不是代码能决定的，而是**当前这个地址**决定的（安全上下文）：HTTPS 或 localhost " +
-                        "有，明文 HTTP + 非 localhost 没有（可用 --https）。",
+                    strings.probeCapabilitiesNote,
                     color = cs.muted,
                     fontSize = 10.sp,
                 )
@@ -150,7 +154,7 @@ fun ProbeScreen() {
         Spacer(Modifier.height(8.dp))
         SolidCard(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), padding = PaddingValues(12.dp)) {
             Column {
-                Text("装成 App / 系统通知（PWA）", color = cs.ink, fontSize = 13.sp)
+                Text(strings.probePwaTitle, color = cs.ink, fontSize = 13.sp)
                 Spacer(Modifier.height(6.dp))
                 // 注册是异步的：进这一屏时可能还没好，所以给一颗「重查」把这一屏重算一遍（一个计数器）。
                 var recheck by remember { mutableStateOf(0) }
@@ -162,42 +166,42 @@ fun ProbeScreen() {
                 val permission = remember(recheck) { WebPwa.notificationPermission() }
                 var action by remember { mutableStateOf("") }
 
-                pwaRow("PWA 可安装（manifest）", manifest.isNotEmpty()) {
-                    if (manifest.isNotEmpty()) "这一份页面里带了 manifest：图标 / 名称 / `display: standalone` ⇒ 浏览器地址栏那只可把它「装成 App」。"
-                    else "这一份页面里没有 `<link rel=\"manifest\">` ⇒ 装不了（产物里没带 manifest.webmanifest，或服务端没把它发成 application/manifest+json）。"
+                pwaRow(strings.probePwaManifestLabel, manifest.isNotEmpty()) {
+                    if (manifest.isNotEmpty()) strings.probePwaManifestPresent
+                    else strings.probePwaManifestMissing
                 }
-                pwaRow("Service Worker（离线壳 + 装到桌面）", swReady) {
+                pwaRow(strings.probePwaSwLabel, swReady) {
                     when {
-                        swReady -> "注册好了：在线时网络优先（永远拿新产物），断网时回落到最近一次抓成功的那一份；通知点击也由它负责把窗口拉到前台。"
-                        swError.isNotEmpty() -> "没注册：$swError"
-                        swSupported -> "还没注册好（注册是异步的）—— 点旁边的「重查」或刷新一下再看。"
-                        else -> "这个浏览器没有 Service Worker（要 HTTPS 或 localhost）。"
+                        swReady -> strings.probePwaSwReady
+                        swError.isNotEmpty() -> strings.probePwaSwError(swError)
+                        swSupported -> strings.probePwaSwPending
+                        else -> strings.probePwaSwUnsupported
                     }
                 }
-                pwaRow("系统通知（Notification）", notifSupported && permission == "granted") {
+                pwaRow(strings.probePwaNotifLabel, notifSupported && permission == "granted") {
                     when {
-                        !notifSupported -> "这个浏览器没有 Notification。"
-                        permission == "granted" -> "已允许。下面那颗按钮会经 Service Worker 发一条真通知。"
-                        permission == "denied" -> "被拒了（地址栏那把锁里能改），改完再点「要一下通知权限」。"
-                        else -> "还没问过 —— 点下面那颗按钮（权限那一枪必须由用户手势发起）。"
+                        !notifSupported -> strings.probePwaNotifUnsupported
+                        permission == "granted" -> strings.probePwaNotifGranted
+                        permission == "denied" -> strings.probePwaNotifDenied
+                        else -> strings.probePwaNotifDefault
                     }
                 }
                 Spacer(Modifier.height(6.dp))
                 Row {
-                    TextLink("要一下通知权限", {
+                    TextLink(strings.probePwaRequestPermission, {
                                                 WebPwa.requestNotificationPermission { value ->
-                                                    action = "权限现在是：$value"
+                                                    action = strings.probePwaPermissionValue(value)
                                                     recheck++
                                                 }
                                             }, color = cs.accent)
                     Spacer(Modifier.width(16.dp))
-                    TextLink("发一条测试通知", {
-                                                WebPwa.showTestNotification("岱宗盒子","这是一条测试通知（点它会把窗口拉到前台）。") { ok, why ->
-                                                    action = if (ok) "发出去了（点通知试试）" else "发不出去：$why"
+                    TextLink(strings.probePwaSendTest, {
+                                                WebPwa.showTestNotification(strings.probePwaTestTitle, strings.probePwaTestBody) { ok, why ->
+                                                    action = if (ok) strings.probePwaSent else strings.probePwaSendFailed(why)
                                                 }
                                             }, color = cs.accent)
                     Spacer(Modifier.width(16.dp))
-                    TextLink("重查", { recheck++ }, color = cs.accent)
+                    TextLink(strings.probePwaRecheck, { recheck++ }, color = cs.accent)
                 }
                 if (action.isNotEmpty()) {
                     Text(action, color = cs.muted, fontSize = 10.sp)

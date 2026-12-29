@@ -14,6 +14,8 @@ import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.nav.PendingBrowserReturn
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.cache.SavedPages
+import com.xjtu.toolbox.data.l10n.DataStrings
+import com.xjtu.toolbox.l10n.UiText
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -42,21 +44,27 @@ internal class SsActivityViewModel(site: SsActivitySite, private val pages: Save
     var activities by mutableStateOf<List<SsActivity>>(emptyList()); private set
     var loading by mutableStateOf(true); private set
     var refreshing by mutableStateOf(false); private set
-    var error by mutableStateOf<String?>(null); private set
+    private var errorText by mutableStateOf<UiText?>(null)
+    val error: String? get() = errorText?.resolve()
     var endReached by mutableStateOf(false); private set
     private var page = 1
     private var loadJob: Job? = null
 
     var mine by mutableStateOf<List<SsMyApply>?>(null); private set
-    var mineError by mutableStateOf<String?>(null); private set
+    private var mineErrorText by mutableStateOf<UiText?>(null)
+    val mineError: String? get() = mineErrorText?.resolve()
 
     // 同一帧重新打开内容相等的详情也要作废上次的验证码和定位协程。
     var detailRevision by mutableStateOf(0L); private set
     var detailId by mutableStateOf<String?>(null); private set
     var detail by mutableStateOf<SsActivityDetail?>(null); private set
-    var detailError by mutableStateOf<String?>(null); private set
+    private var detailErrorText by mutableStateOf<UiText?>(null)
+    val detailError: String? get() = detailErrorText?.resolve()
     var busy by mutableStateOf(false); private set
-    var toast by mutableStateOf<String?>(null)
+    private var toastText by mutableStateOf<UiText?>(null)
+    var toast: String?
+        get() = toastText?.resolve()
+        set(value) { toastText = value?.let(UiText::raw) }
 
     private val expired = Channel<Unit>(Channel.CONFLATED)
     val authExpired = expired.receiveAsFlow()
@@ -85,9 +93,10 @@ internal class SsActivityViewModel(site: SsActivitySite, private val pages: Save
         Result.failure(e)
     }
 
-    private fun message(e: Throwable): String {
+    private fun message(e: Throwable): UiText {
         if (e is AuthExpiredException) expired.trySend(Unit)
-        return e.message?.takeIf { it.isNotBlank() } ?: "加载失败"
+        val msg = e.message?.takeIf { it.isNotBlank() }
+        return if (msg != null) UiText.raw(msg) else UiText.dynamic { DataStrings.of(it).ssLoadFailed }
     }
 
     /** 「集体活动」：按讲座类关键词合并搜出未结束的活动（#465 的本意），一次给全、不分页。 */
@@ -103,7 +112,7 @@ internal class SsActivityViewModel(site: SsActivitySite, private val pages: Save
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             if (silent) refreshing = true else loading = true
-            error = null
+            errorText = null
             // 只存默认的那种排法，搜索和别的排法每次现查
             // 读上次那份要等一会儿，期间还能接着输入：这一轮查什么先定下来
             val groupProof = groupProof
@@ -123,7 +132,7 @@ internal class SsActivityViewModel(site: SsActivitySite, private val pages: Save
                     savedAt = null
                     if (plain) pages?.write(LIST_PAGE, activities)
                 }
-                .onFailure { error = message(it) }
+                .onFailure { errorText = message(it) }
             loading = false; refreshing = false
         }
     }
@@ -138,7 +147,7 @@ internal class SsActivityViewModel(site: SsActivitySite, private val pages: Save
                     val seen = activities.mapTo(HashSet()) { it.id }
                     activities = activities + more.filter { seen.add(it.id) }
                 }
-                .onFailure { toast = message(it) }
+                .onFailure { toastText = message(it) }
         }
     }
 
@@ -149,7 +158,7 @@ internal class SsActivityViewModel(site: SsActivitySite, private val pages: Save
         mineJob?.cancel()
         mineJob = viewModelScope.launch {
             if (refresh) mineRefreshing = true
-            mineError = null
+            mineErrorText = null
             if (mine == null) pages?.read<List<SsMyApply>>(MINE_PAGE)?.takeIf { it.value.isNotEmpty() }?.let {
                 currentCoroutineContext().ensureActive()
                 ensureCurrentAccount()
@@ -158,7 +167,7 @@ internal class SsActivityViewModel(site: SsActivitySite, private val pages: Save
             }
             attempt { io { api.myApplies() } }
                 .onSuccess { mine = it; mineSavedAt = null; pages?.write(MINE_PAGE, it) }
-                .onFailure { mineError = message(it) }
+                .onFailure { mineErrorText = message(it) }
             mineRefreshing = false
         }
     }
@@ -179,11 +188,11 @@ internal class SsActivityViewModel(site: SsActivitySite, private val pages: Save
     fun open(id: String) {
         detailJob?.cancel()
         detailRevision++
-        detailId = id; detail = null; detailError = null
+        detailId = id; detail = null; detailErrorText = null
         detailJob = viewModelScope.launch {
             attempt { io { api.detail(id) } }
                 .onSuccess { record(it); if (detailId == id) detail = it }
-                .onFailure { if (detailId == id) detailError = message(it) }
+                .onFailure { if (detailId == id) detailErrorText = message(it) }
         }
     }
 
@@ -204,7 +213,7 @@ internal class SsActivityViewModel(site: SsActivitySite, private val pages: Save
                         if (detailId == id) open(id)
                         loadMine()
                     }
-                    .onFailure { toast = message(it) }
+                    .onFailure { toastText = message(it) }
             } finally {
                 busy = false
             }

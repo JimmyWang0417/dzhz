@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import kotlinx.io.IOException
 
 /** 只需走完 CAS、落到本站就算登录成功的站点。 */
@@ -17,7 +18,7 @@ internal class LandingCasLogin(
             val body = retry.casText()
             if (XJTULogin.isSafetyVerifyPage(body)) throw SafetyVerifyRequiredException(retry, body)
             if (!casAtSite(retry.casUrl.toString(), targetHost)) {
-                throw IOException("$targetHost 登录没有完成，请重新登录")
+                throw IOException(SharedDataStrings.current.authHostLoginIncomplete(targetHost))
             }
         }
     }

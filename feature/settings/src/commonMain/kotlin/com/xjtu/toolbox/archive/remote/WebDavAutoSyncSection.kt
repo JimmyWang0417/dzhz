@@ -23,14 +23,18 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncOptions
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.theme.SemanticColors
 
-internal val SYNC_INTERVAL_CHOICES = listOf(
-    0 to "仅打开应用",
-    30 to "每 30 分钟",
-    120 to "每 2 小时",
-)
+internal fun syncIntervalChoices(): List<Pair<Int, String>> {
+    val strings = SettingsStrings.current
+    return listOf(
+        0 to strings.autoSyncIntervalAppOpen,
+        30 to strings.autoSyncInterval30m,
+        120 to strings.autoSyncInterval2h,
+    )
+}
 
 @Composable
 internal fun WebDavAutoSyncSection(
@@ -59,7 +63,7 @@ internal fun WebDavAutoSyncSection(
     }
 
     SolidCard(Modifier.fillMaxWidth()) {
-        ExpandRow("自动同步", expanded, { expanded = !expanded }, summary = autoSyncHeaderSummary(state)) {
+        ExpandRow(SettingsStrings.current.autoSyncTitle, expanded, { expanded = !expanded }, summary = autoSyncHeaderSummary(state)) {
             AutoSyncOptionsBlock(
                 options = state.options,
                 destinationTested = destinationTested,
@@ -99,13 +103,15 @@ private fun AutoSyncOptionsBlock(
     onOptionsChange: (SyncOptions) -> Unit,
     onTestConnection: () -> Unit,
 ) {
+    val strings = SettingsStrings.current
     val masterEnabled = !isBusy && (destinationTested || options.enabled)
     // 别的端能存三档以外的间隔，照实多列一档
-    val intervals = if (SYNC_INTERVAL_CHOICES.any { it.first == options.intervalMinutes }) SYNC_INTERVAL_CHOICES
-    else SYNC_INTERVAL_CHOICES + (options.intervalMinutes to "每 ${options.intervalMinutes} 分钟")
+    val baseChoices = syncIntervalChoices()
+    val intervals = if (baseChoices.any { it.first == options.intervalMinutes }) baseChoices
+    else baseChoices + (options.intervalMinutes to strings.autoSyncIntervalCustom(options.intervalMinutes))
     Column {
         SwitchPreference(
-            title = "自动同步（默认关闭）",
+            title = strings.autoSyncSwitchTitle,
             checked = options.enabled,
             enabled = masterEnabled,
             onCheckedChange = { onOptionsChange(options.copy(enabled = it)) },
@@ -117,20 +123,20 @@ private fun AutoSyncOptionsBlock(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "请先测试连接通过后再开启",
+                    text = strings.autoSyncTestHint,
                     style = DzhzTheme.type.note,
                     color = SemanticColors.current.warning.foreground,
                     modifier = Modifier.weight(1f),
                 )
                 TextLink(
-                    text = "测试连接",
+                    text = strings.webdavTestConnection,
                     onClick = onTestConnection,
                     enabled = canOperate,
                 )
             }
         }
         Text(
-            text = "同步频率",
+            text = strings.autoSyncFrequency,
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
@@ -144,7 +150,7 @@ private fun AutoSyncOptionsBlock(
         )
         if (supportsWifiOnly) {
             SwitchPreference(
-                title = "仅 Wi-Fi 同步",
+                title = strings.autoSyncWifiOnly,
                 checked = options.wifiOnly,
                 enabled = !isBusy,
                 onCheckedChange = { onOptionsChange(options.copy(wifiOnly = it)) },
@@ -152,20 +158,20 @@ private fun AutoSyncOptionsBlock(
         }
         if (supportsSessionSync) {
             SwitchPreference(
-                title = "小岱对话记录",
+                title = strings.autoSyncSessions,
                 checked = options.syncSessions,
                 enabled = !isBusy,
                 onCheckedChange = { onOptionsChange(options.copy(syncSessions = it)) },
             )
         }
         SwitchPreference(
-            title = "头像与壁纸",
+            title = strings.autoSyncMedia,
             checked = options.syncMedia,
             enabled = !isBusy,
             onCheckedChange = { onOptionsChange(options.copy(syncMedia = it)) },
         )
         SwitchPreference(
-            title = "同形态首页布局（${formFactorLabel(formFactor)}）",
+            title = strings.autoSyncProfile(formFactorLabel(formFactor)),
             checked = options.syncProfile,
             enabled = !isBusy,
             onCheckedChange = { onOptionsChange(options.copy(syncProfile = it)) },

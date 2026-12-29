@@ -2,6 +2,8 @@
 
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.web.l10n.WebStrings
+
 /** 浏览器这一端的能力体检：逐条回答「这一份部署里那几样浏览器能力在不在」。 */
 internal object WebBrowserCapabilities {
 
@@ -21,38 +23,36 @@ internal object WebBrowserCapabilities {
     val webCrypto: Boolean get() = webHasWebCrypto()
 
     /** 自检屏要画的那几行（顺序就是屏上的顺序）。 */
-    fun rows(): List<BrowserCapabilityRow> = listOf(
-        BrowserCapabilityRow(
-            label = "安全上下文（HTTPS 或 localhost）",
-            present = secureContext,
-            note = "剪贴板 / crypto.subtle / 相机 都只在这种页面里存在。默认的 127.0.0.1 算， " +
-                "`--host 0.0.0.0` 且不带 --https 的地址栏地址不算（可用 --https）。",
-        ),
-        BrowserCapabilityRow(
-            label = "剪贴板写入（navigator.clipboard.writeText）",
-            present = clipboardWriteText,
-            note = "本端**在用**：共享屏里的「复制文字 / 复制验证码 / 长按复制」都走它。" +
-                "为 false 时那几颗按钮会静默失败（CMP 只 console.warn，不报错）。",
-        ),
-        BrowserCapabilityRow(
-            label = "相机（navigator.mediaDevices.getUserMedia）",
-            present = camera,
-            note = "本端**在用**（2026-10-16 起）：匹配交友那一屏的「扫一扫」走它（`WebQrCamera`）" +
-                "—— 安全上下文 + 允许之后真出画面，扫到的码交给 `:core` 的解码器。",
-        ),
-        BrowserCapabilityRow(
-            label = "浏览器自带二维码识别器（BarcodeDetector）",
-            present = qrDetector,
-            note = "只查构造器在不在。桌面 Chrome 到今天没有它 —— 但本端**不靠它**：二维码解码器" +
-                "已按 D12 ③ 搬进 `:core` 的 commonMain（`platform/qr/`）。",
-        ),
-        BrowserCapabilityRow(
-            label = "WebCrypto（crypto.subtle）",
-            present = webCrypto,
-            note = "本端**没有消费方**：候选的 WebVPN 要的是 AES-128-CFB，而 WebCrypto 里没有 CFB" +
-                "（也没有 MD5，体测协议要的就是它）。",
-        ),
-    )
+    fun rows(): List<BrowserCapabilityRow> {
+        val strings = WebStrings.current
+        return listOf(
+            BrowserCapabilityRow(
+                label = strings.capSecureContextLabel,
+                present = secureContext,
+                note = strings.capSecureContextNote,
+            ),
+            BrowserCapabilityRow(
+                label = strings.capClipboardLabel,
+                present = clipboardWriteText,
+                note = strings.capClipboardNote,
+            ),
+            BrowserCapabilityRow(
+                label = strings.capCameraLabel,
+                present = camera,
+                note = strings.capCameraNote,
+            ),
+            BrowserCapabilityRow(
+                label = strings.capQrDetectorLabel,
+                present = qrDetector,
+                note = strings.capQrDetectorNote,
+            ),
+            BrowserCapabilityRow(
+                label = strings.capWebcryptoLabel,
+                present = webCrypto,
+                note = strings.capWebcryptoNote,
+            ),
+        )
+    }
 }
 
 /** 自检屏上的一行：一句人话 + 在不在 + 本端谁在用 / 差什么。 */

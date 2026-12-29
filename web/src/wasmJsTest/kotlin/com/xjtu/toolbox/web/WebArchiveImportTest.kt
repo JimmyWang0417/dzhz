@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+
 import com.xjtu.toolbox.archive.ArchiveFixture
 import com.xjtu.toolbox.archive.ExportOptions
 import com.xjtu.toolbox.archive.ImportResult
@@ -18,6 +23,12 @@ import kotlin.test.assertTrue
 
 /** Web 端导入写侧接到 [StoreArchive.import] 后该成立的几条。 */
 class WebArchiveImportTest {
+
+    @BeforeTest
+    fun pinZhLocale() = AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
+
+    @AfterTest
+    fun clearLocale() = AppLocale.overrideForTest(null)
 
     /** 与 `ArchiveInteropTest` 同参：同一份夹具、同一个 `export` 调用。 */
     private fun archiveFromFixture(): Map<String, String> = StoreArchive.export(
@@ -170,6 +181,7 @@ class WebArchiveImportTest {
     @Test
     fun `状态文本：导成功如实报几笔，files 条目如实说未落地`() {
         cleanup()
+        AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
         try {
             val text = WebArchiveHost.importStatusText(
                 PickedArchive.Entries("fixture.zip", archiveFromFixture()),
@@ -180,6 +192,7 @@ class WebArchiveImportTest {
             // 夹具里有 2 条 `files/`：自建日程那一族是空数组（没有可合并的行），`agent_sessions/index.json` 没有落点
             assertTrue(text.contains("1 项网页版用不上"), text)
         } finally {
+            AppLocale.overrideForTest(null)
             cleanup()
         }
     }

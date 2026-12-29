@@ -26,6 +26,8 @@ class MobilePageCatalogTest {
             agent = { accept("agent", AppRoute.Agent) },
             study = { accept("study", AppRoute.Zyxf) },
             campus = { accept("campus", it) },
+            campusMap = { accept("map", it) },
+            faceCheckIn = { accept("face", AppRoute.FaceCheckIn) },
             downloads = { accept("downloads", it) },
             lms = { accept("lms", it) },
             textbooks = { accept("textbooks", it) },
@@ -56,6 +58,7 @@ class MobilePageCatalogTest {
             "official" to AppRoute.OfficialServices, "settings" to AppRoute.Settings, "scan" to AppRoute.QrScan,
             "bulletin" to AppRoute.NoticeDetail("id", body = "body"), "community" to AppRoute.Community,
             "community" to AppRoute.CommunityPost(123), "community" to AppRoute.Feedback,
+            "map" to AppRoute.CampusMap("图书馆"), "face" to AppRoute.FaceCheckIn,
             "report" to AppRoute.TermReport, "accounts" to AppRoute.Accounts,
         ) + MobileGame.pages.keys.map { "game" to it } + listOf(
             AppRoute.Attendance, AppRoute.JwappScore, AppRoute.Judge, AppRoute.SsActivity,
@@ -66,7 +69,7 @@ class MobilePageCatalogTest {
             AppRoute.DegreeProgress, AppRoute.Iclassface, AppRoute.Inbox, AppRoute.Match,
         ).map { "campus" to it }
         try {
-            assertEquals(56, fixtures.size)
+            assertEquals(58, fixtures.size)
             assertEquals(fixtures.map { it.second::class }.toSet(), MobilePageCatalog.types)
             composition.setContent { fixtures.forEach { (_, route) -> pages.Content(route) } }
             assertEquals(fixtures, visits)

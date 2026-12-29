@@ -15,10 +15,12 @@ import androidx.compose.runtime.Stable
 class ShellNavState(
     val tabs: ShellTabs,
     private val targetOf: () -> ShellTarget,
-    val onSelect: (ShellTab) -> Unit,
+    onSelect: (ShellTab) -> Unit,
     val signedOut: Boolean = false,
     /** 当前页该算作哪一格：从某一格进去的子页仍让那一格高亮（默认就是页面自己）。 */
     private val highlightOf: (ShellTarget) -> ShellTarget = { it },
+    /** 点按或横滑决定换页时才问一次，宿主可以在拒绝时提示。 */
+    internal val canSelect: (ShellTab) -> Boolean = { true },
 ) {
 
     constructor(
@@ -27,7 +29,16 @@ class ShellNavState(
         onSelect: (ShellTab) -> Unit,
         signedOut: Boolean = false,
         highlightOf: (ShellTarget) -> ShellTarget = { it },
-    ) : this(tabs, { target }, onSelect, signedOut, highlightOf)
+        canSelect: (ShellTab) -> Boolean = { true },
+    ) : this(tabs, { target }, onSelect, signedOut, highlightOf, canSelect)
+
+    /** 横滑由 [ShellTabHost] 分两步处理：先让组件知道是否该回弹，通过后再切页。 */
+    internal val selectApproved = onSelect
+
+    /** 底栏和侧栏点按走同一个判断。 */
+    fun onSelect(tab: ShellTab) {
+        if (canSelect(tab)) selectApproved(tab)
+    }
 
     val target: ShellTarget get() = targetOf()
 

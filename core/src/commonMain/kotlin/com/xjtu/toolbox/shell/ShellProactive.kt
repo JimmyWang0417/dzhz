@@ -16,6 +16,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.agent.AgentNowFacts
 import com.xjtu.toolbox.agent.ChatterFacts
 import com.xjtu.toolbox.agent.ChatterFactsLoader
 import com.xjtu.toolbox.agent.PidaiAppearancePanel
@@ -26,6 +27,7 @@ import com.xjtu.toolbox.agent.ProactiveLevelPicker
 import com.xjtu.toolbox.agent.ProactiveReminderLoop
 import com.xjtu.toolbox.agent.ProactiveSignals
 import com.xjtu.toolbox.agent.ProactiveSource
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ExamCountdown
@@ -77,6 +79,8 @@ class ShellProactiveSource(private val host: ScheduleHost, private val accountId
             minutesToClass = next?.startAt?.let { (it.toInstant(CampusTimeZone) - now.toInstant(CampusTimeZone)).inWholeMinutes },
             examCountdown = ExamCountdown.next(exams),
             scheduleChange = ScheduleDiff.pending(scheduleDiffStore()),
+            inClass = AgentNowFacts.classNow(now, agenda) != null,
+            examToday = ExamCountdown.anyOn(exams, now.date),
         )
     }
 
@@ -122,14 +126,17 @@ fun ShellPidaiSideBubble(stage: PidaiStage, nav: ShellNavState, handles: ShellHa
 
 /** 桌面和网页的小岱设置：形象，加上主动提醒的三档。[persona] 见 [PidaiAppearancePanel]。 */
 @Composable
-fun ShellPidaiSettings(persona: Boolean = true) = PidaiAppearancePanel(persona = persona) {
-    ProactiveLevelPicker(
-        summary = {
-            when (it) {
-                ProactiveLevel.OFF -> "不主动提醒，点它也不回话"
-                ProactiveLevel.LOW -> "只提醒调课、考试、上课这类正事，不闲聊"
-                ProactiveLevel.STANDARD -> "偶尔也会闲聊几句"
-            }
-        },
-    )
+fun ShellPidaiSettings(persona: Boolean = true) {
+    val strings = CoreStrings.current
+    PidaiAppearancePanel(persona = persona) {
+        ProactiveLevelPicker(
+            summary = {
+                when (it) {
+                    ProactiveLevel.OFF -> strings.proactiveOffSummary
+                    ProactiveLevel.LOW -> strings.proactiveLowSummary
+                    ProactiveLevel.STANDARD -> strings.proactiveStandardSummary
+                }
+            },
+        )
+    }
 }

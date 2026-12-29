@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.nav.AppRoute
 import kotlinx.coroutines.CancellationException
 import io.github.dzhz.ui.feedback.ErrorState
@@ -102,6 +103,7 @@ fun NoticeDetailScreen(
         }
     }
 
+    val strings = HomeStrings.current
     val current = resolved
     LaunchedEffect(current, visible, onRead) {
         if (visible && current != null) onRead?.invoke(current.noticeId)
@@ -110,7 +112,7 @@ fun NoticeDetailScreen(
     val accent = bulletinAccent(level)
 
     PageScaffold(
-        title = "公告详情",
+        title = strings.noticeDetailTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
@@ -148,7 +150,7 @@ fun NoticeDetailScreen(
                     Dot(accent, size = 8.dp)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        bulletinLevelLabel(level),
+                        bulletinLevelLabel(level, strings),
                         style = DzhzTheme.type.note,
                         color = accent,
                         fontWeight = FontWeight.Bold,
@@ -164,7 +166,7 @@ fun NoticeDetailScreen(
                 SolidCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         GithubMarkdown(
-                            current.body.ifBlank { "这条公告没有更多内容。" },
+                            current.body.ifBlank { strings.noticeDetailNoMoreContent },
                         )
                     }
                 }

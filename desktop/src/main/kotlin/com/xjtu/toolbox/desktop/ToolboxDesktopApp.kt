@@ -172,7 +172,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.xjtu.toolbox.legal.EulaScreen
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.platform.BriefMessages
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /** 桌面外壳（窗口模式）。 */
 @Composable
@@ -421,7 +423,7 @@ private fun DesktopMainShell(
                         },
                         onLogout = {
                             if (demo == null) auth.logout()
-                            else if (!options.leave()) com.xjtu.toolbox.platform.showFailure("保存失败，请重试")
+                            else if (!options.leave()) com.xjtu.toolbox.platform.showFailure(DesktopStrings.current.saveFailedRetry)
                         },
                     )
                     null -> Unit
@@ -486,89 +488,97 @@ private fun DesktopGuestContent(
             ).withDeveloperOptions(options), onBack = back)
         AppRoute.Accounts -> AccountManagerScreen(accounts, auth.activeAccountId,
             accountsRevision = options.added, onOpenSettings = { guestSettingsFromAccounts = true; guestRoute = AppRoute.Settings }, onBack = back)
-        else -> LoginScreen(
-            title = "岱宗盒子",
-            subtitle = "使用统一身份认证账号登录",
-            username = auth.username,
-            onUsernameChange = { auth.username = it; auth.onLoginInputChanged() },
-            password = auth.password,
-            onPasswordChange = { auth.password = it; auth.onLoginInputChanged() },
-            state = auth.loginState,
-            onSubmit = { scope.launch { auth.login() } },
-            accountType = auth.loginAccountType,
-            onAccountTypeChange = { auth.loginAccountType = it },
-            onOpenSettings = { guestSettingsFromAccounts = false; guestRoute = AppRoute.Settings },
-            onOpenAccounts = { guestRoute = AppRoute.Accounts },
-        )
+        else -> {
+            val strings = DesktopStrings.current
+            LoginScreen(
+                title = strings.appTitle,
+                subtitle = strings.loginSubtitle,
+                username = auth.username,
+                onUsernameChange = { auth.username = it; auth.onLoginInputChanged() },
+                password = auth.password,
+                onPasswordChange = { auth.password = it; auth.onLoginInputChanged() },
+                state = auth.loginState,
+                onSubmit = { scope.launch { auth.login() } },
+                accountType = auth.loginAccountType,
+                onAccountTypeChange = { auth.loginAccountType = it },
+                onOpenSettings = { guestSettingsFromAccounts = false; guestRoute = AppRoute.Settings },
+                onOpenAccounts = { guestRoute = AppRoute.Accounts },
+            )
+        }
     }
 }
 
 /** 这一端真能画的路由（`:core` 里有屏 + 取数在 `:data`，两者缺一不可）。 */
-internal val DESKTOP_SUPPORTED_ROUTES = listOf(
-    AppRoute.Main to "首页",
-    AppRoute.SchoolCalendar to "校历",
-    AppRoute.Library to "图书馆座位",
-    AppRoute.Fitness to "体测",
-    AppRoute.SchoolCourse to "全校课表",
+internal val DESKTOP_SUPPORTED_ROUTES: List<Pair<AppRoute, String>>
+    get() {
+        val s = DesktopStrings.current
+        return listOf(
+            AppRoute.Main to s.routeMain,
+            AppRoute.SchoolCalendar to s.routeSchoolCalendar,
+            AppRoute.Library to s.routeLibrary,
+            AppRoute.Fitness to s.routeFitness,
+            AppRoute.SchoolCourse to s.routeSchoolCourse,
 
-    AppRoute.Schedule to "我的课表",
-    AppRoute.Judge to "学生评教",
-    AppRoute.CampusCard to "校园卡",
-    AppRoute.EmptyRoom to "空闲教室",
-    AppRoute.Venue to "体育场馆",
-    AppRoute.Inbox to "消息收纳",
-    AppRoute.Notification to "通知公告",
-    AppRoute.YellowPage to "黄页",
-    AppRoute.CampusBus to "校车查询",
-    AppRoute.Faculty to "教师检索",
-    AppRoute.Transcript to "电子成绩单",
-    AppRoute.Coupon to "加餐券",
+            AppRoute.Schedule to s.routeSchedule,
+            AppRoute.Judge to s.routeJudge,
+            AppRoute.CampusCard to s.routeCampusCard,
+            AppRoute.EmptyRoom to s.routeEmptyRoom,
+            AppRoute.Venue to s.routeVenue,
+            AppRoute.Inbox to s.routeInbox,
+            AppRoute.Notification to s.routeNotification,
+            AppRoute.YellowPage to s.routeYellowPage,
+            AppRoute.CampusBus to s.routeCampusBus,
+            AppRoute.CampusMap() to s.routeCampusMap,
+            AppRoute.Faculty to s.routeFaculty,
+            AppRoute.Transcript to s.routeTranscript,
+            AppRoute.Coupon to s.routeCoupon,
 
-    AppRoute.DownloadManager() to "下载管理",
+            AppRoute.DownloadManager() to s.routeDownloadManager,
 
-    AppRoute.Attendance to "考勤",
-    // `Lms` 是带 `courseId` 的 data class（其余多数是 data object）⇒ 这一栏要用**默认实例**
-    // `AppRoute.Lms()`（`id` = "lms"，与 :app 服务表里那一条同一个 id）。
-    AppRoute.Lms() to "思源学堂",
+            AppRoute.Attendance to s.routeAttendance,
+            // `Lms` 是带 `courseId` 的 data class（其余多数是 data object）⇒ 这一栏要用**默认实例**
+            // `AppRoute.Lms()`（`id` = "lms"，与 :app 服务表里那一条同一个 id）。
+            AppRoute.Lms() to s.routeLms,
 
-    // 三域的名字照 `:app` 服务表里的叫法（`AppServices.kt`）：「成绩」（jwapp）/
-    // 「快速考勤流水」（iclassface） / 「社区」。桌面索引页上这一栏就是同名同 id。
-    AppRoute.JwappScore to "成绩",
-    AppRoute.Iclassface to "快速考勤流水",
-    AppRoute.Community to "社区",
-    AppRoute.Feedback to "反馈中心",
+            // 三域的名字照 `:app` 服务表里的叫法（`AppServices.kt`）：「成绩」（jwapp）/
+            // 「快速考勤流水」（iclassface） / 「社区」。桌面索引页上这一栏就是同名同 id。
+            AppRoute.JwappScore to s.routeJwappScore,
+            AppRoute.Iclassface to s.routeIclassface,
+            AppRoute.Community to s.routeCommunity,
+            AppRoute.Feedback to s.routeFeedback,
 
-    AppRoute.Jiaocai to "教材查询",
+            AppRoute.Jiaocai to s.routeJiaocai,
 
-    AppRoute.Jiaocai1 to "教材全文",
-    AppRoute.Games to "游戏合集",
-    AppRoute.Game2048 to "GPA 2048",
-    AppRoute.GameBlocks to "方块",
-    AppRoute.GameGomoku to "五子棋",
-    AppRoute.GameHop to "跳一跳",
-    AppRoute.GameGo to "围棋",
-    AppRoute.GameXiangqi to "象棋",
-    AppRoute.GameMerge to "合成西交大",
+            AppRoute.Jiaocai1 to s.routeJiaocai1,
+            AppRoute.Games to s.routeGames,
+            AppRoute.Game2048 to "GPA 2048",
+            AppRoute.GameBlocks to s.routeGameBlocks,
+            AppRoute.GameGomoku to s.routeGameGomoku,
+            AppRoute.GameHop to s.routeGameHop,
+            AppRoute.GameGo to s.routeGameGo,
+            AppRoute.GameXiangqi to s.routeGameXiangqi,
+            AppRoute.GameMerge to s.routeGameMerge,
 
-    AppRoute.PaymentCode to "付款码",
+            AppRoute.PaymentCode to s.routePaymentCode,
 
-    AppRoute.WebVpnConverter to "WebVPN 转换器",
-    com.xjtu.toolbox.home.AppServices.XJTU_LINKS to "网站导航",
+            AppRoute.WebVpnConverter to s.routeWebvpnConverter,
+            com.xjtu.toolbox.home.AppServices.XJTU_LINKS to s.routeXjtuLinks,
 
-    AppRoute.DegreeProgress to "学业进度",
+            AppRoute.DegreeProgress to s.routeDegreeProgress,
 
-    AppRoute.Settings to "设置",
-    AppRoute.Tips to "小贴士",
-    AppRoute.SsActivity to "活动报名",
-    AppRoute.TermReport to "学期总结",
-    AppRoute.Zyxf to "学辅资料",
+            AppRoute.Settings to s.routeSettings,
+            AppRoute.Tips to s.routeTips,
+            AppRoute.SsActivity to s.routeSsActivity,
+            AppRoute.TermReport to s.routeTermReport,
+            AppRoute.Zyxf to s.routeZyxf,
 
-    AppRoute.Accounts to "账号管理",
+            AppRoute.Accounts to s.routeAccounts,
 
-    AppRoute.Agent to "小岱",
+            AppRoute.Agent to s.routeAgent,
 
-    AppRoute.Match to "匹配交友",
-)
+            AppRoute.Match to s.routeMatch,
+        )
+    }
 
 /** 自动重开登录失效页面的冷却：重登后同一页仍失效就不再来回弹。 */
 private const val AUTH_RETRY_WINDOW_MS = 30_000L
@@ -588,21 +598,22 @@ private fun DesktopSiteGate(
     var failure by remember(siteKey) { mutableStateOf<String?>(null) }
     var ready by remember(siteKey) { mutableStateOf(site?.hasLogin == true) }
 
+    val strings = DesktopStrings.current
     LaunchedEffect(siteKey, attempt) {
         if (ready) return@LaunchedEffect
         failure = null
         ready = runCatching { auth.ensureSession(siteKey) }.fold(
             onSuccess = { true },
-            onFailure = { failure = FriendlyError.of(it, "建立$siteName 会话"); false },
+            onFailure = { failure = FriendlyError.of(it, strings.actionOpenSiteSession(siteName)); false },
         )
     }
 
     when {
         ready && site != null -> content(site)
         failure != null -> io.github.dzhz.ui.feedback.ErrorState(
-            title = "${siteName}登录失败", message = failure.orEmpty(), onRetry = { attempt++ }, modifier = Modifier.fillMaxSize(),
+            title = strings.siteLoginFailed(siteName), message = failure.orEmpty(), onRetry = { attempt++ }, modifier = Modifier.fillMaxSize(),
         )
-        else -> io.github.dzhz.ui.feedback.LoadingState("正在登录$siteName…", Modifier.fillMaxSize())
+        else -> io.github.dzhz.ui.feedback.LoadingState(strings.siteLoggingIn(siteName), Modifier.fillMaxSize())
     }
 }
 
@@ -714,6 +725,7 @@ private fun DesktopCampusPage(
     back: () -> Unit,
     onNavigate: (DesktopTarget) -> Unit,
 ) {
+    val strings = DesktopStrings.current
     when (route) {
         AppRoute.SchoolCalendar -> SchoolCalendarScreen(
             source = demo?.schoolCalendar ?: remember { SchoolCalendarApi() },
@@ -727,8 +739,9 @@ private fun DesktopCampusPage(
         AppRoute.YellowPage -> YellowPageScreen(
             api = remember { YellowPageApi(yellowPageClient) },
             onBack = back,
-            errorText = { FriendlyError.of(it, "加载黄页") },
+            errorText = { FriendlyError.of(it, strings.actionLoadYellowPage) },
         )
+        is AppRoute.CampusMap -> com.xjtu.toolbox.campusmap.CampusMapScreen(initialPlace = route.place, onBack = back)
         AppRoute.CampusBus -> com.xjtu.toolbox.bus.BusScreen(
             source = if (demo != null) DemoBusSource
             else remember { com.xjtu.toolbox.bus.BusApi(yellowPageClient) },
@@ -737,7 +750,7 @@ private fun DesktopCampusPage(
         // 与 `:app` 的 WithSite("library") 同位：先建会话再进屏；每次进门新建取数，ViewModel 跟着换新
         AppRoute.Library -> if (demo != null) {
             LibraryScreen(source = demo.library, onBack = back, demo = true)
-        } else DesktopSiteGate(auth, DesktopAuth.LIBRARY_SITE_KEY, "图书馆") { site ->
+        } else DesktopSiteGate(auth, DesktopAuth.LIBRARY_SITE_KEY, strings.siteLibrary) { site ->
             val hintPrefs = remember { keyValueStore("feature_hints") }
             LibraryScreen(
                 source = remember(site) { DesktopLibrarySource(site) },
@@ -750,7 +763,7 @@ private fun DesktopCampusPage(
             )
         }
         // 体测：v3 加密协议优先、失败退回 legacy PHP；会话进门时才建（体测会 502）。
-        AppRoute.Fitness -> DesktopSiteGate(auth, DesktopAuth.FITNESS_SITE_KEY, "体测") { site ->
+        AppRoute.Fitness -> DesktopSiteGate(auth, DesktopAuth.FITNESS_SITE_KEY, strings.siteFitness) { site ->
             FitnessScreen(
                 source = remember(site) { FitnessApi(site) },
                 onBack = back,
@@ -762,19 +775,19 @@ private fun DesktopCampusPage(
             val source = remember { GraduateJudgeSource(auth.sessionManager) }
             val vm: JudgeViewModel<GraduateQuestionnaire> =
                 viewModel(key = "judge-postgraduate") { JudgeViewModel(source) }
-            JudgeListScreen("学生评教", vm, back)
+            JudgeListScreen(strings.routeJudge, vm, back)
         } else {
-            DesktopSiteGate(auth, DesktopAuth.QMS_SITE_KEY, "评教") { site ->
+            DesktopSiteGate(auth, DesktopAuth.QMS_SITE_KEY, strings.siteJudge) { site ->
                 val source = remember(site) { QmsJudgeSource(site) }
                 val vm: JudgeViewModel<QmsQuestionnaire> =
                     viewModel(key = "judge-qms") { JudgeViewModel(source) }
-                JudgeListScreen("学生评教", vm, back)
+                JudgeListScreen(strings.routeJudge, vm, back)
             }
         }
 
         AppRoute.CampusCard -> DesktopCampusCardPage(auth, demo, back)
 
-        AppRoute.PaymentCode -> DesktopSiteGate(auth, DesktopAuth.CAMPUS_CARD_SITE_KEY, "校园卡") { site ->
+        AppRoute.PaymentCode -> DesktopSiteGate(auth, DesktopAuth.CAMPUS_CARD_SITE_KEY, strings.siteCampusCard) { site ->
             PaymentCodeScreen(
                 source = remember(site) { PaymentCodeApi(site) },
                 // 券是各人自己的，按账号分开存（与 Android 同一做法）：全局一份会在切号后把上一个人的勾选同步到新账号（#1027）
@@ -797,7 +810,7 @@ private fun DesktopCampusPage(
             )
         }
 
-        AppRoute.Venue -> DesktopSiteGate(auth, DesktopAuth.VENUE_SITE_KEY, "体育场馆") { site ->
+        AppRoute.Venue -> DesktopSiteGate(auth, DesktopAuth.VENUE_SITE_KEY, strings.siteVenue) { site ->
             val hintPrefs = remember { keyValueStore("feature_hints") }
             VenueScreen(
                 source = remember(site) { AppVenueSource(site, canBook = true) },
@@ -810,7 +823,7 @@ private fun DesktopCampusPage(
                 },
                 captchaHost = remember { DesktopSlideCaptchaHost },
                     // 桌面没有内置浏览器，支付交给系统浏览器，收不到回调。
-                    payHint = "支付用系统浏览器打开：这里没有内置浏览器，登录后那一跳要自己再走一次",
+                    payHint = strings.venuePayHint,
                 showFirstUseHint = !hintPrefs.getBoolean("venue_hint_shown", false),
                 onFirstUseHintRead = { hintPrefs.putBoolean("venue_hint_shown", true) },
             )
@@ -841,13 +854,13 @@ private fun DesktopAffairsPage(
                 }
             },
         )
-        AppRoute.Coupon -> DesktopSiteGate(auth, DesktopAuth.COUPON_SITE_KEY, "餐券系统") { site ->
+        AppRoute.Coupon -> DesktopSiteGate(auth, DesktopAuth.COUPON_SITE_KEY, DesktopStrings.current.siteCoupon) { site ->
             CouponScreen(
                 source = remember(site) { AppCouponSource(site) },
                 onBack = back,
             )
         }
-        AppRoute.Transcript -> DesktopSiteGate(auth, DesktopAuth.DZPZ_SITE_KEY, "电子凭证") { site ->
+        AppRoute.Transcript -> DesktopSiteGate(auth, DesktopAuth.DZPZ_SITE_KEY, DesktopStrings.current.siteTranscript) { site ->
             TranscriptScreen(
                 source = remember(site) { AppTranscriptSource(site) },
                 onBack = back,
@@ -867,7 +880,7 @@ private fun DesktopAffairsPage(
 
         AppRoute.JwappScore -> DesktopJwappScorePage(auth, demo, back, onNavigate)
 
-        AppRoute.Iclassface -> DesktopSiteGate(auth, DesktopAuth.ICLASSFACE_SITE_KEY, "快速考勤流水") { site ->
+        AppRoute.Iclassface -> DesktopSiteGate(auth, DesktopAuth.ICLASSFACE_SITE_KEY, DesktopStrings.current.siteIclassface) { site ->
             IclassfaceScreen(
                 source = remember(site) { AppIclassfaceSource(site) },
                 onBack = back,
@@ -912,7 +925,7 @@ private fun DesktopCommunityPage(
             discussionNumber = route.number,
         )
 
-        AppRoute.Jiaocai1 -> DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, "教材中心") { site ->
+        AppRoute.Jiaocai1 -> DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, DesktopStrings.current.siteJiaocai) { site ->
             val source = remember(site) { AppJiaocai1Source(site, desktopCacheRoot()) }
             val shelf = remember { DesktopJiaocai1ShelfStore() }
             val vm: Jiaocai1ViewModel = viewModel(key = "jiaocai1-library") {
@@ -932,7 +945,7 @@ private fun DesktopCommunityPage(
 
         // 阅读器：同一个站点、同一个取数（页面字节与磁盘缓存都在 `AppJiaocai1Source` 里），
         // 解码与内存 LRU 在 `:feature:jiaocai` 的 `Jiaocai1PageImages`。书架那份存储与上面共用一个文件。
-        is AppRoute.Jiaocai1Reader -> DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, "教材中心") { site ->
+        is AppRoute.Jiaocai1Reader -> DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, DesktopStrings.current.siteJiaocai) { site ->
             Jiaocai1ReaderScreen(
                 source = remember(site) { AppJiaocai1Source(site, desktopCacheRoot()) },
                 shelfStore = remember { DesktopJiaocai1ShelfStore() },
@@ -1017,7 +1030,7 @@ private fun DesktopToolsPage(
             scanner = null,
             // 那两颗扫码按钮不画（桌面没有相机/相册），但"为什么没有"得说一句：
             // 否则用户会以为这一端坏了，或以为码只能手打。
-            gapNote = "桌面版不能扫码，可以粘贴对方发来的文字码。",
+            gapNote = DesktopStrings.current.matchDesktopGapNote,
         )
         else -> DesktopMiscPage(auth, demo, route, back, onNavigate)
     }
@@ -1036,7 +1049,7 @@ private fun DesktopMiscPage(
         // 学业进度：取数与课表缓存都是本机的，在修课程读日程屏写的那份缓存。
         AppRoute.DegreeProgress -> if (demo != null) {
             com.xjtu.toolbox.degree.DegreeScreen(source = demo.degree, onBack = back)
-        } else DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, "教务") { _ ->
+        } else DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, DesktopStrings.current.siteJwxt) { _ ->
             val source = remember(auth) {
                 com.xjtu.toolbox.degree.AppDegreeSource(auth.sessionManager) {
                     com.xjtu.toolbox.degree.degreeCurrentCourses(
@@ -1055,7 +1068,12 @@ private fun DesktopMiscPage(
         )
         // 扫一扫是 Android 顶栏的相机入口，桌面端没有这一屏。
         AppRoute.QrScan -> NotPortedScreen(onNavigate)
-        AppRoute.SsActivity -> DesktopSiteGate(auth, DesktopAuth.SS_SITE_KEY, "智慧社区") { site ->
+        AppRoute.FaceCheckIn -> HostUnavailableScreen(
+            DesktopStrings.current.faceCheckInDesktopTitle,
+            listOf(DesktopStrings.current.faceCheckInDesktopBody),
+            onNavigate,
+        )
+        AppRoute.SsActivity -> DesktopSiteGate(auth, DesktopAuth.SS_SITE_KEY, DesktopStrings.current.siteSs) { site ->
             SsActivityScreen(
                 site = site,
                 onBack = back,
@@ -1092,7 +1110,7 @@ private fun DesktopInboxPage(auth: DesktopAuth, back: () -> Unit, onNavigate: (D
     LaunchedEffect(source) {
         failure = runCatching {
             if (source.isDue(account, System.currentTimeMillis())) source.refresh(account)
-        }.exceptionOrNull()?.let { FriendlyError.of(it, "刷新消息收纳") }
+        }.exceptionOrNull()?.let { FriendlyError.of(it, DesktopStrings.current.actionRefreshInbox) }
     }
     Column(Modifier.fillMaxSize()) {
         failure?.let { msg ->
@@ -1127,7 +1145,7 @@ private fun DesktopSchoolCoursePage(
     back: () -> Unit,
 ) = if (demo != null) {
         SchoolCourseScreen(source = demo.student.schoolCourses, onBack = back)
-    } else DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, "教务") { site ->
+    } else DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, DesktopStrings.current.siteJwxt) { site ->
         SchoolCourseScreen(
             source = remember(site) { AppSchoolCourseSource(site) },
             onBack = back,
@@ -1157,7 +1175,7 @@ private fun DesktopSchedulePage(
             )
         }
         if (demo != null) screen(demo)
-        else DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, "教务") {
+        else DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, DesktopStrings.current.siteJwxt) {
             screen(remember(auth) { DesktopScheduleHost(auth) })
         }
     }
@@ -1169,7 +1187,7 @@ private fun DesktopCampusCardPage(
     back: () -> Unit,
 ) = if (demo != null) {
         CampusCardScreen(source = demo.student.campusCard, onBack = back)
-    } else DesktopSiteGate(auth, DesktopAuth.CAMPUS_CARD_SITE_KEY, "校园卡") { site ->
+    } else DesktopSiteGate(auth, DesktopAuth.CAMPUS_CARD_SITE_KEY, DesktopStrings.current.siteCampusCard) { site ->
         CampusCardScreen(
             source = remember(site) { AppCampusCardSource(site) },
             onBack = back,
@@ -1189,7 +1207,7 @@ private fun DesktopLmsPage(
         source = demo.lms, initialCourseId = route.courseId, initialActivityId = route.activityId,
         initialBulletinId = route.bulletinId, initialMessages = route.messages, onBack = back,
     )
-} else DesktopSiteGate(auth, DesktopAuth.LMS_SITE_KEY, "思源学堂") { site ->
+} else DesktopSiteGate(auth, DesktopAuth.LMS_SITE_KEY, DesktopStrings.current.siteLms) { site ->
     val hintPrefs = remember { keyValueStore("feature_hints") }
     // 入口路由带着深链参数往下传：会话过期重新登录后回到同一门课、同一个活动（与 :app 同一条做法）
     androidx.compose.runtime.CompositionLocalProvider(
@@ -1227,7 +1245,7 @@ private fun DesktopAttendancePage(
             source = demo.student.attendance, onBack = back,
             onOpenIclassface = { onNavigate(DesktopTarget.App(AppRoute.Iclassface)) },
         )
-    } else DesktopSiteGate(auth, DesktopAuth.ATTENDANCE_SITE_KEY, "考勤") { site ->
+    } else DesktopSiteGate(auth, DesktopAuth.ATTENDANCE_SITE_KEY, DesktopStrings.current.siteAttendance) { site ->
         AttendanceScreen(
             source = remember(site) { AppAttendanceSource(site) },
             onBack = back,
@@ -1248,7 +1266,7 @@ private fun DesktopJwappScorePage(
             onOpenTranscript = { onNavigate(DesktopTarget.App(AppRoute.Transcript)) },
             jwxt = remember(demo) { DemoScoreSupplement(demo.student) }, sampleReport = true,
         )
-    } else DesktopSiteGate(auth, DesktopAuth.JWAPP_SITE_KEY, "移动教务") { _ ->
+    } else DesktopSiteGate(auth, DesktopAuth.JWAPP_SITE_KEY, DesktopStrings.current.siteJwapp) { _ ->
         val source = remember(auth) { AppJwappScoreSource(auth.sessionManager) }
         JwappScoreScreen(
             source = source,
@@ -1276,7 +1294,7 @@ private fun DesktopJiaocaiPage(
             onOpenBook = { ssno, title -> onNavigate(DesktopTarget.App(AppRoute.Jiaocai1Reader(ssno, title))) },
             onUnavailableLibrary = { com.xjtu.toolbox.platform.showBriefMessage(DEMO_UNAVAILABLE) },
         )
-    } else DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, "教材中心") { site ->
+    } else DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, DesktopStrings.current.siteJiaocai) { site ->
         TextbookScreen(
             source = remember(site) { AppJiaocaiSource(site) },
             termTextbooks = remember(auth) { DesktopJiaocaiTermTextbooks(auth) },
@@ -1338,8 +1356,10 @@ private fun DesktopAgentScreen(host: AgentHost, demo: Boolean, bottomPadding: Dp
 
 /** 「这一屏还没搬到桌面」的占位页。 */
 @Composable
-private fun NotPortedScreen(onNavigate: (DesktopTarget) -> Unit) =
-    HostUnavailableScreen("桌面版暂不支持此功能", listOf("请在手机上使用。"), onNavigate)
+private fun NotPortedScreen(onNavigate: (DesktopTarget) -> Unit) {
+    val strings = DesktopStrings.current
+    HostUnavailableScreen(strings.notPortedTitle, listOf(strings.notPortedSubtitle), onNavigate)
+}
 
 /** 桌面版做不了的功能。 */
 @Composable
@@ -1359,7 +1379,7 @@ private fun HostUnavailableScreen(
             Text(line, color = cs.muted, fontSize = TextSizes.Note)
         }
         PillButton(
-            text = "返回",
+            text = CommonStrings.current.back,
             onClick = { onNavigate(DesktopTarget.App(AppRoute.Main)) },
             primary = true,
         )
@@ -1369,6 +1389,7 @@ private fun HostUnavailableScreen(
 /** MFA（短信二验）弹窗宿主。 */
 @Composable
 private fun DesktopMfaDialog(auth: DesktopAuth) {
+    val strings = DesktopStrings.current
     val manager = auth.sessionManager
     DisposableEffect(manager) {
         val detach = manager.attachMfaHost()
@@ -1385,9 +1406,9 @@ private fun DesktopMfaDialog(auth: DesktopAuth) {
     LaunchedEffect(request) {
         runCatching { withContext(Dispatchers.IO) { request.mfaContext.getPhoneNumber() } }
             .onSuccess { phone = it }
-            .onFailure { error = FriendlyError.of(it, "获取验证手机号") }
+            .onFailure { error = FriendlyError.of(it, strings.actionFetchMfaPhone) }
     }
-    LaunchedEffect(rejections) { if (rejections > 0) error = "验证码不对，请重新输入" }
+    LaunchedEffect(rejections) { if (rejections > 0) error = strings.mfaInvalidCode }
 
     MfaCodeDialog(
         siteName = request.siteName,
@@ -1395,7 +1416,7 @@ private fun DesktopMfaDialog(auth: DesktopAuth) {
         error = error,
         // 被拒一次就换一个 attempt ⇒ 输入框自己清空（见 MfaCodeDialog 的 attempt 参数）
         attempt = rejections,
-        onSubmit = { code -> if (!request.submit(code)) error = "提交失败" },
+        onSubmit = { code -> if (!request.submit(code)) error = strings.mfaSubmitFailed },
         onCancel = { request.cancel() },
     )
 }

@@ -141,7 +141,7 @@ object DeepLinkRouter {
         val all = uris.distinct().filter { it.startsWith("content://") }
         val images = all.take(AgentVision.MAX_IMAGES_PER_MESSAGE)
         if (images.isEmpty()) return null
-        return DeepLinkTarget(AppRoute.Agent, "请看看${if (images.size == 1) "这张图片" else "这些图片"}，概括主要内容。",
+        return DeepLinkTarget(AppRoute.Agent, "请看看${if (images.size == 1) "这张图片" else "这些图片"}，概括主要内容。", // l10n-ignore
             autoSend = false, imageUris = images, imageCount = all.size)
     }
 }

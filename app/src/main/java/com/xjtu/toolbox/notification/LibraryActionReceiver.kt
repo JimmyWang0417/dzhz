@@ -32,6 +32,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 private const val TAG = "LibraryAction"
 
@@ -41,8 +42,8 @@ internal fun isLibrarySign(action: String): Boolean =
 
 /** 进度和结果文案里怎么称呼这个动作。 */
 internal fun libraryActionVerb(action: String): String = when {
-    isLibrarySign(action) -> "签到"
-    action == "中途离开" -> "离座"
+    isLibrarySign(action) -> AppStrings.current.notifLibVerbCheckIn
+    action == "中途离开" -> AppStrings.current.notifLibVerbLeave // l10n-ignore
     else -> action
 }
 
@@ -61,10 +62,10 @@ class LibraryActionReceiver : BroadcastReceiver() {
         DemoOptions.publishIfCurrent(generation) {
             if (!isActionCurrent(mode, account)) return@publishIfCurrent
             if (!HomeStatsRefresher.isOnline(context)) {
-                ReminderNotifier.notifyLibrary(context, account, action, null, status = "无网络，稍后重试")
+                ReminderNotifier.notifyLibrary(context, account, action, null, status = AppStrings.current.notifLibNoNetwork)
                 return@publishIfCurrent
             }
-            ReminderNotifier.notifyLibrary(context, account, action, null, status = "正在${libraryActionVerb(action)}…", withAction = false)
+            ReminderNotifier.notifyLibrary(context, account, action, null, status = AppStrings.current.notifLibActionProgress(libraryActionVerb(action)), withAction = false)
             fun restore() = DemoOptions.publishIfCurrent(generation) {
                 if (isActionCurrent(mode, account)) ReminderNotifier.notifyLibrary(context, account, action, null, status = notSent(action))
             }
@@ -82,10 +83,10 @@ class LibraryActionReceiver : BroadcastReceiver() {
             ).result }.onSuccess { result ->
                 // 入队失败也可能异步报告，同样换回签到按钮
                 result.addListener({
-                    runCatching { result.get() }.onFailure { Log.w(TAG, "签到任务入队失败", it); restore() }
+                    runCatching { result.get() }.onFailure { Log.w(TAG, "签到任务入队失败", it); restore() } // l10n-ignore
                 }, Runnable::run)
             }.onFailure {
-                Log.w(TAG, "排不上签到任务", it)
+                Log.w(TAG, "排不上签到任务", it) // l10n-ignore
                 restore()
             }
         }
@@ -139,7 +140,7 @@ class LibraryActionWorker(
         }
         val outcome = try {
             withTimeoutOrNull(TIMEOUT_MS) { job.await() }
-                ?: Outcome.Failed("${libraryActionVerb(action)}超时，可能已生效，请打开 App 确认")
+                ?: Outcome.Failed(AppStrings.current.notifLibActionTimeout(libraryActionVerb(action)))
         } catch (_: StaleSessionOperation) {
             restoreButton(notSent(action))
             return Result.success()
@@ -163,7 +164,7 @@ class LibraryActionWorker(
             if (current()) LibraryStatus.publish(applicationContext, booking, account)
         }
         val site = HeadlessSessions.site(LoginType.LIBRARY)
-        if (site == null) Outcome.Failed("登录需要验证，请打开 App ${libraryActionVerb(action)}")
+        if (site == null) Outcome.Failed(AppStrings.current.notifLibNeedAuth(libraryActionVerb(action)))
         else withContext(Dispatchers.IO) {
             val api = LibraryApi(AppLibrarySession(site))
             val booking = api.fetchMyBooking().getOrThrow()
@@ -180,15 +181,15 @@ class LibraryActionWorker(
             val result = api.executeAction(url)
             val after = api.fetchMyBooking().onSuccess(::publish)
             // 提交了但没查到结果：不能当成功把通知撤掉
-            if (result.success && !result.verified && after.isFailure) Outcome.Failed("已提交，没能确认结果，请打开 App 查看")
+            if (result.success && !result.verified && after.isFailure) Outcome.Failed(AppStrings.current.notifLibUnconfirmed)
             else if (result.success && after.getOrNull()?.actionUrls?.containsKey(action) != true) Outcome.Done
-            else Outcome.Failed(result.message.ifBlank { "${libraryActionVerb(action)}未生效" })
+            else Outcome.Failed(result.message.ifBlank { AppStrings.current.notifLibNotEffective(libraryActionVerb(action)) })
         }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w(TAG, "座位动作失败", e)
-        Outcome.Failed("${libraryActionVerb(action)}失败，请稍后重试")
+        Log.w(TAG, "座位动作失败", e) // l10n-ignore
+        Outcome.Failed(AppStrings.current.notifLibActionFailed(libraryActionVerb(action)))
     }
 
     private companion object {
@@ -204,13 +205,13 @@ class LibraryActionWorker(
  */
 internal fun blockedReason(action: String, seat: String?, now: LibrarySeatFact?, available: Boolean): String? = when {
     now?.active != true -> null
-    seat != null && !LibraryPages.sameSeat(seat, now.seat) -> "预约已变为 ${now.seat}，请打开 App 确认"
+    seat != null && !LibraryPages.sameSeat(seat, now.seat) -> AppStrings.current.notifLibSeatChanged(now.seat)
     // 签到类没有按钮就是已经签过了；取消预约没有按钮而预约还在，是没取消成
-    !available && !isLibrarySign(action) -> "现在不能${libraryActionVerb(action)}，请打开 App 查看"
+    !available && !isLibrarySign(action) -> AppStrings.current.notifLibActionUnavailable(libraryActionVerb(action))
     else -> null
 }
 
-private fun notSent(action: String) = "${libraryActionVerb(action)}没有发出，请重试"
+private fun notSent(action: String) = AppStrings.current.notifLibNotSent(libraryActionVerb(action))
 
 private fun isActionCurrent(mode: String, account: String): Boolean =
     !DemoOptions.isActive() && DemoOptions.modeToken == mode && AccountStore().activeAccountId() == account

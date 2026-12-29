@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveImportDialog
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -67,7 +68,7 @@ fun WebDavBackupScreen(
     val canClear = controller.canClear
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
-        title = "WebDAV 云端备份",
+        title = SettingsStrings.current.webdavTitle,
         onBack = closeScreen,
         scrollBehavior = scrollBehavior,
         actions = {
@@ -180,8 +181,9 @@ private fun WebDavEditFormContent(controller: WebDavBackupController) {
         status = controller.status,
         onCancel = controller::cancelActiveTask,
     )
+    val strings = SettingsStrings.current
     PillButton(
-        text = "保存并测试连接",
+        text = strings.webdavSaveAndTest,
         onClick = controller::saveAndTest,
         modifier = Modifier.fillMaxWidth(),
         enabled = controller.canOperate,
@@ -189,7 +191,7 @@ private fun WebDavEditFormContent(controller: WebDavBackupController) {
     )
     if (controller.mode == WebDavScreenMode.EDITING) {
         PillButton(
-            text = "取消编辑",
+            text = strings.webdavCancelEdit,
             onClick = controller::cancelEdit,
             modifier = Modifier.fillMaxWidth(),
             enabled = !controller.isBusy,
@@ -214,23 +216,24 @@ private fun WebDavImportDialogHost(controller: WebDavBackupController) {
 
 @Composable
 private fun WebDavTopActionsMenu(controller: WebDavBackupController) {
+    val strings = SettingsStrings.current
     val isConfigured = controller.isConfigured
     val editingConfig = controller.mode == WebDavScreenMode.EDITING
     GlassIconMenu(
         expanded = controller.menuExpanded,
         onExpandedChange = { controller.menuExpanded = it },
-        icon = { Icon(Icons.Default.MoreVert, contentDescription = "更多操作") },
+        icon = { Icon(Icons.Default.MoreVert, contentDescription = strings.webdavMoreActions) },
     ) {
         if (isConfigured) {
             option(
-                "测试连接",
+                strings.webdavTestConnection,
                 enabled = controller.canOperate,
                 icon = Icons.Default.Sync,
                 onClick = controller::testConnection,
             )
             if (!editingConfig) {
                 option(
-                    "编辑配置",
+                    strings.webdavEditConfig,
                     enabled = !controller.isBusy,
                     icon = Icons.Default.Edit,
                     onClick = controller::enterEdit,
@@ -239,7 +242,7 @@ private fun WebDavTopActionsMenu(controller: WebDavBackupController) {
             divider()
         }
         option(
-            text = "清除配置",
+            text = strings.webdavClearConfig,
             enabled = controller.canClear,
             icon = Icons.Default.DeleteOutline,
             danger = true,

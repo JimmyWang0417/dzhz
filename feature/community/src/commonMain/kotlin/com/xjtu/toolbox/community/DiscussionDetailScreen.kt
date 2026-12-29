@@ -56,13 +56,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+import com.xjtu.toolbox.community.l10n.CommunityStringsTable
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.platform.rememberShareLink
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.motion.sharedContainer
 import io.github.dzhz.ui.motion.sharedText
-import io.github.dzhz.ui.motion.sharedReveal
 import io.github.dzhz.ui.motion.sharedBottomBar
 import androidx.compose.ui.graphics.RectangleShape
 import io.github.dzhz.ui.feedback.ErrorState
@@ -126,6 +128,8 @@ fun DiscussionDetailScreen(
     }
     LaunchedEffect(comments.loading) { if (!comments.loading) refreshing = false }
 
+    val strings = CommunityStrings.current
+    val common = CommonStrings.current
     // 楼层和楼中楼共用的「…」菜单
     fun commentMenu(comment: GithubDiscussionComment) = buildList {
         add(MenuAction("引用回复") { editor = EditorTarget.Quote(comment) })
@@ -178,9 +182,9 @@ fun DiscussionDetailScreen(
 
     deleting?.let { comment ->
         ConfirmDialog(
-            title = "删除这条回复？",
-            summary = "删除后无法恢复，楼中楼的回复也可能一起被删。",
-            confirm = "删除", danger = true,
+            title = strings.deleteCommentTitle,
+            summary = strings.deleteCommentSummary,
+            confirm = common.delete, danger = true,
             onDismiss = { deleting = null },
             onConfirm = {
                 deleting = null
@@ -190,9 +194,9 @@ fun DiscussionDetailScreen(
     }
     if (deletingPost) {
         ConfirmDialog(
-            title = "删除整个帖子？",
-            summary = "帖子和下面所有回复都会被删掉，无法恢复。",
-            confirm = "删除", danger = true,
+            title = strings.deleteDiscussionTitle,
+            summary = strings.deleteDiscussionSummary,
+            confirm = common.delete, danger = true,
             onDismiss = { deletingPost = false },
             onConfirm = {
                 deletingPost = false
@@ -202,11 +206,11 @@ fun DiscussionDetailScreen(
     }
     if (locking) {
         ConfirmDialog(
-            title = "锁定帖子？",
-            summary = "锁定后只有管理员能回复和回应。",
-            confirm = "锁定",
+            title = strings.lockDiscussionTitle,
+            summary = strings.lockDiscussionSummary,
+            confirm = strings.lockAction,
             onDismiss = { locking = false },
-            onConfirm = { locking = false; vm.moderate("锁定") { lock(discussion.id, true) } },
+            onConfirm = { locking = false; vm.moderate(CommunityStringsTable::actionLock) { lock(discussion.id, true) } },
         )
     }
     vm.message?.let { text ->
@@ -280,16 +284,16 @@ fun DiscussionDetailScreen(
                         onReact = vm::reactDiscussion,
                         onVote = vm::vote,
                         menu = buildList {
-                            if (discussion.canEdit) add(MenuAction("编辑") { editor = EditorTarget.EditDiscussion })
-                            if (discussion.canClose && !discussion.closed) add(MenuAction("关闭帖子", options = CLOSE_REASONS, onPick = { reason -> vm.moderate("关闭") { close(discussion.id, reason) } }))
+                            if (discussion.canEdit) add(MenuAction(strings.editAction) { editor = EditorTarget.EditDiscussion })
+                            if (discussion.canClose && !discussion.closed) add(MenuAction(strings.closeDiscussion, options = closeReasons(strings), onPick = { reason -> vm.moderate(CommunityStringsTable::actionClose) { close(discussion.id, reason) } }))
                             if (discussion.canReopen && discussion.closed) {
-                                add(MenuAction("重新打开") { vm.moderate("重新打开") { reopen(discussion.id) } })
+                                add(MenuAction(strings.reopenDiscussion) { vm.moderate(CommunityStringsTable::actionReopen) { reopen(discussion.id) } })
                             }
                             if (discussion.canModerate) {
-                                if (discussion.locked) add(MenuAction("解除锁定") { vm.moderate("解除锁定") { lock(discussion.id, false) } })
-                                else add(MenuAction("锁定帖子") { locking = true })
+                                if (discussion.locked) add(MenuAction(strings.unlockDiscussion) { vm.moderate(CommunityStringsTable::actionUnlock) { lock(discussion.id, false) } })
+                                else add(MenuAction(strings.lockDiscussion) { locking = true })
                             }
-                            if (discussion.canDelete) add(MenuAction("删除帖子", danger = true) { deletingPost = true })
+                            if (discussion.canDelete) add(MenuAction(strings.deleteDiscussion, danger = true) { deletingPost = true })
                         },
                     )
                 }
@@ -313,7 +317,7 @@ fun DiscussionDetailScreen(
                         onReactFloor = { content -> vm.reactComment(comment, content) },
                         onReply = { prefill -> editor = EditorTarget.ReplyTo(comment, prefill) },
                         menu = ::commentMenu,
-                        onToggleAnswer = { vm.moderate("采纳") { markAnswer(comment.id, !comment.isAnswer) } },
+                        onToggleAnswer = { vm.moderate(CommunityStringsTable::actionAccept) { markAnswer(comment.id, !comment.isAnswer) } },
                     )
                 }
                 item(key = "footer") {
@@ -328,12 +332,12 @@ fun DiscussionDetailScreen(
                             comments.failed -> io.github.dzhz.ui.controls.TextLink(text = "加载失败，点这里重试", onClick = loader::retry)
                             comments.loading || !commentsReady -> LoadingArc(size = 22.dp)
                             comments.loaded && comments.items.isEmpty() -> Text(
-                                "还没有人回复，来抢沙发",
+                                strings.noCommentsYet,
                                 style = DzhzTheme.type.small,
                                 color = DzhzTheme.colors.muted,
                             )
                             comments.loaded && comments.cursor == null -> Text(
-                                "— 到底了 —",
+                                strings.endOfList,
                                 style = DzhzTheme.type.note,
                                 color = DzhzTheme.colors.muted,
                             )
@@ -356,9 +360,11 @@ private fun OriginalPost(
     modifier: Modifier = Modifier,
 ) {
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
     val tagColor = remember(discussion.category.id) { categoryAccentColor(discussion.category.id) } ?: colors.accent
     // 列表卡片上露出的那几张缩略图（最多 3 张）和正文里同一张图一一配对；在屏幕外的那段飞行按可见范围裁掉
     val stripImages = remember(discussion.body) { extractDiscussionImages(discussion.body).take(3).toSet() }
+    val bodyMotion = PostShared.Body(discussion.id, stripImages.isNotEmpty())
     val imageModifier: (@Composable (String) -> Modifier)? = remember(discussion.id, stripImages) {
         if (stripImages.isEmpty()) null else { url: String ->
             if (url in stripImages) Modifier.sharedContainer(PostShared.image(discussion.id, url), RoundedCornerShape(12.dp)) else Modifier
@@ -371,10 +377,10 @@ private fun OriginalPost(
         // 作者行在上、标题在下，和列表卡片同一个顺序：点开时各自原地长大，不再交叉换位
         Column(Modifier.fillMaxWidth()) {
             Byline(
-                discussion.author ?: "已注销用户", meta = "${communityTime(discussion.createdAt)} · #${discussion.number}",
+                discussion.author ?: strings.deletedUser, meta = "${communityTime(discussion.createdAt)} · #${discussion.number}",
                 avatar = { CommunityAvatar(discussion.authorAvatar, discussion.author, 36.dp, Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape)) },
                 tags = {
-                    CommunityTag("楼主")
+                    CommunityTag(strings.opTag)
                     if (discussion.authorIsAdmin) AdminTag()
                 },
                 trailing = {
@@ -397,10 +403,10 @@ private fun OriginalPost(
             DiscussionStateTags(discussion, Modifier.padding(top = 10.dp))
         }
         Spacer(Modifier.height(12.dp))
-        // 正文和列表卡片的两行摘要接成一镜到底：点开时展开、返回时收回
-        Box(Modifier.fillMaxWidth().sharedReveal(PostShared.body(discussion.id))) {
+        // 图片帖的正文和互动栏跟随整卡布局，纯文字帖保留摘要展开效果
+        Box(Modifier.fillMaxWidth().then(bodyMotion.reveal())) {
             androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.ui.markdown.LocalMarkdownImageModifier provides imageModifier) {
-                GithubMarkdown(discussion.body.ifBlank { "（没有正文）" })
+                GithubMarkdown(discussion.body.ifBlank { strings.emptyBody })
             }
         }
         discussion.poll?.let { DiscussionPollCard(it, onVote) }
@@ -413,7 +419,7 @@ private fun OriginalPost(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Box(Modifier.sharedContainer(PostShared.like(discussion.id), CircleShape)) {
+                    Box(bodyMotion.like()) {
                         LikePill(discussion.reactions, discussion.canReact, onToggle = { onReact(LIKE) }, onLongPress = { panelUsed = true; panel = true })
                     }
                     discussion.reactions.filter { it.content != LIKE && it.count > 0 && it.content in REACTION_EMOJI }.forEach { r ->
@@ -421,7 +427,7 @@ private fun OriginalPost(
                             r,
                             enabled = discussion.canReact,
                             onToggle = { onReact(r.content) },
-                            modifier = Modifier.sharedContainer(PostShared.reaction(discussion.id, r.content), CircleShape),
+                            modifier = bodyMotion.reaction(r.content),
                         )
                     }
                     AddReactionPill(discussion.canReact) { panelUsed = true; panel = true }
@@ -443,11 +449,12 @@ private fun OriginalPost(
 @Composable
 fun DiscussionStateTags(discussion: GithubDiscussion, modifier: Modifier = Modifier) {
     if (!discussion.answered && !discussion.closed && !discussion.locked && !discussion.pinned) return
+    val strings = CommunityStrings.current
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (discussion.pinned) CommunityTag("置顶", COMMUNITY_ORANGE)
-        if (discussion.answered) CommunityTag("已解答", COMMUNITY_GREEN)
-        discussion.closedReason?.let { CommunityTag("已关闭 · ${closeReasonLabel(it)}", COMMUNITY_PURPLE) }
-        if (discussion.locked) CommunityTag("已锁定", DzhzTheme.colors.muted)
+        if (discussion.pinned) CommunityTag(strings.pinnedTag, COMMUNITY_ORANGE)
+        if (discussion.answered) CommunityTag(strings.answeredTag, COMMUNITY_GREEN)
+        discussion.closedReason?.let { CommunityTag(strings.closedWithReason(closeReasonLabel(it, strings)), COMMUNITY_PURPLE) }
+        if (discussion.locked) CommunityTag(strings.lockedTag, DzhzTheme.colors.muted)
     }
 }
 
@@ -468,11 +475,12 @@ private fun Floor(
     onToggleAnswer: () -> Unit,
 ) {
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
     // 长按面板里的事：回复、采纳打头，后面是引用、分享、编辑、折叠、删除
     val actions = buildList {
-        if (canReply) add(MenuAction("回复") { onReply(null) })
+        if (canReply) add(MenuAction(strings.replyAction) { onReply(null) })
         if (answerable && (if (comment.isAnswer) comment.canUnmarkAnswer else comment.canMarkAnswer)) {
-            add(MenuAction(if (comment.isAnswer) "取消采纳" else "采纳", onClick = onToggleAnswer))
+            add(MenuAction(if (comment.isAnswer) strings.unmarkAnswer else strings.markAnswer, onClick = onToggleAnswer))
         }
         addAll(menu(comment))
     }
@@ -526,6 +534,7 @@ private fun ReplyComposer(
     onEdit: () -> Unit,
 ) {
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var focused by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf(false) }
@@ -581,8 +590,8 @@ private fun ReplyComposer(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val targetLabel = when (target) {
-            is EditorTarget.Quote -> "引用回复"
-            is EditorTarget.ReplyTo -> "回复 ${target.comment.author ?: "这一楼"}"
+            is EditorTarget.Quote -> strings.quoteReply
+            is EditorTarget.ReplyTo -> strings.replyToTarget(target.comment.author ?: strings.thisFloor)
             else -> null
         }
         if (targetLabel != null) {
@@ -606,15 +615,16 @@ private fun ReplyComposer(
         var panelUsed by remember { mutableStateOf(false) }
         val writing = focused || text.isNotEmpty()
         Row(verticalAlignment = Alignment.CenterVertically) {
+            val bodyTooLongMsg = strings.bodyTooLongForImage
             // 左边插图，写了字才出现预览和发送；没在写时右边是赞（和主帖同一个胶囊，长按出全部表情）
             MessageField(
-                field, { if (it.text.length <= 65536) { field = it; onEdit() } }, if (canReply) "说点什么…" else "帖子已锁定，暂不能回复",
+                field, { if (it.text.length <= 65536) { field = it; onEdit() } }, if (canReply) strings.replyPlaceholder else strings.lockedReplyPlaceholder,
                 Modifier.weight(1f).onFocusChanged { focused = it.hasFocus }, enabled = canReply && !sending, focusRequester = focus,
                 leading = {
                     CommunityImageActions(enabled = canReply && !sending) { markdown ->
                             val start = field.selection.min
                             val inserted = text.replaceRange(start, field.selection.max, markdown)
-                            require(inserted.length <= 65536) { "正文已接近长度上限，请缩短后再插入图片" }
+                            require(inserted.length <= 65536) { bodyTooLongMsg }
                             field = TextFieldValue(inserted, TextRange(start + markdown.length))
                         }
                 },
@@ -626,7 +636,7 @@ private fun ReplyComposer(
                     ) {
                         AppIconButton({ preview = !preview }) {
                             Icon(
-                                Icons.Outlined.Visibility, if (preview) "收起预览" else "预览 Markdown", Modifier.size(20.dp),
+                                Icons.Outlined.Visibility, if (preview) strings.collapsePreview else strings.previewMarkdown, Modifier.size(20.dp),
                                 tint = if (preview) colors.accent else colors.muted,
                             )
                         }
@@ -666,6 +676,8 @@ private fun CommunityEditor(
     onSubmit: suspend (title: String?, body: String) -> Result<Unit>,
 ) {
     val scope = rememberCoroutineScope()
+    val strings = CommunityStrings.current
+    val common = CommonStrings.current
     val initialBody = when (target) {
         EditorTarget.NewComment -> ""
         is EditorTarget.Quote -> quoteMarkdown(target.comment)
@@ -685,20 +697,24 @@ private fun CommunityEditor(
     BackHandler(onBack = close)
 
     val pageTitle = when (target) {
-        EditorTarget.NewComment -> "回复楼主"
-        is EditorTarget.Quote -> "引用回复"
-        is EditorTarget.ReplyTo -> "回复 ${target.comment.author ?: "这一楼"}"
-        is EditorTarget.EditComment -> "编辑回复"
-        EditorTarget.EditDiscussion -> "编辑帖子"
+        EditorTarget.NewComment -> strings.replyOpTitle
+        is EditorTarget.Quote -> strings.quoteReply
+        is EditorTarget.ReplyTo -> strings.replyToTarget(target.comment.author ?: strings.thisFloor)
+        is EditorTarget.EditComment -> strings.editCommentTitle
+        EditorTarget.EditDiscussion -> strings.editDiscussionTitle
     }
-    val submitLabel = if (target is EditorTarget.EditComment || withTitle) "保存" else "发送"
+    val isEdit = target is EditorTarget.EditComment || withTitle
+    val submitLabel = if (isEdit) common.save else strings.sendAction
     val canSubmit = !sending && body.isNotBlank() && (!withTitle || title.isNotBlank())
     val submit = {
         sending = true; error = null
         scope.launch {
             onSubmit(if (withTitle) title else null, body).fold(
                 onSuccess = { onClose() },
-                onFailure = { e -> error = (e as? GithubDiscussionException)?.message?.let { "没成功：$it" } ?: "没成功，检查网络后重试" },
+                onFailure = { e ->
+                    val s = CommunityStrings.current
+                    error = (e as? GithubDiscussionException)?.message?.let { s.submitFailedWithReason(it) } ?: s.submitFailedNetwork
+                },
             )
             sending = false
         }
@@ -710,7 +726,7 @@ private fun CommunityEditor(
                 TextField(
                     value = title,
                     onValueChange = { if (it.length <= 256) title = it },
-                    label = "标题",
+                    label = strings.titleLabel,
                     singleLine = true,
                     enabled = !sending,
                     modifier = Modifier.fillMaxWidth(),
@@ -721,14 +737,14 @@ private fun CommunityEditor(
                 onValueChange = { body = it; error = null },
                 preview = preview,
                 onPreviewChange = { preview = it },
-                label = "支持 Markdown，输入 @ 可提到别人",
+                label = strings.markdownMentionHint,
                 enabled = !sending,
                 minLines = 10,
                 mentionCandidates = mentionCandidates,
             )
             error?.let { Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.small) }
     }
-    val submitText = if (sending) "$submitLabel…" else submitLabel
+    val submitText = if (sending) (if (isEdit) strings.savingAction else strings.sendingAction) else submitLabel
 
     CommunityPage(
         title = pageTitle,
@@ -758,11 +774,11 @@ private fun CommunityEditor(
     if (confirmDiscard) {
         RoundDialog(
             show = true,
-            title = "放弃这次编辑？",
-            summary = "写的内容不会保存。",
+            title = strings.discardEditTitle,
+            summary = strings.discardEditSummary,
             onDismissRequest = { confirmDiscard = false },
         ) {
-            DialogButtons("放弃", { confirmDiscard = false; onClose() }, cancel = "继续写", onCancel = { confirmDiscard = false }, danger = true)
+            DialogButtons(strings.discardAction, { confirmDiscard = false; onClose() }, cancel = strings.keepWritingAction, onCancel = { confirmDiscard = false }, danger = true)
         }
     }
 }

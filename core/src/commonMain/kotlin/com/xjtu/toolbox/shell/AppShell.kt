@@ -22,7 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.trace
@@ -135,6 +137,11 @@ fun AppShell(
                         modifier = glass?.recordInto(Modifier) ?: Modifier,
                     ) { p ->
                         val ownBackground = p.tab?.drawsOwnBackground == true
+                        val home = p.target == ShellTarget.App(AppRoute.Main)
+                        // 首页头卡和卡片板共用一块连续的内容区。其他页有自己的分栏布局。
+                        val pageSides = if (home && side && fold != null) {
+                            sides.avoidVerticalHinge(fold, LocalWindowInfo.current.containerSize, LocalDensity.current, direction)
+                        } else sides
                         ShellBarPage(
                             glass = glassStyle,
                             ownTopBar = p.tab?.drawsOwnTopBar == true,
@@ -144,8 +151,8 @@ fun AppShell(
                             wallpaper = wallpaper.forRoute((p.target as? ShellTarget.App)?.route, onBar = true),
                             ownBackground = ownBackground,
                             frostCards = p.target == ShellTarget.App(AppRoute.Schedule),
-                            solidBehindPage = systemHome && p.target != ShellTarget.App(AppRoute.Main),
-                            sides = sides,
+                            solidBehindPage = systemHome && !home,
+                            sides = pageSides,
                         ) { contentTop ->
                             // 性能探针：这一格的组合耗时（录 trace 时按格 id 归账）
                             trace("xjtu:compose:tab:${p.tab?.id}") {
@@ -156,7 +163,7 @@ fun AppShell(
                                         bottomBarReserve = reserve,
                                         // 撤销条落在底栏上方约 12dp：底栏的预留按上限算，比实际上沿高约 8dp，只再空 4dp
                                         messageClearance = if (reserve > 0.dp) reserve + 4.dp else padding.calculateBottomPadding() + 12.dp,
-                                        sides = if (ownBackground) sides else PaddingValues(0.dp),
+                                        sides = if (ownBackground) pageSides else PaddingValues(0.dp),
                                     ),
                                 )
                             }
@@ -219,7 +226,7 @@ data class ShellPageInsets(
     val bottomBarReserve: Dp,
     /** 全 App 短提示要离屏幕底边多高才不压住底栏（浮空底栏或经典底栏都算）。 */
     val messageClearance: Dp = 0.dp,
-    /** 左右和底边要给竖向胶囊让开多少，只有自己画背景的页（[ShellTab.drawsOwnBackground]）才非零，其余的页壳已经让过了。 */
+    /** 正文为侧栏、系统栏和首页的实体铰链留白。只有自己画背景的页（[ShellTab.drawsOwnBackground]）才非零，其余的页壳已经让过了。 */
     val sides: PaddingValues = PaddingValues(0.dp),
 )
 

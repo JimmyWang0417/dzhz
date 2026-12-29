@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.account.l10n.AccountStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.error.UserFacingFailure
 
@@ -11,15 +12,17 @@ class DemoAccountsController(
     private val onLeave: () -> Boolean,
     private val onRemove: () -> Boolean,
 ) : AccountsController {
-    private val demo = Account(accountId = DEMO_ACCOUNT_ID, nickname = "小岱")
+    private fun demoAccount(): Account =
+        Account(accountId = DEMO_ACCOUNT_ID, nickname = AccountStrings.current.demoAccountName)
 
-    override fun accountList(): List<Account> = real?.accountList().orEmpty() + listOfNotNull(demo.takeIf { isAdded() })
+    override fun accountList(): List<Account> =
+        real?.accountList().orEmpty() + listOfNotNull(demoAccount().takeIf { isAdded() })
 
     override suspend fun switchTo(accountId: String): Account? {
         if (accountId == DEMO_ACCOUNT_ID) {
             if (!isAdded()) return null
             if (!onSelect()) throw DemoAccountSaveFailure()
-            return demo
+            return demoAccount()
         }
         val switched = real?.switchTo(accountId) ?: return null
         if (isSelected() && !onLeave()) throw DemoAccountSaveFailure()
@@ -27,9 +30,11 @@ class DemoAccountsController(
     }
 
     override suspend fun addAccount(username: String, password: String, accountType: AccountType): Result<Account> {
-        if (username.trim() == DEMO_ACCOUNT_ID) return Result.failure(IllegalArgumentException("请输入校园账号"))
+        if (username.trim() == DEMO_ACCOUNT_ID) {
+            return Result.failure(DemoInputFailure(AccountStrings.current.enterCampusAccount))
+        }
         return real?.addAccount(username, password, accountType)
-            ?: Result.failure(IllegalStateException("当前无法添加真实账号"))
+            ?: Result.failure(DemoUnavailableFailure(AccountStrings.current.cannotAddRealAccount))
     }
 
     override suspend fun updatePassword(accountId: String, newPassword: String) {
@@ -44,4 +49,10 @@ class DemoAccountsController(
     }
 }
 
-private class DemoAccountSaveFailure : IllegalStateException("保存失败，请重试"), UserFacingFailure
+private class DemoAccountSaveFailure(
+    message: String = AccountStrings.current.demoSaveFailed,
+) : IllegalStateException(message), UserFacingFailure
+
+private class DemoInputFailure(message: String) : IllegalArgumentException(message), UserFacingFailure
+
+private class DemoUnavailableFailure(message: String) : IllegalStateException(message), UserFacingFailure

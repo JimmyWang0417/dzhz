@@ -15,7 +15,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
 import com.xjtu.toolbox.account.AccountProfileContent
 import com.xjtu.toolbox.account.ProfileMenuGroup
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.overlay.RoundDialog
 
 /** 桌面端的「我的」：当前账号、账号管理、常用入口、设置与退出。组件与手机上的「我的」是同一份。 */
@@ -31,6 +33,8 @@ internal fun DesktopProfileScreen(
     val account = remember(accountId) { if (demo == null) auth.accountStore.get(accountId) else null }
     val accountCount = remember(accountId, demo) { auth.accountStore.list().size + if (demo != null) 1 else 0 }
     val name = demo?.name ?: account?.nickname?.takeIf { it.isNotBlank() } ?: accountId
+    val strings = DesktopStrings.current
+    val common = CommonStrings.current
     var confirmingLogout by remember { mutableStateOf(false) }
 
     AccountProfileContent(
@@ -40,28 +44,29 @@ internal fun DesktopProfileScreen(
         accountCount = accountCount,
         bottomPadding = bottomPadding,
         onNavigate = onNavigate,
+        sponsor = demo == null,
     ) {
         // 退出登录单独一张：危险操作不和日常入口挤在一组里
         ProfileMenuGroup {
-            PreferenceItem("退出当前账号", icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) }, danger = true, onClick = { confirmingLogout = true })
+            PreferenceItem(strings.profileLogoutItem, icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) }, danger = true, onClick = { confirmingLogout = true })
         }
     }
 
     if (confirmingLogout) {
         RoundDialog(
             show = true,
-            title = "退出当前账号？",
-            summary = if (demo != null) "演示账号会保留，之后可在「账号管理」中切回。"
-                else "本机保存的密码和登录状态会被删除；还有其他账号时会自动切换过去。",
+            title = strings.profileLogoutTitle,
+            summary = if (demo != null) strings.profileLogoutDemoSummary
+                else strings.profileLogoutSummary,
             onDismissRequest = { confirmingLogout = false },
         ) {
             DialogButtons(
-                "退出",
+                strings.profileLogoutConfirm,
                 {
                     confirmingLogout = false
                     onLogout()
                 },
-                cancel = "取消",
+                cancel = common.cancel,
                 onCancel = { confirmingLogout = false },
             )
         }

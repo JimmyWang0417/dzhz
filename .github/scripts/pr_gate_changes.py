@@ -33,6 +33,7 @@ TERM_REPORT_DEPS = frozenset({"agent", "campus", "game", "home"})
 IGNORED_REGEX = re.compile(
     r"(^|/)[^/]*\.md$"
     r"|^docs/"
+    r"|^crowdin\.yml$"
     r"|^\.github/(ISSUE_TEMPLATE|DISCUSSION_TEMPLATE|scripts)/"
     r"|^\.github/workflows/(announce|discussion-commands|vote-tally|beta-sync|main-guard|issue-lifecycle|codeql|pr-preview)\.yml$"
 )
@@ -227,6 +228,7 @@ def self_test() -> None:
         [
             "README.md",
             "docs/release.md",
+            "crowdin.yml",
             ".github/ISSUE_TEMPLATE/bug.yml",
             ".github/DISCUSSION_TEMPLATE/feedback.yml",
             ".github/scripts/discussion_commands.py",

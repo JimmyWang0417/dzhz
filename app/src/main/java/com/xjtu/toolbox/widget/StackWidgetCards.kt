@@ -8,6 +8,7 @@ internal val StackWidgetCard.label: Int
         StackWidgetCard.SCHEDULE -> R.string.stack_widget_schedule
         StackWidgetCard.BALANCE -> R.string.stack_widget_balance
         StackWidgetCard.TODO -> R.string.todo_widget_name
+        StackWidgetCard.BUS -> R.string.stack_widget_bus
     }
 
 internal class StackWidgetPreferences(context: Context) {

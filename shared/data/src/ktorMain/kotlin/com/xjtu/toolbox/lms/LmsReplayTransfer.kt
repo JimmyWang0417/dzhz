@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.auth.casSha256
 import com.xjtu.toolbox.media.DownloadBodyPlan
 import com.xjtu.toolbox.media.DownloadByteRange
@@ -94,7 +95,7 @@ internal class LmsReplayTransfer(
             val attempt = runTransferAttempt(resolved, paths, state, onProgress)
             if (attempt is AttemptResult.Done) return attempt.outcome
             if (attempt is AttemptResult.RefreshSignature) {
-                if (refreshed) throw IOException("回放地址已失效，可以继续下载")
+                if (refreshed) throw IOException(SharedDataStrings.current.lmsReplayUrlExpired)
                 requirePath(paths.filePath)
                 resolved = resolveMedia(request.url)
                 refreshed = true
@@ -104,7 +105,7 @@ internal class LmsReplayTransfer(
             discardLocked(paths.filePath)
             restarted = true
         }
-        throw IOException("服务器返回的续传内容和本地对不上")
+        throw IOException(SharedDataStrings.current.downloadResumeMismatch)
     }
 
     private sealed interface AttemptResult {
@@ -144,7 +145,7 @@ internal class LmsReplayTransfer(
     } catch (_: Exception) {
         // 部分 Ktor 异常信息包含签名 URL，对外统一抛出不含地址的提示。
         currentCoroutineContext().ensureActive()
-        throw IOException("回放下载未完成，可以继续下载")
+        throw IOException(SharedDataStrings.current.lmsReplayUnfinished)
     }
 
     private suspend fun commitPartialFile(paths: TransferPaths) {
@@ -161,7 +162,7 @@ internal class LmsReplayTransfer(
         throw cancel
     } catch (_: Exception) {
         currentCoroutineContext().ensureActive()
-        throw IOException("暂时无法获取回放地址，请返回课程后重试")
+        throw IOException(SharedDataStrings.current.lmsReplayUrlUnavailable)
     }
 
     override suspend fun discardPartial(filePath: String) = ReplayWriters.use(filePath) { discardLocked(filePath) }
@@ -174,7 +175,7 @@ internal class LmsReplayTransfer(
 
     private suspend fun requirePath(path: String) {
         currentCoroutineContext().ensureActive()
-        if (!ownsPath(path)) throw CancellationException("回放下载所属账号已切换")
+        if (!ownsPath(path)) throw CancellationException(SharedDataStrings.current.lmsReplayAccountSwitched)
     }
 
     private fun readValidator(path: Path): String? {
@@ -202,7 +203,7 @@ internal class LmsReplayTransfer(
         )
         return when (plan) {
             DownloadBodyPlan.Restart -> null
-            DownloadBodyPlan.HttpError -> throw IOException("回放下载失败")
+            DownloadBodyPlan.HttpError -> throw IOException(SharedDataStrings.current.lmsReplayDownloadFailed)
             is DownloadBodyPlan.Complete -> resolveCompleted(plan, etag, lastModified, state.validator)
             is DownloadBodyPlan.Write -> writePlannedBody(response, paths, state.validator, plan, progress)
         }
@@ -211,7 +212,7 @@ internal class LmsReplayTransfer(
     private fun ensureIdentityEncoding(response: HttpResponse) {
         val contentEncoding = response.headers[HttpHeaders.ContentEncoding]
         if (contentEncoding != null && !contentEncoding.equals("identity", true)) {
-            throw IOException("回放响应编码不受支持")
+            throw IOException(SharedDataStrings.current.lmsReplayUnsupportedEncoding)
         }
     }
 
@@ -241,7 +242,7 @@ internal class LmsReplayTransfer(
         files.delete(paths.tag, mustExist = false)
         val downloaded = streamIntoPartial(paths, plan, oldTag, prefix, channel, progress)
         if (downloaded <= 0 || (plan.total >= 0 && plan.total != downloaded)) {
-            throw IOException("回放下载不完整")
+            throw IOException(SharedDataStrings.current.lmsReplayIncomplete)
         }
         return DownloadOutcome(downloaded, downloaded)
     }
@@ -249,15 +250,15 @@ internal class LmsReplayTransfer(
     private fun rejectNonVideoMime(response: HttpResponse) {
         val mime = response.headers[HttpHeaders.ContentType]?.substringBefore(';')?.trim()
         if (mime?.startsWith("text/", true) == true || mime.equals("application/json", true)) {
-            throw IOException("学校未返回视频")
+            throw IOException(SharedDataStrings.current.lmsReplayNoVideo)
         }
     }
 
     private suspend fun readAndVerifyPrefix(channel: ByteReadChannel, plan: DownloadBodyPlan.Write): ByteArray {
         val prefix = if (plan.start == 0L) channel.readDownloadBlock(12L) else byteArrayOf()
-        if (plan.start == 0L && !prefix.isMp4Header()) throw IOException("学校未返回视频")
+        if (plan.start == 0L && !prefix.isMp4Header()) throw IOException(SharedDataStrings.current.lmsReplayNoVideo)
         val expected = plan.expectedBodyBytes.takeIf { it >= 0 }
-        if (expected != null && prefix.size > expected) throw IOException("回放长度不符")
+        if (expected != null && prefix.size > expected) throw IOException(SharedDataStrings.current.lmsReplayLengthMismatch)
         return prefix
     }
 
@@ -315,7 +316,7 @@ internal class LmsReplayTransfer(
             }.execute { response ->
                 requirePath(filePath)
                 if (response.status.value in redirectStatuses) {
-                    redirect = response.headers[HttpHeaders.Location] ?: throw IOException("回放跳转缺少地址")
+                    redirect = response.headers[HttpHeaders.Location] ?: throw IOException(SharedDataStrings.current.lmsReplayRedirectNoLocation)
                     null
                 } else {
                     read(response)
@@ -325,7 +326,7 @@ internal class LmsReplayTransfer(
             require(location.none { it <= ' ' || it.isISOControl() || it == '\\' })
             target = resolveRedirectTarget(target, location)
         }
-        throw IOException("回放跳转次数过多")
+        throw IOException(SharedDataStrings.current.lmsReplayTooManyRedirects)
     }
 
     private fun resolveRedirectTarget(target: Url, location: String): Url = mediaUrl(
@@ -352,7 +353,7 @@ internal fun lmsReplayTaskActivity(key: String): Int? =
     replayTaskPattern.matchEntire(key)?.groupValues?.get(1)?.toIntOrNull()
 
 internal suspend fun resolveReplayDownload(key: String, detail: suspend (Int) -> LmsActivity): String {
-    val activity = lmsReplayTaskActivity(key) ?: error("无效的回放任务")
+    val activity = lmsReplayTaskActivity(key) ?: error(SharedDataStrings.current.lmsReplayInvalidTask)
     val replay = detail(activity)
     check(replay.id == activity)
     return (replay.replayVideos + replay.liveReplayVideos)
@@ -360,7 +361,7 @@ internal suspend fun resolveReplayDownload(key: String, detail: suspend (Int) ->
         .mapNotNull { it.fileDownloadUrl }
         .distinct()
         .singleOrNull()
-        ?: error("原课堂回放已不可用")
+        ?: error(SharedDataStrings.current.lmsReplayUnavailable)
 }
 
 private val replayTaskPattern = Regex("lms-replay:([1-9][0-9]{0,9}):[0-9a-f]{64}")
@@ -377,7 +378,7 @@ private fun String.asValidator() = takeIf { entityTag.matches(it) || httpDate.ma
 
 private fun mediaUrl(raw: String): Url {
     require(raw.startsWith("https://", ignoreCase = true) && raw.none { it <= ' ' || it.isISOControl() || it == '\\' }) {
-        "回放地址无效"
+        SharedDataStrings.current.lmsReplayInvalidUrl
     }
     val url = runCatching { Url(raw) }.getOrNull()
     val valid = url != null &&
@@ -388,6 +389,6 @@ private fun mediaUrl(raw: String): Url {
         url.host.any(Char::isLetter) &&
         '.' in url.host &&
         !url.host.endsWith(".local", true)
-    require(valid) { "回放地址无效" }
+    require(valid) { SharedDataStrings.current.lmsReplayInvalidUrl }
     return requireNotNull(url)
 }

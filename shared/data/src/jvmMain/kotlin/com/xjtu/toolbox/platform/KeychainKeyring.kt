@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.Future
@@ -35,16 +36,16 @@ internal class KeychainKeyring(
         val result = try {
             run(listOf(SECURITY, "find-generic-password", "-s", service, "-a", account, "-w"))
         } catch (e: IOException) {
-            return KeyLookup.NoService("没有 security 命令（${e.message}）")
+            return KeyLookup.NoService(SharedDataStrings.current.platformKeychainNoCommandDetail(e.message.orEmpty()))
         } catch (_: TimeoutException) {
-            return KeyLookup.Unavailable("$TIMEOUT_SECONDS 秒没有响应")
+            return KeyLookup.Unavailable(SharedDataStrings.current.platformKeyringTimeoutSeconds(TIMEOUT_SECONDS))
         }
         return when {
             result.exitCode == 0 -> KeyLookup.Found(result.stdout.trim())
             // 只有「条目不存在」这一种可以新建；锁着、用户拒绝、没有默认钥匙串等都可能是密钥还在。
             // 只认退出码、不认 stderr 文本：文本随系统语言与版本变，误判成「不存在」就会新建密钥、让旧密文永久解不开
             result.exitCode == ITEM_NOT_FOUND -> KeyLookup.Absent
-            else -> KeyLookup.Unavailable("security 退出码 ${result.exitCode}：${result.stderr.trim().take(200)}")
+            else -> KeyLookup.Unavailable(SharedDataStrings.current.platformKeychainExitCode(result.exitCode, result.stderr.trim().take(200)))
         }
     }
 
@@ -53,12 +54,12 @@ internal class KeychainKeyring(
         val result = try {
             run(listOf(SECURITY, "add-generic-password", "-s", service, "-a", account, "-l", LABEL, "-w", value))
         } catch (e: IOException) {
-            throw SecretProtectionException("没有 security 命令", e)
+            throw SecretProtectionException(SharedDataStrings.current.platformKeychainNoCommand, e)
         } catch (e: TimeoutException) {
-            throw SecretProtectionException("$TIMEOUT_SECONDS 秒没有响应", e)
+            throw SecretProtectionException(SharedDataStrings.current.platformKeyringTimeoutSeconds(TIMEOUT_SECONDS), e)
         }
         if (result.exitCode != 0) {
-            throw SecretProtectionException("钥匙串没有接受（退出码 ${result.exitCode}）：${result.stderr.trim().take(200)}")
+            throw SecretProtectionException(SharedDataStrings.current.platformKeychainRejected(result.exitCode, result.stderr.trim().take(200)))
         }
     }
 
@@ -71,7 +72,7 @@ internal class KeychainKeyring(
         const val ACCOUNT = "credentials-v1"
 
         /** 钥匙串访问里显示的名字，不参与查找。 */
-        const val LABEL = "岱宗盒子 凭据密钥"
+        const val LABEL = "岱宗盒子 凭据密钥" // l10n-ignore // l10n-ignore
 
         const val SECURITY = "/usr/bin/security"
         const val TIMEOUT_SECONDS = 20L
@@ -90,12 +91,12 @@ internal fun runCommand(command: List<String>, timeoutSeconds: Long): CommandRes
     try {
         if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
             process.destroyForcibly()
-            throw TimeoutException("${command.firstOrNull()} 超时")
+            throw TimeoutException(SharedDataStrings.current.platformCommandTimeout(command.firstOrNull().orEmpty()))
         }
     } catch (_: InterruptedException) {
         process.destroyForcibly()
         Thread.currentThread().interrupt()
-        throw TimeoutException("等待被中断")
+        throw TimeoutException(SharedDataStrings.current.commonWaitInterrupted)
     }
     return CommandResult(process.exitValue(), out.get(), err.get())
 }

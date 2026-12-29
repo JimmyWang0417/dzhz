@@ -31,6 +31,8 @@ import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.desktop.jiaocai1.desktopCacheRoot
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.desktop.web.AppWindow
 import com.xjtu.toolbox.desktop.web.TermReportPage
 import com.xjtu.toolbox.error.FriendlyError
@@ -106,6 +108,8 @@ private class Opened(val term: KnownTerm?, val code: String, val html: String, v
 @Composable
 internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
     com.xjtu.toolbox.ui.components.ReportPrivacyNotice(onDecline = onBack)
+    val strings = DesktopStrings.current
+    val common = CommonStrings.current
     val env = remember(auth) { DesktopTermReportEnv(auth) }
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<TermStatus?>(null) }
@@ -161,14 +165,14 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
                     }
                     keep
                 }
-                if (keptOld) com.xjtu.toolbox.platform.showBriefMessage("部分数据没有取到，原来的存档已保留")
+                if (keptOld) com.xjtu.toolbox.platform.showBriefMessage(strings.termReportKeptOld)
                 missing = report.missing.map { it.first }.filter { MISSING_LABEL_KEYS[it] != null }
                 saved = TermReportStore.codes(env)
                 open(term, term.code, html)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = FriendlyError.of(e, "生成学期总结")
+                error = FriendlyError.of(e, strings.actionGenerateTermReport)
             } finally {
                 steps = emptyList()
                 busy = false
@@ -185,39 +189,39 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
         Modifier.fillMaxSize().background(Color(0xFF16122E)).verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PillButton(text = "返回", onClick = onBack)
-        Text("学期总结", color = Color.White.copy(alpha = 0.7f))
+        PillButton(text = common.back, onClick = onBack)
+        Text(strings.termReportTitle, color = Color.White.copy(alpha = 0.7f))
         val s = status
         val ended = s?.ended
         when {
             s == null -> LoadingArc()
             ended == null -> {
-                Text("还没到时候", color = Color.White, style = DzhzTheme.type.large)
+                Text(strings.termReportNotReadyTitle, color = Color.White, style = DzhzTheme.type.large)
                 Text(
-                    s.current?.let { (t, week) -> "${t.name}现在是第 $week 周，共 ${t.weeks} 周，全部结束后才能生成这学期的总结。" }
-                        ?: "校历里还没有已经结束的学期。",
+                    s.current?.let { (t, week) -> strings.termReportNotReadyCurrent(t.name, week, t.weeks) }
+                        ?: strings.termReportNoEndedTerm,
                     color = Color.White.copy(alpha = 0.9f),
                 )
             }
             else -> {
-                Text(if (ended.code in saved) "${ended.name} 的总结" else "${ended.name} 结束啦", color = Color.White, style = DzhzTheme.type.large)
+                Text(if (ended.code in saved) strings.termReportEndedSavedTitle(ended.name) else strings.termReportEndedTitle(ended.name), color = Color.White, style = DzhzTheme.type.large)
                 Text(
-                    "用这台电脑上已有的课表、考勤、成绩、待办、校园卡、体测，以及小游戏和使用记录拼一份回顾。只在本机计算，不会上传，生成后会保存下来。",
+                    strings.termReportIntro,
                     color = Color.White.copy(alpha = 0.9f),
                 )
-                PillButton(if (busy) "正在整理…" else if (ended.code in saved) "重新生成并打开" else "开始回顾", onClick = { generate(ended) }, enabled = !busy, primary = true)
+                PillButton(if (busy) strings.termReportOrganizing else if (ended.code in saved) strings.termReportRegenerate else strings.termReportStart, onClick = { generate(ended) }, enabled = !busy, primary = true)
             }
         }
         steps.forEach { step ->
             Text(
                 "${step.label}：" + when (step.state) {
-                    FillState.WAITING -> "等待"
-                    FillState.RUNNING -> "加载中…"
-                    FillState.DONE -> "完成 ${step.note}"
-                    FillState.SKIPPED -> "跳过 ${step.note}"
-                    FillState.UNAVAILABLE -> "学校没有这块 ${step.note}"
-                    FillState.EMPTY -> "暂时没有 ${step.note}"
-                    FillState.FAILED -> "失败 ${step.note}"
+                    FillState.WAITING -> strings.termReportStepWaiting
+                    FillState.RUNNING -> strings.termReportStepRunning
+                    FillState.DONE -> strings.termReportStepDone(step.note)
+                    FillState.SKIPPED -> strings.termReportStepSkipped(step.note)
+                    FillState.UNAVAILABLE -> strings.termReportStepUnavailable(step.note)
+                    FillState.EMPTY -> strings.termReportStepEmpty(step.note)
+                    FillState.FAILED -> strings.termReportStepFailed(step.note)
                 },
                 color = Color.White.copy(alpha = 0.85f),
             )
@@ -231,17 +235,18 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
                 horizontalAlignment = Alignment.Start,
             ) {
                 Text(
-                    (if (o.window.dedicated) "总结已在独立窗口打开：" else "总结已在默认浏览器打开：") + termLabel(o.code),
+                    if (o.window.dedicated) strings.termReportOpenedWindow(termLabel(o.code))
+                    else strings.termReportOpenedBrowser(termLabel(o.code)),
                     color = Color.White,
                 )
-                if (missing.isNotEmpty()) Text("还没读到：${missing.joinToString("、")}（对应的页面加载一次再重新生成）", color = Color.White.copy(alpha = 0.7f))
-                PillButton("重新打开", onClick = { open(o.term, o.code, o.html) }, primary = true)
-                PillButton(text = "保存为 HTML 文件", onClick = {
-                    val saving = DesktopFileDialogs.saveBytes("保存学期总结", "term-report-${o.code}.html", o.html.toByteArray(Charsets.UTF_8))
+                if (missing.isNotEmpty()) Text(strings.termReportMissingHint(missing.joinToString(strings.termReportListSeparator)), color = Color.White.copy(alpha = 0.7f))
+                PillButton(strings.mergeGameReopen, onClick = { open(o.term, o.code, o.html) }, primary = true)
+                PillButton(text = strings.termReportSaveHtml, onClick = {
+                    val saving = DesktopFileDialogs.saveBytes(strings.termReportSaveDialogTitle, "term-report-${o.code}.html", o.html.toByteArray(Charsets.UTF_8))
                     com.xjtu.toolbox.platform.showFailure(
                         when {
-                            saving.isFailure -> "保存失败：文件写不进去，换个位置或文件名再试"
-                            else -> saving.getOrNull()?.let { "已保存到 ${it.path}" } ?: "已取消保存"
+                            saving.isFailure -> strings.termReportSaveWriteFailed
+                            else -> saving.getOrNull()?.let { strings.savedToPath(it.path) } ?: strings.termReportSaveCancelled
                         },
                     )
                 })
@@ -249,7 +254,7 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
         }
         val older = saved.filter { it != ended?.code }
         if (older.isNotEmpty()) {
-            Text("往期回顾", color = Color.White.copy(alpha = 0.7f))
+            Text(strings.termReportPastHeading, color = Color.White.copy(alpha = 0.7f))
             older.forEach { code -> PillButton(text = termLabel(code), onClick = { openArchived(code) }, modifier = Modifier.fillMaxWidth()) }
         }
     }

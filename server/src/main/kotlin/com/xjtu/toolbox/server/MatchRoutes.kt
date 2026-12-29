@@ -2,6 +2,7 @@ package com.xjtu.toolbox.server
 
 import com.xjtu.toolbox.card.AppCampusCardSource
 import com.xjtu.toolbox.card.Transaction
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import com.xjtu.toolbox.social.DiningHabit
 import com.xjtu.toolbox.social.MatchData
 import com.xjtu.toolbox.social.MatchProfile
@@ -36,7 +37,7 @@ internal fun Route.matchRoutes(session: ServeSession) {
                 runCatching { LocalDate.parse(rawFrom) }.getOrNull()
                     ?: return@get call.respondBadRequestMessage(matchDateMessage(MATCH_PARAM_FROM))
             }
-            if (from > to) return@get call.respondBadRequestMessage("$MATCH_PARAM_FROM 不能晚于 $MATCH_PARAM_TO")
+            if (from > to) return@get call.respondBadRequestMessage(ServerStrings.current.matchFromAfterTo(MATCH_PARAM_FROM, MATCH_PARAM_TO))
 
             try {
                 val (rows, truncated) = session.cardSource().transactionsWindow(from, to)
@@ -62,7 +63,7 @@ internal fun Route.matchRoutes(session: ServeSession) {
                     ),
                 )
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "统计校园卡消费")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionComputeDiningStats)
             }
         }
     }
@@ -110,7 +111,7 @@ private suspend fun AppCampusCardSource.transactionsWindow(
 }
 
 private fun matchDateMessage(name: String) =
-    "$name 需要形如 2026-09-14（省略 = $MATCH_PARAM_TO 用今天、$MATCH_PARAM_FROM 用今天往前 $DINING_DEFAULT_DAYS 天）"
+    ServerStrings.current.matchInvalidDate(name, MATCH_PARAM_TO, MATCH_PARAM_FROM, DINING_DEFAULT_DAYS)
 
 /** 这一端点只开「饭点」与「食堂」两维。 */
 private val DINING_DIMS = MatchProfile.Dimensions(

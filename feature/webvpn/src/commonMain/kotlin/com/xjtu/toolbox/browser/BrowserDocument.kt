@@ -3,6 +3,8 @@ package com.xjtu.toolbox.browser
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.webvpn.l10n.WebVpnStrings
 import io.ktor.http.Url
 
 /** A navigation must never pair the preceding page's title with the new destination. */
@@ -13,7 +15,7 @@ class BrowserDocument(initialUrl: String) {
     var actionLocation by mutableStateOf(initialUrl)
         private set
     private var receivedTitle by mutableStateOf("")
-    val title: String get() = receivedTitle.ifBlank { "浏览器" }
+    val title: String get() = receivedTitle.ifBlank { WebVpnStrings.current.browserTitle }
 
     fun navigate(destination: String) {
         if (destination.substringBefore('#') != actionLocation.substringBefore('#')) receivedTitle = ""
@@ -46,6 +48,10 @@ class BrowserDocument(initialUrl: String) {
 
     /** Either WebView can report the raw gateway URL as the title until the document sets one. */
     fun shareTitle(publicUrl: String): String =
-        receivedTitle.takeUnless { it == "浏览器" || it == url || it == publicUrl ||
-            it.startsWith("https://", true) || it.startsWith("http://", true) }.orEmpty()
+        receivedTitle.takeUnless {
+            it == WebVpnStrings.of(ResolvedLanguage.ZH_CN).browserTitle ||
+                it == WebVpnStrings.of(ResolvedLanguage.EN).browserTitle ||
+                it == url || it == publicUrl ||
+                it.startsWith("https://", true) || it.startsWith("http://", true)
+        }.orEmpty()
 }

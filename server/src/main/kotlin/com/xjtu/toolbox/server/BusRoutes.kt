@@ -4,6 +4,7 @@ import com.xjtu.toolbox.bus.BusApi
 import com.xjtu.toolbox.bus.BusRun
 import com.xjtu.toolbox.bus.BusSource
 import com.xjtu.toolbox.core.net.createToolboxClient
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import com.xjtu.toolbox.util.todayOnCampus
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -20,14 +21,14 @@ internal fun Route.busRoutes(source: BusSource = BusApi(createToolboxClient())) 
             todayOnCampus()
         } else {
             runCatching { LocalDate.parse(raw) }.getOrNull()
-                ?: return@get call.respondBadRequestMessage("参数 date 要写成 yyyy-MM-dd，实际：$raw")
+                ?: return@get call.respondBadRequestMessage(ServerStrings.current.busInvalidDate(raw))
         }
         val runs = try {
             source.runs(date)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return@get call.respondUpstreamFailure(e, "加载校车班次")
+            return@get call.respondUpstreamFailure(e, ServerStrings.current.actionLoadBusRuns)
         }
         call.respond(ApiEnvelope.ok(BusRunsPayload(date.toString(), runs.map { it.toDto() })))
     }

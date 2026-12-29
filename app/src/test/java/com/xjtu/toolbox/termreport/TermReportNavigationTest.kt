@@ -25,6 +25,11 @@ import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.testing.ComposeTestApplication
 import com.xjtu.toolbox.util.AppJson
+import java.io.IOException
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -50,8 +55,38 @@ class TermReportNavigationTest {
         node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith("还没读到") && "成绩" in it }
     }
 
+    /**
+     * 报告生成和学期列表重算会多次查询校历。这里验证本地回填，使用用例预置的学期，
+     * OkHttp 按连接地址选代理，传给选择器的地址可能只带站点根路径。
+     * 只拦校历所在的 HTTPS 站点及校历请求，退出时恢复原选择器。
+     */
+    private fun withOfflineCalendar(test: () -> Unit) {
+        val previous = ProxySelector.getDefault()
+        val offline = object : ProxySelector() {
+            override fun select(uri: URI?): List<Proxy> {
+                if (uri?.scheme == "https" && uri.host == "workflow.xjtu.edu.cn" &&
+                    (uri.path == "/" || uri.path == "/selectpage/site/calendar/getData")
+                ) {
+                    // 选代理时抛 IOException 会让 OkHttp 5 重试同一路由。让 knownTerms 直接使用预置学期。
+                    error("offline calendar fixture")
+                }
+                return previous?.select(uri) ?: listOf(Proxy.NO_PROXY)
+            }
+
+            override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) {
+                previous?.connectFailed(uri, sa, ioe)
+            }
+        }
+        try {
+            ProxySelector.setDefault(offline)
+            test()
+        } finally {
+            ProxySelector.setDefault(previous)
+        }
+    }
+
     @Test
-    fun returningBeforeScoresAreCachedRefreshesTheViewerAndPreservesTheArchive() {
+    fun returningBeforeScoresAreCachedRefreshesTheViewerAndPreservesTheArchive() = withOfflineCalendar {
         val context = RuntimeEnvironment.getApplication()
         initAndroidPlatform(context)
         val account = AccountContext.activeAccountId
@@ -85,23 +120,35 @@ class TermReportNavigationTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("去加载成绩").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("去加载成绩").performClick()
         compose.onNodeWithText("返回学期总结").assertExists()
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("刷新一下，补上新出的成绩").fetchSemanticsNodes().isEmpty() }
-        compose.onNodeWithText("返回学期总结").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("还没读到", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("刷新一下，补上新出的成绩").assertIsNotEnabled()
-        runBlocking {
-            StoreJwappScoreCache(env.cache(account)).write(listOf(
-                TermScore(term.code, scoreList = listOf(
-                    ScoreItem(courseName = "回填成绩", score = "95", scoreValue = 95.0, coursePoint = 3.0),
-                )),
-            ))
+        val refresh = "刷新一下，补上新出的成绩"
+        // 返回后只轮询成绩缓存 2.5 秒。先逐帧推进到查看器恢复，等测试写完缓存再继续计时。
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText("返回学期总结").performClick()
+            compose.waitUntil(5_000) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.onAllNodes(missingScores).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithContentDescription(refresh).fetchSemanticsNodes().any {
+                        it.config.contains(SemanticsProperties.Disabled)
+                    }
+            }
+            compose.onNodeWithContentDescription(refresh).assertIsNotEnabled()
+            runBlocking {
+                StoreJwappScoreCache(env.cache(account)).write(listOf(
+                    TermScore(term.code, scoreList = listOf(
+                        ScoreItem(courseName = "回填成绩", score = "95", scoreValue = 95.0, coursePoint = 3.0),
+                    )),
+                ))
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
 
         compose.waitUntil(10_000) {
             compose.onAllNodes(missingScores).fetchSemanticsNodes().isEmpty() &&
-                compose.onAllNodesWithText("正在刷新报告…").fetchSemanticsNodes().isEmpty()
+                compose.onAllNodesWithText("正在刷新报告", substring = true).fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithContentDescription("刷新一下，补上新出的成绩").assertIsEnabled()
+        compose.onNodeWithContentDescription(refresh).assertIsEnabled()
         compose.onNodeWithText("往期总结").assertDoesNotExist()
         assertEquals(originalHtml, TermReportStore.load(env, term.code))
         assertEquals(originalMeta, TermReportStore.meta(env, term.code))

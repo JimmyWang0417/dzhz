@@ -16,6 +16,8 @@ import com.xjtu.toolbox.library.LibrarySeatStore
 import com.xjtu.toolbox.main.AppWindowActivity
 import com.xjtu.toolbox.notification.LibraryActionReceiver
 import io.github.dzhz.ui.overlay.RoundDialog
+import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /**
  * 智能卡片「取消预约」的确认框：透明窗口盖在桌面上，不进 App。
@@ -55,13 +57,13 @@ class SeatCancelActivity : AppWindowActivity() {
             var show by remember { mutableStateOf(true) }
             RoundDialog(
                 show = show,
-                title = "确认取消预约",
+                title = AppStrings.current.widgetSeatCancelTitle,
                 summary = seatCancelSummary(seat),
                 onDismissRequest = { show = false },
                 onClosed = { finish() },
             ) {
                 DialogButtons(
-                    "取消预约",
+                    AppStrings.current.widgetSeatCancelAction,
                     {
                         // 退场动画期间再点不重复提交
                         if (show) {
@@ -72,7 +74,7 @@ class SeatCancelActivity : AppWindowActivity() {
                             )
                         }
                     },
-                    cancel = "取消",
+                    cancel = CommonStrings.current.cancel,
                     onCancel = { show = false },
                     danger = true,
                 )
@@ -95,7 +97,7 @@ class SeatCancelActivity : AppWindowActivity() {
 /** 确认框正文：哪个座位；还没签到的，取消后 30 分钟内不能再约（和图书馆页的确认一致）。 */
 internal fun seatCancelSummary(fact: LibrarySeatFact?): String {
     val seat = fact?.takeIf { it.active }
-    val where = seat?.let { "座位 ${it.seat}" + if (it.area.isBlank()) "" else "（${it.area}）" }
-    val checkedIn = seat?.status == "使用中" || seat?.status == "暂离"
-    return listOfNotNull(where, "取消后 30 分钟内不能再预约。".takeUnless { checkedIn }).joinToString("\n")
+    val where = seat?.let { AppStrings.current.widgetSeatLabel(it.seat) + if (it.area.isBlank()) "" else "（${it.area}）" }
+    val checkedIn = seat?.status == "使用中" || seat?.status == "暂离" // l10n-ignore
+    return listOfNotNull(where, AppStrings.current.widgetSeatCooldownNote.takeUnless { checkedIn }).joinToString("\n")
 }

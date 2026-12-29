@@ -49,7 +49,7 @@ class AttendanceOriginsTest {
         for (base in listOf(undergraduate, graduate)) {
             checkTarget("$base/auth/cas/login/student-pc?loginRequestId=test&ticket=fixture", false)
             checkTarget("$base/auth/cas/exchange", true)
-            for (read in AttendanceRead.entries) checkTarget(base + read.path, read.paged)
+            for (read in AttendanceRead.fixed + assertNotNull(AttendanceRead.courseLocation("123"))) checkTarget(base + read.path, read.paged)
         }
         checkTarget(IclassfaceLogin.LOGIN_URL, true)
         checkTarget("https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?code=fixture", false)
@@ -114,7 +114,7 @@ class AttendanceOriginsTest {
                 assertNull(policy.logical(Url(vpn.toVpnUrl(url.toString()))))
             }
         }
-        for (read in AttendanceRead.entries) {
+        for (read in AttendanceRead.fixed + assertNotNull(AttendanceRead.courseLocation("123"))) {
             assertNull(policy.wire(Url(portal + read.path)))
             assertFalse(policy.canPost(Url(portal + read.path)))
         }

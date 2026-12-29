@@ -185,7 +185,7 @@ private fun ScanClipboardOnResume(
                 throw e
             } catch (e: Exception) {
                 // 剪贴板读取失败（厂商限制等）不影响盒子，也不记成「提醒过」
-                Log.w("ClipboardLink", "检查剪贴板失败", e)
+                Log.w("ClipboardLink", "检查剪贴板失败", e) // l10n-ignore
             }
         }
     }

@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.agent.AgentInsightHub
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
@@ -16,9 +17,9 @@ import kotlinx.coroutines.*
 
 data class Crumb(val id: Int, val name: String)
 
-const val DOWNLOADING = "下载中…"
-internal const val ZYXF_DOWNLOAD_FAILED = "下载失败"
-const val ZYXF_DOWNLOADED = "已保存到下载"
+const val DOWNLOADING = "downloading"
+internal const val ZYXF_DOWNLOAD_FAILED = "failed"
+const val ZYXF_DOWNLOADED = "downloaded"
 private const val TAG = "ZyxfBrowse"
 
 /** 学辅页在各端的差异：下载落哪儿、有没有系统分享。 */
@@ -50,7 +51,7 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
     val canShare: Boolean get() = host.share != null
 
     /** 目录栈。栈底是根目录，用于面包屑和返回。 */
-    val stack = mutableStateListOf(Crumb(0, "全部资料"))
+    val stack = mutableStateListOf(Crumb(0, DataStrings.current.zyxfRootName))
     var entries by mutableStateOf<List<ZyxfApi.Entry>>(emptyList()); private set
 
     /** 各目录上次拉到的内容（目录 ID → 列表）：进出文件夹时两页同时在画，退出的那页和退回去的那页都从这里取，不用等网络。 */
@@ -167,7 +168,7 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
             } catch (e: Exception) {
                 Log.w(TAG, "load failed", e)
                 // 服务端的 {"error": "..."} 是中文，原样给；其余异常的英文消息用户看不懂，换成人话
-                error = if (e is ZyxfApi.ServerError) e.message else if (searching) "检索失败，检查网络后下拉重试" else "连不上资料站，检查网络后下拉重试"
+                error = if (e is ZyxfApi.ServerError) e.message else if (searching) DataStrings.current.zyxfSearchFailed else DataStrings.current.zyxfConnectFailed
             }
             loading = false
         }
@@ -291,17 +292,19 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
     /** 长按「加入待办」：当收藏用，待办里写清在哪能找到。 */
     fun addTodo(entry: ZyxfApi.Entry): Boolean {
         val where = entry.path.ifBlank { location() }
+        val s = DataStrings.current
         return SelfTodoStore.create(
-            title = (if (entry.isFolder) "看学辅文件夹「" else "看学辅资料「") + entry.name + "」",
-            content = if (where.isNotEmpty()) "学辅 · $where" else "学辅资料站",
+            title = if (entry.isFolder) s.zyxfTodoFolderTitle(entry.name) else s.zyxfTodoFileTitle(entry.name),
+            content = if (where.isNotEmpty()) s.zyxfTodoContentWhere(where) else s.zyxfTodoContentDefault,
         ) != null
     }
 
     /** 长按「小岱解读」：新开一个对话发给小岱。 */
     fun askPidai(entry: ZyxfApi.Entry) {
+        val s = DataStrings.current
         AgentInsightHub.insights.ask(
-            if (entry.isFolder) "帮我看看学辅资料站的文件夹「${entry.name}」（folder_id ${entry.id}）里有什么，哪些值得先看。"
-            else "帮我讲讲学辅资料「${entry.name}」：先读它（file_id ${entry.id}），再挑重点讲，有题就讲思路。",
+            if (entry.isFolder) s.zyxfAskFolderPrompt(entry.name, entry.id)
+            else s.zyxfAskFilePrompt(entry.name, entry.id),
             null,
         )
     }

@@ -186,7 +186,7 @@ internal object AutoDndScheduler {
             true
         } catch (e: SecurityException) {
             if (!active && next != owners) p.edit { putStringSet(KEY_OWNERS, next) }
-            Log.w("AutoDnd", "无法切换系统勿扰", e)
+            Log.w("AutoDnd", "无法切换系统勿扰", e) // l10n-ignore
             false
         }
     }

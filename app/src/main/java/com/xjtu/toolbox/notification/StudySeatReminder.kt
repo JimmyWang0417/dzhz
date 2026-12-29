@@ -60,7 +60,7 @@ internal object StudySeatReminders {
                     .setInitialDelay((at - System.currentTimeMillis()).coerceAtLeast(0L), TimeUnit.MILLISECONDS)
                     .build(),
             )
-        }.onFailure { Log.w("StudySeat", "自习提醒排期失败", it) }
+        }.onFailure { Log.w("StudySeat", "自习提醒排期失败", it) } // l10n-ignore
     }
 
     private fun cancelWakeup(context: Context) {

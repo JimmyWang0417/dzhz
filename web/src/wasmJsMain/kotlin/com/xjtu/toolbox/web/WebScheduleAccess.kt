@@ -4,6 +4,7 @@ package com.xjtu.toolbox.web
 
 import com.xjtu.toolbox.schedule.CustomCourse
 import com.xjtu.toolbox.schedule.CustomCourseStore
+import com.xjtu.toolbox.web.l10n.WebStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -38,19 +39,20 @@ internal class WebScheduleAccess(
     fun owns(accountId: String) = current() && accountId == owner?.key
 
     suspend fun verify() {
-        if (!current()) throw CancellationException("日程页面已失效")
+        val strings = WebStrings.current
+        if (!current()) throw CancellationException(strings.scheduleAccessInvalidated)
         val fresh = resolveScheduleOwner(lookup)
         currentCoroutineContext().ensureActive()
-        if (!current()) throw CancellationException("日程页面已失效")
+        if (!current()) throw CancellationException(strings.scheduleAccessInvalidated)
         if (fresh == null || fresh.key != owner?.key) {
             close()
             onStale(fresh)
-            throw CancellationException("日程账号已变化")
+            throw CancellationException(strings.scheduleAccessAccountChanged)
         }
     }
 
     suspend fun beforeWrite(accountId: String) {
-        if (accountId != owner?.key) throw CancellationException("日程不属于当前账号")
+        if (accountId != owner?.key) throw CancellationException(WebStrings.current.scheduleAccessWrongOwner)
         verify()
     }
 }

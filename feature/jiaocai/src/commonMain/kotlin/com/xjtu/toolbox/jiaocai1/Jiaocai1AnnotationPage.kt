@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.jiaocai1
 
 import io.github.dzhz.ui.overlay.DialogButtons
+import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStrings
+import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStringsTable
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.Canvas
@@ -58,11 +62,18 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.fields.TextField
 
-internal enum class TextbookPenTool(val label: String) {
-    Ink("手写笔"),
-    Highlight("荧光笔"),
-    Note("点位批注"),
-    Erase("擦除"),
+internal enum class TextbookPenTool {
+    Ink,
+    Highlight,
+    Note,
+    Erase,
+}
+
+internal fun TextbookPenTool.localizedLabel(strings: JiaocaiStringsTable): String = when (this) {
+    TextbookPenTool.Ink -> strings.penToolInk
+    TextbookPenTool.Highlight -> strings.penToolHighlight
+    TextbookPenTool.Note -> strings.penToolNote
+    TextbookPenTool.Erase -> strings.penToolErase
 }
 
 private data class NoteEditor(val point: Offset, val existing: Jiaocai1Annotation?)
@@ -111,8 +122,9 @@ internal class TextbookAnnotationEditor(
 ) {
     var marks by mutableStateOf<List<Jiaocai1Annotation>?>(null)
         private set
-    var error by mutableStateOf<String?>(null)
+    var errorText by mutableStateOf<UiText?>(null)
         private set
+    val error: String? get() = errorText?.resolve()
     private val undo = mutableStateListOf<List<Jiaocai1Annotation>>()
     private val redo = mutableStateListOf<List<Jiaocai1Annotation>>()
     private val pending = ArrayDeque<List<Jiaocai1Annotation>>()
@@ -128,11 +140,11 @@ internal class TextbookAnnotationEditor(
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 marks = store.load(page)
-                error = null
+                errorText = null
             } catch (failure: CancellationException) {
                 throw failure
             } catch (_: Exception) {
-                error = "无法读取本页批注"
+                errorText = UiText.dynamic { JiaocaiStrings.of(it).annotationLoadFailed }
             } finally {
                 loading = false
             }
@@ -142,7 +154,7 @@ internal class TextbookAnnotationEditor(
     fun add(entry: Jiaocai1Annotation) {
         val current = marks ?: return
         if (current.size >= JIAOCAI_MAX_ANNOTATIONS) {
-            error = "本页批注数量已达上限"
+            errorText = UiText.dynamic { JiaocaiStrings.of(it).annotationLimitReached }
             return
         }
         edit(current + entry.copy(
@@ -177,7 +189,7 @@ internal class TextbookAnnotationEditor(
     private fun save(next: List<Jiaocai1Annotation>) {
         val previous = marks.orEmpty()
         marks = next
-        error = null
+        errorText = null
         pending.addLast(next)
         if (writing) return
         writing = true
@@ -199,7 +211,7 @@ internal class TextbookAnnotationEditor(
                     marks = runCatching { store.load(page) }.getOrDefault(saved)
                     undo.clear()
                     redo.clear()
-                    error = "无法保存本页批注"
+                    errorText = UiText.dynamic { JiaocaiStrings.of(it).annotationSaveFailed }
                 } finally {
                     writing = false
                 }
@@ -356,12 +368,14 @@ private fun TextbookAnnotationCanvas(
 
 @Composable
 private fun TextbookNoteEditor(target: NoteEditor, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    val strings = JiaocaiStrings.current
+    val common = CommonStrings.current
     var note by remember(target) { mutableStateOf(target.existing?.text.orEmpty()) }
-    RoundDialog(show = true, title = "点位批注", onDismissRequest = onDismiss) {
+    RoundDialog(show = true, title = strings.penToolNote, onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextField(note, { note = it.take(JIAOCAI_MAX_NOTE_LENGTH) }, label = "批注内容",
+            TextField(note, { note = it.take(JIAOCAI_MAX_NOTE_LENGTH) }, label = strings.noteContentLabel,
                 maxLines = 5, modifier = Modifier.fillMaxWidth())
-            DialogButtons("保存", { onSave(note.trim()) }, cancel = "取消", onCancel = onDismiss, enabled = note.isNotBlank())
+            DialogButtons(common.save, { onSave(note.trim()) }, cancel = common.cancel, onCancel = onDismiss, enabled = note.isNotBlank())
         }
     }
 }

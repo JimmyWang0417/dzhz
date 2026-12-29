@@ -220,7 +220,7 @@ internal class DesktopAutoSyncService(
             cancelled = true
             throw e
         } catch (e: Throwable) {
-            Log.w(TAG, "桌面自动同步失败：${e.message}")
+            Log.w(TAG, "桌面自动同步失败：${e.message}") // l10n-ignore
             null
         } finally {
             synchronized(lock) {

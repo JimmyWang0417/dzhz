@@ -1,6 +1,12 @@
 // :shared:data —— 取数与会话（JVM / Android 保持 OkHttp + jsoup；iOS 走 Ktor + 原生加密/钥匙串占位）。
 plugins {
     id("toolbox.kmp.mobile-jvm")
+    id("toolbox.kmp.l10n")
+}
+
+toolboxL10n {
+    packageName.set("com.xjtu.toolbox.shared.data.l10n")
+    objectName.set("SharedDataStrings")
 }
 
 kotlin {

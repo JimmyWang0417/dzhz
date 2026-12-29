@@ -43,7 +43,9 @@ import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.ProactiveMessage
 import com.xjtu.toolbox.agent.ProactiveRules
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.BottomBarTabs
+import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.ButtonZoom
 import com.xjtu.toolbox.nav.MobilePageHost
@@ -125,7 +127,8 @@ fun MobileMainScreen(
 ) {
     val demo = host.isDemo
     val density = LocalDensity.current
-    val shellTabs = remember(bar) { mobileShellTabs(bar) }
+    val language = AppLocale.current
+    val shellTabs = remember(bar, language) { mobileShellTabs(bar) }
     LaunchedEffect(bar) { tabs.bar = bar }
 
     // 选中格一律在用到它的地方现读（导航状态、回调、气泡与浮层插槽），不在这一层读：
@@ -182,7 +185,7 @@ fun MobileMainScreen(
     val haptics = rememberHaptics()
     val seamless = rememberSeamlessOpen()
 
-    val pidai = rememberPidaiActions(router, tabs, bar, selectedBarTab, pidaiStage, haptics, demo)
+    val pidai = rememberPidaiActions(router, tabs, selectedBarTab, pidaiStage, haptics, demo)
     val onSelectTab = pidai.onSelectTab
 
     // 小岱那一格的自绘（会动的机器人 + 气泡的锚点）；小岱不在栏上时锚点作废
@@ -195,11 +198,12 @@ fun MobileMainScreen(
         )
     }
 
-    val navState = remember(shellTabs, onSelectTab, accountCount, isLoggedIn) {
+    val navState = remember(shellTabs, router, onSelectTab, accountCount, isLoggedIn) {
         ShellNavState(
             tabs = shellTabs,
             // 当前页 = 选中的那一格指向的那一页（每格与一屏一一对应，见 BarTab.shellTab）
             targetOf = { selectedBarTab().shellTab().target },
+            canSelect = { tab -> bar.firstOrNull { it.id == tab.id }?.let(router::canSelect) == true },
             onSelect = onSelectTab,
             signedOut = !isLoggedIn,
         )
@@ -374,7 +378,6 @@ private class PidaiActions(
 private fun rememberPidaiActions(
     router: AppRouter,
     tabs: MainTabState,
-    bar: List<BarTab>,
     selectedBarTab: () -> BarTab,
     pidaiStage: PidaiStage,
     haptics: HapticsController,
@@ -399,9 +402,7 @@ private fun rememberPidaiActions(
     // 按住小岱球：开始听；松手转写，识别出的话带着当前页直接交给小岱，打开方式同点击
     val onHoldStart: () -> Unit = { if (router.canOpen(AppRoute.Agent)) pidaiStage.holdStart(openPidai) }
     // 共享壳点某一格只走这一条回调（它不认哪一格是谁）：小岱那一格顺带冒气泡，其余格只切 + 震一下
-    val onSelectTab: (ShellTab) -> Unit = select@{ tab ->
-        val item = bar.firstOrNull { it.id == tab.id } ?: return@select
-        if (!router.canSelect(item)) return@select
+    val onSelectTab: (ShellTab) -> Unit = { tab ->
         if (tab.id == BottomTab.PIDAI.name) {
             // 底栏上的小岱格是去那一页；已经在那儿就当戳了它一下
             if (selectedBarTab().core == BottomTab.PIDAI) onTap() else {
@@ -436,7 +437,7 @@ private fun MainBackHandler(search: HomeSearch, tabs: MainTabState, canExit: Boo
             tabs.back() -> Unit
             canExit -> {
                 prompted = true
-                showBrief(Brief.Countdown("再按一次返回退出", EXIT_PROMPT_MS))
+                showBrief(Brief.Countdown(CoreStrings.current.exitPromptAgain, EXIT_PROMPT_MS))
             }
         }
     }

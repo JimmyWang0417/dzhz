@@ -5,6 +5,7 @@ import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatByteSize
 import com.xjtu.toolbox.util.formatTwoDigits
@@ -54,7 +55,7 @@ internal suspend fun performConnectionTest(
             }
             BackupStatus(formatRemoteMeta(meta), BackupStatusTone.SUCCESS)
         },
-        onFailure = { BackupStatus("连接未成功：${errorTextOf(it)}", BackupStatusTone.DANGER) },
+        onFailure = { BackupStatus(SettingsStrings.current.webdavConnectFailed(errorTextOf(it)), BackupStatusTone.DANGER) },
     )
 }
 
@@ -65,24 +66,25 @@ internal suspend fun performUpload(
     configSnapshot: WebDavConfig = host.store.toWebDavConfig(),
     channel: RemoteBackupChannel = host.channel,
 ): BackupStatus {
+    val strings = SettingsStrings.current
     if (host.proxySyncActions != null) {
-        onProgress("正在通过服务端执行同步…")
+        onProgress(strings.webdavBusyProxySync)
         return performSyncNow(host, SyncTrigger.MANUAL_UPLOAD, force = false, onChanged = onConfigChanged)
     }
     if (host.syncEngine != null) {
         // 引擎端的 syncNow 为双向对账，可能直接改写本地且绕过导入预览/自动同步开关；
         // 因此不再提供仅上传入口，请使用「立即同步」或「拉取恢复」。
-        return BackupStatus("请使用「立即同步」或「拉取恢复」（带预览）", BackupStatusTone.INFO)
+        return BackupStatus(strings.webdavUseSyncOrPull, BackupStatusTone.INFO)
     }
     val bytes = host.exportArchiveZip().getOrElse {
-        return BackupStatus("导出存档未完成：${errorTextOf(it)}", BackupStatusTone.DANGER)
+        return BackupStatus(strings.webdavExportFailed(errorTextOf(it)), BackupStatusTone.DANGER)
     }
     val sizeText = formatByteSize(bytes.size.toLong())
     if (bytes.size > LARGE_BACKUP_WARN_BYTES) {
-        showBriefMessage("备份包较大（$sizeText），正在继续上传…")
-        onProgress("备份包 $sizeText，正在上传…")
+        showBriefMessage(strings.webdavLargeBackupToast(sizeText))
+        onProgress(strings.webdavBusyUploadLarge(sizeText))
     } else {
-        onProgress("正在上传 $sizeText…")
+        onProgress(strings.webdavBusyUploadSize(sizeText))
     }
     val result = if (channel is WebDavBackupChannel) {
         channel.uploadArchive(bytes, configSnapshot)
@@ -96,9 +98,9 @@ internal suspend fun performUpload(
                 host.store.recordUpload(recordedSize, meta.etag, Clock.System.now().toEpochMilliseconds())
                 onConfigChanged()
             }
-            BackupStatus("上传完成：${formatByteSize(recordedSize)}", BackupStatusTone.SUCCESS)
+            BackupStatus(strings.webdavUploadDone(formatByteSize(recordedSize)), BackupStatusTone.SUCCESS)
         },
-        onFailure = { BackupStatus("上传未完成：${errorTextOf(it)}", BackupStatusTone.DANGER) },
+        onFailure = { BackupStatus(strings.webdavUploadFailed(errorTextOf(it)), BackupStatusTone.DANGER) },
     )
 }
 
@@ -109,26 +111,28 @@ internal suspend fun performPull(
     configSnapshot: WebDavConfig? = null,
     syncEngine: UnifiedSyncEngine? = null,
 ): BackupStatus? {
+    val strings = SettingsStrings.current
     val result = when {
         syncEngine != null -> syncEngine.downloadForPreview()
         channel is WebDavBackupChannel && configSnapshot != null -> channel.downloadArchive(configSnapshot)
         else -> channel.downloadArchive()
     }
     val bytes = result.getOrElse {
-        return BackupStatus("拉取未完成：${errorTextOf(it)}", BackupStatusTone.DANGER)
+        return BackupStatus(strings.webdavPullFailed(errorTextOf(it)), BackupStatusTone.DANGER)
     }
-    onProgress("正在校验备份包（${formatByteSize(bytes.size.toLong())}）…")
+    onProgress(strings.webdavBusyVerifyPack(formatByteSize(bytes.size.toLong())))
     return onArchiveDownloaded(bytes)?.let { BackupStatus(it, BackupStatusTone.DANGER) }
 }
 
 internal fun formatRemoteMeta(meta: RemoteBackupMeta): String {
-    if (!meta.exists && !meta.dirExists) return "连接成功，主目录可用；首次上传时将自动创建备份目录"
-    if (!meta.exists) return "连接成功，远端目录尚未存在备份文件"
+    val strings = SettingsStrings.current
+    if (!meta.exists && !meta.dirExists) return strings.webdavMetaDirAutoCreate
+    if (!meta.exists) return strings.webdavMetaNoBackup
     val sizeText = meta.sizeBytes?.takeIf { it >= 0L }?.let(::formatByteSize)
     val modified = meta.lastModified.orEmpty().trim()
-    val detail = listOfNotNull(sizeText, modified.takeIf { it.isNotEmpty() }?.let { "更新于 $it" })
+    val detail = listOfNotNull(sizeText, modified.takeIf { it.isNotEmpty() }?.let { strings.webdavMetaUpdatedAt(it) })
         .joinToString(" · ")
-    return if (detail.isEmpty()) "连接成功，远端已有备份" else "连接成功，远端已有备份（$detail）"
+    return if (detail.isEmpty()) strings.webdavMetaHasBackup else strings.webdavMetaHasBackupDetail(detail)
 }
 
 internal fun previewBackupFileUrl(serverUrl: String, remoteDir: String): Result<String> {
@@ -147,13 +151,14 @@ internal fun previewBackupFileUrl(serverUrl: String, remoteDir: String): Result<
 }
 
 internal fun errorTextOf(error: Throwable): String =
-    error.message?.takeIf { it.isNotBlank() } ?: "请检查网络与地址配置"
+    error.message?.takeIf { it.isNotBlank() } ?: SettingsStrings.current.webdavErrorFallback
 
 internal fun backupPreferenceSummary(record: WebDavSyncRecord): String {
-    if (record.serverUrl.isBlank()) return "未配置 · 支持跨设备迁移存档"
+    val strings = SettingsStrings.current
+    if (record.serverUrl.isBlank()) return strings.webdavSummaryUnconfigured
     val hostName = extractHostName(record.serverUrl)
-    val tail = if (record.lastUploadAtMs > 0L) "上次备份 ${formatBackupTime(record.lastUploadAtMs)}" else "尚未备份"
-    return "$hostName · $tail"
+    val tail = if (record.lastUploadAtMs > 0L) strings.webdavLastBackup(formatBackupTime(record.lastUploadAtMs)) else strings.webdavNeverBackedUp
+    return strings.webdavSummaryHostStatus(hostName, tail)
 }
 
 internal fun extractHostName(serverUrl: String): String {

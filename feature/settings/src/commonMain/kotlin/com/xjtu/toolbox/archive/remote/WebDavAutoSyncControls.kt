@@ -14,6 +14,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 @Composable
 internal fun AutoSyncActionBlock(
@@ -25,20 +27,22 @@ internal fun AutoSyncActionBlock(
     onUndoLastSync: () -> Unit,
     onCopyProfileFrom: (DeviceFormFactor) -> Unit,
 ) {
+    val strings = SettingsStrings.current
+    val commonStrings = CommonStrings.current
     val otherSlots = remember(formFactor) { DeviceFormFactor.entries.filter { it != formFactor } }
     fun slotLabel(slot: DeviceFormFactor): String {
         val at = remoteProfiles[slot.slotId]?.updatedAt ?: return formFactorLabel(slot)
-        return if (at > 0L) "${formFactorLabel(slot)}（${formatBackupTime(at)}）" else formFactorLabel(slot)
+        return if (at > 0L) strings.autoSyncSlotWithTime(formFactorLabel(slot), formatBackupTime(at)) else formFactorLabel(slot)
     }
     var asking by remember { mutableStateOf<DeviceFormFactor?>(null) }
     Column {
-        PreferenceItem("撤销上次自动同步", enabled = !isBusy && canUndo, onClick = onUndoLastSync)
+        PreferenceItem(strings.autoSyncUndo, enabled = !isBusy && canUndo, onClick = onUndoLastSync)
         AppDropdownPreference(
-            "从其他形态复制布局", otherSlots.map { slotLabel(it) }, -1, { asking = otherSlots[it] }, summary = "用另一种设备上的布局替换这里的", enabled = canOperate,
+            strings.autoSyncCopyProfile, otherSlots.map { slotLabel(it) }, -1, { asking = otherSlots[it] }, summary = strings.autoSyncCopyProfileSummary, enabled = canOperate,
         )
     }
-    RoundDialog(asking, { asking = null }, title = { "复制${formFactorLabel(it)}的布局？" }, summary = { "这里现有的布局会被替换。" }) { slot ->
-        DialogButtons("复制", { asking = null; onCopyProfileFrom(slot) }, cancel = "取消", onCancel = { asking = null })
+    RoundDialog(asking, { asking = null }, title = { strings.autoSyncCopyDialogTitle(formFactorLabel(it)) }, summary = { strings.autoSyncCopyDialogSummary }) { slot ->
+        DialogButtons(strings.autoSyncCopyConfirm, { asking = null; onCopyProfileFrom(slot) }, cancel = commonStrings.cancel, onCancel = { asking = null })
     }
 }
 
@@ -46,7 +50,7 @@ internal fun AutoSyncActionBlock(
 internal fun AutoSyncStatusBanner(state: AutoSyncState) {
     when {
         state.pausedAuth -> NoticeBar(
-            state.lastStatus.ifBlank { "鉴权失败，已暂停自动同步；请更新密码或重新测试连接" },
+            state.lastStatus.ifBlank { SettingsStrings.current.autoSyncPausedBanner },
             tone = NoticeTone.Danger,
         )
         state.pendingConfirmReason.isNotBlank() -> NoticeBar(state.pendingConfirmReason, tone = NoticeTone.Warning)
@@ -61,13 +65,16 @@ internal fun AutoSyncStatusBanner(state: AutoSyncState) {
     }
 }
 
-internal fun autoSyncHeaderSummary(state: AutoSyncState): String = when {
-    state.pausedAuth -> "已暂停 · 鉴权失败"
-    state.pendingConfirmReason.isNotBlank() -> "待确认 · 存在较多删除"
-    state.options.enabled -> {
-        val label = SYNC_INTERVAL_CHOICES.firstOrNull { it.first == state.options.intervalMinutes }?.second
-            ?: "每 ${state.options.intervalMinutes} 分钟"
-        "已开启 · $label"
+internal fun autoSyncHeaderSummary(state: AutoSyncState): String {
+    val strings = SettingsStrings.current
+    return when {
+        state.pausedAuth -> strings.autoSyncHeaderPaused
+        state.pendingConfirmReason.isNotBlank() -> strings.autoSyncHeaderConfirm
+        state.options.enabled -> {
+            val label = syncIntervalChoices().firstOrNull { it.first == state.options.intervalMinutes }?.second
+                ?: strings.autoSyncIntervalCustom(state.options.intervalMinutes)
+            strings.autoSyncHeaderEnabled(label)
+        }
+        else -> strings.autoSyncHeaderDisabled
     }
-    else -> "已关闭（默认）"
 }

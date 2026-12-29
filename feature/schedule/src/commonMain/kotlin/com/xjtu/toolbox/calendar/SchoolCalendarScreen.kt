@@ -90,16 +90,18 @@ fun SchoolCalendarScreen(
     var retryKey by remember { mutableIntStateOf(0) }
     var selectedTermIndex by remember { mutableIntStateOf(0) }
 
+    val strings = com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current
+    val lang = com.xjtu.toolbox.l10n.AppLocale.current
     val today = remember { todayOnCampus() }
-    com.xjtu.toolbox.ui.components.ReportToPidai("校历", hint = "要我帮你算算这学期还有几周或假期安排吗？") {
+    com.xjtu.toolbox.ui.components.ReportToPidai(strings.schoolCalTitle, hint = strings.schoolCalPidaiHint) {
         val term = terms.getOrNull(selectedTermIndex) ?: return@ReportToPidai null
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            filter("学期", term.termName)
+            filter(strings.scTerm, term.termName) // l10n-ignore
             val week = term.currentWeek(today)
-            note("${term.startDate} 至 ${term.endDate}，共 ${term.totalWeeks} 周" +
-                (if (week > 0) "；今天第 $week 周，距结束还有 ${term.daysRemaining(today)} 天" else ""))
+            note("${term.startDate} 至 ${term.endDate}，共 ${term.totalWeeks} 周" + // l10n-ignore
+                if (week > 0) "；今天第 $week 周，距结束还有 ${term.daysRemaining(today)} 天" else "") // l10n-ignore
             if (term.events.isNotEmpty()) {
-                section("校历安排", term.events, max = 25) { "${it.name}：${it.startDate} ~ ${it.endDate}（${it.days}天）" }
+                section("校历安排", term.events, max = 25) { "${it.name}：${it.startDate} ~ ${it.endDate}（${it.days}天）" } // l10n-ignore
             }
         }
     }
@@ -128,13 +130,13 @@ fun SchoolCalendarScreen(
             throw e
         } catch (e: Exception) {
             // 已经画着本机那份就不换成出错页
-            if (cached == null) errorMessage = FriendlyError.of(e, "加载校历")
+            if (cached == null) errorMessage = FriendlyError.of(e, strings.schoolCalActionLoad)
         }
         isLoading = false
     }
 
     PageScaffold(
-        title = "校历",
+        title = strings.schoolCalTitle,
         subtitle = terms.getOrNull(selectedTermIndex)?.termName.orEmpty(),
         navigationIcon = {
             BackButton(onBack)
@@ -145,7 +147,7 @@ fun SchoolCalendarScreen(
                 io.github.dzhz.ui.glass.GlassIconMenu(
                     expanded = termMenuOpen,
                     onExpandedChange = { termMenuOpen = it },
-                    icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学期") },
+                    icon = { Icon(Icons.Default.DateRange, contentDescription = strings.schoolCalSwitchTerm) },
                 ) {
                     terms.forEachIndexed { index, term ->
                         option(term.termName, selected = index == selectedTermIndex) {
@@ -161,7 +163,7 @@ fun SchoolCalendarScreen(
             when {
                 isLoading -> SkeletonList(
                     Modifier.fillMaxSize().padding(top = page.top)
-                        .semantics { contentDescription = "正在加载校历" },
+                        .semantics { contentDescription = strings.schoolCalLoadingCd },
                     rowHeight = 80.dp,
                 )
                 errorMessage != null -> {
@@ -173,7 +175,7 @@ fun SchoolCalendarScreen(
                     )
                 }
                 terms.isEmpty() -> {
-                    io.github.dzhz.ui.feedback.EmptyState("暂无校历数据", modifier = Modifier.fillMaxSize().padding(top = page.top))
+                    io.github.dzhz.ui.feedback.EmptyState(strings.schoolCalEmpty, modifier = Modifier.fillMaxSize().padding(top = page.top))
                 }
                 else -> {
                     val currentTerm = terms.getOrNull(selectedTermIndex) ?: terms.first()
@@ -254,7 +256,7 @@ private fun TermContent(
         item(key = "calendar_timeline_label") {
             // 分组小标题：和设置页各组同一种（小号、次要色），不再用一行粗体大字压在列表上
             Text(
-                "日程安排 · ${currentTerm.events.size} 项",
+                com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current.schoolCalEventsHeader(currentTerm.events.size.toString()),
                 style = DzhzTheme.type.note,
                 fontWeight = FontWeight.Medium,
                 color = DzhzTheme.colors.muted,
@@ -335,13 +337,13 @@ private fun HeroCard(
             )
             Column(Modifier.padding(20.dp)) {
                 // 主标题：当前状态
+                val strings = com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current
+                val lang = com.xjtu.toolbox.l10n.AppLocale.current
                 val statusTitle = when {
-                    isAfterTerm -> "本学期已结束"
-                    isBeforeTerm -> "距开学还有 ${
-                        (currentTerm.startDate.toEpochDays() - today.toEpochDays()).toInt()
-                    } 天"
+                    isAfterTerm -> strings.schoolCalAfterTerm
+                    isBeforeTerm -> strings.schoolCalBeforeTerm((currentTerm.startDate.toEpochDays() - today.toEpochDays()).toInt())
                     todayEvent != null -> todayEvent.name
-                    currentWeek > 0 -> "第 $currentWeek 学习周"
+                    currentWeek > 0 -> strings.schoolCalWeekNum(currentWeek.toString())
                     else -> currentTerm.termName
                 }
 
@@ -353,7 +355,7 @@ private fun HeroCard(
                 )
 
                 Text(
-                    fullDateCn(today),
+                    fullDateCn(today, lang),
                     style = DzhzTheme.type.small,
                     color = DzhzTheme.colors.muted,
                     modifier = Modifier.padding(top = 2.dp)
@@ -420,11 +422,13 @@ private fun StatsRow(
     isBeforeTerm: Boolean,
     isAfterTerm: Boolean
 ) = StatTiles(
-    listOf(
-        StatItem("共", "${totalWeeks}周"),
-        StatItem("工作日", "${workDays}天"),
-        StatItem("还剩", if (daysRemaining > 0) "${daysRemaining}天" else "已结束"),
-    ),
+    com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current.let { strings ->
+        listOf(
+            StatItem(strings.schoolCalStatTotal, strings.schoolCalStatWeeks(totalWeeks.toString())),
+            StatItem(strings.schoolCalStatWorkdays, strings.schoolCalStatDays(workDays.toString())),
+            StatItem(strings.schoolCalStatRemaining, if (daysRemaining > 0) strings.schoolCalStatDays(daysRemaining.toString()) else strings.schoolCalStatEnded),
+        )
+    },
     Modifier.padding(horizontal = 16.dp),
 )
 
@@ -442,6 +446,8 @@ private fun EventTimelineItem(
     isLast: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val strings = com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current
+    val lang = com.xjtu.toolbox.l10n.AppLocale.current
     val fallbackColor = DzhzTheme.colors.accent  // 用主题色兜底，深色主题下也有对比度
     val accentColor = remember(event.colorHex) {
         CourseColors.parseHex(event.colorHex) ?: fallbackColor
@@ -477,11 +483,11 @@ private fun EventTimelineItem(
                     )
                     if (isCurrent) {
                         Spacer(Modifier.width(6.dp))
-                        Tag("进行中", color = accentColor)
+                        Tag(strings.schoolCalEventOngoing, color = accentColor)
                     }
                 }
-                val span = if (event.startDate == event.endDate) "${event.days}天"
-                else "${event.days}天 · 至 ${monthDayCn(event.endDate)}"
+                val span = if (event.startDate == event.endDate) strings.schoolCalStatDays(event.days.toString())
+                else strings.schoolCalEventSpanUntil(event.days, monthDayCn(event.endDate, lang))
                 Text(
                     span,
                     style = DzhzTheme.type.note,
@@ -502,13 +508,13 @@ private fun EventTimelineItem(
             Spacer(Modifier.width(12.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    monthDayCn(event.startDate),
+                    monthDayCn(event.startDate, lang),
                     style = DzhzTheme.type.small,
                     fontWeight = FontWeight.Medium,
                     color = if (isCurrent) accentColor else ink,
                 )
                 Text(
-                    weekdayXingqiZh(event.startDate.dayOfWeek.ordinal + 1),
+                    com.xjtu.toolbox.l10n.L10nFormat.weekdayFull(event.startDate.dayOfWeek, lang),
                     style = DzhzTheme.type.note,
                     color = muted,
                     modifier = Modifier.padding(top = 2.dp),
@@ -525,10 +531,11 @@ private fun EventTimelineItem(
 //   [percent0]「42%」／ [int0]「42」
 // ─────────────────────────────────────────────────────────────────────
 
-private fun fullDateCn(date: LocalDate): String =
-    "${date.year}年${date.month.ordinal + 1}月${date.day}日 ${weekdayXingqiZh(date.dayOfWeek.ordinal + 1)}"
+private fun fullDateCn(date: LocalDate, lang: com.xjtu.toolbox.l10n.ResolvedLanguage): String =
+    "${com.xjtu.toolbox.l10n.L10nFormat.yearMonthDay(date, lang)} ${com.xjtu.toolbox.l10n.L10nFormat.weekdayFull(date.dayOfWeek, lang)}"
 
-private fun monthDayCn(date: LocalDate): String = "${date.month.ordinal + 1}月${date.day}日"
+private fun monthDayCn(date: LocalDate, lang: com.xjtu.toolbox.l10n.ResolvedLanguage): String =
+    com.xjtu.toolbox.l10n.L10nFormat.monthDay(date, lang)
 
 private fun monthDaySlash(date: LocalDate): String =
     "${formatTwoDigits(date.month.ordinal + 1)}/${formatTwoDigits(date.day)}"

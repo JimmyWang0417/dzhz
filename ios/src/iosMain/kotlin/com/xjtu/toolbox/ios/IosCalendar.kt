@@ -38,6 +38,7 @@ import platform.Foundation.timeIntervalSince1970
 import kotlin.coroutines.resume
 import kotlin.math.roundToLong
 import kotlin.time.Instant
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 系统日历（EventKit）：把别的日历里的日程读进来显示，以及把课表写成一个单独的日历。 */
 internal object IosCalendar {
@@ -80,7 +81,7 @@ internal object IosCalendar {
 
     /** 设备上的全部日历，供用户选哪些要显示。 */
     suspend fun sources(): List<SystemCalendarSource> = read(emptyList()) {
-        calendars().map { SystemCalendarSource(it.calendarIdentifier, it.title.ifBlank { "未命名日历" }, it.source?.title.orEmpty()) }
+        calendars().map { SystemCalendarSource(it.calendarIdentifier, it.title.ifBlank { IosStrings.current.commonUnnamedCalendar }, it.source?.title.orEmpty()) }
             .sortedBy { it.account }
     }
 
@@ -108,7 +109,7 @@ internal object IosCalendar {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            Log.w(TAG, "系统日历读取失败", failure)
+            Log.w(TAG, "系统日历读取失败", failure) // l10n-ignore
             fallback
         }
     }

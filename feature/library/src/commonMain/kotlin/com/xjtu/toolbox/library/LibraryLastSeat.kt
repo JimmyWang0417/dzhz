@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.library
 
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.library.l10n.LibraryStrings
+import com.xjtu.toolbox.library.l10n.LibraryStringsTable
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlin.math.abs
 
@@ -8,8 +10,18 @@ import kotlin.math.abs
 data class LastSeat(val campusId: String, val areaCode: String, val seatId: String)
 
 /** 推荐时用到的座位状态；暂离按使用中算，免得让人以为是自己暂离。 */
-enum class SeatOccupancy(val label: String) {
-    FREE("可用"), IN_USE("使用中"), BOOKED("已被预约"), TAKEN("不可用");
+enum class SeatOccupancy {
+    FREE, IN_USE, BOOKED, TAKEN;
+
+    val label: String
+        get() = localizedLabel(LibraryStrings.current)
+
+    fun localizedLabel(strings: LibraryStringsTable): String = when (this) {
+        FREE -> strings.seatFree
+        IN_USE -> strings.seatInUse
+        BOOKED -> strings.seatBooked
+        TAKEN -> strings.seatUnavailable
+    }
 
     companion object {
         fun of(seat: PlanSeat): SeatOccupancy = when (seat.status) {
@@ -101,14 +113,14 @@ fun suggestSeat(last: LastSeat, campus: LibraryCampus?, states: Map<String, Seat
     else SeatSuggestion.Taken(last, state, nearbyFreeSeats(last.seatId, states))
 }
 
-fun SeatSuggestion.hintText(): SeatHintText {
+fun SeatSuggestion.hintText(strings: LibraryStringsTable = LibraryStrings.current): SeatHintText {
     val id = seat.seatId
     return when (this) {
-        is SeatSuggestion.OtherCampus -> SeatHintText("上次预约 $id（在${campus.displayName}校区）")
-        is SeatSuggestion.Unknown -> SeatHintText("上次预约 $id")
-        is SeatSuggestion.Free -> SeatHintText("上次预约 $id，目前可用", links = listOf("点我跳转到 $id" to id))
+        is SeatSuggestion.OtherCampus -> SeatHintText(strings.lastSeatOtherCampus(id, campus.localizedName(strings)))
+        is SeatSuggestion.Unknown -> SeatHintText(strings.lastSeatUnknown(id))
+        is SeatSuggestion.Free -> SeatHintText(strings.lastSeatFree(id), links = listOf(strings.lastSeatJumpLink(id) to id))
         is SeatSuggestion.Taken ->
-            if (nearby.isEmpty()) SeatHintText("上次预约 $id，目前它附近的座位都不可用", tail = "可以试试换个区域坐？")
-            else SeatHintText("上次预约 $id，目前${occupancy.label}", lead = "推荐预约相邻座位 ", links = nearby.map { it to it })
+            if (nearby.isEmpty()) SeatHintText(strings.lastSeatTakenNoNearby(id), tail = strings.lastSeatTryOtherArea)
+            else SeatHintText(strings.lastSeatTakenStatus(id, occupancy.localizedLabel(strings)), lead = strings.lastSeatNearbyLead, links = nearby.map { it to it })
     }
 }

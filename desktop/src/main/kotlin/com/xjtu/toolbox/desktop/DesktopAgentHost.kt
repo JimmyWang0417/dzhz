@@ -2,6 +2,7 @@ package com.xjtu.toolbox.desktop
 
 import com.xjtu.toolbox.zyxf.download
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.zyxf.download
 import com.xjtu.toolbox.agent.AgentCapability
 import com.xjtu.toolbox.agent.AgentConfig
@@ -10,6 +11,7 @@ import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentMemory
 import com.xjtu.toolbox.agent.AgentMfaRequest
 import com.xjtu.toolbox.agent.AgentModelFetcher
+import com.xjtu.toolbox.agent.AgentNowFacts
 import com.xjtu.toolbox.agent.AgentSessionPersistence
 import com.xjtu.toolbox.agent.AgentSessionStore
 import com.xjtu.toolbox.agent.AgentTitleGen
@@ -45,6 +47,23 @@ internal class DesktopAgentHost(
     override fun termWeek(): Int? = if (demo != null) null else runCatching {
         com.xjtu.toolbox.schedule.ScheduleCache.currentWeek(desktopAccountCache(AccountContext.activeAccountId))
     }.getOrNull()
+
+    override val knowsNow get() = true
+
+    /** 图书馆的预约桌面不落盘，只有课表和「我坐这儿」。 */
+    override suspend fun nowFacts(now: kotlinx.datetime.LocalDateTime): String? {
+        if (demo != null) return AgentNowFacts.ofDemo(now, demo)
+        val account = AccountContext.activeAccountId
+        val cache = desktopAccountCache(account)
+        val agenda = com.xjtu.toolbox.schedule.TermAgenda.load(
+            cache,
+            com.xjtu.toolbox.schedule.KeyValueCustomCourseStore(secureKeyValueStore(DesktopScheduleHost.CUSTOM_COURSE_STORE)),
+            account,
+            com.xjtu.toolbox.schedule.HolidayApi.peekCached(cache),
+            rememberCourseNames = false,
+        )
+        return AgentNowFacts.of(now, agenda, library = null, seat = com.xjtu.toolbox.emptyroom.StudySeatStore.current(account, now))
+    }
 
     override val honored: Set<AgentCapability> = if (demo != null) setOf(AgentCapability.IMAGE_INPUT, AgentCapability.OPEN_PAGE) else setOf(
         AgentCapability.IMAGE_INPUT,
@@ -216,6 +235,6 @@ internal class DesktopAgentHost(
     override suspend fun saveZyxfFile(fileId: Int): String? = withContext(Dispatchers.IO) {
         runCatching { com.xjtu.toolbox.zyxf.ZyxfApi.download(DesktopZyxfSaver(), fileId) }
             .getOrNull()
-            ?.let { "已保存到下载" }
+            ?.let { DesktopStrings.current.savedToDownloads }
     }
 }

@@ -74,11 +74,28 @@ fun stringsTask(module: String, pkg: String, name: String) =
         outputDir.set(layout.buildDirectory.dir("generated/l10n/$name"))
     }
 
-val networkStrings = stringsTask("shared/network", "network", "NetworkStrings")
-val navigationStrings = stringsTask("shared/navigation", "navigation", "NavigationStrings")
-val homeStrings = stringsTask("feature/home", "home", "HomeStrings")
-val commonStrings = stringsTask("shared/designsystem", "ui", "CommonStrings")
-val attendanceStrings = stringsTask("feature/attendance", "attendance", "AttendanceStrings")
+val stringTables = listOf(
+    stringsTask("shared/model", "model", "ModelStrings"),
+    stringsTask("shared/network", "network", "NetworkStrings"),
+    stringsTask("shared/navigation", "navigation", "NavigationStrings"),
+    stringsTask("shared/data", "shared.data", "SharedDataStrings"),
+    stringsTask("data", "data", "DataStrings"),
+    stringsTask("feature/lms", "lms", "LmsStrings"),
+    stringsTask("feature/schedule", "schedule", "ScheduleStrings"),
+    stringsTask("feature/settings", "settings", "SettingsStrings"),
+    stringsTask("feature/webvpn", "webvpn", "WebVpnStrings"),
+    stringsTask("feature/home", "home", "HomeStrings"),
+    stringsTask("feature/campus", "campus", "CampusStrings"),
+    stringsTask("core", "core", "CoreStrings"),
+    stringsTask("feature/account", "account", "AccountStrings"),
+    stringsTask("feature/attendance", "attendance", "AttendanceStrings"),
+    stringsTask("feature/community", "community", "CommunityStrings"),
+    stringsTask("feature/jiaocai", "jiaocai", "JiaocaiStrings"),
+    stringsTask("feature/library", "library", "LibraryStrings"),
+    stringsTask("feature/notice", "notice", "NoticeStrings"),
+    stringsTask("feature/score", "score", "ScoreStrings"),
+    stringsTask("shared/designsystem", "ui", "CommonStrings"),
+)
 
 // Compile only dependencies needed by the mobile screens. No generated code is committed.
 val portableSources = tasks.register<Sync>("portableSources") {
@@ -226,11 +243,7 @@ kotlin {
             kotlin.srcDir(portableSources)
             kotlin.srcDir(phoneVersion)
             kotlin.srcDir(embedQaDictionary)
-            kotlin.srcDir(networkStrings)
-            kotlin.srcDir(navigationStrings)
-            kotlin.srcDir(homeStrings)
-            kotlin.srcDir(commonStrings)
-            kotlin.srcDir(attendanceStrings)
+            stringTables.forEach { kotlin.srcDir(it) }
             dependencies {
                 implementation("io.github.xjtu-dzhz:material-color-utilities:6.1.0-ohos.1")
                 implementation("org.jetbrains.androidx.navigationevent:navigationevent-compose:$cmp")

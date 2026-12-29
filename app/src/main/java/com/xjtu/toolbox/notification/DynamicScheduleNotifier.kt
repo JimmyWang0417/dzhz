@@ -12,6 +12,7 @@ import com.xjtu.toolbox.R
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.RequestCodes
 import com.xjtu.toolbox.util.minuteOfDayText
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 internal object DynamicScheduleNotifier {
     const val ID = 3206
@@ -43,12 +44,12 @@ internal object DynamicScheduleNotifier {
     ): Notification? {
         val item = plan.current ?: return null
         if (plan.nextRefreshAt <= nowMs) return null
-        val kind = if (item.isAgenda) "日程" else "课程"
-        val state = if (plan.ongoing) "正在进行" else "接下来"
+        val kind = if (item.isAgenda) AppStrings.current.notifKindAgenda else AppStrings.current.notifKindCourse
+        val state = if (plan.ongoing) AppStrings.current.notifStateOngoing else AppStrings.current.notifStateNext
         val time = "${minuteOfDayText(item.startMinute)}–${minuteOfDayText(item.endMinute)}"
         val placeAndTime = listOf(time, item.course.location.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" · ")
         val detail = listOfNotNull(walkHint ?: placeAndTime, rainHint).joinToString(" · ")
-        val left = "今日剩余 ${plan.coursesLeft} 项课程 · ${plan.agendasLeft} 项日程"
+        val left = AppStrings.current.notifTodayRemaining(plan.coursesLeft, plan.agendasLeft)
         val launch = MainActivity.internalLaunchIntent(context, AppRoute.Schedule.id)
         val pending = PendingIntent.getActivity(
             context, RequestCodes.DYNAMIC_SCHEDULE, launch,
@@ -58,7 +59,7 @@ internal object DynamicScheduleNotifier {
             .setSmallIcon(R.drawable.ic_notification_app)
             .setContentTitle("$state$kind · ${item.course.courseName}")
             .setContentText(detail)
-            .setSubText(if (plan.ongoing) "距结束" else "距开始")
+            .setSubText(if (plan.ongoing) AppStrings.current.notifCountdownEnd else AppStrings.current.notifCountdownStart)
             .setStyle(NotificationCompat.BigTextStyle().bigText("$detail\n$left"))
             .setWhen(if (plan.ongoing) item.endAt else item.startAt)
             .setUsesChronometer(true)

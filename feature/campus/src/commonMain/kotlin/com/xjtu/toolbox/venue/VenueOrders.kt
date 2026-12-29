@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.venue
 
 import androidx.compose.ui.graphics.Color
+import com.xjtu.toolbox.campus.l10n.CampusStrings
+import com.xjtu.toolbox.campus.l10n.CampusStringsTable
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.PillButton
@@ -78,6 +81,8 @@ fun VenueOrdersContent(
     /** 玻璃顶栏（含标签行）的高度，放进列表顶部留白。 */
     topPadding: Dp = 0.dp,
 ) {
+    val strings = CampusStrings.current
+    val common = CommonStrings.current
     DropRefresh(
         refreshing = isLoading && orders != null,
         onRefresh = onRefresh,
@@ -90,7 +95,7 @@ fun VenueOrdersContent(
 
         error != null && orders.isNullOrEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { ErrorState(message = error, onRetry = onRetry, modifier = Modifier.fillMaxSize()) }
 
-        orders.isNullOrEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { EmptyState(title = "还没订过场馆", modifier = Modifier.fillMaxSize()) }
+        orders.isNullOrEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { EmptyState(title = strings.venueOrdersEmpty, modifier = Modifier.fillMaxSize()) }
 
         else -> {
             val gridState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
@@ -105,7 +110,7 @@ fun VenueOrdersContent(
             ) {
                 if (error != null) {
                     fullLineItem(key = "refresh-error") {
-                        NoticeBar(error, tone = NoticeTone.Danger, trailing = { PillButton("重试", onRetry, small = true) })
+                        NoticeBar(error, tone = NoticeTone.Danger, trailing = { PillButton(common.retry, onRetry, small = true) })
                     }
                 }
 
@@ -131,12 +136,12 @@ fun VenueOrdersContent(
                             if (isLoadingMore) {
                                 LoadingArc(size = 20.dp, strokeWidth = 2.dp)
                             } else {
-                                TextLink(text = "加载更多", onClick = onLoadMore)
+                                TextLink(text = strings.venueOrdersLoadMore, onClick = onLoadMore)
                             }
                         }
                     } else {
                         Text(
-                            "已显示全部订单",
+                            strings.venueOrdersAllShown,
                             modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                             style = DzhzTheme.type.note,
                             color = DzhzTheme.colors.muted,
@@ -160,6 +165,7 @@ private fun OrderCard(
     canPay: Boolean,
     canCancel: Boolean,
 ) {
+    val strings = CampusStrings.current
     SolidCard(
         onClick = onDetail,
         modifier = Modifier.fillMaxWidth(),
@@ -173,7 +179,7 @@ private fun OrderCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    order.venueName.ifBlank { "体育场馆订单" },
+                    order.venueName.ifBlank { strings.venueOrderDefaultTitle },
                     modifier = Modifier.weight(1f),
                     style = DzhzTheme.type.body,
                     fontWeight = FontWeight.SemiBold,
@@ -193,10 +199,10 @@ private fun OrderCard(
                         .joinToString(" ")
                 }
                 .filter { it.isNotBlank() }
-                .joinToString("、")
+                .joinToString("、") // l10n-ignore
             Spacer(Modifier.height(6.dp))
             Text(
-                summary.ifBlank { "暂无场地明细" },
+                summary.ifBlank { strings.venueOrderNoDetails },
                 style = DzhzTheme.type.small,
                 color = DzhzTheme.colors.muted,
                 maxLines = 2,
@@ -234,8 +240,8 @@ private fun OrderCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
-                    if (cancel) PillButton("取消订单", onCancel, small = true, danger = true, tonal = true)
-                    if (pay) PillButton("去支付", onPay, small = true, primary = true)
+                    if (cancel) PillButton(strings.venueCancelOrder, onCancel, small = true, danger = true, tonal = true)
+                    if (pay) PillButton(strings.venueGoPay, onPay, small = true, primary = true)
                 }
             }
         }
@@ -246,5 +252,13 @@ private fun OrderCard(
 @Composable
 internal fun VenueOrderStatus(order: OrderInfo) {
     val colors = SemanticColors.current
-    Tag(order.statusText, color = when (order.status) { 0 -> colors.warning.foreground; 1 -> colors.success.foreground; else -> Color.Unspecified })
+    val strings = CampusStrings.current
+    Tag(order.localizedStatusText(strings), color = when (order.status) { 0 -> colors.warning.foreground; 1 -> colors.success.foreground; else -> Color.Unspecified })
+}
+
+internal fun OrderInfo.localizedStatusText(strings: CampusStringsTable): String = when (status) {
+    0 -> strings.venueOrderStatusPending
+    1 -> strings.venueOrderStatusSuccess
+    2 -> strings.venueOrderStatusCancelled
+    else -> strings.venueOrderStatusUnknown(status)
 }

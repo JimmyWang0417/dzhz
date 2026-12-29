@@ -75,6 +75,12 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.auth.LocalAuthExpiry
+import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStrings
+import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStringsTable
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.L10nFormat
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.page.AppTabPager
 import kotlin.time.Clock
 import com.xjtu.toolbox.nav.AppRoute
@@ -117,15 +123,16 @@ fun Jiaocai1LibraryScreen(
     }
     Jiaocai1UsageNotice(onDecline = onBack)
 
+    val strings = JiaocaiStrings.current
     var selectedTab by rememberSaveable { mutableIntStateOf(1) }
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
-        title = "教材全文",
+        title = strings.libraryScreenTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         bottomContent = {
                     io.github.dzhz.ui.page.DockedPageTabs(
-                        tabs = listOf("书架", "全文库"),
+                        tabs = listOf(strings.tabShelf, strings.tabLibrary),
                         selectedTabIndex = selectedTab,
                         onTabSelected = { selectedTab = it },
                     )
@@ -239,6 +246,8 @@ private fun ShelfTab(
     onRemove: suspend (String) -> Unit,
     onImportPdf: (() -> Unit)? = null,
 ) {
+    val strings = JiaocaiStrings.current
+    val common = CommonStrings.current
     val scope = rememberCoroutineScope()
     val listState = rememberRetainedLazyStaggeredGridState("jiaocai1_shelf")
     val uniqueItems = remember(items) { items.distinctBy { it.ssno } }
@@ -246,21 +255,25 @@ private fun ShelfTab(
     var pendingRemove by remember { mutableStateOf<Jiaocai1ShelfRecord?>(null) }
 
     pendingRemove?.let { target ->
+        val targetTitle = target.title.ifBlank { strings.untitledTextbook }
         RoundDialog(
             show = true,
-            title = "移出书架",
-            summary = "将「${target.title.ifBlank { "未命名教材" }}」移出书架，阅读进度" +
-                (if (isLocalPdfSsno(target.ssno)) "和应用内保存的 PDF " else "") + "一并清除",
+            title = strings.removeFromShelfTitle,
+            summary = if (isLocalPdfSsno(target.ssno)) {
+                strings.removeFromShelfSummaryLocal(targetTitle)
+            } else {
+                strings.removeFromShelfSummary(targetTitle)
+            },
             onDismissRequest = { pendingRemove = null },
         ) {
             DialogButtons(
-                "移出",
+                strings.actionRemove,
                 {
                     val ssno = target.ssno
                     pendingRemove = null
                     scope.launch { onRemove(ssno) }
                 },
-                cancel = "取消",
+                cancel = common.cancel,
                 onCancel = { pendingRemove = null },
             )
         }
@@ -276,14 +289,14 @@ private fun ShelfTab(
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState(
-                    title = "书架为空",
-                    subtitle = if (onImportPdf != null) "可从全文库打开教材，或导入本地 PDF" else "",
+                    title = strings.shelfEmptyTitle,
+                    subtitle = if (onImportPdf != null) strings.shelfEmptySubtitleWithImport else "",
                     icon = Icons.AutoMirrored.Filled.LibraryBooks,
                 )
                 if (onImportPdf != null) {
                     Spacer(Modifier.height(12.dp))
                     PillButton(
-                        text = "导入本地 PDF",
+                        text = strings.importLocalPdf,
                         onClick = onImportPdf,
                         primary = true,
                     )
@@ -306,13 +319,13 @@ private fun ShelfTab(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "共 ${uniqueItems.size} 本",
+                    strings.shelfBookCount(uniqueItems.size),
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                     modifier = Modifier.weight(1f),
                 )
                 if (onImportPdf != null) {
-                    PillButton("导入 PDF", onImportPdf, small = true, tonal = true, primary = true, icon = Icons.Default.Add)
+                    PillButton(strings.importPdfShort, onImportPdf, small = true, tonal = true, primary = true, icon = Icons.Default.Add)
                 }
             }
         }
@@ -335,14 +348,17 @@ private fun ShelfCard(
     onOpen: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val language = AppLocale.current
+    val strings = JiaocaiStrings.of(language)
     val progressFrac = if (row.totalPages > 0)
         ((row.lastReadIndex + 1f) / row.totalPages).coerceIn(0f, 1f)
     else 0f
-    val progressLabel = if (row.totalPages > 0)
-        "第 ${row.lastReadIndex + 1} / ${row.totalPages} 页"
-    else
-        "第 ${row.lastReadIndex + 1} 页"
-    val whenLabel = relativeReadAt(row.lastReadAt)
+    val progressLabel = if (row.totalPages > 0) {
+        strings.pageProgressWithTotal(row.lastReadIndex + 1, row.totalPages)
+    } else {
+        strings.pageProgress(row.lastReadIndex + 1)
+    }
+    val whenLabel = relativeReadAt(row.lastReadAt, language)
     // 书封 → 阅读器的「一镜到底」，见 [COVER_CORNER]
     val cover = rememberZoomOrigin(COVER_CORNER)
 
@@ -364,7 +380,7 @@ private fun ShelfCard(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    row.title.ifBlank { "未命名教材" },
+                    row.title.ifBlank { strings.untitledTextbook },
                     style = DzhzTheme.type.small,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
@@ -393,21 +409,19 @@ private fun ShelfCard(
             }
             // 48dp 触摸目标：紧挨着整卡点击区，小了极易误触进阅读器
             AppIconButton(onRemove, Modifier.size(48.dp), danger = true) {
-                Icon(Icons.Outlined.Delete, contentDescription = "移出书架", modifier = Modifier.size(20.dp))
+                Icon(Icons.Outlined.Delete, contentDescription = strings.removeFromShelfTitle, modifier = Modifier.size(20.dp))
             }
         }
     }
 }
 
-private fun relativeReadAt(at: Long): String {
+private fun relativeReadAt(at: Long, language: ResolvedLanguage): String {
     if (at <= 0L) return ""
     val min = (Clock.System.now().toEpochMilliseconds() - at) / 60_000L
-    return when {
-        min < 1 -> "刚刚"
-        min < 60 -> "${min} 分钟前"
-        min < 60 * 24 -> "${min / 60} 小时前"
-        min < 60 * 24 * 7 -> "${min / (60 * 24)} 天前"
-        else -> monthDayCn(at)
+    return if (min < 60 * 24 * 7) {
+        L10nFormat.relativeMinutesAgo(min, language)
+    } else {
+        L10nFormat.monthDay(campusDateTimeOf(at).date, language)
     }
 }
 
@@ -439,25 +453,27 @@ private fun SearchTab(
     onLoadMore: () -> Unit,
     onOpenBook: (Jiaocai1Book) -> Unit,
 ) {
+    val strings = JiaocaiStrings.current
     val listState = rememberRetainedLazyStaggeredGridState("jiaocai1_search_${field.key}_$clsName")
     val uniqueBooks = remember(books) { books.distinctBy { it.ssno } }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.readableWidth().fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-            SearchField(keyword, onKeywordChange, Modifier.fillMaxWidth(), label = "按${field.label}检索", onSearch = { onSearch() })
+            SearchField(keyword, onKeywordChange, Modifier.fillMaxWidth(), label = strings.searchByFieldHint(field.localizedLabel(strings)), onSearch = { onSearch() })
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 var choosing by remember { mutableStateOf(false) }
                 Box {
-                    AppFilterChip(choosing, { choosing = true }, "按${field.label}", opensMenu = true)
-                    AppDropdownMenu(choosing, { choosing = false }) { Jiaocai1SearchField.entries.forEach { one -> option(one.label, selected = one == field) { onFieldChange(one) } } }
+                    AppFilterChip(choosing, { choosing = true }, strings.filterByField(field.localizedLabel(strings)), opensMenu = true)
+                    AppDropdownMenu(choosing, { choosing = false }) { Jiaocai1SearchField.entries.forEach { one -> option(one.localizedLabel(strings), selected = one == field) { onFieldChange(one) } } }
                 }
                 if (clsName.isNotBlank()) {
                     // 整条链路，太长时中间折成「…」
                     val chain = clsPath.ifEmpty { listOf(clsName) }
                     val parts = if (chain.size > 3) listOf(chain.first(), "…", chain.last()) else chain
+                    val backToLevelLabel = strings.backToCategoryLevel
                     // 点叉取消限定；点文字回到分类树那一层
                     ClosableChip(
-                        parts.joinToString(" › "), onClose = onClearCls, modifier = Modifier.semantics { onClick("回到分类树里这一层", null) },
-                        closeLabel = "取消分类限定", onClick = onBrowseCls,
+                        parts.joinToString(" › "), onClose = onClearCls, modifier = Modifier.semantics { onClick(backToLevelLabel, null) },
+                        closeLabel = strings.clearCategoryFilter, onClick = onBrowseCls,
                     )
                 }
             }
@@ -465,17 +481,17 @@ private fun SearchTab(
 
         when {
             showBrowse -> Box(Modifier.weight(1f).fillMaxSize()) { browse() }
-            loading -> LoadingState("正在检索…", modifier = Modifier.weight(1f).fillMaxSize())
+            loading -> LoadingState(strings.searching, modifier = Modifier.weight(1f).fillMaxSize())
             error != null -> ErrorState(error, onRetry = onSearch, modifier = Modifier.weight(1f).fillMaxSize())
             result == null -> EmptyState(
-                title = "输入书名或选个分类",
-                subtitle = "按分类浏览常比关键词好找",
+                title = strings.libraryEmptyIdleTitle,
+                subtitle = strings.libraryEmptyIdleSubtitle,
                 icon = Icons.AutoMirrored.Filled.LibraryBooks,
                 modifier = Modifier.weight(1f).fillMaxSize(),
             )
             books.isEmpty() -> EmptyState(
-                title = "没有匹配的书目",
-                subtitle = "换个字段试试；索书号、ISBN 需完全匹配",
+                title = strings.libraryNoResultsTitle,
+                subtitle = strings.libraryNoResultsSubtitle,
                 icon = Icons.AutoMirrored.Filled.MenuBook,
                 modifier = Modifier.weight(1f).fillMaxSize(),
             )
@@ -488,7 +504,7 @@ private fun SearchTab(
             ) {
                 fullLineItem {
                     Text(
-                        "共 ${result.totalRows} 条",
+                        strings.searchResultTotal(result.totalRows),
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -503,7 +519,7 @@ private fun SearchTab(
                             Box(
                                 Modifier.fillMaxWidth().padding(vertical = 16.dp),
                                 contentAlignment = Alignment.Center
-                            ) { io.github.dzhz.ui.controls.TextLink(text = "加载失败，点击重试", onClick = onLoadMore) }
+                            ) { io.github.dzhz.ui.controls.TextLink(text = strings.loadMoreFailedRetry, onClick = onLoadMore) }
                         } else {
                             LaunchedEffect(result.currentPage) { onLoadMore() }
                             Box(
@@ -559,7 +575,7 @@ private fun Jiaocai1BookCard(
                 if (book.callNo.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "索书号 ${book.callNo}",
+                        JiaocaiStrings.current.callNumber(book.callNo),
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted,
                     )
@@ -588,8 +604,9 @@ private fun CoverThumb(
         bitmap = images.loadCover(url, 200) ?: ssno?.let { images.loadFirstPage(it, 200) }
     }
     val bmp = bitmap
+    val strings = JiaocaiStrings.current
     BookCover(
-        title.ifBlank { "未命名教材" },
+        title.ifBlank { strings.untitledTextbook },
         modifier.width(width).height(height),
         state = if (bmp != null) PictureState.Ready else PictureState.Failed,
         corner = COVER_CORNER,
@@ -617,8 +634,8 @@ private fun CoverThumb(
  */
 private val COVER_CORNER = 8.dp
 
-private fun coverInitial(title: String): String {
-    val ch = title.firstOrNull { !it.isWhitespace() } ?: '书'
+private fun coverInitial(title: String, fallback: String): String {
+    val ch = title.firstOrNull { !it.isWhitespace() } ?: return fallback
     return ch.uppercaseChar().toString()
 }
 
@@ -630,6 +647,7 @@ private fun CategoryTab(
     vm: Jiaocai1ViewModel,
     onPick: (Jiaocai1Category) -> Unit,
 ) {
+    val strings = JiaocaiStrings.current
     LaunchedEffect(Unit) { vm.loadCategories() }
     BackHandler(enabled = vm.categoryPath.isNotEmpty()) {
         vm.categoryPath = vm.categoryPath.dropLast(1)
@@ -637,7 +655,7 @@ private fun CategoryTab(
 
     Column(Modifier.fillMaxSize()) {
         when {
-            vm.categoryLoading -> LoadingState("正在加载分类…", modifier = Modifier.weight(1f).fillMaxSize())
+            vm.categoryLoading -> LoadingState(strings.loadingCategories, modifier = Modifier.weight(1f).fillMaxSize())
             vm.categoryError != null -> ErrorState(
                 vm.categoryError!!,
                 onRetry = { vm.reloadCategories() },
@@ -646,7 +664,7 @@ private fun CategoryTab(
             else -> {
                 // 路径胶囊钉在上面不跟着滑；下面每一层是一页，点进去标准推入、退回反过来
                 if (vm.categoryPath.isNotEmpty()) io.github.dzhz.ui.surface.PathCapsule(
-                    segments = listOf("全部分类") + vm.categoryPath.map { it.name },
+                    segments = listOf(strings.allCategories) + vm.categoryPath.map { it.name },
                     onJump = { i -> vm.categoryPath = vm.categoryPath.take(i) },
                     modifier = Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 )
@@ -709,12 +727,13 @@ private fun CategoryBrowseAllRow(
     node: Jiaocai1Category,
     onClick: () -> Unit,
 ) {
+    val strings = JiaocaiStrings.current
     CompositionLocalProvider(LocalContentColor provides DzhzTheme.colors.accent) {
         ListRow(
-            "查看本类图书",
+            strings.browseCategoryBooks,
             note = node.name,
             noteLines = 1,
-            leading = { CategoryMark(label = "书", tinted = true) },
+            leading = { CategoryMark(label = strings.coverFallbackInitial, tinted = true) },
             chevron = true,
             onClick = onClick,
         )
@@ -726,10 +745,11 @@ private fun CategoryRow(
     node: Jiaocai1Category,
     onClick: () -> Unit,
 ) {
+    val strings = JiaocaiStrings.current
     val hasChildren = node.children.isNotEmpty()
     ListRow(
         node.name,
-        note = if (hasChildren) "${node.children.size} 个子类" else "",
+        note = if (hasChildren) strings.subcategoryCount(node.children.size) else "",
         leading = { CategoryMark(label = node.name) },
         chevron = hasChildren,
         onClick = onClick,
@@ -738,7 +758,8 @@ private fun CategoryRow(
 
 @Composable
 private fun CategoryMark(label: String, tinted: Boolean = false) {
-    val ch = coverInitial(label)
+    val strings = JiaocaiStrings.current
+    val ch = coverInitial(label, strings.coverFallbackInitial)
     val fg = if (tinted) DzhzTheme.colors.accent else Brights.of(label)
     IconTile(fg, size = 36.dp) {
         Text(
@@ -750,7 +771,10 @@ private fun CategoryMark(label: String, tinted: Boolean = false) {
     }
 }
 
-private fun monthDayCn(epochMs: Long): String {
-    val date = campusDateTimeOf(epochMs).date
-    return "${date.monthNumber}月${date.dayOfMonth}日"
+private fun Jiaocai1SearchField.localizedLabel(strings: JiaocaiStringsTable): String = when (this) {
+    Jiaocai1SearchField.BOOK_NAME -> strings.searchFieldBookName
+    Jiaocai1SearchField.AUTHOR -> strings.searchFieldAuthor
+    Jiaocai1SearchField.THEME -> strings.searchFieldTheme
+    Jiaocai1SearchField.CALL_NO -> strings.searchFieldCallNo
+    Jiaocai1SearchField.ISBN -> strings.searchFieldIsbn
 }

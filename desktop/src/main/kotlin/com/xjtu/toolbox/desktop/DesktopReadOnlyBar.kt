@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 
 /**
  * 单实例锁没抢到时的横幅（B-13）：顶在窗口最上面，一直挂着，直到这一份进程退出。
@@ -17,5 +18,5 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 internal fun DesktopReadOnlyBar(reason: String) {
-    NoticeBar(reason, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), tone = NoticeTone.Warning, title = "另一个窗口正在运行，这里只能查看")
+    NoticeBar(reason, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), tone = NoticeTone.Warning, title = DesktopStrings.current.readOnlyBarTitle)
 }

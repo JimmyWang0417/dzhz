@@ -1,15 +1,18 @@
 package com.xjtu.toolbox.browser
 
 import com.xjtu.toolbox.util.decodeUrlComponentOrNull
+import com.xjtu.toolbox.webvpn.l10n.WebVpnStrings
 
 /** 下载提示只携带文件名。地址、Cookie 和 Referer 留在所属的网页会话。 */
 sealed interface BrowserDownload {
     data object Ignore : BrowserDownload
     data object Blob : BrowserDownload {
-        const val message = "无法保存此链接，请用系统浏览器打开"
+        val message: String get() = WebVpnStrings.current.downloadBlobUnsupported
     }
     data class Http(val fileName: String) : BrowserDownload {
-        val startMessage: String get() = cleanName(fileName)?.let { "开始下载 $it" } ?: "开始下载文件"
+        val startMessage: String
+            get() = cleanName(fileName)?.let { WebVpnStrings.current.downloadStartedFile(it) }
+                ?: WebVpnStrings.current.downloadStartedGeneric
     }
 }
 
@@ -23,14 +26,18 @@ fun browserDownload(
     if (controlled) return BrowserDownload.Ignore
     if (url.startsWith("blob:")) return BrowserDownload.Blob
     if (!url.startsWith("http://") && !url.startsWith("https://")) return BrowserDownload.Ignore
-    val name = dispositionName(contentDisposition) ?: cleanName(suggestedName) ?: pathName(url) ?: "文件"
+    val name = dispositionName(contentDisposition) ?: cleanName(suggestedName) ?: pathName(url)
+        ?: WebVpnStrings.current.downloadDefaultFileName
     return BrowserDownload.Http(name)
 }
 
-fun browserDownloadResult(savedName: String?, recorded: Boolean = true): String = when {
-    savedName == null -> "下载失败"
-    !recorded -> "文件已保存，下载记录写入失败"
-    else -> cleanName(savedName)?.let { "已保存 $it" } ?: "文件已保存"
+fun browserDownloadResult(savedName: String?, recorded: Boolean = true): String {
+    val strings = WebVpnStrings.current
+    return when {
+        savedName == null -> strings.downloadFailed
+        !recorded -> strings.downloadSavedRecordFailed
+        else -> cleanName(savedName)?.let { strings.downloadSavedFile(it) } ?: strings.downloadSavedGeneric
+    }
 }
 
 /** 教务处验证码通过后链接仅可请求一次，必须在网页发出 GET 前接管。 */
@@ -57,7 +64,8 @@ fun browserDownloadFileName(disposition: String?, url: String, fallback: String,
 
 /** Use the final response type only for missing extensions and server endpoints. Unknown formats still save. */
 fun browserDownloadSaveName(suggested: String, mime: String?): String {
-    val name = cleanName(suggested) ?: "文件"
+    val defaultName = WebVpnStrings.current.downloadDefaultFileName
+    val name = cleanName(suggested) ?: defaultName
     val extension = when (mime?.substringBefore(';')?.trim()?.lowercase()) {
         "application/pdf" -> "pdf"
         "application/msword" -> "doc"
@@ -76,7 +84,7 @@ fun browserDownloadSaveName(suggested: String, mime: String?): String {
         else -> return name
     }
     if ('.' in stem) return name
-    val completed = "${stem.ifBlank { "文件" }}.$extension"
+    val completed = "${stem.ifBlank { defaultName }}.$extension"
     return if (completed.encodeToByteArray().size <= 255) completed else name
 }
 
@@ -165,6 +173,6 @@ private fun safeDocumentName(name: String): String {
     val clean = name.map {
         if (it.isISOControl() || it in "\\/:*?\"<>|" || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069') '_' else it
     }.joinToString("").trim()
-    require(clean.isNotEmpty() && clean != "." && clean != "..") { "文件名无效" }
+    require(clean.isNotEmpty() && clean != "." && clean != "..") { WebVpnStrings.current.downloadInvalidFileName }
     return clean
 }

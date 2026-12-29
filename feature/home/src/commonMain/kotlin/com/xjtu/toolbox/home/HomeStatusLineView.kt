@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.home.l10n.HomeStrings
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.MenuMorph
 
@@ -50,6 +51,7 @@ internal fun HeroStatusLine(
     busy: Boolean = false,
     touchable: Boolean = true,
 ) {
+    val strings = HomeStrings.current
     val colors = DzhzTheme.colors
     val muted = colors.muted
     val tint = when (status.tone) {
@@ -79,12 +81,12 @@ internal fun HeroStatusLine(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            Icon(Icons.Default.ChevronRight, contentDescription = "查看子系统连接状态", tint = ink, modifier = Modifier.size(13.dp))
+            Icon(Icons.Default.ChevronRight, contentDescription = strings.statusLineA11y, tint = ink, modifier = Modifier.size(13.dp))
         }
         AppDropdownMenu(expanded = open, onDismissRequest = { open = false }, morph = MenuMorph.FromRow) {
             status.subsystems.forEach { subsystem ->
                 fact(
-                    subsystem.label, if (subsystem.ready) "已连接" else "未登录",
+                    subsystem.label, if (subsystem.ready) strings.statusConnected else strings.statusNotSignedIn,
                     if (subsystem.ready) Icons.Default.CheckCircle else Icons.Default.RemoveCircleOutline,
                     if (subsystem.ready) StatusGreen else muted,
                 )

@@ -35,6 +35,56 @@ class LmsReminderTest {
         courseName = "课程", title = "消息$id", unread = true,
     )
 
+    @Test fun collectedDueAndMessagesAreIndependentAcrossAccountSwitches() {
+        val items = LmsDeadlineCache.merge(listOf(homework), emptyList(), now)
+        fun prepare(account: String): List<ReminderMessage> {
+            val session = if (account.isBlank()) "" else state.beginLmsCheck(account)
+            return reminder.prepareCollectedDue(items, account, state.generation(due), session) +
+                reminder.prepareVisibleMessages(listOf(message(1)), account, state.generation(messages), session)
+        }
+
+        val a = prepare(owner)
+        assertEquals(2, a.size)
+        a.forEach { reminder.onDelivery(it, true) }
+        val b = prepare(another)
+        assertEquals(2, b.size)
+        b.forEach { reminder.onDelivery(it, false) }
+        assertTrue(prepare(owner).isEmpty())
+        val retry = prepare(another)
+        assertEquals(2, retry.size)
+        retry.forEach { reminder.onDelivery(it, true) }
+        assertTrue(prepare(another).isEmpty())
+        assertTrue(prepare(owner).isEmpty())
+        assertTrue(prepare("").isEmpty())
+    }
+
+    @Test fun clearingOneAccountDoesNotInvalidateOtherPendingDeliveries() {
+        fun pending(account: String) =
+            reminder.prepareVisibleMessages(listOf(message(1)), account, state.generation(messages), state.beginLmsCheck(account))
+        val a = pending(owner).single()
+        val b = pending(another).single()
+        state.clearLmsAccount(another)
+        reminder.onDelivery(b, true)
+        reminder.onDelivery(a, true)
+        assertTrue(pending(owner).isEmpty())
+        assertEquals(1, pending(another).size)
+    }
+
+    @Test fun removalDuringFetchLeavesNoAccountKeyAndRejectsResultsAfterReadding() {
+        val account = "fixture12345"
+        val session = state.beginLmsCheck(account)
+        val items = LmsDeadlineCache.merge(listOf(homework), emptyList(), now)
+        val late = reminder.prepareCollectedDue(items, account, state.generation(due), session).single()
+        state.clearLmsAccount(account)
+        assertTrue(reminder.prepareVisibleMessages(listOf(message(1)), account, state.generation(messages), session).isEmpty())
+        assertTrue(prefs.keys().none { account in it })
+        val next = state.beginLmsCheck(account)
+        assertTrue(next != session)
+        reminder.onDelivery(late, true)
+        assertTrue(reminder.prepareCollectedDue(items, account, state.generation(due), session).isEmpty())
+        assertEquals(1, reminder.prepareCollectedDue(items, account, state.generation(due), next).size)
+    }
+
     @BeforeTest fun start() {
         cleanup()
         state.setEnabled(due, true)

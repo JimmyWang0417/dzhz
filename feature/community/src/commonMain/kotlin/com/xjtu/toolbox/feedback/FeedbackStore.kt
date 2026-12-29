@@ -183,20 +183,20 @@ open class FeedbackStore(private val preferencesName: String) {
     }
 
     /** 反馈的四类。旧版的「功能坏了 / 有点难用 / 想要新功能」归进来，认不出的算「其他」。 */
-    val CATEGORIES = listOf("有bug", "待改进", "新点子", "其他")
+    val CATEGORIES = listOf("有bug", "待改进", "新点子", "其他") // l10n-ignore
 
     fun normalizeCategory(raw: String): String = when (raw.trim()) {
         in CATEGORIES -> raw.trim()
-        "功能坏了" -> "有bug"
-        "有点难用" -> "待改进"
-        "想要新功能" -> "新点子"
-        else -> "其他"
+        "功能坏了" -> "有bug" // l10n-ignore
+        "有点难用" -> "待改进" // l10n-ignore
+        "想要新功能" -> "新点子" // l10n-ignore
+        else -> "其他" // l10n-ignore
     }
     companion object : FeedbackStore("feedback") {
         val demo = FeedbackStore("feedback_demo")
         private const val K_TICKETS = "tickets"
         /** 版本评价的分类前缀，见 [tickets]。 */
-        const val VERSION_RATING = "版本评价"
+        const val VERSION_RATING = "版本评价" // l10n-ignore
         /** 仅支持按行存储的宿主安装。旧格式需要清理时返回 false，沿用原有过滤规则。 */
         @kotlin.concurrent.Volatile
         var prependTicket: ((store: String, id: String, payload: String) -> Boolean)? = null

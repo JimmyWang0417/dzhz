@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.LmsNotification
 import com.xjtu.toolbox.lms.LmsNotificationGroups
@@ -93,14 +94,14 @@ object ReminderRules {
             return ReminderMessage(ReminderMessage.EXAM, "${first.exam.courseName}${first.label}", examDetail(first.exam), AppRoute.Schedule)
         }
         val lines = due.map { "${it.exam.courseName}：${examDetail(it.exam)}" }
-        return ReminderMessage(ReminderMessage.EXAM, "${due.size} 场考试临近，最近一场${first.label}", lines.first(), AppRoute.Schedule, lines = lines)
+        return ReminderMessage(ReminderMessage.EXAM, DataStrings.current.examReminderMultiTitle(due.size, first.label), lines.first(), AppRoute.Schedule, lines = lines)
     }
 
     fun examDetail(exam: ExamItem): String = listOfNotNull(
         exam.examDate.takeIf { it.isNotBlank() },
         exam.examTime.takeIf { it.isNotBlank() },
         exam.location.takeIf { it.isNotBlank() },
-        exam.seatNumber.takeIf { it.isNotBlank() }?.let { "座位 $it" },
+        exam.seatNumber.takeIf { it.isNotBlank() }?.let { DataStrings.current.examReminderSeat(it) },
     ).joinToString(" · ")
 
     /** 校园卡低余额检查的去重键（按账号隔离，充过值回到安全线以上后清除）。 */
@@ -130,14 +131,15 @@ object ReminderRules {
 
     /** 校园卡低余额通知正文（跨平台纯 Kotlin 两位小数格式化）。 */
     fun campusCardLowBody(balance: Double, runwayDays: Int?, pendingAmount: Double = 0.0): String {
+        val s = DataStrings.current
         val reason = when {
-            runwayDays == null -> "已不足 ¥${formatYuan(CAMPUS_CARD_FALLBACK_THRESHOLD)}"
-            runwayDays <= 2 -> "照现在的消费撑不过 3 天"
-            else -> "照现在的消费约够 $runwayDays 天"
+            runwayDays == null -> s.cardLowReasonFallback(formatYuan(CAMPUS_CARD_FALLBACK_THRESHOLD))
+            runwayDays <= 2 -> s.cardLowReasonUnder3Days
+            else -> s.cardLowReasonDays(runwayDays)
         }
-        val base = "当前余额 ¥${formatYuan(balance)}，$reason，记得及时充值"
+        val base = s.cardLowBody(formatYuan(balance), reason)
         return if (pendingAmount.isFinite() && pendingAmount >= 0.01) {
-            "$base（另有待结算 ¥${formatYuan(pendingAmount)}）"
+            s.cardLowPendingSuffix(base, formatYuan(pendingAmount))
         } else {
             base
         }

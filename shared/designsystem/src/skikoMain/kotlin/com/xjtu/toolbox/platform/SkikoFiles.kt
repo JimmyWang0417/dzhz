@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ensureActive
@@ -43,7 +44,7 @@ internal fun <T : Any> rememberFileRequest(
 
 @Composable
 actual fun rememberPickTextFile(onLoaded: (String) -> Unit, onError: (String) -> Unit): () -> Unit =
-    rememberFileRequest(::pickSkikoText, onLoaded) { onError(it.message.orEmpty().ifEmpty { TEXT_READ_FAILURE }) }
+    rememberFileRequest(::pickSkikoText, onLoaded) { onError(it.message.orEmpty().ifEmpty { textReadFailure() }) }
 
 internal sealed interface TextSave {
     data class Saved(val name: String) : TextSave
@@ -53,7 +54,7 @@ internal sealed interface TextSave {
 
 internal fun TextSave.message(fileName: String): String = when (this) {
     is TextSave.Saved -> saveTextMessage(name, true)
-    is TextSave.Download -> "已交给浏览器下载：$name"
+    is TextSave.Download -> CommonStrings.current.textFileDownloaded(name)
     is TextSave.Failed -> reason ?: saveTextMessage(fileName, false)
 }
 

@@ -53,8 +53,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
+import com.xjtu.toolbox.navigation.l10n.NavigationStrings
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.surface.ExpressiveIcon
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
@@ -97,11 +99,13 @@ internal fun QuickActionsGrid(
         editing = true
     }
 
+    val strings = HomeStrings.current
+    val navStrings = NavigationStrings.current
     Column(modifier.fillMaxWidth()) {
         if (editable) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (editing) "拖动排序，点 × 移除" else "常用功能",
+                    if (editing) strings.quickActionsEditHint else navStrings.homeGroupQuick,
                     style = DzhzTheme.type.note,
                     // 经典分类卡是白纸面：这四个字用纯黑，不再取 onSurfaceVariantSummary 的灰；
                     // 深色液体底上仍跟 contentColor / 主题色，避免纯黑没在深底上
@@ -109,7 +113,7 @@ internal fun QuickActionsGrid(
                         ?: if (LocalIsDarkTheme.current) DzhzTheme.colors.ink else Color.Black,
                     modifier = Modifier.weight(1f),
                 )
-                TextLink(if (editing) "完成" else "编辑", { if (editing) editing = false else startEditing() }, color = contentColor ?: DzhzTheme.colors.accent)
+                TextLink(if (editing) strings.quickActionsDone else strings.quickActionsEdit, { if (editing) editing = false else startEditing() }, color = contentColor ?: DzhzTheme.colors.accent)
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -154,14 +158,14 @@ internal fun QuickActionsGrid(
                             labelColor = contentColor,
                         )
                         if (editing) {
-                            CornerClose({ order.remove(row.key); commit() }, "移除${row.title}", Modifier.offset((-8).dp, 8.dp))
+                            CornerClose({ order.remove(row.key); commit() }, strings.quickActionsRemoveA11y(row.title), Modifier.offset((-8).dp, 8.dp))
                         }
                     }
                 }
             }
             if (editable && (editing || shown.isEmpty()) && shown.size < MAX_QUICK) {
                 HomeQuickAction(
-                    Icons.Default.Add, "添加", contentColor ?: DzhzTheme.colors.muted,
+                    Icons.Default.Add, strings.quickActionsAdd, contentColor ?: DzhzTheme.colors.muted,
                     onClick = { picking = true },
                     iconSize = iconSize,
                     labelColor = contentColor,
@@ -170,7 +174,7 @@ internal fun QuickActionsGrid(
         }
     }
 
-    RoundSheet(show = picking, title = "添加常用功能", onDismissRequest = { picking = false }, sideMargin = 12.dp) {
+    RoundSheet(show = picking, title = strings.quickActionsAddSheetTitle, onDismissRequest = { picking = false }, sideMargin = 12.dp) {
         LazyColumn(Modifier.fillMaxWidth()) {
             items(all.filter { it.key !in keys }.chunked(QUICK_COLUMNS)) { line ->
                 Row(Modifier.fillMaxWidth()) {

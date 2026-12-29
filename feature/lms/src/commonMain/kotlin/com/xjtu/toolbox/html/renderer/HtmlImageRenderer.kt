@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.lms.l10n.LmsStrings
 import io.github.dzhz.ui.platform.BitmapLruCache
 import io.github.dzhz.ui.platform.decodeImageForWidth
 import io.github.dzhz.ui.platform.imageMemoryCacheBudgetBytes
@@ -103,9 +104,10 @@ fun HtmlImage(
             HtmlImageViewer(viewing, resolved, it.bitmap, alt, imageLoader, anchor, onDismiss = { viewing = false })
         }
 
+        val strings = LmsStrings.current
         when (val s = state) {
             ImageState.Failed -> Text(
-                text = "🖼 " + (alt ?: "图片加载失败"),
+                text = "🖼 " + (alt ?: strings.imageLoadFailed),
                 fontSize = TextSizes.Note,
                 color = DzhzTheme.colors.muted,
                 maxLines = 1,
@@ -126,7 +128,7 @@ fun HtmlImage(
                     // 只有真拿到位图才让点：加载中点开是个空的全屏，等于许一个点了不会动的响应
                     if (bitmap != null) Image(
                         bitmap = bitmap,
-                        contentDescription = alt ?: "图片",
+                        contentDescription = alt ?: strings.imageAlt,
                         contentScale = ContentScale.FillWidth,
                         modifier = Modifier.fillMaxSize().clickable { viewing = true },
                     )
@@ -148,9 +150,10 @@ private fun HtmlImageViewer(
     open: Boolean, url: String, preview: ImageBitmap, alt: String?, imageLoader: HtmlImageLoader?,
     anchor: ElementAnchor, onDismiss: () -> Unit,
 ) {
+    val strings = LmsStrings.current
     val detailWidth = (LocalWindowInfo.current.containerSize.width * 2).coerceIn(1, 3200)
     PictureViewer(
-        open, onDismiss, description = alt ?: "图片",
+        open, onDismiss, description = alt ?: strings.imageAlt,
         anchor = { anchor },
         ratio = { preview.width.toFloat() / preview.height },
     ) { _, zoom ->

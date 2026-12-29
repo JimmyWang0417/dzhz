@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.util.longValue
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.buildJsonObject
@@ -49,7 +50,7 @@ class JsLogin(
         client.casCall(CasRequest(LOGIN_URL)).casUse { retry ->
             val body = retry.casText()
             if (XJTULogin.isSafetyVerifyPage(body)) throw SafetyVerifyRequiredException(retry, body)
-            return findTicket(retry) ?: throw IOException("智慧教室登录没有完成，请稍后重试")
+            return findTicket(retry) ?: throw IOException(SharedDataStrings.current.authJsLoginIncomplete)
         }
     }
 
@@ -74,7 +75,7 @@ class JsLogin(
 
         internal fun expiredBody(body: String): Boolean =
             """"code"\s*:\s*401""".toRegex().containsMatchIn(body) ||
-                (body.contains("token", ignoreCase = true) && body.contains("过期"))
+                (body.contains("token", ignoreCase = true) && body.contains("过期")) // l10n-ignore
 
         /**
          * 从整条重定向链里找 `ticket=ST-…`：落地地址、每一跳的请求地址和 Location 都看。
@@ -100,14 +101,14 @@ class JsLogin(
             ), json = payload)
             client.casSingleHop(request).casUse { resp ->
                 val text = resp.casText()
-                if (resp.code !in 200..299) throw IOException("智慧教室换取令牌失败：HTTP ${resp.code}")
+                if (resp.code !in 200..299) throw IOException(SharedDataStrings.current.authJsTokenHttpFailed(resp.code))
                 val root = runCatching { text.safeParseJsonObject() }.getOrNull()
-                    ?: throw IOException("智慧教室返回了异常数据，请稍后重试")
+                    ?: throw IOException(SharedDataStrings.current.authJsBadResponse)
                 val data = root.get("data")?.takeIf { it.isObject }?.jsonObject
                 val token = data?.get("tokenValue")?.takeIf { !it.isNull }?.stringValue?.trim().orEmpty()
                 if (token.isEmpty()) {
                     val msg = root.get("message")?.takeIf { !it.isNull }?.stringValue
-                    throw IOException("智慧教室换取令牌失败：${msg ?: "未返回令牌"}")
+                    throw IOException(SharedDataStrings.current.authJsTokenFailedDetail(msg ?: SharedDataStrings.current.authTokenNotReturned))
                 }
                 val timeout = data?.get("tokenTimeout")?.takeIf { !it.isNull }
                     ?.runCatching { longValue }?.getOrNull()

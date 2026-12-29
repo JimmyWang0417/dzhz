@@ -100,6 +100,102 @@ class AttendanceViewModelTest {
     }
 
     @Test
+    fun `仅从学校签到返回时刷新当天流水一次，保留历史和重复打卡，不改出勤结果`() {
+        val source = FakeAttendanceSource()
+        val old = AttendanceStream("s-1", "A", "2026-09-15 08:05:00", true)
+        val today = AttendanceStream("", "A", "2026/09/16 08:05:00", true)
+        source.streams = listOf(today, old)
+        val vm = AttendanceViewModel(source, SavedStateHandle())
+        val before = vm.state.value.records
+        vm.onCheckInResume("2026-09-16")
+        assertEquals(1, source.streamQueries.size)
+        vm.leavingForCheckIn()
+        source.streams = listOf(today, today)
+        vm.onCheckInResume("2026-09-16")
+        vm.onCheckInResume("2026-09-16")
+        assertEquals(2, source.streamQueries.size)
+        assertEquals("2026-09-16" to "2026-09-16", source.streamQueries.last())
+        assertEquals(listOf(today, today, old), vm.state.value.streams)
+        assertEquals(before, vm.state.value.records)
+        assertEquals(1, source.recordsCalls.size)
+    }
+
+    @Test
+    fun `签到返回不混入其他学期，刷新失败保留原流水`() = runBlocking {
+        val source = FakeAttendanceSource()
+        val vm = AttendanceViewModel(source, SavedStateHandle())
+        val old = vm.state.value.streams
+        vm.leavingForCheckIn()
+        vm.onCheckInResume("2027-09-16")
+        assertEquals(1, source.streamQueries.size)
+        source.failStreams = true
+        vm.leavingForCheckIn()
+        vm.onCheckInResume("2026-09-16")
+        assertTrue(vm.events.first() is AttendanceEvent.Message)
+        assertEquals(old, vm.state.value.streams)
+        assertTrue(!vm.state.value.streamsLoading)
+    }
+
+    @Test
+    fun `签到返回时换学期尚未结束，失败后自动补拉当天一次`() {
+        val source = FakeAttendanceSource()
+        val vm = AttendanceViewModel(source, SavedStateHandle())
+        val gate = CompletableDeferred<Unit>()
+        source.gates["999"] = gate
+        source.failRecordsFor += "999"
+        vm.selectTerm("999")
+        vm.leavingForCheckIn()
+        vm.onCheckInResume("2026-09-16")
+        assertEquals(1, source.streamQueries.size)
+        gate.complete(Unit)
+        vm.onCheckInResume("2026-09-16")
+        assertEquals("646", vm.state.value.termBh)
+        assertEquals(2, source.streamQueries.size)
+        assertEquals("2026-09-16" to "2026-09-16", source.streamQueries.last())
+        assertTrue(!vm.state.value.streamsLoading)
+    }
+
+    @Test
+    fun `签到返回时流水重试尚未结束，重试后补拉当天一次`() {
+        val source = FakeAttendanceSource().apply { failStreams = true }
+        val vm = AttendanceViewModel(source, SavedStateHandle())
+        val gate = CompletableDeferred<Unit>()
+        source.failStreams = false
+        source.streamGate = gate
+        vm.retryStreams()
+        vm.leavingForCheckIn()
+        vm.onCheckInResume("2026-09-16")
+        assertEquals(2, source.streamQueries.size)
+        gate.complete(Unit)
+        assertEquals(3, source.streamQueries.size)
+        assertEquals("2026-09-16" to "2026-09-16", source.streamQueries.last())
+        assertTrue(!vm.state.value.streamsLoading)
+    }
+
+    @Test
+    fun `签到返回时刷新中途切换学期失败，自动补拉打卡流水`() {
+        val source = FakeAttendanceSource()
+        val vm = AttendanceViewModel(source, SavedStateHandle())
+        val gate = CompletableDeferred<Unit>()
+        source.streamGate = gate
+        vm.leavingForCheckIn()
+        vm.onCheckInResume("2026-09-16")
+        assertTrue(vm.state.value.streamsLoading)
+        source.failRecordsFor += "999"
+        vm.selectTerm("999")
+        assertEquals(3, source.streamQueries.size)
+        assertEquals("2026-09-16" to "2026-09-16", source.streamQueries.last())
+        val fresh = AttendanceStream("new", "A", "2026-09-16 10:00:00", true)
+        source.streams = listOf(fresh)
+        gate.complete(Unit)
+        assertTrue(!vm.state.value.streamsLoading)
+        assertEquals("646", vm.state.value.termBh)
+        assertEquals(listOf(fresh), vm.state.value.streams)
+        vm.onCheckInResume("2026-09-16")
+        assertEquals(3, source.streamQueries.size)
+    }
+
+    @Test
     fun `换学期失败：留在原学期的数据和标题，提示失败，不写 saved state`() {
         val source = FakeAttendanceSource()
         val saved = SavedStateHandle()
@@ -205,9 +301,12 @@ class AttendanceViewModelTest {
         override fun ageMsOfJson(key: String): Long? = if (values.containsKey(key)) 60_000L else null
     }
 
-    private class FakeAttendanceSource : AttendanceSource {
+    internal class FakeAttendanceSource : AttendanceSource {
         val calls = mutableListOf<String>()
         val recordsCalls = mutableListOf<String>()
+        val streamQueries = mutableListOf<Pair<String, String>>()
+        var streamGate: CompletableDeferred<Unit>? = null
+        var streams = listOf(AttendanceStream("s-1", "西2楼-假-307", "2026-09-16 08:05:00", true))
         var failAuth = false
         var failStreams = false
         val failRecordsFor = mutableSetOf<String>()
@@ -264,9 +363,11 @@ class AttendanceViewModelTest {
 
         override suspend fun getStreams(startDate: String, endDate: String): List<AttendanceStream> {
             calls += "getStreams"
+            streamQueries += startDate to endDate
+            streamGate?.await()
             if (failStreams) throw java.io.IOException("打卡流水服务异常（假）")
             maybeExpire()
-            return listOf(AttendanceStream("s-1", "西2楼-假-307", "2026-09-16 08:05:00", true))
+            return streams
         }
 
         override suspend fun computeCourseStatsFromRecords(records: List<AttendanceWaterRecord>): List<CourseAttendanceStat> {

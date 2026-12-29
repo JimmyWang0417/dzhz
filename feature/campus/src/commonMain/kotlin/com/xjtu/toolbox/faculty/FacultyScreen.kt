@@ -3,6 +3,7 @@
 package com.xjtu.toolbox.faculty
 
 
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -116,15 +117,16 @@ fun FacultyScreen(
     photo: @Composable (FacultyMember, Modifier) -> Unit = { member, modifier -> InitialsFacultyPhoto(member, modifier) },
 ) {
     val vm: FacultyViewModel = viewModel { FacultyViewModel(source) }
-    com.xjtu.toolbox.ui.components.ReportToPidai("教师主页", hint = "要我帮你看看哪位老师的方向合适吗？") {
+    val strings = CampusStrings.current
+    com.xjtu.toolbox.ui.components.ReportToPidai(strings.facultyTitle, hint = strings.facultyPidaiHint) {
         vm.detail?.let { m ->
-            return@ReportToPidai "正在看：${m.name}｜${m.collegeName}｜${m.proRank}｜${m.discipline}\n主页：${m.homepageUrl}"
+            return@ReportToPidai "正在看：${m.name}｜${m.collegeName}｜${m.proRank}｜${m.discipline}\n主页：${m.homepageUrl}" // l10n-ignore
         }
         buildString {
-            append("筛选：${vm.college?.let { "学院 ${it.name}" } ?: "全部学院"}")
-            vm.discipline?.let { append("｜学科 ${it.name}") }
-            if (vm.proRank.isNotEmpty()) append("｜职称 ${vm.proRank}")
-            append("｜共 ${vm.total} 位\n")
+            append("筛选：${vm.college?.let { "学院 ${it.name}" } ?: "全部学院"}") // l10n-ignore
+            vm.discipline?.let { append("｜学科 ${it.name}") } // l10n-ignore
+            if (vm.proRank.isNotEmpty()) append("｜职称 ${vm.proRank}") // l10n-ignore
+            append("｜共 ${vm.total} 位\n") // l10n-ignore
             vm.members.take(30).forEach { append("- ${it.name}｜${it.collegeName}｜${it.proRank}\n") }
         }
     }
@@ -157,7 +159,7 @@ fun FacultyScreen(
     val narrowDetail = vm.detail.takeIf { !isWide }
     val listPage: @Composable () -> Unit = {
     PageScaffold(
-        title = "教师主页",
+        title = strings.facultyTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         actions = {
@@ -167,7 +169,7 @@ fun FacultyScreen(
             }) {
                 Icon(
                     if (asList) Icons.Outlined.GridView else Icons.AutoMirrored.Outlined.ViewList,
-                    contentDescription = if (asList) "名片排列" else "列表排列",
+                    contentDescription = if (asList) strings.facultyViewCards else strings.facultyViewList,
                 )
             }
         },
@@ -194,7 +196,7 @@ fun FacultyScreen(
             SearchField(
                 query = vm.nameQuery,
                 onQueryChange = vm::changeName,
-                label = "搜索教师姓名",
+                label = strings.facultySearchHint,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
             )
             }
@@ -209,11 +211,11 @@ fun FacultyScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilterChip("学院", vm.college?.name) { picker = PickerTarget.COLLEGE }
-                    FilterChip("学科", vm.discipline?.name) { picker = PickerTarget.DISCIPLINE }
-                    FilterChip("职称", vm.proRank.ifBlank { null }) { picker = PickerTarget.PRO_RANK }
+                    FilterChip(strings.facultyFilterCollege, vm.college?.name) { picker = PickerTarget.COLLEGE }
+                    FilterChip(strings.facultyFilterDiscipline, vm.discipline?.name) { picker = PickerTarget.DISCIPLINE }
+                    FilterChip(strings.facultyFilterRank, vm.proRank.ifBlank { null }) { picker = PickerTarget.PRO_RANK }
                     if (vm.college != null || vm.discipline != null || vm.proRank.isNotBlank()) {
-                        FilterChip("清除", null, trailing = false, onClick = vm::clearFilters)
+                        FilterChip(strings.facultyFilterClear, null, trailing = false, onClick = vm::clearFilters)
                     }
                 }
             }
@@ -238,13 +240,13 @@ fun FacultyScreen(
                     Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) { body() }
                 }
                 when {
-                    vm.loading -> item(key = "state", span = full) { stateBox { LoadingState("正在检索教师…") } }
+                    vm.loading -> item(key = "state", span = full) { stateBox { LoadingState(strings.facultyLoading) } }
                     vm.error != null -> item(key = "state", span = full) { stateBox { ErrorState(vm.error.orEmpty(), onRetry = vm::retry) } }
                     members.isEmpty() -> item(key = "state", span = full) {
                         stateBox {
                             EmptyState(
-                                title = "没有找到匹配的教师",
-                                subtitle = "换个姓名或放宽筛选条件试试",
+                                title = strings.facultyEmptyTitle,
+                                subtitle = strings.facultyEmptySubtitle,
                                 icon = Icons.Outlined.PersonSearch,
                             )
                         }
@@ -253,8 +255,8 @@ fun FacultyScreen(
                     item(key = "count", span = full) {
                         // 服务端 totalnum 对姓名检索是模糊计数，标注清楚免得用户以为漏了人
                         Text(
-                            if (vm.nameQuery.isBlank()) "共 ${vm.total} 位教师"
-                            else "约 ${vm.total} 位相关教师，精确匹配排在前面",
+                            if (vm.nameQuery.isBlank()) strings.facultyCountAll(vm.total)
+                            else strings.facultyCountSearch(vm.total),
                             style = DzhzTheme.type.note,
                             color = DzhzTheme.colors.muted,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -265,7 +267,7 @@ fun FacultyScreen(
                         else FacultyTile(member, photo) { vm.detail = member }
                     }
                     if (vm.loadingMore) {
-                        item(span = full) { LoadingState("正在加载更多…") }
+                        item(span = full) { LoadingState(strings.facultyLoadingMore) }
                     }
                     }
                 }
@@ -291,8 +293,8 @@ fun FacultyScreen(
                 } else {
                     // 让出顶栏高度，否则提示贴在屏幕最上沿、压在顶栏那一层里
                     EmptyState(
-                        title = "选一位老师",
-                        subtitle = "点左边任一位老师查看详情",
+                        title = strings.facultyWideEmptyTitle,
+                        subtitle = strings.facultyWideEmptySubtitle,
                         icon = Icons.Outlined.PersonSearch,
                         modifier = Modifier.padding(top = page.top),
                     )
@@ -312,9 +314,9 @@ fun FacultyScreen(
         OptionPickerSheet(
             show = picker != null,
             title = when (pickerTarget) {
-                PickerTarget.COLLEGE -> "选择学院"
-                PickerTarget.DISCIPLINE -> "选择学科"
-                PickerTarget.PRO_RANK -> "选择职称"
+                PickerTarget.COLLEGE -> strings.facultyPickCollege
+                PickerTarget.DISCIPLINE -> strings.facultyPickDiscipline
+                PickerTarget.PRO_RANK -> strings.facultyPickRank
             },
             options = pickerOptions,
             selected = when (pickerTarget) {
@@ -324,7 +326,7 @@ fun FacultyScreen(
             },
             // 职称候选来自已加载结果，翻页越多越全——说明一句，免得用户以为列表缺项
             hint = if (pickerTarget == PickerTarget.PRO_RANK)
-                "职称取自当前已加载的教师，向下翻页可发现更多" else "",
+                strings.facultyRankHint else "",
             onPick = { option ->
                 when (pickerTarget) {
                     PickerTarget.COLLEGE -> vm.pickCollege(option)
@@ -405,6 +407,7 @@ private enum class PickerTarget { COLLEGE, DISCIPLINE, PRO_RANK }
 /** 名片墙里的一张：方角证件照占上半，名字、身份一行、研究方向一行。 */
 @Composable
 private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember, Modifier) -> Unit, onClick: () -> Unit) {
+    val strings = CampusStrings.current
     SolidCard(
         // 点开时这张名片长成教师主页（一镜到底）；挂在 Card 外面，底色和圆角都算在飞的那一块里
         modifier = Modifier.fillMaxWidth().sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
@@ -432,7 +435,7 @@ private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember
             )
             val meta = buildList {
                 if (member.proRank.isNotBlank()) add(member.proRank)
-                if (member.isDoctoralTutor) add("博导") else if (member.isMasterTutor) add("硕导")
+                if (member.isDoctoralTutor) add(strings.facultyDoctoralTutor) else if (member.isMasterTutor) add(strings.facultyMasterTutor)
             }
             // 三行信息位置固定（缺的留空），同一排的卡片才一样高
             Text(
@@ -444,7 +447,7 @@ private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                member.researchDirections.take(2).joinToString("、").ifBlank { member.collegeName },
+                member.researchDirections.take(2).joinToString("、").ifBlank { member.collegeName }, // l10n-ignore
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted,
                 minLines = 2,
@@ -461,6 +464,7 @@ private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember
  */
 @Composable
 private fun FacultyRow(member: FacultyMember, photo: @Composable (FacultyMember, Modifier) -> Unit, onClick: () -> Unit) {
+    val strings = CampusStrings.current
     SolidCard(
         modifier = Modifier.fillMaxWidth().sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
         onClick = onClick,
@@ -488,7 +492,7 @@ private fun FacultyRow(member: FacultyMember, photo: @Composable (FacultyMember,
                 )
                 val meta = buildList {
                     if (member.proRank.isNotBlank()) add(member.proRank)
-                    if (member.isDoctoralTutor) add("博导") else if (member.isMasterTutor) add("硕导")
+                    if (member.isDoctoralTutor) add(strings.facultyDoctoralTutor) else if (member.isMasterTutor) add(strings.facultyMasterTutor)
                     if (member.collegeName.isNotBlank()) add(member.collegeName)
                 }
                 if (meta.isNotEmpty()) Text(
@@ -498,7 +502,7 @@ private fun FacultyRow(member: FacultyMember, photo: @Composable (FacultyMember,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val directions = member.researchDirections.take(3).joinToString("、")
+                val directions = member.researchDirections.take(3).joinToString("、") // l10n-ignore
                 if (directions.isNotBlank()) Text(
                     directions,
                     style = DzhzTheme.type.note,
@@ -608,6 +612,7 @@ private fun FacultyDetailBody(
     sharedPhoto: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+        val strings = CampusStrings.current
         Column(modifier) {
             SolidCard(Modifier.fillMaxWidth()) {
                 Row(
@@ -627,9 +632,9 @@ private fun FacultyDetailBody(
                     Column(Modifier.weight(1f)) {
                         val meta = buildList {
                             if (shown.proRank.isNotBlank()) add(shown.proRank)
-                            if (shown.isDoctoralTutor) add("博导")
-                            if (shown.isMasterTutor) add("硕导")
-                        }.ifEmpty { listOf("教师") }
+                            if (shown.isDoctoralTutor) add(strings.facultyDoctoralTutor)
+                            if (shown.isMasterTutor) add(strings.facultyMasterTutor)
+                        }.ifEmpty { listOf(strings.facultyRoleTeacher) }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -673,18 +678,18 @@ private fun FacultyDetailBody(
 
             // JSON 字段优先——全校都有，比主页解析可靠
             val basics = buildList {
-                add("学科" to shown.discipline)
-                add("学位" to shown.degree)
-                add("学历" to shown.education)
-                add("毕业院校" to shown.graduatedUniversity)
-                add("职务" to shown.job)
-                add("办公地点" to shown.officeLocation)
-                add("邮箱" to shown.email)
-                add("联系方式" to shown.contact)
-                add("电话" to listOf(shown.phone, shown.mobilePhone)
+                add(strings.facultyFieldDiscipline to shown.discipline)
+                add(strings.facultyFieldDegree to shown.degree)
+                add(strings.facultyFieldEducation to shown.education)
+                add(strings.facultyFieldUniversity to shown.graduatedUniversity)
+                add(strings.facultyFieldJob to shown.job)
+                add(strings.facultyFieldOffice to shown.officeLocation)
+                add(strings.facultyFieldEmail to shown.email)
+                add(strings.facultyFieldContact to shown.contact)
+                add(strings.facultyFieldPhone to listOf(shown.phone, shown.mobilePhone)
                     .filter { it.isNotBlank() }.joinToString(" / "))
-                add("通讯地址" to shown.address)
-                add("入职时间" to shown.entryTime)
+                add(strings.facultyFieldAddress to shown.address)
+                add(strings.facultyFieldEntryTime to shown.entryTime)
             }.filter { it.second.isNotBlank() }.distinctBy { it.second }  // 联系方式常和邮箱填成同一个
             // 主页字段只补 JSON 没有的；名片上已有的（职称、单位、导师）和重复的值不再列一遍
             val extra = profile?.fields.orEmpty().toList().filter { (label, value) ->
@@ -693,7 +698,7 @@ private fun FacultyDetailBody(
             val rows = basics + extra
             if (rows.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
-                SectionTitle("基本信息")
+                SectionTitle(strings.facultySectionBasics)
                 InfoCard { rows.forEach { (label, value) -> InfoRow(label, value) } }
             }
 
@@ -701,7 +706,7 @@ private fun FacultyDetailBody(
             // 主页没有简介栏目时用检索接口带的简介顶上；主页的更全，有就用主页的
             if (shown.profile.isNotBlank() && sections.none { it.kind == SectionKind.INTRO }) {
                 Spacer(Modifier.height(16.dp))
-                ContentSection("个人简介", listOf(shown.profile), url = null, truncated = false, onOpenUrl = onOpenUrl)
+                ContentSection(strings.facultySectionIntro, listOf(shown.profile), url = null, truncated = false, onOpenUrl = onOpenUrl)
             }
             sections.forEach { section ->
                 Spacer(Modifier.height(16.dp))
@@ -709,17 +714,17 @@ private fun FacultyDetailBody(
             }
 
             when (val result = homepage) {
-                null -> Box(Modifier.fillMaxWidth().padding(top = 16.dp)) { LoadingState("正在读取个人主页…") }
-                is HomepageResult.Unavailable -> HintText("这位老师还没有启用个人主页。")
-                is HomepageResult.External -> HintText("这位老师的主页没法在这里展开，点下面直接打开。")
-                is HomepageResult.Error -> HintText("个人主页暂时打不开：${result.message}")
+                null -> Box(Modifier.fillMaxWidth().padding(top = 16.dp)) { LoadingState(strings.facultyHomepageLoading) }
+                is HomepageResult.Unavailable -> HintText(strings.facultyHomepageUnavailable)
+                is HomepageResult.External -> HintText(strings.facultyHomepageExternal)
+                is HomepageResult.Error -> HintText(strings.facultyHomepageError(result.message))
                 is HomepageResult.Success -> Unit
             }
 
             val more = remember(profile) { profile?.moreColumns().orEmpty() }
             if (more.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
-                SectionTitle("更多栏目")
+                SectionTitle(strings.facultySectionMore)
                 ColumnChips(more, profile?.itemCounts.orEmpty(), onOpenUrl)
             }
 
@@ -730,7 +735,7 @@ private fun FacultyDetailBody(
             }
             if (openUrl.isNotBlank()) {
                 Spacer(Modifier.height(20.dp))
-                PillButton("查看主页原网页", { onOpenUrl(openUrl) }, Modifier.fillMaxWidth(), primary = true, tonal = true, icon = Icons.AutoMirrored.Outlined.OpenInNew)
+                PillButton(strings.facultyOpenOriginal, { onOpenUrl(openUrl) }, Modifier.fillMaxWidth(), primary = true, tonal = true, icon = Icons.AutoMirrored.Outlined.OpenInNew)
             }
         }
 }
@@ -780,14 +785,14 @@ private fun OptionPickerSheet(
             SearchField(
                 query = keyword,
                 onQueryChange = { keyword = it },
-                label = "筛选",
+                label = CampusStrings.current.facultyPickerSearch,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
             LazyColumn(
                 modifier = Modifier.heightIn(max = 420.dp).overScrollVertical(),
             ) {
                 item {
-                    PickerRow("不限", chosen = selected == null, indent = 0.dp) { onPick(null) }
+                    PickerRow(CampusStrings.current.facultyPickerUnlimited, chosen = selected == null, indent = 0.dp) { onPick(null) }
                     SectionDivider(0.dp, 0.dp)
                 }
                 items(filtered, key = { it.id }) { option ->
@@ -802,7 +807,7 @@ private fun OptionPickerSheet(
 @Composable
 private fun PickerRow(text: String, chosen: Boolean, indent: androidx.compose.ui.unit.Dp, onClick: () -> Unit) = ListRow(
     text, contentPadding = PaddingValues(start = indent + 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-    trailing = if (chosen) ({ Icon(Icons.Default.Check, "已选中", Modifier.size(18.dp), tint = DzhzTheme.colors.accent) }) else null,
+    trailing = if (chosen) ({ Icon(Icons.Default.Check, CampusStrings.current.facultyPickerSelectedDesc, Modifier.size(18.dp), tint = DzhzTheme.colors.accent) }) else null,
     onClick = onClick,
 )
 
@@ -849,7 +854,7 @@ private fun InfoRow(label: String, value: String) =
     FieldRow(label, value, Modifier.padding(vertical = 7.dp), selectable = true)
 
 /** 名片上已经展示的主页字段，基本信息卡里不再重复 */
-private val HEADER_LABELS = setOf("性别", "职称", "所在单位", "博士生导师", "硕士生导师", "个人主页")
+private val HEADER_LABELS = setOf("性别", "职称", "所在单位", "博士生导师", "硕士生导师", "个人主页") // l10n-ignore
 
 /** 收起时最多露出的字数：大约四五行，够看出这段在讲什么 */
 private const val COLLAPSED_CHARS = 160
@@ -876,7 +881,8 @@ private fun ContentSection(
         }
     }
     val hasMore = visible.size < paragraphs.size || clipped
-    SectionTitle(title, action = url?.let { "原页面" }, onAction = url?.let { { onOpenUrl(it) } })
+    val strings = CampusStrings.current
+    SectionTitle(title, action = url?.let { strings.facultySectionSourcePage }, onAction = url?.let { { onOpenUrl(it) } })
     InfoCard {
         androidx.compose.foundation.text.selection.SelectionContainer {
             Column(
@@ -901,9 +907,9 @@ private fun ContentSection(
                 Modifier.fillMaxWidth().padding(bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                TextLink(if (expanded) "收起" else "展开全文", { expanded = !expanded }, expanded = expanded)
+                TextLink(if (expanded) strings.facultyCollapse else strings.facultyExpandAll, { expanded = !expanded }, expanded = expanded)
                 if (expanded && truncated && url != null) {
-                    TextLink("余下内容在原页面", { onOpenUrl(url) })
+                    TextLink(strings.facultyTruncatedNote, { onOpenUrl(url) })
                 }
             }
         }
@@ -913,6 +919,7 @@ private fun ContentSection(
 /** 没内嵌正文的栏目排成一排胶囊，点了去学校页面；系统列表带上条数；太多时先露 8 个。 */
 @Composable
 private fun ColumnChips(columns: List<FacultyColumn>, counts: Map<Long, Int>, onOpenUrl: (String) -> Unit) {
+    val strings = CampusStrings.current
     var all by remember(columns) { mutableStateOf(false) }
     val shown = if (all || columns.size <= 9) columns else columns.take(8)
     FlowRow(
@@ -923,7 +930,7 @@ private fun ColumnChips(columns: List<FacultyColumn>, counts: Map<Long, Int>, on
             LinkChip(SectionKind.cleanTitle(column.displayName), count = counts[column.columnId]) { onOpenUrl(column.url) }
         }
         if (shown.size < columns.size) {
-            LinkChip("还有 ${columns.size - shown.size} 个", accent = true) { all = true }
+            LinkChip(strings.facultyMoreColumns(columns.size - shown.size), accent = true) { all = true }
         }
     }
 }

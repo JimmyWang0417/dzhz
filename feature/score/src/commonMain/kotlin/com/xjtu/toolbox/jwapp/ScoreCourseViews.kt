@@ -54,6 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.score.ScoreCalculator
+import com.xjtu.toolbox.score.l10n.ScoreStrings
+import com.xjtu.toolbox.score.l10n.ScoreStringsTable
 import com.xjtu.toolbox.util.formatFixed
 
 /** 分数的字色分档：不及格红、90 以上主题色、80 以上主题次色、其余正文色。 */
@@ -64,18 +66,49 @@ private fun scoreColor(scoreItem: ScoreItem): Color {
 }
 
 /** 分数下面那一小行：没过写原因，过了写绩点。 */
-private fun scoreSubline(scoreItem: ScoreItem): String? {
-    if (!ScoreCalculator.isPassed(scoreItem)) return scoreItem.specificReason ?: "未通过"
-    return ScoreCalculator.courseGpa(scoreItem)?.let { "绩点 ${formatFixed(it, 1)}" }
+private fun scoreSubline(scoreItem: ScoreItem, strings: ScoreStringsTable): String? {
+    if (!ScoreCalculator.isPassed(scoreItem)) return scoreItem.specificReason ?: strings.scoreFailed
+    return ScoreCalculator.courseGpa(scoreItem)?.let { strings.scoreGpaValue(formatFixed(it, 1)) }
 }
 
-private fun scoreMeta(scoreItem: ScoreItem): String = buildList {
-    add("${scoreItem.coursePoint} 学分")
-    scoreItem.courseGroup?.let { add(it.shortLabel) }
-        ?: scoreItem.majorFlag?.takeIf { it.isNotBlank() }?.let { add(it) }
-    if (scoreItem.examProp.isNotEmpty() && scoreItem.examProp != "初修") add(scoreItem.examProp)
-    if (scoreItem.examType.isNotEmpty()) add(scoreItem.examType)
+private fun scoreMeta(scoreItem: ScoreItem, strings: ScoreStringsTable): String = buildList {
+    add(strings.scoreCreditsValue(scoreItem.coursePoint.toString()))
+    scoreItem.courseGroup?.let { add(it.localizedLabel(strings)) }
+        ?: scoreItem.majorFlag?.takeIf { it.isNotBlank() }?.let { add(localizeMajorFlag(it, strings)) }
+    if (scoreItem.examProp.isNotEmpty() && scoreItem.examProp != "初修") add(localizeExamProp(scoreItem.examProp, strings)) // l10n-ignore
+    if (scoreItem.examType.isNotEmpty()) add(localizeExamType(scoreItem.examType, strings))
 }.joinToString(" · ")
+
+private fun localizeMajorFlag(raw: String, strings: ScoreStringsTable): String = when (raw) {
+    "必修" -> strings.scoreMajorRequired // l10n-ignore
+    "选修" -> strings.scoreMajorElective // l10n-ignore
+    "限选" -> strings.scoreMajorLimitedElective // l10n-ignore
+    "任选" -> strings.scoreMajorFreeElective // l10n-ignore
+    "公选" -> strings.scoreMajorPublicElective // l10n-ignore
+    else -> raw
+}
+
+private fun localizeExamProp(raw: String, strings: ScoreStringsTable): String = when (raw) {
+    "重修" -> strings.scoreExamPropRetake // l10n-ignore
+    "补考" -> strings.scoreExamPropMakeup // l10n-ignore
+    "缓考" -> strings.scoreExamPropDeferred // l10n-ignore
+    "旷考" -> strings.scoreExamPropAbsent // l10n-ignore
+    "免修" -> strings.scoreExamPropExempt // l10n-ignore
+    else -> raw
+}
+
+private fun localizeExamType(raw: String, strings: ScoreStringsTable): String = when (raw) {
+    "闭卷" -> strings.scoreExamTypeClosedBook // l10n-ignore
+    "开卷" -> strings.scoreExamTypeOpenBook // l10n-ignore
+    "考查" -> strings.scoreExamTypeAssessment // l10n-ignore
+    "考试" -> strings.scoreExamTypeExam // l10n-ignore
+    "实验" -> strings.scoreExamTypeLab // l10n-ignore
+    "论文" -> strings.scoreExamTypePaper // l10n-ignore
+    "口试" -> strings.scoreExamTypeOral // l10n-ignore
+    "答辩" -> strings.scoreExamTypeDefense // l10n-ignore
+    "其他" -> strings.scoreExamTypeOther // l10n-ignore
+    else -> raw
+}
 
 /**
  * 一个学期一块面板：上沿是学期名、门数、学分、学期 GPA（和兜底的「报表」胶囊），
@@ -101,6 +134,7 @@ internal fun TermPanel(
         kotlinx.coroutines.delay(500)
         onPrefetch(scores)
     }
+    val strings = ScoreStrings.current
     val termGpa = remember(scores, showGpa) { if (showGpa) ScoreCalculator.calculateGpaForCourses(scores) else null }
     val credits = remember(scores) { scores.sumOf { it.coursePoint } }
     val summary = DzhzTheme.colors.muted
@@ -127,7 +161,7 @@ internal fun TermPanel(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "${scores.size} 门 · ${formatFixed(credits.toFloat(), 1)} 学分",
+                strings.scoreTermSummary(scores.size, formatFixed(credits.toFloat(), 1)),
                 style = DzhzTheme.type.note,
                 color = summary,
                 maxLines = 1,
@@ -136,13 +170,13 @@ internal fun TermPanel(
             )
             termGpa?.let {
                 Text("GPA ", style = DzhzTheme.type.note, color = summary)
-                PrivateContent(PrivateThings.Amounts, "${termName}GPA") {
+                PrivateContent(PrivateThings.Amounts, strings.scorePrivateGpaSuffix(termName)) {
                     Text(formatFixed(it.gpa, precision), style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold)
                 }
             }
             if (reportEntry) {
                 Spacer(Modifier.width(8.dp))
-                PillButton("报表", onOpenReport, small = true)
+                PillButton(strings.scoreReportButton, onOpenReport, small = true)
             }
         }
         SolidCard(Modifier.fillMaxWidth()) {
@@ -177,9 +211,10 @@ internal fun ScoreRow(
     onClick: (() -> Unit)?,
     onLongPress: (() -> Unit)?,
 ) {
+    val strings = ScoreStrings.current
     val primary = DzhzTheme.colors.accent
     val color = scoreColor(scoreItem)
-    val meta = scoreMeta(scoreItem)
+    val meta = scoreMeta(scoreItem, strings)
     Column(
         Modifier
             .fillMaxWidth()
@@ -216,9 +251,9 @@ internal fun ScoreRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (isFromReport) Tag("报表补全", color = primary)
+                    if (isFromReport) Tag(strings.scoreTagFromReport, color = primary)
                     if (isUnevaluated) {
-                        Tag("看不到成绩", color = DzhzTheme.colors.danger)
+                        Tag(strings.scoreTagHidden, color = DzhzTheme.colors.danger)
                     }
                 }
                 if (meta.isNotEmpty()) {
@@ -234,7 +269,7 @@ internal fun ScoreRow(
             }
             Spacer(Modifier.width(12.dp))
             // 分数右对齐成一列，只用字色分档；遮住时颗粒不能跟着分档，否则看颜色就知道考得怎么样
-            PrivateContent(PrivateThings.Amounts, "${scoreItem.courseName}成绩") {
+            PrivateContent(PrivateThings.Amounts, strings.scorePrivateGradeSuffix(scoreItem.courseName)) {
                 Column(Modifier.widthIn(min = 48.dp), horizontalAlignment = Alignment.End) {
                     Text(
                         scoreItem.score,
@@ -243,7 +278,7 @@ internal fun ScoreRow(
                         color = color,
                         maxLines = 1,
                     )
-                    scoreSubline(scoreItem)?.let { sub ->
+                    scoreSubline(scoreItem, strings)?.let { sub ->
                         Text(
                             sub,
                             style = DzhzTheme.type.note,
@@ -264,18 +299,18 @@ internal fun ScoreRow(
             ) {
                 when {
                     isFromReport -> Text(
-                        "教务暂不显示这门成绩（多为未评教），这里的分数取自成绩报表，没有分项。",
+                        strings.scoreReportNoDetail,
                         style = DzhzTheme.type.note,
                         color = primary,
                     )
                     detail != null && detail.itemList.isEmpty() -> Text(
-                        "这门课没有分项成绩",
+                        strings.scoreNoDetail,
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted,
                     )
                     detail != null -> DetailBreakdown(detail.itemList)
                     isDetailLoading -> DetailSkeleton()
-                    else -> TextLink("分项成绩没加载出来，点此重试", onRetry)
+                    else -> TextLink(strings.scoreDetailRetry, onRetry)
                 }
             }
         }
@@ -287,6 +322,7 @@ private val SegmentAlphas = listOf(1f, 0.62f, 0.38f, 0.22f, 0.12f)
 
 @Composable
 private fun DetailBreakdown(items: List<ScoreDetailItem>) {
+    val strings = ScoreStrings.current
     val primary = DzhzTheme.colors.accent
     val summary = DzhzTheme.colors.muted
     Column {
@@ -308,7 +344,7 @@ private fun DetailBreakdown(items: List<ScoreDetailItem>) {
                     color = summary,
                     modifier = Modifier.padding(end = 16.dp),
                 )
-                PrivateContent(PrivateThings.Amounts, "${item.itemName}成绩") {
+                PrivateContent(PrivateThings.Amounts, strings.scorePrivateGradeSuffix(item.itemName)) {
                     Text(item.itemScore, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -321,7 +357,7 @@ private fun DetailBreakdown(items: List<ScoreDetailItem>) {
             Spacer(Modifier.height(10.dp))
             SectionDivider(startInset = 0.dp, endInset = 0.dp)
             Spacer(Modifier.height(8.dp))
-            PrivateContent(PrivateThings.Amounts, "总评算式", color = summary) {
+            PrivateContent(PrivateThings.Amounts, strings.scorePrivateFormula, color = summary) {
                 Text(
                     items.joinToString(" + ") { "${trimNumber(it.itemScoreValue!!)}×${formatFixed(it.itemPercent * 100, 0)}%" } +
                         " ≈ ${formatFixed(sum, 1)}",
@@ -356,10 +392,11 @@ private fun DetailSkeleton() {
 @Composable
 internal fun GpaTrend(points: List<Pair<String, Double>>, precision: Int) {
     if (points.size < 2) return
+    val strings = ScoreStrings.current
     val last = points.last()
-    PrivateContent(PrivateThings.Amounts, "各学期 GPA") {
+    PrivateContent(PrivateThings.Amounts, strings.scorePrivateTrend) {
         TouchChart(
-            "各学期 GPA", "${last.first} ${formatFixed(last.second, precision)}", points.map { ChartPoint(it.first, it.second.toFloat()) },
+            strings.scoreGpaTrendTitle, "${last.first} ${formatFixed(last.second, precision)}", points.map { ChartPoint(it.first, it.second.toFloat()) },
             { formatFixed(it.toDouble(), precision) }, Modifier.fillMaxWidth().padding(top = 14.dp), height = 88.dp,
         )
     }
@@ -368,13 +405,14 @@ internal fun GpaTrend(points: List<Pair<String, Double>>, precision: Int) {
 /** 总览卡底部的电子成绩单入口：跟着总览卡一起出场，不再单占一行。 */
 @Composable
 internal fun TranscriptFooter(onClick: () -> Unit, textColor: Color) {
+    val strings = ScoreStrings.current
     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
         SectionDivider(startInset = 0.dp, endInset = 0.dp)
         // 在带色的卡上，标题、说明、箭头跟着卡的字色
         CompositionLocalProvider(LocalContentColor provides textColor) {
             ListRow(
-                "电子成绩单",
-                note = "官方签章 PDF",
+                strings.transcriptTitle,
+                note = strings.scoreTranscriptSubtitle,
                 noteLines = 1,
                 leading = { Icon(Icons.Default.Description, contentDescription = null, tint = DzhzTheme.colors.accent, modifier = Modifier.size(18.dp)) },
                 chevron = true,

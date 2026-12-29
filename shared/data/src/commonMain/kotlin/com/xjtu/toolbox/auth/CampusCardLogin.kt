@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.card.CampusCardContract
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.safeParseJsonObject
@@ -66,7 +67,7 @@ class CampusCardLogin(
         } catch (_: Exception) {
             // 重访失败时沿用统一的登录错误。
         }
-        throw RuntimeException("校园卡登录没有完成，请重新登录")
+        throw RuntimeException(SharedDataStrings.current.authCampusCardLoginIncomplete)
     }
 
     private fun tryExtractTicketAndGetToken(url: CasUrl): Boolean {
@@ -113,9 +114,9 @@ class CampusCardLogin(
             val code = CampusCardContract.businessCode(json)
             if (code != null && code != "200") return false
             val data = json.obj("data") ?: return false
-            cardAccount = CampusCardContract.requiredText(data, "cardAccount", "校园卡用户资料")
-            userName = CampusCardContract.requiredText(data, "name", "校园卡用户资料")
-            studentNo = CampusCardContract.requiredText(data, "sno", "校园卡用户资料")
+            cardAccount = CampusCardContract.requiredText(data, "cardAccount", SharedDataStrings.current.authCampusCardProfile)
+            userName = CampusCardContract.requiredText(data, "name", SharedDataStrings.current.authCampusCardProfile)
+            studentNo = CampusCardContract.requiredText(data, "sno", SharedDataStrings.current.authCampusCardProfile)
             true
         } catch (cancel: CancellationException) {
             throw cancel

@@ -1,6 +1,7 @@
 // :shared:model —— 纯 Kotlin：数据类、领域接口（各域 *Source）、Agent 工具接口、不含 Compose 的平台缝（expect/actual）。
 plugins {
     id("toolbox.kmp.library")
+    id("toolbox.kmp.l10n")
 }
 
 kotlin {

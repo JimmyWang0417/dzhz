@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.sun.jna.platform.win32.Crypt32Util
 import com.sun.jna.platform.win32.WinCrypt
 
@@ -28,7 +29,7 @@ object DpapiSecretProtector : SecretProtector {
     private val ENTROPY = "xjtu-toolbox/credentials/v1".encodeToByteArray()
 
     /** 交给系统的描述串（DPAPI 自己的诊断/凭据列表里能看到的说明；不允许弹 UI，所以只作记录）。 */
-    private const val DESCRIPTION = "XJTU ToolBox 凭据"
+    private const val DESCRIPTION = "XJTU ToolBox 凭据" // l10n-ignore
 
     override fun protect(plain: ByteArray): ByteArray = native("CryptProtectData") {
         Crypt32Util.cryptProtectData(
@@ -49,7 +50,7 @@ object DpapiSecretProtector : SecretProtector {
         block()
     } catch (t: Throwable) {
         throw SecretProtectionException(
-            "DPAPI 的 $call 失败（本次不落盘，凭据不会以明文写入）：$t",
+            SharedDataStrings.current.platformDpapiFailed(call, t),
             t,
         )
     }
@@ -68,7 +69,7 @@ private val linuxProtector by lazy { SecretServiceProtector(LibsecretKeyring(), 
 private val macProtector by lazy {
     SecretServiceProtector(
         KeychainKeyring(), ::dataRoot,
-        id = KeychainKeyring.PROTECTOR_ID, lockName = ".keychain.lock", keyringName = "钥匙串",
+        id = KeychainKeyring.PROTECTOR_ID, lockName = ".keychain.lock", keyringName = SharedDataStrings.current.platformKeyringNameKeychain,
     )
 }
 

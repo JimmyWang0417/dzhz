@@ -10,6 +10,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.nav.AppRoute
@@ -27,18 +28,26 @@ import com.xjtu.toolbox.shell.ShellTarget
  * [route] 是这一格不在底栏上时压栈打开的那一页；首页和我的恒在底栏上，没有。
  */
 enum class BottomTab(
-    val label: String,
     val icon: ImageVector,
     val iconSize: Dp,
     val route: AppRoute?,
 ) {
-    HOME("首页", Icons.Filled.Home, 24.dp, null),
-    COURSES("日程", Icons.Filled.CalendarMonth, 23.dp, AppRoute.Schedule),
+    HOME(Icons.Filled.Home, 24.dp, null),
+    COURSES(Icons.Filled.CalendarMonth, 23.dp, AppRoute.Schedule),
 
     /** 小岱，画成机器人（PidaiNavButton），[icon] 用不上。 */
-    PIDAI("小岱", Icons.Filled.SmartToy, 27.dp, AppRoute.Agent),
-    TOOLS("学辅", Icons.AutoMirrored.Filled.MenuBook, 22.dp, AppRoute.Zyxf),
-    PROFILE("我的", Icons.Filled.Person, 27.dp, null);
+    PIDAI(Icons.Filled.SmartToy, 27.dp, AppRoute.Agent),
+    TOOLS(Icons.AutoMirrored.Filled.MenuBook, 22.dp, AppRoute.Zyxf),
+    PROFILE(Icons.Filled.Person, 27.dp, null);
+
+    val label: String
+        get() = when (this) {
+            HOME -> CoreStrings.current.tabHome
+            COURSES -> CoreStrings.current.tabCourses
+            PIDAI -> CoreStrings.current.tabPidai
+            TOOLS -> CoreStrings.current.tabTools
+            PROFILE -> CoreStrings.current.tabProfile
+        }
 
     companion object {
         fun of(name: String?): BottomTab? = entries.firstOrNull { it.name == name }
@@ -52,12 +61,15 @@ enum class BottomTab(
 @Immutable
 data class BarTab(
     val id: String,
-    val label: String,
+    private val fixedLabel: String,
     val icon: ImageVector,
     val iconSize: Dp,
     val core: BottomTab?,
     val route: AppRoute?,
 ) {
+    val label: String
+        get() = core?.label ?: route?.let(BottomBarTabs::label) ?: fixedLabel
+
     val isRouteTab: Boolean get() = core == null
 
     fun shellTab(): ShellTab = ShellTab(
@@ -83,13 +95,13 @@ data class BarTab(
     )
 
     companion object {
-        fun of(tab: BottomTab) = BarTab(tab.name, tab.label, tab.icon, tab.iconSize, tab, tab.route)
+        fun of(tab: BottomTab) = BarTab(tab.name, "", tab.icon, tab.iconSize, tab, tab.route)
 
         /** 格子 id → 这一格；认不得返回 null。 */
         fun of(id: String): BarTab? {
             BottomTab.of(id)?.let { return of(it) }
             val route = appRouteOf(id) ?: return null
-            return BarTab(id, BottomBarTabs.label(route), HomeIcons.of(route), 24.dp, null, route)
+            return BarTab(id, "", HomeIcons.of(route), 24.dp, null, route)
         }
 
         /** 设置里的格子 id → 底栏，认不得的跳过。 */
@@ -103,7 +115,7 @@ fun mobileShellTabs(bar: List<BarTab>): ShellTabs = ShellTabs(bar.map { it.shell
 fun androidShellTabs(bar: List<BarTab>): ShellTabs = mobileShellTabs(bar)
 
 /** 小岱那一格（共享壳只按 id 认；自绘由 `AndroidShellTabArt` 接）。 */
-val PIDAI_TAB: ShellTab = BarTab.of(BottomTab.PIDAI).shellTab()
+val PIDAI_TAB: ShellTab get() = BarTab.of(BottomTab.PIDAI).shellTab()
 
 /** 始终按正在渲染的槽位解析，退场页不能取新选中页的路由。 */
 val ShellPage.mobileTab: BottomTab?

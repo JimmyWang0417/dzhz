@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.AppJson
@@ -26,7 +27,7 @@ object AgentModelFetcher {
     /** 成功返回模型 id 列表（已排序）；失败抛出带可读信息的异常。 */
     suspend fun fetch(config: AgentConfig): List<String> = withContext(Dispatchers.IO) {
         com.xjtu.toolbox.auth.checkSessionGuard()
-        if (config.apiKey.isBlank()) throw IllegalStateException("请先填写 API Key")
+        if (config.apiKey.isBlank()) throw IllegalStateException(SharedDataStrings.current.commonPleaseFillApiKey)
 
         val response = client.newCall(
             Request.Builder()

@@ -3,6 +3,9 @@ package com.xjtu.toolbox.dzpz
 import androidx.compose.runtime.getValue
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.score.l10n.ScoreStrings
+import com.xjtu.toolbox.score.l10n.ScoreStringsTable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -21,7 +24,8 @@ internal class TranscriptViewModel(
     val authExpired = authExpiredChannel.receiveAsFlow()
 
     var isLoading by mutableStateOf(true); private set
-    var errorMessage by mutableStateOf<String?>(null); private set
+    var errorText by mutableStateOf<UiText?>(null); private set
+    val errorMessage: String? get() = errorText?.resolve()
     var formContext by mutableStateOf<FormContext?>(null); private set
     var selectedType by mutableStateOf<Int?>(null); private set
 
@@ -30,13 +34,14 @@ internal class TranscriptViewModel(
         if (formContext?.typeOptions?.none { it.value == value && !it.cancelled } != false) return
         selectedType = value
         workflowState = WorkflowState.IDLE
-        workflowProgress = ""
+        workflowProgressText = null
         downloadInfo = null
         pdfBytes = null
     }
 
     var workflowState by mutableStateOf(WorkflowState.IDLE); private set
-    var workflowProgress by mutableStateOf(""); private set
+    var workflowProgressText by mutableStateOf<UiText?>(null); private set
+    val workflowProgress: String get() = workflowProgressText?.resolve().orEmpty()
     var downloadInfo by mutableStateOf<DownloadInfo?>(null); private set
     var pdfBytes by mutableStateOf<ByteArray?>(null); private set
 
@@ -45,7 +50,7 @@ internal class TranscriptViewModel(
     fun loadForm() {
         val workflowId = document.workflowId
         isLoading = true
-        errorMessage = null
+        errorText = null
         workflowState = WorkflowState.IDLE
         downloadInfo = null
         pdfBytes = null
@@ -58,7 +63,7 @@ internal class TranscriptViewModel(
                 throw e
             } catch (e: Exception) {
                 if (e is SessionExpiredFailure) authExpiredChannel.send(Unit)
-                else errorMessage = FriendlyError.of(e, "加载")
+                else errorText = FriendlyError.uiText(e) { ScoreStrings.of(it).actionLoad }
             } finally {
                 isLoading = false
             }
@@ -76,16 +81,16 @@ internal class TranscriptViewModel(
         val resuming = downloadInfo?.takeIf { pdfBytes == null && requestedType == type }
         viewModelScope.launch {
             try {
-                suspend fun <T> step(label: String, block: suspend () -> T): T {
-                    workflowProgress = label
+                suspend fun <T> step(label: (ScoreStringsTable) -> String, block: suspend () -> T): T {
+                    workflowProgressText = UiText.dynamic { label(ScoreStrings.of(it)) }
                     return block()
                 }
                 // 申请和签章都办完了，只差下载：接着下，不再提交一张新申请
                 resuming?.let { info ->
                     try {
-                        pdfBytes = step("正在下载成绩单…") { source.downloadPdf(info.downloadUrl) }
+                        pdfBytes = step({ it.transcriptProgressDownloading }) { source.downloadPdf(info.downloadUrl) }
                         workflowState = WorkflowState.SUCCESS
-                        workflowProgress = "成绩单已生成"
+                        workflowProgressText = UiText.dynamic { ScoreStrings.of(it).transcriptProgressDone }
                         return@launch
                     } catch (e: CancellationException) {
                         throw e
@@ -97,15 +102,15 @@ internal class TranscriptViewModel(
                 downloadInfo = null
                 pdfBytes = null
                 requestedType = type
-                val linkage = step("正在获取学籍信息…") { source.getLinkageData(ctx, type) }
-                val first = step("正在保存申请…") { source.submitCreate(ctx, linkage, type) }
-                step("正在生成成绩单…") { source.generatePreviewPdf(ctx.workflowId, type, first.requestId) }
-                val second = step("正在处理签章…") { source.reloadAndForward(ctx, first, type) }
-                val info = step("正在获取下载链接…") { source.getDownloadInfo(second) }
+                val linkage = step({ it.transcriptProgressLinkage }) { source.getLinkageData(ctx, type) }
+                val first = step({ it.transcriptProgressSubmit }) { source.submitCreate(ctx, linkage, type) }
+                step({ it.transcriptProgressGenerate }) { source.generatePreviewPdf(ctx.workflowId, type, first.requestId) }
+                val second = step({ it.transcriptProgressSeal }) { source.reloadAndForward(ctx, first, type) }
+                val info = step({ it.transcriptProgressDownloadInfo }) { source.getDownloadInfo(second) }
                 downloadInfo = info
-                pdfBytes = step("正在下载成绩单…") { source.downloadPdf(info.downloadUrl) }
+                pdfBytes = step({ it.transcriptProgressDownloading }) { source.downloadPdf(info.downloadUrl) }
                 workflowState = WorkflowState.SUCCESS
-                workflowProgress = "成绩单已生成"
+                workflowProgressText = UiText.dynamic { ScoreStrings.of(it).transcriptProgressDone }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -115,7 +120,7 @@ internal class TranscriptViewModel(
                 } else {
                     // 已经拿到的下载地址留着，下次点先拿它再下
                     workflowState = WorkflowState.ERROR
-                    workflowProgress = FriendlyError.of(e, "提交申请")
+                    workflowProgressText = FriendlyError.uiText(e) { ScoreStrings.of(it).actionSubmitApplication }
                 }
             }
         }

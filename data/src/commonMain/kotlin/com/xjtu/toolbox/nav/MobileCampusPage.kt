@@ -160,6 +160,7 @@ enum class MobileCampusPage(val route: AppRoute) {
         calendarImage: (@Composable (String?) -> Unit)?,
         certificateAccount: () -> AccountType,
         attendance: @Composable () -> AttendanceSource?,
+        onOpenFaceCheckIn: (() -> Unit)? = null,
         student: @Composable () -> MobileStudent,
         match: @Composable () -> MobileMatch,
         inbox: @Composable () -> MobileInbox,
@@ -241,7 +242,8 @@ enum class MobileCampusPage(val route: AppRoute) {
                 )
             }
             ATTENDANCE -> WithSource(attendance(), onBack) { source ->
-                AttendanceScreen(source, onBack, onOpenIclassface = { onNavigate(AppRoute.Iclassface) },
+                AttendanceScreen(source, onBack, onOpenFaceCheckIn = onOpenFaceCheckIn,
+                    onOpenIclassface = { onNavigate(AppRoute.Iclassface) },
                     savedState = savedState)
             }
             JUDGE -> WithSource(judge(), onBack) { data ->

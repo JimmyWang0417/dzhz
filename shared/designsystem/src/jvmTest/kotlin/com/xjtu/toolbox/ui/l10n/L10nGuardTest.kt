@@ -17,9 +17,31 @@ import kotlin.test.assertTrue
 class L10nGuardTest {
 
     private val guardedModules = listOf(
+        "feature/agent-rive",
         "feature/attendance",
+        "feature/jiaocai",
         "shared/navigation",
         "shared/network",
+        "feature/account",
+        "core",
+        "feature/webvpn",
+        "feature/library",
+        "feature/notice",
+        "feature/score",
+        "feature/home",
+        "shared/designsystem",
+        "feature/community",
+        "feature/lms",
+        "data",
+        "feature/settings",
+        "feature/schedule",
+        "feature/campus",
+        "ios",
+        "desktop",
+        "server",
+        "web",
+        "shared/data",
+        "app",
     )
 
     @Test

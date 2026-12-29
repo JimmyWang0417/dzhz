@@ -6,6 +6,7 @@ import com.xjtu.toolbox.agent.AgentSession
 import com.xjtu.toolbox.agent.StoredMessage
 import com.xjtu.toolbox.agent.StoredWidget
 import com.xjtu.toolbox.agent.normalizeReasoningEffort
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.http.HttpHeaders
 import io.ktor.server.application.ApplicationCall
 import io.ktor.http.HttpStatusCode
@@ -61,19 +62,19 @@ internal fun Route.agentRoutes(rootAgent: ServeAgent, segment: String = AGENT_SE
             val provider = body.provider?.trim().orEmpty()
             if (provider !in AgentConfig.PROVIDERS) {
                 return@post call.respondBadRequestMessage(
-                    "provider 认不出来（只认 ${AgentConfig.PROVIDERS.joinToString(" / ")}）",
+                    ServerStrings.current.agentInvalidProvider(AgentConfig.PROVIDERS.joinToString(" / ")),
                 )
             }
             val searchEngine = body.searchEngine?.trim().orEmpty()
             if (searchEngine !in AgentConfig.SEARCH_ENGINES) {
                 return@post call.respondBadRequestMessage(
-                    "searchEngine 认不出来（只认 ${AgentConfig.SEARCH_ENGINES.joinToString(" / ")}）",
+                    ServerStrings.current.agentInvalidSearchEngine(AgentConfig.SEARCH_ENGINES.joinToString(" / ")),
                 )
             }
             val effort = body.reasoningEffort?.trim().orEmpty()
             if (effort.lowercase() !in AGENT_REASONING_EFFORTS) {
                 return@post call.respondBadRequestMessage(
-                    "reasoningEffort 认不出来（只认 ${AgentConfig.REASONING_EFFORTS.joinToString(" / ")}）",
+                    ServerStrings.current.agentInvalidReasoningEffort(AGENT_REASONING_EFFORTS.joinToString(" / ")),
                 )
             }
             val missing = listOfNotNull(
@@ -84,7 +85,7 @@ internal fun Route.agentRoutes(rootAgent: ServeAgent, segment: String = AGENT_SE
                 "showReasoning" to body.showReasoning,
             ).firstOrNull { it.second == null }?.first
             if (missing != null) {
-                return@post call.respondBadRequestMessage("$missing 必填（本端点整份覆盖，不做的字段也要给现值）")
+                return@post call.respondBadRequestMessage(ServerStrings.current.agentConfigMissingField(missing))
             }
 
             val current = agent.loadConfig()
@@ -104,7 +105,7 @@ internal fun Route.agentRoutes(rootAgent: ServeAgent, segment: String = AGENT_SE
                     searchApiKey = body.searchApiKey ?: current.searchApiKey,
                 ),
             )
-            call.respond(ApiEnvelope.ok(AgentOkData(message = "配置已保存")))
+            call.respond(ApiEnvelope.ok(AgentOkData(message = ServerStrings.current.agentConfigSaved)))
         }
 
         // ── 3. 拉模型列表（服务商那一枪在 serve 上打）──────────────────────────
@@ -115,7 +116,7 @@ internal fun Route.agentRoutes(rootAgent: ServeAgent, segment: String = AGENT_SE
             val provider = body.provider?.trim().orEmpty()
             if (provider !in AgentConfig.PROVIDERS) {
                 return@post call.respondBadRequestMessage(
-                    "provider 认不出来（只认 ${AgentConfig.PROVIDERS.joinToString(" / ")}）",
+                    ServerStrings.current.agentInvalidProvider(AgentConfig.PROVIDERS.joinToString(" / ")),
                 )
             }
             val current = agent.loadConfig()
@@ -129,7 +130,7 @@ internal fun Route.agentRoutes(rootAgent: ServeAgent, segment: String = AGENT_SE
                 // 服务商/网络那一档：502 + 服务商原文（照设计稿：message = 服务商原文）
                 call.respond(
                     HttpStatusCode.BadGateway,
-                    ApiEnvelope<Unit>(ApiErrors.UPSTREAM_FAILED, message = e.message ?: "拉取模型列表失败"),
+                    ApiEnvelope<Unit>(ApiErrors.UPSTREAM_FAILED, message = e.message ?: ServerStrings.current.agentFetchModelsFailed),
                 )
             }
         }
@@ -153,7 +154,7 @@ internal fun Route.agentRoutes(rootAgent: ServeAgent, segment: String = AGENT_SE
         get("$AGENT_SESSIONS/{id}") {
             val agent = rootAgent.requestBinding()
             val id = call.parameters["id"].orEmpty()
-            if (id.isBlank()) return@get call.respondBadRequestMessage("id 必填（会话 id，取自 /api/agent/sessions）")
+            if (id.isBlank()) return@get call.respondBadRequestMessage(ServerStrings.current.agentSessionIdRequired)
             val convo = agent.conversation(id)
             call.respond(
                 ApiEnvelope.ok(
@@ -174,22 +175,22 @@ internal fun Route.agentRoutes(rootAgent: ServeAgent, segment: String = AGENT_SE
         post("$AGENT_SESSIONS/{id}/rename") {
             val agent = rootAgent.requestBinding()
             val id = call.parameters["id"].orEmpty()
-            if (id.isBlank()) return@post call.respondBadRequestMessage("id 必填（会话 id，取自 /api/agent/sessions）")
+            if (id.isBlank()) return@post call.respondBadRequestMessage(ServerStrings.current.agentSessionIdRequired)
             val body = call.receiveOrNull<AgentRenameBody>()
                 ?: return@post call.respondBadRequestMessage(AGENT_RENAME_BODY_MESSAGE)
             val title = body.title?.trim().orEmpty()
-            if (title.isEmpty()) return@post call.respondBadRequestMessage("title 必填（新标题）")
+            if (title.isEmpty()) return@post call.respondBadRequestMessage(ServerStrings.current.agentTitleRequired)
             agent.renameSession(id, title, body.lock ?: true)
-            call.respond(ApiEnvelope.ok(AgentOkData(message = "已改名")))
+            call.respond(ApiEnvelope.ok(AgentOkData(message = ServerStrings.current.agentRenamed)))
         }
 
         // ── 8. 删除（幂等）────────────────────────────────────────────────────
         post("$AGENT_SESSIONS/{id}/delete") {
             val agent = rootAgent.requestBinding()
             val id = call.parameters["id"].orEmpty()
-            if (id.isBlank()) return@post call.respondBadRequestMessage("id 必填（会话 id，取自 /api/agent/sessions）")
+            if (id.isBlank()) return@post call.respondBadRequestMessage(ServerStrings.current.agentSessionIdRequired)
             agent.deleteSession(id)
-            call.respond(ApiEnvelope.ok(AgentOkData(message = "已删除")))
+            call.respond(ApiEnvelope.ok(AgentOkData(message = ServerStrings.current.agentDeleted)))
         }
 
         // ── 9. 记忆 ──────────────────────────────────────────────────────────
@@ -208,7 +209,7 @@ internal fun Route.agentRoutes(rootAgent: ServeAgent, segment: String = AGENT_SE
             val body = call.receiveOrNull<AgentMemoryForgetBody>()
                 ?: return@post call.respondBadRequestMessage(AGENT_FORGET_BODY_MESSAGE)
             val key = body.key?.trim().orEmpty()
-            if (key.isEmpty()) return@post call.respondBadRequestMessage("key 必填（要忘掉的那一条偏好）")
+            if (key.isEmpty()) return@post call.respondBadRequestMessage(ServerStrings.current.agentMemoryKeyRequired)
             val existed = agent.memoryItems().any { it.first == key }
             val message = agent.forgetMemory(key)
             call.respond(ApiEnvelope.ok(AgentOkData(ok = existed, message = message)))
@@ -218,7 +219,7 @@ internal fun Route.agentRoutes(rootAgent: ServeAgent, segment: String = AGENT_SE
         post("$AGENT_MEMORY/clear") {
             val agent = rootAgent.requestBinding()
             agent.clearMemory()
-            call.respond(ApiEnvelope.ok(AgentOkData(message = "偏好已清空")))
+            call.respond(ApiEnvelope.ok(AgentOkData(message = ServerStrings.current.agentMemoryCleared)))
         }
 
         // ── 12. 一轮对话（SSE；开门阶段的失败仍是信封）──
@@ -228,13 +229,13 @@ internal fun Route.agentRoutes(rootAgent: ServeAgent, segment: String = AGENT_SE
                 ?: return@post call.respondBadRequestMessage(AGENT_CHAT_BODY_MESSAGE)
             val text = body.text?.trim().orEmpty()
             val sessionId = body.sessionId?.trim().orEmpty()
-            if (sessionId.isEmpty()) return@post call.respondBadRequestMessage("sessionId 必填（取自 /api/agent/sessions）")
-            if (text.isEmpty()) return@post call.respondBadRequestMessage("text 必填（这一轮要发给模型的话）")
+            if (sessionId.isEmpty()) return@post call.respondBadRequestMessage(ServerStrings.current.agentChatSessionIdRequired)
+            if (text.isEmpty()) return@post call.respondBadRequestMessage(ServerStrings.current.agentChatTextRequired)
             // 顺序：形状 → 会话在不在(404) → 配没配 key(409) → 有没有一轮在跑(409) → 上下文耗尽(409)
             val convo = agent.conversation(sessionId)
                 ?: return@post call.respond(
                     HttpStatusCode.NotFound,
-                    ApiEnvelope<Unit>(ApiErrors.NOT_FOUND, message = "会话不存在：$sessionId"),
+                    ApiEnvelope<Unit>(ApiErrors.NOT_FOUND, message = ServerStrings.current.agentSessionNotFound(sessionId)),
                 )
             if (!agent.keyConfigured()) return@post call.respondKeyMissing()
             if (!agent.tryBeginRun(sessionId)) return@post call.respondAgentBusy()
@@ -270,7 +271,7 @@ internal fun Route.agentRoutes(rootAgent: ServeAgent, segment: String = AGENT_SE
                 ApiEnvelope.ok(
                     AgentOkData(
                         ok = target,
-                        message = if (target) "已请求停止" else "现在没有在跑的生成",
+                        message = if (target) ServerStrings.current.agentStopRequested else ServerStrings.current.agentNothingRunning,
                     ),
                 ),
             )
@@ -291,15 +292,14 @@ private suspend fun ApplicationCall.respondKeyMissing() = respond(
     HttpStatusCode.Conflict,
     ApiEnvelope<Unit>(
         ApiErrors.ACTION_REJECTED,
-        message = "还没配置 API Key：请先在运行 serve 的那台机器上设置（POST $AGENT_CONFIG_PATH 的 apiKey），" +
-            "浏览器这一端不保存 Key。",
+        message = ServerStrings.current.agentApiKeyMissing(AGENT_CONFIG_PATH),
     ),
 )
 
 /** 已经有一轮在跑：`409` + 一句中文（Android 是静默忽略，这里有意更清楚）。 */
 private suspend fun ApplicationCall.respondAgentBusy() = respond(
     HttpStatusCode.Conflict,
-    ApiEnvelope<Unit>(ApiErrors.ACTION_REJECTED, message = "上一轮还在生成，先点停止或等它结束"),
+    ApiEnvelope<Unit>(ApiErrors.ACTION_REJECTED, message = ServerStrings.current.agentBusy),
 )
 
 /** `GET /api/agent/config` 的 `data`。 */
@@ -449,19 +449,15 @@ private val AGENT_HONORED: List<String> = emptyList()
 private val AGENT_REASONING_EFFORTS: Set<String> =
     (AgentConfig.REASONING_EFFORTS + listOf("minimal", "medium", "xhigh")).toSet()
 
-private const val AGENT_CONFIG_BODY_MESSAGE =
-    "请求体需要 JSON：{\"provider\":\"…\",\"model\":\"…\",\"baseUrl\":\"…\",\"assistantName\":\"…\"," +
-        "\"searchEngine\":\"deepseek\",\"thinkingEnabled\":true,\"reasoningEffort\":\"auto\",\"showReasoning\":true," +
-        "\"apiKey\":\"…\",\"searchApiKey\":\"…\"}"
+private val AGENT_CONFIG_BODY_MESSAGE: String get() = ServerStrings.current.agentConfigBody
 
-private const val AGENT_MODELS_BODY_MESSAGE =
-    "请求体需要 JSON：{\"provider\":\"deepseek\",\"baseUrl\":\"…\"}"
+private val AGENT_MODELS_BODY_MESSAGE: String get() = ServerStrings.current.agentModelsBody
 
-private const val AGENT_RENAME_BODY_MESSAGE = "请求体需要 JSON：{\"title\":\"…\",\"lock\":true}"
+private val AGENT_RENAME_BODY_MESSAGE: String get() = ServerStrings.current.agentRenameBody
 
-private const val AGENT_FORGET_BODY_MESSAGE = "请求体需要 JSON：{\"key\":\"…\"}"
+private val AGENT_FORGET_BODY_MESSAGE: String get() = ServerStrings.current.agentForgetBody
 
-private const val AGENT_CHAT_BODY_MESSAGE = "请求体需要 JSON：{\"sessionId\":\"…\",\"text\":\"…\"}"
+private val AGENT_CHAT_BODY_MESSAGE: String get() = ServerStrings.current.agentChatBody
 
 /** `/api/agent` 那一族的路由段与各端点路径。 */
 internal const val AGENT_SEGMENT = "agent"

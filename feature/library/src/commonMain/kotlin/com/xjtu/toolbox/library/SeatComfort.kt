@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.library
 
+import com.xjtu.toolbox.library.l10n.LibraryStrings
+import com.xjtu.toolbox.library.l10n.LibraryStringsTable
 import kotlin.math.exp
 import kotlin.math.hypot
 
@@ -24,21 +26,23 @@ object SeatComfort {
         val crowd: Float,
     ) {
         val label: String
-            get() = buildList {
+            get() = localizedLabel(LibraryStrings.current)
+
+        fun localizedLabel(strings: LibraryStringsTable): String = buildList {
+            when {
+                wallSides >= 2 -> add(strings.comfortCorner)
+                wallSides == 1 -> add(strings.comfortWallSide)
+            }
+            if (aisleSides > 0) add(strings.comfortAisle)
+            add(
                 when {
-                    wallSides >= 2 -> add("角落")
-                    wallSides == 1 -> add("靠边")
+                    crowd < 0.3f -> strings.comfortEmptyAround
+                    crowd < 1.2f -> strings.comfortQuietAround
+                    crowd < 2.5f -> strings.comfortSomeAround
+                    else -> strings.comfortCrowdedAround
                 }
-                if (aisleSides > 0) add("临过道")
-                add(
-                    when {
-                        crowd < 0.3f -> "周围没人"
-                        crowd < 1.2f -> "周围人少"
-                        crowd < 2.5f -> "周围有人"
-                        else -> "周围挺满"
-                    }
-                )
-            }.joinToString("、")
+            )
+        }.joinToString(strings.comfortSeparator)
     }
 
     /** 缝宽超过这么多个座位边长就当过道。 */

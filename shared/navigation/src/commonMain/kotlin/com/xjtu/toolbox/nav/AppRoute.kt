@@ -71,6 +71,11 @@ sealed interface AppRoute : PageRoute {
         override val id get() = "new_attendance"
         override val loginType get() = LoginType.ATTENDANCE
     }
+    /** 本科生人脸签到。固定的校方学生页，不接受外部传入的网址。 */
+    @Serializable data object FaceCheckIn : AppRoute {
+        override val id get() = "face_check_in"
+        override val loginType get() = LoginType.ATTENDANCE
+    }
     @Serializable data object Judge : AppRoute {
         override val id get() = "judge"
         override val loginType get() = LoginType.QMS
@@ -163,6 +168,10 @@ sealed interface AppRoute : PageRoute {
         override val id get() = "degree_progress"
         // 页面自己登教务和移动教务
         override val needsNetwork get() = true
+    }
+    /** 校园地图。[place] 是要看的地点：楼名或教室号（主楼A-403），空着看整个校区。 */
+    @Serializable data class CampusMap(val place: String = "") : AppRoute {
+        override val id get() = if (place.isBlank()) "campus_map" else "campus_map?place=${encode(place)}"
     }
     @Serializable data object CampusBus : AppRoute {
         override val id get() = "campus_bus"
@@ -316,7 +325,7 @@ sealed interface AppRoute : PageRoute {
 /** 不带参数的路由：字符串和对象一一对应。 */
 private val simpleRoutes: Map<String, AppRoute> = listOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.Zyxf, AppRoute.PaymentCode,
-    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
+    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.FaceCheckIn, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
     AppRoute.Transcript, AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Venue, AppRoute.DownloadManager(),
     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
@@ -329,7 +338,7 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
 
 /**
  * 把 [AppRoute.id] 解析回路由；认不出返回 null（可能是旧版本存下的快捷方式），调用方别闪退。
- * 带参数的：`lms?courseId=`、`browser?url=&then=`、`jiaocai1_reader/<ssno>?title=`，参数 URL 编码。
+ * 带参数的：`lms?courseId=`、`browser?url=&then=`、`campus_map?place=`、`jiaocai1_reader/<ssno>?title=`，参数 URL 编码。
  */
 fun appRouteOf(id: String): AppRoute? {
     simpleRoutes[id]?.let { return it }
@@ -363,6 +372,7 @@ fun appRouteOf(id: String): AppRoute? {
             }
         }
         path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty(), external = param("external") == "1")
+        path == "campus_map" -> AppRoute.CampusMap(param("place").orEmpty())
         path == "plugins" -> AppRoute.Plugins
         path.startsWith("plugin-web/") -> path.removePrefix("plugin-web/")
             .takeIf { it.isNotBlank() }

@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.feedback
 
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+import com.xjtu.toolbox.community.l10n.CommunityStringsTable
+import com.xjtu.toolbox.ui.l10n.CommonStrings
+
 import io.github.dzhz.ui.feedback.ClosedState
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.overlay.DialogButtons
@@ -121,7 +125,16 @@ val LocalFeedbackDeviceDiagnostics =
 
 private val CATEGORIES = FeedbackStore.CATEGORIES
 
-private enum class FeedbackTab(val label: String) { ASK("提反馈"), POLLS("投票"), QA("大家在问"), MINE("我的反馈") }
+private enum class FeedbackTab {
+    ASK, POLLS, QA, MINE;
+
+    fun localizedLabel(strings: CommunityStringsTable): String = when (this) {
+        ASK -> strings.feedbackTabAsk
+        POLLS -> strings.feedbackTabPolls
+        QA -> strings.feedbackTabQa
+        MINE -> strings.feedbackTabMine
+    }
+}
 
 /**
  * 每一类的图标、颜色、引导语和输入框里的灰字模板。
@@ -132,18 +145,25 @@ private class Category(
     val icon: ImageVector,
     private val light: Color,
     private val dark: Color,
-    val prompt: String,
-    val template: String,
+    val prompt: (CommunityStringsTable) -> String,
+    val template: (CommunityStringsTable) -> String,
 ) {
     val color: Color @Composable get() = if (LocalIsDarkTheme.current) dark else light
 }
 
 private val CATEGORY_STYLES = mapOf(
-    "有bug" to Category(Icons.Outlined.BugReport, Color(0xFFC4532B), Color(0xFFF0997B), "在哪个页面、做了什么、看到了什么？", "复现步骤：\n期望：\n实际："),
-    "待改进" to Category(Icons.Outlined.Tune, Color(0xFFA86A0C), Color(0xFFF2B85A), "哪里用着别扭？你希望它怎样？", "现在：\n希望："),
-    "新点子" to Category(Icons.Outlined.Lightbulb, Color(0xFF6259C9), Color(0xFFB3ADF0), "什么场景下想要它？现在怎么凑合的？", "场景：\n现在怎么做：\n希望怎样："),
-    "其他" to Category(Icons.Outlined.ChatBubbleOutline, Color(0xFF4D7090), Color(0xFF9DB8D0), "想说什么？", "想说什么都可以"),
+    "有bug" to Category(Icons.Outlined.BugReport, Color(0xFFC4532B), Color(0xFFF0997B), CommunityStringsTable::feedbackPromptBug, CommunityStringsTable::feedbackTemplateBug), // l10n-ignore
+    "待改进" to Category(Icons.Outlined.Tune, Color(0xFFA86A0C), Color(0xFFF2B85A), CommunityStringsTable::feedbackPromptImprove, CommunityStringsTable::feedbackTemplateImprove), // l10n-ignore
+    "新点子" to Category(Icons.Outlined.Lightbulb, Color(0xFF6259C9), Color(0xFFB3ADF0), CommunityStringsTable::feedbackPromptIdea, CommunityStringsTable::feedbackTemplateIdea), // l10n-ignore
+    "其他" to Category(Icons.Outlined.ChatBubbleOutline, Color(0xFF4D7090), Color(0xFF9DB8D0), CommunityStringsTable::feedbackPromptOther, CommunityStringsTable::feedbackTemplateOther), // l10n-ignore
 )
+
+private fun categoryLabel(category: String, strings: CommunityStringsTable): String = when (FeedbackStore.normalizeCategory(category)) {
+    "有bug" -> strings.feedbackCatBug // l10n-ignore
+    "待改进" -> strings.feedbackCatImprove // l10n-ignore
+    "新点子" -> strings.feedbackCatIdea // l10n-ignore
+    else -> strings.feedbackCatOther
+}
 
 private fun styleOf(category: String): Category = CATEGORY_STYLES.getValue(FeedbackStore.normalizeCategory(category))
 
@@ -173,6 +193,7 @@ fun FeedbackScreen(
     store: FeedbackStore = FeedbackStore,
 ) {
     val scope = rememberCoroutineScope()
+    val strings = CommunityStrings.current
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     var tickets by remember { mutableStateOf(store.tickets()) }
@@ -258,7 +279,7 @@ fun FeedbackScreen(
     val openCommunity = { onOpenCommunity?.invoke() ?: onOpenUrl(FEEDBACK_DISCUSSIONS_URL) }
 
     PageScaffold(
-        title = "反馈中心",
+        title = strings.feedbackCenterTitle,
         // 顶栏返回键与返回手势一致：从提反馈页跳到「大家在问」的，先回提反馈页
         onBack = {
             if (qaFromAsk && tabName == FeedbackTab.QA.name) backFromQa() else onBack()
@@ -267,7 +288,10 @@ fun FeedbackScreen(
         // 分段条挂在顶栏下沿，跟顶栏一起折叠、一起取样，不被顶栏的雾盖住（同日程页）
         bottomContent = {
             if (source.isConfigured) io.github.dzhz.ui.page.DockedPageTabs(
-                tabs = tabs.map { if (it == FeedbackTab.MINE && unread.isNotEmpty()) "${it.label} ${unread.size}" else it.label },
+                tabs = tabs.map {
+                    val label = it.localizedLabel(strings)
+                    if (it == FeedbackTab.MINE && unread.isNotEmpty()) "$label ${unread.size}" else label
+                },
                 selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0),
                 onTabSelected = { qaFromAsk = false; tabName = tabs[it].name },
             )
@@ -431,10 +455,11 @@ private fun LazyListScope.askTab(
 ) {
     item(key = "form") { AskForm(source, publicQa, onSubmitted, submission, submitScope, onOpenDetail, onOpenAllQa, onOpenMine) }
     item(key = "links") {
+        val strings = CommunityStrings.current
         FooterLinks(
-            "盒子做什么" to onAbout,
-            "社区讨论" to onOpenCommunity,
-            "GitHub Issue" to { onOpenUrl(FEEDBACK_GITHUB_ISSUE_URL) },
+            strings.aboutBoxLink to onAbout,
+            strings.communityDiscussionsLink to onOpenCommunity,
+            strings.githubIssueLink to { onOpenUrl(FEEDBACK_GITHUB_ISSUE_URL) },
         )
     }
 }
@@ -452,6 +477,7 @@ private fun AskForm(
     onOpenMine: () -> Unit,
 ) {
     val store = submission.store
+    val strings = CommunityStrings.current
     val diagnostics = LocalCommunityDiagnostics.current
     val deviceDiagnostics = LocalFeedbackDeviceDiagnostics.current
     LaunchedEffect(deviceDiagnostics) {
@@ -498,7 +524,7 @@ private fun AskForm(
         }
         val text = scrubbed.text
         if (text.length < 5) {
-            hint = "再多写一点吧，太短了没法定位问题"
+            hint = CommunityStrings.current.feedbackTooShort
             return
         }
         submission.submitting = true
@@ -536,7 +562,7 @@ private fun AskForm(
                     submission.justSent = true
                 }
             }.onFailure {
-                submission.error = "发送失败，检查下网络再试；也可以去 GitHub 提 Issue"
+                submission.error = CommunityStrings.current.feedbackSendFailed
             }
             if (submission.justSent) {
                 delay(1500)
@@ -549,7 +575,7 @@ private fun AskForm(
     Column(verticalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
         if (diagnostics != null && deviceDiagnostics == null) {
             Text(
-                "每次都会发送应用版本、厂商、机型和系统版本。详细诊断还包括系统构建号、可用的冷启动统计和近期崩溃日志。",
+                strings.feedbackDiagnosticsDisclaimer,
                 style = DzhzTheme.type.note,
             )
         }
@@ -597,11 +623,11 @@ private fun AskForm(
 
     privacyNotice?.let { notice ->
         BackHandler { privacyNotice = null }
-        RoundDialog(show = true, title = "已打码", summary = notice, onDismissRequest = { privacyNotice = null }) {
+        RoundDialog(show = true, title = strings.privacyMaskedTitle, summary = notice, onDismissRequest = { privacyNotice = null }) {
             DialogButtons(
-                "好的",
+                strings.gotItOk,
                 { privacyNotice = null },
-                cancel = "恢复原文",
+                cancel = strings.restoreOriginal,
                 onCancel = {
                     edit(beforeScrub)
                     unguarded = beforeScrub
@@ -646,23 +672,26 @@ private fun ComposerCard(
     val style = styleOf(category)
     val tint = style.color
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
+    val prompt = style.prompt(strings)
+    val template = style.template(strings)
     SolidCard(Modifier.fillMaxWidth()) {
         Column(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp).animateContentSize(tween(200)),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // 填表里的一问，不是换页：图标在上、名字在下的四格，底色滑到选中的那格
-            PictureChoices(CATEGORIES, CATEGORIES.indexOf(category).coerceAtLeast(0), { onCategory(CATEGORIES[it]) }, columns = CATEGORIES.size) { i ->
+            PictureChoices(CATEGORIES.map { categoryLabel(it, strings) }, CATEGORIES.indexOf(category).coerceAtLeast(0), { onCategory(CATEGORIES[it]) }, columns = CATEGORIES.size) { i ->
                 styleOf(CATEGORIES[i]).let { Icon(it.icon, null, Modifier.size(24.dp), tint = it.color) }
             }
-            Text(style.prompt, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
+            Text(prompt, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
         }
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp)) {
             Box(Modifier.fillMaxWidth().padding(end = 4.dp)) {
                 // 不带底的正文区：模板是灰字占位，一开始写就让位；最少六行，文字从顶上写起
                 TextField(
-                    content, onEdit, Modifier.fillMaxWidth().semantics { contentDescription = style.prompt },
-                    insideMargin = DpSize(4.dp, 4.dp), fill = Color.Transparent, label = style.template, useLabelAsPlaceholder = true, minLines = 6,
+                    content, onEdit, Modifier.fillMaxWidth().semantics { contentDescription = prompt },
+                    insideMargin = DpSize(4.dp, 4.dp), fill = Color.Transparent, label = template, useLabelAsPlaceholder = true, minLines = 6,
                 )
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -671,7 +700,7 @@ private fun ComposerCard(
                 }
                 Spacer(Modifier.weight(1f))
                 if (content.isNotEmpty()) {
-                    Text("${content.length} 字", style = DzhzTheme.type.note, color = colors.muted, modifier = Modifier.padding(end = 10.dp))
+                    Text(strings.charCount(content.length), style = DzhzTheme.type.note, color = colors.muted, modifier = Modifier.padding(end = 10.dp))
                 }
                 SendButton(submitting = submitting, justSent = justSent, enabled = !submitting && content.isNotBlank(), onClick = onSubmit)
             }
@@ -683,20 +712,24 @@ private fun ComposerCard(
 @Composable
 internal fun DiagnosticsToggle(on: Boolean, onChange: (Boolean) -> Unit, onPreview: () -> Unit) {
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
     Row(verticalAlignment = Alignment.CenterVertically) {
-        AppFilterChip(on, { onChange(!on) }, "附加详细诊断", multi = true, leadingIcon = { Icon(if (on) Icons.Filled.CheckCircle else Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(15.dp)) })
+        AppFilterChip(on, { onChange(!on) }, strings.attachDetailedDiagnostics, multi = true, leadingIcon = { Icon(if (on) Icons.Filled.CheckCircle else Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(15.dp)) })
         AnimatedVisibility(on, enter = fadeIn(), exit = fadeOut()) {
-            TextLink("预览", onPreview, Modifier.padding(start = 2.dp), color = colors.muted)
+            TextLink(strings.previewTab, onPreview, Modifier.padding(start = 2.dp), color = colors.muted)
         }
     }
 }
 
 /** 写作卡右下角的发送键：整页唯一的实心主色按钮；刚发出去时变绿、打勾亮一下「已发送」。 */
 @Composable
-private fun SendButton(submitting: Boolean, justSent: Boolean, enabled: Boolean, onClick: () -> Unit) = PillButton(
-    "发送", onClick, primary = true, small = true, enabled = enabled || submitting || justSent,
-    phase = if (justSent) ButtonPhase.Done else if (submitting) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "发送中…", doneText = "已发送",
-)
+private fun SendButton(submitting: Boolean, justSent: Boolean, enabled: Boolean, onClick: () -> Unit): Unit {
+    val strings = CommunityStrings.current
+    PillButton(
+        strings.sendAction, onClick, primary = true, small = true, enabled = enabled || submitting || justSent,
+        phase = if (justSent) ButtonPhase.Done else if (submitting) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.sendingShort, doneText = strings.sentShort,
+    )
+}
 
 /**
  * 发送成功后挂在写作卡下面的一条回执：已收到、工单号（可复制）、去「我的反馈」。
@@ -704,7 +737,8 @@ private fun SendButton(submitting: Boolean, justSent: Boolean, enabled: Boolean,
  */
 @Composable
 private fun SentReceipt(ticket: String, onOpenMine: () -> Unit) {
-    NoticeBar("工单号 $ticket，可在「我的反馈」查看回复", title = "已收到", tone = NoticeTone.Success, trailing = { PillButton("查看", onOpenMine, small = true) })
+    val strings = CommunityStrings.current
+    NoticeBar(strings.sentReceiptBody(ticket), title = strings.sentReceiptTitle, tone = NoticeTone.Success, trailing = { PillButton(strings.viewAction, onOpenMine, small = true) })
 }
 
 /** 页底一行灰字入口：盒子做什么、社区、GitHub。 */
@@ -724,23 +758,23 @@ private fun FooterLinks(vararg links: Pair<String, () -> Unit>) {
 private fun AboutDialog(onDismiss: () -> Unit) {
     BackHandler { onDismiss() }
     val summary = DzhzTheme.colors.muted
-    RoundSheet(show = true, title = "盒子做什么", onDismissRequest = onDismiss, halfFirst = false) {
+    val strings = CommunityStrings.current
+    RoundSheet(show = true, title = strings.aboutBoxLink, onDismissRequest = onDismiss, halfFirst = false) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                "盒子不替代移动交大，只把这几类做得更好用：入口难找的、信息分散的、缺少汇总和图表的、手机上不好用的。" +
-                    "缴费、选课这类学校一步就能办好的，就不用反馈啦。",
+                strings.aboutBoxSummary,
                 style = DzhzTheme.type.small,
                 color = summary,
             )
-            Text("怎么写更容易被修好", style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+            Text(strings.aboutBoxTipsHeading, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
             listOf(
-                "先搜「大家在问」，已有回答的问题不用再提；",
-                "一条反馈只说一件事，问题附上复现步骤（可附加详细诊断）；",
-                "开发者是本校学生志愿者，用课余时间维护，把信息写全比催促更管用；",
-                "回复会出现在「我的反馈」，可能隔几天；",
-                "精选反馈会公开，请勿填写个人信息（发送时也会自动打码）。",
+                strings.aboutBoxTip1,
+                strings.aboutBoxTip2,
+                strings.aboutBoxTip3,
+                strings.aboutBoxTip4,
+                strings.aboutBoxTip5,
             ).forEach { Text("· $it", style = DzhzTheme.type.note, color = summary) }
-            PillButton(text = "知道了", onClick = onDismiss, primary = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+            PillButton(text = strings.gotItAction, onClick = onDismiss, primary = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
         }
     }
 }
@@ -784,9 +818,10 @@ private fun LazyListScope.qaTab(
 @Composable
 private fun QaFilters(items: List<FeedbackPublicQa>, picked: String?, onPick: (String?) -> Unit, query: String, onQuery: (String) -> Unit) {
     val counts = remember(items) { items.groupingBy { FeedbackStore.normalizeCategory(it.category) }.eachCount() }
+    val strings = CommunityStrings.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         StatTiles(
-            CATEGORIES.map { StatItem(it, "${counts[it] ?: 0}", styleOf(it).color) }, selected = CATEGORIES.indexOf(picked),
+            CATEGORIES.map { StatItem(categoryLabel(it, strings), "${counts[it] ?: 0}", styleOf(it).color) }, selected = CATEGORIES.indexOf(picked),
             onSelect = { onPick(CATEGORIES.getOrNull(it)) },
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -815,7 +850,8 @@ private fun LazyListScope.mineTab(
 ) {
     if (tickets.isEmpty()) {
         item(key = "empty") {
-            EmptyState("还没有提过反馈", "提交后，回复会出现在这里", action = { PillButton("提交反馈", onWrite, primary = true, small = true) })
+            val strings = CommunityStrings.current
+            EmptyState(strings.mineEmptyTitle, strings.mineEmptySubtitle, action = { PillButton(strings.mineSubmitAction, onWrite, primary = true, small = true) })
         }
         return
     }
@@ -827,17 +863,20 @@ private fun LazyListScope.mineTab(
 }
 
 @Composable
-private fun MineSummary(total: Int, answered: Int, fresh: Int) =
-    StatTiles(listOf(StatItem("全部", "$total"), StatItem("已回复", "$answered"), StatItem("新回复", "$fresh", if (fresh > 0) DzhzTheme.colors.accent else Color.Unspecified)))
+private fun MineSummary(total: Int, answered: Int, fresh: Int) {
+    val strings = CommunityStrings.current
+    StatTiles(listOf(StatItem(CommonStrings.current.all, "$total"), StatItem(strings.mineAnswered, "$answered"), StatItem(strings.mineNewReply, "$fresh", if (fresh > 0) DzhzTheme.colors.accent else Color.Unspecified)))
+}
 
 @Composable
 private fun TicketRow(ticket: FeedbackStore.Ticket, reply: FeedbackReply?, isNew: Boolean, onClick: () -> Unit) {
     val semantic = SemanticColors.current
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
     val (label, tint) = when {
-        isNew -> "新回复" to colors.accent
-        reply != null -> "已回复" to semantic.success.foreground
-        else -> "等回复" to semantic.warning.foreground
+        isNew -> strings.mineNewReply to colors.accent
+        reply != null -> strings.mineAnswered to semantic.success.foreground
+        else -> strings.minePending to semantic.warning.foreground
     }
     QuestionRow(
         category = ticket.category,
@@ -867,9 +906,10 @@ private fun DetailSheet(
     onDismiss: () -> Unit,
 ) {
     BackHandler(enabled = show) { onDismiss() }
+    val strings = CommunityStrings.current
     RoundSheet(
         show = show,
-        title = if (detail is FeedbackDetail.Qa) "大家在问" else "我的反馈",
+        title = if (detail is FeedbackDetail.Qa) strings.feedbackTabQa else strings.feedbackTabMine,
         onDismissRequest = onDismiss,
     ) {
         DetailBody(detail, replies, publicQa)
@@ -881,6 +921,8 @@ private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackRepl
     @Suppress("DEPRECATION")
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val colors = DzhzTheme.colors
+    val strings = CommunityStrings.current
+    val common = CommonStrings.current
     val category: String
     val text: String
     val date: String?
@@ -897,7 +939,7 @@ private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackRepl
         is FeedbackDetail.Mine -> {
             category = detail.ticket.category
             text = detail.ticket.content
-            date = detail.ticket.createdAt.takeIf { it > 0L }?.let { "提交于 " + dateTimeCn(it) }
+            date = detail.ticket.createdAt.takeIf { it > 0L }?.let { strings.submittedAt(dateTimeCn(it)) }
             reply = replies[detail.ticket.id]
         }
     }
@@ -912,7 +954,7 @@ private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackRepl
                 Column(Modifier.fillMaxWidth().background(tint.copy(alpha = 0.10f)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CategoryIcon(category, size = 28.dp)
-                        Text(FeedbackStore.normalizeCategory(category), style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, color = tint, modifier = Modifier.weight(1f))
+                        Text(categoryLabel(category, strings), style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, color = tint, modifier = Modifier.weight(1f))
                         date?.let { Text(it, style = DzhzTheme.type.note, color = colors.muted) }
                     }
                     SelectionContainer {
@@ -931,15 +973,15 @@ private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackRepl
                     if (reply == null) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Icon(Icons.Outlined.Schedule, contentDescription = null, tint = SemanticColors.current.warning.foreground, modifier = Modifier.size(20.dp))
-                            Text("还在等开发者回复，一般要几天，回复了会出现在这里。", style = DzhzTheme.type.small, color = colors.muted)
+                            Text(strings.waitingForReply, style = DzhzTheme.type.small, color = colors.muted)
                         }
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             AnswerBadge(size = 30.dp)
                             Column {
-                                Text(reply.by.ifBlank { "开发者" }, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold)
+                                Text(reply.by.ifBlank { strings.developerFallback }, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    listOfNotNull("开发者回复", reply.time.takeIf { it.isNotBlank() }).joinToString(" · "),
+                                    listOfNotNull(strings.developerReply, reply.time.takeIf { it.isNotBlank() }).joinToString(" · "),
                                     style = DzhzTheme.type.note,
                                     color = colors.muted,
                                 )
@@ -954,14 +996,14 @@ private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackRepl
             item(key = "ticket") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "工单号 ${detail.ticket.id}",
+                        strings.ticketIdLabel(detail.ticket.id),
                         style = DzhzTheme.type.note,
                         fontFamily = FontFamily.Monospace,
                         color = colors.muted,
                         modifier = Modifier.weight(1f),
                     )
-                    AppIconButton({ clipboard.setText(AnnotatedString(detail.ticket.id)); showBriefMessage("已复制") }) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = "复制工单号", modifier = Modifier.size(18.dp))
+                    AppIconButton({ clipboard.setText(AnnotatedString(detail.ticket.id)); showBriefMessage(common.copied) }) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = strings.copyTicketId, modifier = Modifier.size(18.dp))
                 }
                 }
             }
@@ -1034,7 +1076,7 @@ private fun CategoryIcon(category: String, size: Dp) {
 @Composable
 private fun AnswerBadge(size: Dp, modifier: Modifier = Modifier) = IconTile(DzhzTheme.colors.accent, modifier, size = size) {
     Text(
-        "答",
+        CommunityStrings.current.answerBadgeChar,
         style = DzhzTheme.type.note.copy(fontSize = (size.value * 0.56f).sp, lineHeight = (size.value * 0.7f).sp),
         fontWeight = FontWeight.Bold,
         color = DzhzTheme.colors.accent,
@@ -1078,21 +1120,23 @@ private fun plainText(markdown: String): String =
 /** 后端没配：没有应用内反馈，只剩外链。 */
 @Composable
 private fun UnconfiguredPage(onOpenCommunity: () -> Unit, onOpenUrl: (String) -> Unit) {
+    val strings = CommunityStrings.current
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
-        ClosedState("这个安装包没有应用内反馈", "可以在社区或 GitHub 提出")
+        ClosedState(strings.feedbackUnconfiguredTitle, strings.feedbackUnconfiguredSubtitle)
         FooterLinks(
-            "社区讨论" to onOpenCommunity,
-            "GitHub Issue" to { onOpenUrl(FEEDBACK_GITHUB_ISSUE_URL) },
+            strings.communityDiscussionsLink to onOpenCommunity,
+            strings.githubIssueLink to { onOpenUrl(FEEDBACK_GITHUB_ISSUE_URL) },
         )
     }
 }
 
 private fun dateCn(epochMs: Long): String {
     val d = campusDateTimeOf(epochMs).date
-    return "${d.monthNumber}月${d.dayOfMonth}日"
+    return CommunityStrings.current.dateMonthDay(d.monthNumber, d.dayOfMonth)
 }
 
 private fun dateTimeCn(epochMs: Long): String {
     val t = campusDateTimeOf(epochMs)
-    return "${t.date.monthNumber}月${t.date.dayOfMonth}日 ${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}"
+    val time = "${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}"
+    return CommunityStrings.current.dateMonthDayTime(t.date.monthNumber, t.date.dayOfMonth, time)
 }

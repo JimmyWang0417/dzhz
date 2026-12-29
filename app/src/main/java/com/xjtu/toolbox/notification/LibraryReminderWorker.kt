@@ -61,10 +61,10 @@ class LibraryReminderWorker(
         } catch (e: Exception) {
             // 座位有硬截止时间，过了就没意义：重试几次还不行就放弃，不无限重试
             if (runAttemptCount >= MAX_ERROR_RETRIES) {
-                Log.w(TAG, "查预约连续失败，放弃这一次提醒：${e.message}")
+                Log.w(TAG, "查预约连续失败，放弃这一次提醒：${e.message}") // l10n-ignore
                 return Result.success()
             }
-            Log.w(TAG, "查预约失败，稍后重试：${e.message}")
+            Log.w(TAG, "查预约失败，稍后重试：${e.message}") // l10n-ignore
             return Result.retry()
         }
         return if (generation != DemoOptions.generation) Result.retry() else Result.success()
@@ -117,8 +117,8 @@ class LibraryReminderWorker(
         const val KEY_ACTION = "action"
         const val KEY_ACCOUNT = "library_reminder_account"
         const val KEY_ATTEMPT = "attempt"
-        const val ACTION_CHECK_IN = "入馆签到"
-        const val ACTION_RETURN = "中途返回"
+        const val ACTION_CHECK_IN = "入馆签到" // l10n-ignore
+        const val ACTION_RETURN = "中途返回" // l10n-ignore
 
         /** 退出演示后补发被撤下的通知：现查预约，还有哪项待签就发哪项。 */
         const val ACTION_RESTORE = "restore"
@@ -150,7 +150,7 @@ internal object LibraryPresenceCheck {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "在馆确认没查到预约，等它自己过期：${e.message}")
+            Log.w(TAG, "在馆确认没查到预约，等它自己过期：${e.message}") // l10n-ignore
             null
         }
     }

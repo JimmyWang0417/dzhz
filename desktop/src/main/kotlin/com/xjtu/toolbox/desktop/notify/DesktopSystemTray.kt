@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop.notify
 
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.platform.Log
 import java.awt.BasicStroke
 import java.awt.Color
@@ -58,7 +59,7 @@ internal object DesktopSystemTray {
         } catch (e: Throwable) {
             // 连 Error 一起兜：`displayMessage` 在极端情况下会从 AWT 线程外抛 IllegalState；
             // 提醒是**增益**，任何异常都不该外溢到取数那条链上。
-            degrade("气泡没弹出去", e)
+            degrade("气泡没弹出去", e) // l10n-ignore
             false
         }
     }
@@ -77,18 +78,18 @@ internal object DesktopSystemTray {
     private fun install(): TrayIcon? {
         // 无头就是没有桌面环境：`SystemTray.isSupported()` 在无头下也是 false，
         // 但先判这一步能省掉一次异常构造，也把日志说得更准确。
-        if (GraphicsEnvironment.isHeadless()) return degrade("没有桌面环境（headless / DISPLAY 为空）", null)
+        if (GraphicsEnvironment.isHeadless()) return degrade("没有桌面环境（headless / DISPLAY 为空）", null) // l10n-ignore
         return try {
-            if (!SystemTray.isSupported()) return degrade("这个桌面环境不支持系统托盘", null)
-            val trayIcon = TrayIcon(appIcon(), "岱宗盒子")
+            if (!SystemTray.isSupported()) return degrade("这个桌面环境不支持系统托盘", null) // l10n-ignore
+            val trayIcon = TrayIcon(appIcon(), DesktopStrings.current.appTitle)
             trayIcon.isImageAutoSize = true
             SystemTray.getSystemTray().add(trayIcon)
             icon = trayIcon
-            Log.d(TAG, "系统托盘就位：系统通知可用")
+            Log.d(TAG, "系统托盘就位：系统通知可用") // l10n-ignore
             trayIcon
         } catch (e: Throwable) {
             // Linux 上最常见的一档：有 X，但状态区没有 status-notifier 宿主 ⇒ AWTException。
-            degrade("装不上系统托盘", e)
+            degrade("装不上系统托盘", e) // l10n-ignore
         }
     }
 
@@ -100,7 +101,7 @@ internal object DesktopSystemTray {
         icon = null
         // 一条就够：这是**环境**的结论，不是每条提醒都该刷一遍。
         val detail = e?.let { "（${it.javaClass.simpleName}${it.message?.let { m -> ": $m" } ?: ""}）" } ?: ""
-        Log.d(TAG, "系统通知不可用：$reason$detail")
+        Log.d(TAG, "系统通知不可用：$reason$detail") // l10n-ignore
         return null
     }
 

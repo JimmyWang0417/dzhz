@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.feedback
 
+import com.xjtu.toolbox.community.l10n.CommunityStrings
+
 /**
  * 发送前的隐私检查：本机已知的账号、姓名按原值匹配，手机号 / 身份证号 / 邮箱按格式匹配，
  * 命中的部分换成「[标签]」。反馈正文会原样公开到 GitHub。
@@ -40,9 +42,10 @@ internal object PrivacyGuard {
                 }
                 replace(label, re)
             }
-        replace("身份证号", ID_CARD, ::isIdCard)
-        replace("手机号", PHONE)
-        replace("邮箱", EMAIL)
+        val strings = CommunityStrings.current
+        replace(strings.privacyIdCard, ID_CARD, ::isIdCard)
+        replace(strings.privacyPhone, PHONE)
+        replace(strings.privacyEmail, EMAIL)
         return Result(out, found.toList())
     }
 
@@ -57,6 +60,8 @@ internal object PrivacyGuard {
         return "10X98765432"[sum % 11] == s[17].uppercaseChar()
     }
 
-    fun notice(found: List<String>): String =
-        "检测到你的${found.joinToString("、")}，已自动打码，确认无误后再点一次发送。误判的话可以恢复原文。"
+    fun notice(found: List<String>): String {
+        val strings = CommunityStrings.current
+        return strings.privacyMaskedNotice(found.joinToString(strings.listSeparator))
+    }
 }

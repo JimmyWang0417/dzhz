@@ -64,6 +64,7 @@ class CompositeCardTest {
         try {
             assertEquals("TwoDayCard", show(a).text("rendered"))
             assertFalse("rendered" in show(a, "edit"))
+            assertFalse(show(a, "add:bus").getValue("choices").toString().contains("\"bus\""))
             show(a, "up:balance")
             assertEquals("schedule", show(a, "cancel").text("selected"))
             show(a, "edit")
@@ -86,7 +87,8 @@ class CompositeCardTest {
             val one = decode("todo,unknown,todo")
             assertEquals(listOf(StackWidgetCard.TODO), one)
             assertEquals(one, edit(one, "remove", one.first()))
-            assertEquals(StackWidgetCard.entries, decode(""))
+            assertEquals(StackWidgetCard.DEFAULT, decode(""))
+            assertEquals(listOf(StackWidgetCard.BUS), decode("bus"))
             assertEquals(one, edit(one, "add", one.first()))
         }
         assertFails { show("../other") }

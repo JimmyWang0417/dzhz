@@ -20,6 +20,7 @@ import com.xjtu.toolbox.home.HomeCard
 import com.xjtu.toolbox.home.HomeGlanceItem
 import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeHost
+import com.xjtu.toolbox.home.HomeWeatherDay
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.home.HomeNextUp
 import com.xjtu.toolbox.home.HomeQuickRoutes
@@ -46,6 +47,7 @@ import com.xjtu.toolbox.home.MobileHomeTab
 import com.xjtu.toolbox.main.HomeTabFrame
 import io.github.dzhz.ui.page.LocalPageVisible
 import kotlinx.coroutines.flow.filter
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** iOS 的首页：界面在公共层。先画本机缓存里的，露出来时再静默刷新余额、预约这几格。 */
 @Composable
@@ -85,6 +87,7 @@ internal class IosHomeData(
     val scheduleMissing: Boolean,
     val weekNumber: Int,
     val stats: Map<String, HomeStat>,
+    val weatherDay: HomeWeatherDay? = null,
 )
 
 /** 只读本机缓存，一个请求都不发。 */
@@ -102,11 +105,14 @@ private suspend fun readIosHome(workspace: IosWorkspace, now: LocalDateTime): Io
     val missing = schedule == null || start == null
     val custom = if (term == null) emptyList()
         else host.customCourses.getByTerm(workspace.accountId, term).map { it.toCourseItem() }
+    val holidays = if (missing) emptySet() else host.holidays.peekCached(cache).keys
+    val courses = schedule?.courses.orEmpty() + custom
     return IosHomeData(
+        weatherDay = HomeWeatherDay.from(today, start, courses, holidays),
         nextUp = if (missing) null else HomeHero.find(
-            courses = schedule.courses + custom,
+            courses = courses,
             startOfTerm = start,
-            holidayDates = host.holidays.peekCached(cache).keys,
+            holidayDates = holidays,
             now = now,
             route = AppRoute.Schedule,
         ),
@@ -119,6 +125,7 @@ private suspend fun readIosHome(workspace: IosWorkspace, now: LocalDateTime): Io
 @Stable
 internal class IosHomeState(pinned: List<String>?) {
     var nextUp by mutableStateOf<HomeNextUp?>(null)
+    var weatherDay by mutableStateOf<HomeWeatherDay?>(null)
     var loaded by mutableStateOf(false)
     var scheduleMissing by mutableStateOf(false)
     var weekNumber by mutableIntStateOf(0)
@@ -135,6 +142,7 @@ internal class IosHomeState(pinned: List<String>?) {
 
     fun show(data: IosHomeData) {
         nextUp = data.nextUp
+        weatherDay = data.weatherDay
         scheduleMissing = data.scheduleMissing
         weekNumber = data.weekNumber
         local = data.stats
@@ -196,6 +204,8 @@ internal class IosHomeHost(
 
     override val audience: AccountType get() = workspace.accountType
     override val showsCampusWeather: Boolean get() = demo == null
+    @Composable
+    override fun weatherDay() = state.weatherDay
     override val greetingName: String =
         demo?.student?.name ?: workspace.session?.cachedProfile()?.name?.ifBlank { null } ?: workspace.nickname.orEmpty()
     override val dateLabel: String = homeDateLabel(today)
@@ -209,13 +219,13 @@ internal class IosHomeHost(
     override val glances: List<HomeGlanceItem>
         get() = buildList {
             state.stats[AppRoute.CampusCard.id]?.let { card ->
-                add(HomeGlanceItem(HomeIcons.of(AppRoute.CampusCard), "校园卡余额", card.value, card.detail, route = AppRoute.CampusCard))
+                add(HomeGlanceItem(HomeIcons.of(AppRoute.CampusCard), IosStrings.current.homeCardBalance, card.value, card.detail, route = AppRoute.CampusCard))
             }
             state.stats[EXAM_KEY]?.let { exam ->
                 add(
                     HomeGlanceItem(
                         icon = HomeHero.EXAM_ICON,
-                        label = exam.detail?.substringBefore(" · ")?.ifBlank { null } ?: "下一场考试",
+                        label = exam.detail?.substringBefore(" · ")?.ifBlank { null } ?: IosStrings.current.homeNextExam,
                         value = exam.value,
                         caption = exam.detail?.substringAfter(" · ", "")?.ifBlank { null },
                         tone = HomeTone.ACCENT,

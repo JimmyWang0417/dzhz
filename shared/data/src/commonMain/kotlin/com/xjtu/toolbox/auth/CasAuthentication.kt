@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.error.UserFacingFailure
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import kotlinx.io.IOException
@@ -29,11 +30,11 @@ internal suspend fun XJTULogin.authenticateSite(
                 if (result.credentialRejected) {
                     throw PasswordInvalidatedException(siteName, msg)
                 }
-                throw IOException("$siteName 登录失败：${msg.ifBlank { "未知错误" }}")
+                throw IOException(SharedDataStrings.current.authLoginFailedDetail(siteName, msg.ifBlank { SharedDataStrings.current.commonUnknownError }))
             }
             LoginState.REQUIRE_MFA -> {
                 val ctx = result.mfaContext
-                    ?: throw IOException("$siteName 没有返回可用的验证信息，请稍后重试")
+                    ?: throw IOException(SharedDataStrings.current.authNoUsableVerification(siteName))
                 // 静默流程（后台预热/保活）到此为止：不弹窗、不发短信，交回给用户下次主动进入时处理。
                 if (silentLogin) {
                     throw MfaRequiredException(siteName)
@@ -48,7 +49,7 @@ internal suspend fun XJTULogin.authenticateSite(
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (e: Exception) {
-                        throw IOException("$siteName 发送验证码失败：${e.message}", e)
+                        throw IOException(SharedDataStrings.current.authSendCodeFailed(siteName, e.message.orEmpty()), e)
                     }
                 }
                 if (!mgr.verifyMfaWithUser(siteKey, siteName, ctx)) throw MfaCancelledException(siteName)
@@ -56,7 +57,7 @@ internal suspend fun XJTULogin.authenticateSite(
                 result = login()
             }
             LoginState.REQUIRE_CAPTCHA -> {
-                throw IOException("$siteName 需要图形验证码")
+                throw IOException(SharedDataStrings.current.authCaptchaRequired(siteName))
             }
             LoginState.REQUIRE_ACCOUNT_CHOICE -> {
                 result = login(accountType = accountType)
@@ -75,19 +76,19 @@ internal suspend fun XJTULogin.authenticateSite(
  */
 class PasswordInvalidatedException(
     val siteName: String = "",
-    message: String = "账号或密码无效",
+    message: String = SharedDataStrings.current.authInvalidCredentials,
 ) : IOException(message), UserFacingFailure, com.xjtu.toolbox.error.CampusAuthenticationBlocked
 
 /** 用户在短信验证码弹窗里点了取消（或等待超时）。 */
-class MfaCancelledException(val siteName: String) : IOException("${siteName}的登录验证已取消"), UserFacingFailure
+class MfaCancelledException(val siteName: String) : IOException(SharedDataStrings.current.authMfaCancelled(siteName)), UserFacingFailure
 
 /** 登录还没完成就切换了账号，这次登录已作废。 */
-class AccountSwitchedException(val siteName: String) : IOException("已切换账号，${siteName}的登录已取消"), UserFacingFailure, AccountSwitchedFailure
+class AccountSwitchedException(val siteName: String) : IOException(SharedDataStrings.current.authAccountSwitchedCancelled(siteName)), UserFacingFailure, AccountSwitchedFailure
 
 class LoginCooldownException(
     val siteName: String,
     val retryAfterSeconds: Long,
-) : IOException("${siteName}登录刚刚失败，请 ${retryAfterSeconds} 秒后再试"), UserFacingFailure, com.xjtu.toolbox.error.SiteAuthenticationDeferred
+) : IOException(SharedDataStrings.current.authLoginDeferred(siteName, retryAfterSeconds)), UserFacingFailure, com.xjtu.toolbox.error.SiteAuthenticationDeferred
 
 /** 保留 HTTP 状态，业务判据不依赖本地化文案。 */
-internal class CampusHttpError(val status: Int) : IOException("服务返回 HTTP $status")
+internal class CampusHttpError(val status: Int) : IOException(SharedDataStrings.current.authServiceHttpError(status))

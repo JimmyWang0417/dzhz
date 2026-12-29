@@ -15,8 +15,9 @@ internal object LocalAgenda {
     /**
      * [withCustom] = false 时不碰 Room（主线程上要立刻出结果的地方用，比如点一下屁岱出的闲话），
      * 自建日程不算在内。
+     * [rememberCourseNames] = false 时不把课程名记进当前账号的「见过的课」，后台顺手读一眼的地方用。
      */
-    fun load(context: Context, withCustom: Boolean = true): TermAgenda? = runCatching {
+    fun load(context: Context, withCustom: Boolean = true, rememberCourseNames: Boolean = true): TermAgenda? = runCatching {
         AccountContext.restoreIfNeeded()
         // 账号只读一次：缓存和自建日程必须是同一个账号的，读两次可能正好跨过一次切号
         val account = AccountContext.activeAccountId
@@ -27,6 +28,7 @@ internal object LocalAgenda {
                 custom = if (withCustom) RoomCustomCourseStore(AppDatabase.getInstance(context).customCourseDao()) else null,
                 accountId = account,
                 holidays = HolidayApi.peekCached(cache),
+                rememberCourseNames = rememberCourseNames,
             )
         }
     }.onFailure { com.xjtu.toolbox.platform.Log.w("LocalAgenda", "load failed", it) }.getOrNull()

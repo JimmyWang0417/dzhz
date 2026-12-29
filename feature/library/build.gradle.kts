@@ -2,6 +2,7 @@
 plugins {
     id("toolbox.kmp.library")
     id("toolbox.kmp.compose")
+    id("toolbox.kmp.l10n")
 }
 
 kotlin {

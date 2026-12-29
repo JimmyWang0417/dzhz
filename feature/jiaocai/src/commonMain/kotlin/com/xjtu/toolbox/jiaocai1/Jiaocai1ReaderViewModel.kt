@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStrings
+import com.xjtu.toolbox.l10n.UiText
 import com.xjtu.toolbox.util.LatestRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -32,8 +34,9 @@ class Jiaocai1ReaderViewModel(
         private set
     var loading by mutableStateOf(true)
         private set
-    var error by mutableStateOf<String?>(null)
+    var errorText by mutableStateOf<UiText?>(null)
         private set
+    val error: String? get() = errorText?.resolve()
     var pageIndex by mutableIntStateOf(0)
         private set
     var authExpired by mutableStateOf(false)
@@ -81,7 +84,7 @@ class Jiaocai1ReaderViewModel(
     private fun open(restoreShelf: Boolean, evictFirst: Boolean = false) {
         val id = ssno
         loading = true
-        error = null
+        errorText = null
         opens.restart {
             try {
                 // 清缓存必须在重新打开之前做完：并发跑的话可能删掉刚下好的页
@@ -89,7 +92,7 @@ class Jiaocai1ReaderViewModel(
                 val h = source.openBook(id)
                 if (!isCurrent) return@restart
                 if (h == null || h.pages.isEmpty()) {
-                    error = "暂时无法阅读，请稍后重试。"
+                    errorText = UiText.dynamic { JiaocaiStrings.of(it).readerTemporarilyUnavailable }
                 } else {
                     if (restoreShelf) restoreShelfRow(h) else keepPage(h)
                     if (!isCurrent) return@restart
@@ -104,7 +107,7 @@ class Jiaocai1ReaderViewModel(
                 if (!isCurrent) return@restart
                 // 与 [Jiaocai1ViewModel] 同一条写法：`:core` 只能按标记接口认会话失效。
                 if (e is SessionExpiredFailure) authExpired = true
-                else error = FriendlyError.of(e, "打开")
+                else errorText = FriendlyError.uiText(e) { JiaocaiStrings.of(it).actionOpen }
             } finally {
                 if (isCurrent) loading = false
             }

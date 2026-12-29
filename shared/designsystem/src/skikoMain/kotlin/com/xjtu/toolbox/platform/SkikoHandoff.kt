@@ -3,6 +3,7 @@ package com.xjtu.toolbox.platform
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -23,7 +24,7 @@ actual fun rememberShareLink(): (String, String) -> Unit {
                 when (result) {
                     ShareResult.HANDED_OFF, ShareResult.CANCELLED -> Unit
                     ShareResult.COPY_LINK -> copy(url)
-                    ShareResult.FAILED -> showFailure("无法打开系统分享面板")
+                    ShareResult.FAILED -> showFailure(CommonStrings.current.shareUnavailable)
                 }
             }
         }

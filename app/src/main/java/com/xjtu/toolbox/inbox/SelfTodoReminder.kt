@@ -68,7 +68,7 @@ object SelfTodoReminders {
             .build()
         runCatching {
             WorkManager.getInstance(context).enqueueUniqueWork(uniqueName(todoId), ExistingWorkPolicy.REPLACE, request)
-        }.onFailure { Log.w(TAG, "排期失败：${it.message}") }
+        }.onFailure { Log.w(TAG, "排期失败：${it.message}") } // l10n-ignore
     }
 
     internal fun cancel(context: Context, todoId: String) {

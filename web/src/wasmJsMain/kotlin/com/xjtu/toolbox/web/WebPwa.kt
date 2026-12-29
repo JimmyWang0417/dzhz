@@ -2,6 +2,8 @@
 
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.web.l10n.WebStrings
+
 /** 浏览器这一端的 PWA：这一份部署里「装成 App」与「系统通知」各自到哪一步。 */
 internal object WebPwa {
 
@@ -36,9 +38,8 @@ internal object WebPwa {
     }
 
     /** 小组件那一档为什么不做（屏上那一行原文）。 */
-    const val widgetNote: String =
-        "Android 主屏小组件（课表 / 空教室）在浏览器里**没有对应物** ⇒ 这一档不做（不是没做，是没有载体）。" +
-            "后台定时（periodicSync）同理：Chrome 桌面普通页面里那个权限就是 denied，只在「已装成 PWA 且站点参与度够」之后才可能给 ⇒ 基本不给。"
+    val widgetNote: String
+        get() = WebStrings.current.pwaWidgetNote
 }
 
 @JsFun("() => { const l = document.querySelector('link[rel=manifest]'); return l && l.href ? l.href : ''; }")
@@ -81,7 +82,7 @@ private external fun pwaRequestNotification(onResult: (String) -> Unit)
 
 /** 经 Service Worker 发通知（没有 SW 就返回原因）。 */
 @JsFun(
-    """
+    """ // l10n-ignore
 (title, body, onResult) => {
   if (!('serviceWorker' in window.navigator)) { onResult(false, '这个浏览器没有 Service Worker'); return; }
   window.navigator.serviceWorker.ready.then(

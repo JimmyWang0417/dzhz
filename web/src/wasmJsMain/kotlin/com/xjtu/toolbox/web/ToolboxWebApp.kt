@@ -112,6 +112,7 @@ import com.xjtu.toolbox.shell.rememberShellPidaiStage
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import io.github.dzhz.ui.adaptive.calculateIsWideLayout
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
+import com.xjtu.toolbox.web.l10n.WebStrings
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -175,7 +176,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             if (!options.demo && mode == ApiMode.SERVE && target != WebTarget.Serve) {
                 afterLogin = target
                 target = WebTarget.Serve
-                showBriefMessage("需要重新登录（或重新输入访问令牌）")
+                showBriefMessage(WebStrings.current.appReloginRequired)
             }
         }
         onDispose { WebAuthEvents.onUnauthorized = null }
@@ -221,7 +222,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             { WebDataPrivacySection(archiveActions, allowCredentials = false) }
         } else null
     val guestSettings = rememberGuestSettingsHost(
-        version = "Web 构建（wasm）",
+        version = WebStrings.current.archiveAppVersion,
         onAppearanceChanged = notifyShellAppearance,
         dataPrivacySection = guestDataPrivacySection,
     )
@@ -409,7 +410,7 @@ private fun WebCustomPage(
             onOpenAccounts = { onNavigate(WebTarget.App(AppRoute.Accounts)) },
             onBack = { onNavigate(WebTarget.App(AppRoute.Schedule)) },
         )
-        else -> WebUnavailableScreen(title = "这个页面暂时打不开", why = "请返回首页。（$id）")
+        else -> WebUnavailableScreen(title = WebStrings.current.pageUnavailableTitle, why = WebStrings.current.pageUnavailableWhy(id))
     }
 }
 
@@ -437,7 +438,7 @@ private fun WebRouteHistory(
             syncedTarget = currentTarget
             poppedTarget = null
             restoring = false
-            if (hadQueuedNavigation) showFailure("浏览器未能恢复历史位置，请重试")
+            if (hadQueuedNavigation) showFailure(WebStrings.current.appHistoryRestoreFailed)
         }
     }
     LaunchedEffect(target, restoring) {
@@ -642,6 +643,7 @@ private fun AppPage(
 
         AppRoute.Main -> WebHomeScreen(
             client = client,
+            serveAuthorized = serveAuthorized,
             mode = mode,
             demo = demo,
             insets = insets,
@@ -650,7 +652,7 @@ private fun AppPage(
         )
 
         AppRoute.Agent -> if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "小岱")
+            WebServeOnlyScreen(title = WebStrings.current.agentScreenTitle)
         } else {
             WebAgentScreen(
                 agent = agent,
@@ -694,24 +696,25 @@ private fun WebToolsPage(
         // ⚠️ 必须写 `is`：裸写会被当成构造默认实例再比相等。
         is AppRoute.Browser -> {
             val safeUrl = sanitizeExternalUrl(route.url)
+            val strings = WebStrings.current
             if (safeUrl != null) {
                 WebUnavailableScreen(
-                    title = "即将打开外部链接",
+                    title = strings.appExternalLinkTitle,
                     why = safeUrl,
                 ) {
                     PillButton(
-                        text = "在新标签页打开",
+                        text = strings.appExternalLinkOpen,
                         onClick = { openInNewTab(safeUrl) },
                         primary = true,
                     )
                 }
             } else {
                 WebUnavailableScreen(
-                    title = "无法打开该链接",
-                    why = "仅支持打开 http:// 或 https:// 网页链接。",
+                    title = strings.appUnsupportedLinkTitle,
+                    why = strings.appUnsupportedLinkWhy,
                 ) {
                     PillButton(
-                        text = "返回日程",
+                        text = strings.appBackSchedule,
                         onClick = back,
                         primary = true,
                     )
@@ -731,12 +734,13 @@ private fun WebToolsPage(
         AppRoute.YellowPage -> YellowPageScreen(
             api = remember(client, mode) { CampusYellowPageApi(client, API_BASE, mode) },
             onBack = back,
-            errorText = { FriendlyError.of(it, "加载黄页") },
+            errorText = { FriendlyError.of(it, WebStrings.current.appYellowPageLoad) },
         )
+        is AppRoute.CampusMap -> com.xjtu.toolbox.campusmap.CampusMapScreen(initialPlace = route.place, onBack = back)
         AppRoute.CampusBus -> if (demo != null) {
             com.xjtu.toolbox.bus.BusScreen(source = DemoBusSource, onBack = back)
         } else if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "校车查询")
+            WebServeOnlyScreen(title = WebStrings.current.appBusTitle)
         } else {
             com.xjtu.toolbox.bus.BusScreen(
                 source = remember(client) { com.xjtu.toolbox.bus.CampusBusApi(client, API_BASE) },
@@ -857,7 +861,7 @@ private fun WebAcademicPage(
     when (route) {
         // ── 只在 serve 形态有的四域：非 serve 形态画 `WebServeOnlyScreen` ──
         AppRoute.Transcript -> if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "电子成绩单")
+            WebServeOnlyScreen(title = WebStrings.current.appTranscriptTitle)
         } else {
             // serve 那边两段式：submit 建申请单（真会在教务留待审批记录）→ preview 签章取票 → download 换 PDF
             Column(Modifier.fillMaxSize()) {
@@ -874,7 +878,7 @@ private fun WebAcademicPage(
         }
 
         AppRoute.Attendance -> if (demo == null && mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "考勤")
+            WebServeOnlyScreen(title = WebStrings.current.appAttendanceTitle)
         } else {
             // 契约不投影流水里的上课教师名与本人姓名（隐私红线）
             Column(Modifier.fillMaxSize()) {
@@ -889,7 +893,7 @@ private fun WebAcademicPage(
         }
 
         AppRoute.Coupon -> if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "加餐券")
+            WebServeOnlyScreen(title = WebStrings.current.appCouponTitle)
         } else {
             // 券封面图要带 egc 的 Authorization，契约没有图片代理 ⇒ 券卡退化成图标
             Column(Modifier.fillMaxSize()) {
@@ -914,7 +918,7 @@ private fun WebAcademicPage(
                 onUnavailableLibrary = { showBriefMessage(DEMO_UNAVAILABLE) },
             )
         } else if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "教材查询")
+            WebServeOnlyScreen(title = WebStrings.current.appJiaocaiTitle)
         } else {
             // 检索只有关键词、没有翻页；页图与封面逐张同源 fetch（见 `WebJiaocai1Source`）
             Column(Modifier.fillMaxSize()) {
@@ -938,7 +942,7 @@ private fun WebAcademicPage(
         }
 
         AppRoute.Jiaocai1 -> if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "教材全文")
+            WebServeOnlyScreen(title = WebStrings.current.appJiaocai1Title)
         } else {
             val api = remember(client, mode) { ServeJiaocai1Api(client, API_BASE, mode) }
             val source = remember(api) { WebJiaocai1Source(api) }
@@ -960,7 +964,7 @@ private fun WebAcademicPage(
 
         // 阅读器：同一个取数宿主、同一份书架（屏内部自己起它的 VM，与 Android / 桌面同一份）。
         is AppRoute.Jiaocai1Reader -> if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "教材全文阅读")
+            WebServeOnlyScreen(title = WebStrings.current.appJiaocai1ReaderTitle)
         } else {
             val api = remember(client, mode) { ServeJiaocai1Api(client, API_BASE, mode) }
             Jiaocai1ReaderScreen(
@@ -987,7 +991,7 @@ private fun WebMiscPage(
 ) {
     when (route) {
         AppRoute.JwappScore -> if (demo == null && mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "成绩")
+            WebServeOnlyScreen(title = WebStrings.current.appScoreTitle)
         } else {
             // 移动教务粗分 + 教务精确成绩两份拼；后者拿不到时只出前一份。未评教名单不调
             Column(Modifier.fillMaxSize()) {
@@ -1013,14 +1017,14 @@ private fun WebMiscPage(
         AppRoute.DegreeProgress -> if (demo != null) {
             com.xjtu.toolbox.degree.DegreeScreen(source = demo.degree, onBack = back)
         } else if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "学业进度")
+            WebServeOnlyScreen(title = WebStrings.current.appDegreeTitle)
         } else {
             val degreeSource = remember(client, mode) { com.xjtu.toolbox.core.net.CampusDegreeApi(client, API_BASE, mode) }
             com.xjtu.toolbox.degree.DegreeScreen(source = degreeSource, onBack = back)
         }
 
         AppRoute.Iclassface -> if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "快速考勤流水")
+            WebServeOnlyScreen(title = WebStrings.current.appIclassfaceTitle)
         } else {
             // 时间是服务端时区的墙上时间（上游原文），不做时区转换
             Column(Modifier.fillMaxSize()) {
@@ -1034,7 +1038,7 @@ private fun WebMiscPage(
         }
 
         AppRoute.PaymentCode -> if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "付款码")
+            WebServeOnlyScreen(title = WebStrings.current.appPaymentCodeTitle)
         } else {
             // ⚠️ 能付钱的东西：`--host 0.0.0.0` 部署要先解决鉴权（用 --https 或反代）
             Column(Modifier.fillMaxSize()) {
@@ -1062,7 +1066,7 @@ private fun WebMiscPage(
         )
 
         AppRoute.WebVpnConverter -> if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "WebVPN 转换器")
+            WebServeOnlyScreen(title = WebStrings.current.appWebvpnTitle)
         } else {
             // 转换在服务端算（浏览器只在安全上下文里有 crypto.subtle）；「用 WebVPN 打开」要过网关自己的登录页
             Column(Modifier.fillMaxSize()) {
@@ -1078,18 +1082,22 @@ private fun WebMiscPage(
         }
 
         // 反馈凭据在 serve 进程（FEEDBACK_* 环境变量），campus-api 形态没有这一屏
-        AppRoute.Zyxf -> WebUnavailableScreen(title = "仲英学辅", why = "公开资料站") {
-            PillButton("打开仲英学辅", onClick = { openInNewTab("https://zyxf.top") })
+        AppRoute.Zyxf -> {
+            val strings = WebStrings.current
+            WebUnavailableScreen(title = strings.appZyxfTitle, why = strings.appZyxfWhy) {
+                PillButton(strings.appZyxfOpen, onClick = { openInNewTab("https://zyxf.top") })
+            }
         }
         AppRoute.Feedback -> if (mode != ApiMode.SERVE && demo != null) {
-            WebUnavailableScreen(title = "反馈中心", why = "通过 GitHub 查看公开问答和反馈") {
-                PillButton("打开反馈讨论区", onClick = { openInNewTab("https://github.com/xjtu-dzhz/dzhz/discussions") })
+            val strings = WebStrings.current
+            WebUnavailableScreen(title = strings.appFeedbackTitle, why = strings.appFeedbackWhy) {
+                PillButton(strings.appFeedbackOpen, onClick = { openInNewTab("https://github.com/xjtu-dzhz/dzhz/discussions") })
             }
         } else if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "反馈中心")
+            WebServeOnlyScreen(title = WebStrings.current.appFeedbackTitle)
         } else {
             Column(Modifier.fillMaxSize()) {
-                WebGapNote("反馈记录保存在当前浏览器，清除浏览器数据后将无法查看。")
+                WebGapNote(WebStrings.current.appFeedbackGapNote)
                 Box(Modifier.weight(1f)) {
                     FeedbackScreen(
                         source = remember(client, mode) { CampusFeedbackApi(client, API_BASE, mode) },
@@ -1107,7 +1115,7 @@ private fun WebMiscPage(
         // 三处如实差异（见 `WebDownloadsHost` 的 KDoc）：没有推送（轮询）、目录那一格要等第一次列表、
         // **不画播放按钮**（文件在那台机器上，浏览器打不开它 ⇒ 传 `onPlayTask = null`）。
         is AppRoute.DownloadManager -> if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "下载管理")
+            WebServeOnlyScreen(title = WebStrings.current.appDownloadManagerTitle)
         } else {
             val host = remember(client, mode) {
                 WebDownloadsHost(ServeDownloadsApi(client, API_BASE, mode))
@@ -1142,7 +1150,7 @@ private fun WebLmsPage(
             initialBulletinId = route.bulletinId, initialMessages = route.messages, onBack = back,
         )
     } else if (mode != ApiMode.SERVE) {
-        WebServeOnlyScreen(title = "思源学堂")
+        WebServeOnlyScreen(title = WebStrings.current.appLmsTitle)
     } else {
         val hintPrefs = remember { keyValueStore("feature_hints") }
         // 契约不投影教师姓名、附件地址、回放地址与提交记录；详情正文按纯文本近似显示
@@ -1177,9 +1185,10 @@ private fun WebLmsPage(
 /** 网页版还没有的那一屏。 */
 @Composable
 private fun NotPortedScreen(onNavigate: (WebTarget) -> Unit) {
-    WebUnavailableScreen(title = "网页版暂不支持此功能", why = "请在手机上使用。") {
+    val strings = WebStrings.current
+    WebUnavailableScreen(title = strings.appNotPortedTitle, why = strings.appNotPortedWhy) {
         PillButton(
-            text = "返回",
+            text = strings.appBack,
             onClick = { onNavigate(WebTarget.App(AppRoute.Schedule)) },
             primary = true,
         )

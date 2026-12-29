@@ -28,6 +28,9 @@ import androidx.compose.ui.text.withLink
 import com.xjtu.toolbox.agent.AgentInsightHub
 import com.xjtu.toolbox.agent.InsightOutcome
 import com.xjtu.toolbox.agent.InsightSpec
+import com.xjtu.toolbox.l10n.L10nFormat
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -58,11 +61,12 @@ class InsightState internal constructor(
         var step = 0
         var doing = spec.busyHint
         fun show() {
+            val strings = CommonStrings.current
             val sec = (Clock.System.now().toEpochMilliseconds() - started) / 1000
             progress = buildString {
-                if (step > 0) append("第 $step 步 · ")
-                append("小岱").append(doing)
-                if (sec >= 2) append(" · ${sec} 秒")
+                if (step > 0) append(strings.insightStepPrefix(step))
+                append(strings.insightAgentDoing(doing))
+                if (sec >= 2) append(strings.insightElapsedSeconds(sec))
             }
         }
         show()
@@ -72,9 +76,16 @@ class InsightState internal constructor(
             try {
                 outcome = AgentInsightHub.insights.run(spec, data, force) { label ->
                     // 工具调用算一步；「思考中 / 整理结果」只换说法不加步数
-                    if ("在$label" != doing) {
-                        if (!label.startsWith("思考") && !label.startsWith("整理")) step++
-                        doing = "在$label"
+                    val strings = CommonStrings.current
+                    val zh = CommonStrings.of(ResolvedLanguage.ZH_CN)
+                    val nextDoing = strings.insightDoing(label)
+                    if (nextDoing != doing) {
+                        val isMeta = label.startsWith(strings.insightThinkingPrefix) ||
+                            label.startsWith(strings.insightSummarizingPrefix) ||
+                            label.startsWith(zh.insightThinkingPrefix) ||
+                            label.startsWith(zh.insightSummarizingPrefix)
+                        if (!isMeta) step++
+                        doing = nextDoing
                         show()
                     }
                 }
@@ -172,11 +183,12 @@ fun PidaiInsightPanel(
 @Composable
 private fun InsightFallback(state: InsightState, hint: String, idleAction: String?) {
     val failed = state.outcome as? InsightOutcome.Failed
+    val strings = CommonStrings.current
     when {
         state.outcome is InsightOutcome.Unavailable -> PidaiSetupHint()
         failed != null -> {
-            InsightHint("这次没看成：${failed.message}")
-            PillButton("再试一次", icon = Icons.Filled.Refresh, onClick = { state.refresh() }, small = true, tonal = true)
+            InsightHint(strings.insightFailed(failed.message))
+            PillButton(strings.insightRetry, icon = Icons.Filled.Refresh, onClick = { state.refresh() }, small = true, tonal = true)
         }
         else -> {
             if (hint.isNotBlank()) InsightHint(hint)
@@ -187,26 +199,31 @@ private fun InsightFallback(state: InsightState, hint: String, idleAction: Strin
 
 /** 带进对话的快照：这张卡看了什么、查到了什么、给了什么，小岱接着聊时直接用，不用再查。 */
 private fun insightSnapshot(title: String, input: String?, ok: InsightOutcome.Ok): String = buildString {
+    val strings = CommonStrings.current
     val minutes = ((Clock.System.now().toEpochMilliseconds() - ok.at) / 60_000).coerceAtLeast(0)
-    append("用户从「$title」卡片点进来。下面是这张卡的数据、你当时查到的工具结果和给出的结果，")
-    append(if (minutes < 1) "刚生成。" else "约 $minutes 分钟前生成。")
-    append("这些足够回答时直接用，不要重复调用同样的工具；用户要最新情况或这里没有的信息时再查。\n")
-    if (!input.isNullOrBlank()) append("【卡片数据】\n").append(input.trim()).append('\n')
-    if (ok.toolLog.isNotBlank()) append("【当时的工具结果】\n").append(ok.toolLog.trim()).append('\n')
-    append("【你给出的结果】\n").append(ok.json.toString())
+    val ageDesc = if (minutes < 1) {
+        strings.insightSnapshotJustGenerated
+    } else {
+        strings.insightSnapshotMinutesAgo(minutes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+    }
+    append(strings.insightSnapshotIntro(title, ageDesc))
+    if (!input.isNullOrBlank()) append(strings.insightSnapshotCardData).append(input.trim()).append('\n')
+    if (ok.toolLog.isNotBlank()) append(strings.insightSnapshotToolLog).append(ok.toolLog.trim()).append('\n')
+    append(strings.insightSnapshotOutput).append(ok.json.toString())
 }
 
 /** 还没配 API Key 的那句：结尾的半句是链接，点开壳接的小岱设置页（#728）；壳没接口子时退回纯文本。 */
 @Composable
 private fun PidaiSetupHint() {
     val open = com.xjtu.toolbox.nav.LocalOpenAgentSettings.current
+    val strings = CommonStrings.current
     if (open == null) {
-        InsightHint("在小岱页配好 API Key 后，这里由小岱帮你挑重点。")
+        InsightHint(strings.insightSetupHint)
         return
     }
     Text(
         buildAnnotatedString {
-            append("在小岱页配好 API Key 后，")
+            append(strings.insightSetupHintPrefix)
             withLink(
                 LinkAnnotation.Clickable(
                     tag = "pidai_settings",
@@ -215,20 +232,13 @@ private fun PidaiSetupHint() {
                     ),
                     linkInteractionListener = { open() },
                 ),
-            ) { append("这里由小岱帮你挑重点") }
-            append("。")
+            ) { append(strings.insightSetupHintLink) }
+            append(strings.insightSetupHintSuffix)
         },
         style = DzhzTheme.type.note,
         color = DzhzTheme.colors.muted,
     )
 }
 
-private fun insightAge(at: Long, now: Long): String {
-    val min = (now - at) / 60_000
-    return when {
-        min < 1 -> "刚刚"
-        min < 60 -> "$min 分钟前"
-        min < 24 * 60 -> "${min / 60} 小时前"
-        else -> "${min / (24 * 60)} 天前"
-    }
-}
+private fun insightAge(at: Long, now: Long): String =
+    L10nFormat.relativeMinutesAgo((now - at) / 60_000)

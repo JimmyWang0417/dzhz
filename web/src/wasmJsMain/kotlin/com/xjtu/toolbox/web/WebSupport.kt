@@ -20,6 +20,7 @@ import kotlin.reflect.KClass
  * - `Certificates`：证明材料聚合页在 `:app`（安卓专属，#720），学校开具那一组还要内置浏览器与统一认证，本端没有对应屏，落 `WebUnavailableScreen`；
  * - `StudentInfo`：学籍信息页在 `:app`（#857），学工档案的敏感字段靠系统锁屏验证，本端没有对应屏，落 `WebUnavailableScreen`；
  * - `NoticeDetail`：公告详情在 App 里是独立一屏（还带一镜到底），web 端在列表里内联展开，没有这一屏；
+ * - `FaceCheckIn` 需要手机端隔离的考勤会话和按站点授权的相机，Web 只展示考勤记录。
  * - `QrScan`：扫一扫要用相机，本端没有这一屏。
  * - `SsActivity`：活动报名的屏与智慧社区登录都在 `:app`（安卓专属），本端没有对应屏，落 `NotPortedScreen`；
  * - `TermReport`：学期总结在 `:app` 里按本机数据现算（课表、成绩、校园卡、小游戏时长），本端没有这些本地数据，也没有这一屏。
@@ -39,6 +40,7 @@ internal object WebSupport {
         AppRoute.SchoolCalendar::class,
         AppRoute.Fitness::class,
         AppRoute.YellowPage::class,
+        AppRoute.CampusMap::class,
         AppRoute.CampusBus::class,
         AppRoute.Notification::class,
         // 仲英学辅：资料站的下载/预览只在 Android 端，这里只给外链

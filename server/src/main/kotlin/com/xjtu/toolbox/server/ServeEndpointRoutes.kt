@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.server.l10n.ServerStrings
+
 import com.xjtu.toolbox.auth.ensureSite
 
 import com.xjtu.toolbox.account.AccountContext
@@ -82,7 +84,7 @@ internal fun Route.calendarRoutes(source: SchoolCalendarSource = SchoolCalendarA
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return@get call.respondFetchError(e, "加载校历")
+            return@get call.respondFetchError(e, ServerStrings.current.actionLoadCalendar)
         }
         call.respond(ApiEnvelope.ok(CalendarPayload(terms.map { it.toDto() })))
     }
@@ -94,7 +96,7 @@ internal fun Route.calendarRoutes(source: SchoolCalendarSource = SchoolCalendarA
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return@get call.respondFetchError(e, "加载节假日")
+            return@get call.respondFetchError(e, ServerStrings.current.actionLoadHolidays)
         }
         call.respond(ApiEnvelope.ok(HolidaysPayload(holidays.mapKeys { it.key.toString() })))
     }
@@ -165,7 +167,7 @@ internal fun Route.infoRoutes(yellowpage: YellowPageSource, faculty: FacultySour
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                return@get call.respondFetchError(e, "加载黄页")
+                return@get call.respondFetchError(e, ServerStrings.current.actionLoadYellowpage)
             }
             call.respond(ApiEnvelope.ok(dtoOf(data)))
         }
@@ -183,7 +185,7 @@ internal fun Route.infoRoutes(yellowpage: YellowPageSource, faculty: FacultySour
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                return@get call.respondFetchError(e, "检索教师")
+                return@get call.respondFetchError(e, ServerStrings.current.actionSearchFaculty)
             }
             call.respond(ApiEnvelope.ok(FacultyPayload.from(result)))
         }
@@ -300,7 +302,7 @@ internal fun Route.fitnessRoutes(session: ServeSession) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return@get call.respondFetchError(e, "加载体测学年")
+            return@get call.respondFetchError(e, ServerStrings.current.actionLoadFitnessYears)
         }
         call.respond(ApiEnvelope.ok(FitnessYearsPayload(years.map { it.toDto() })))
     }
@@ -308,14 +310,14 @@ internal fun Route.fitnessRoutes(session: ServeSession) {
     get(FITNESS_SCORE_SEGMENT) {
         val year = call.request.queryParameters["year"]?.trim()
         if (year.isNullOrEmpty()) {
-            return@get call.respondBadRequest("参数 year 必填：要查询的体测学年，如 2026")
+            return@get call.respondBadRequest(ServerStrings.current.fitnessYearRequired)
         }
         val score = try {
             source(session).score(year)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return@get call.respondFetchError(e, "查询体测成绩")
+            return@get call.respondFetchError(e, ServerStrings.current.actionQueryFitnessScore)
         }
         call.respond(ApiEnvelope.ok(score.toDto()))
     }
@@ -395,7 +397,7 @@ internal fun Route.notificationRoutes(source: NoticeSource = AppNoticeSource()) 
                 .ifEmpty { listOf(DEFAULT_NOTIFICATION_SOURCE) }
             val sources = codes.map { code ->
                 NotificationSource.entries.firstOrNull { it.name == code.uppercase() }
-                    ?: return@get call.respondBadRequest("未知的通知来源：$code")
+                    ?: return@get call.respondBadRequest(ServerStrings.current.notificationUnknownSource(code))
             }
             val page = call.request.queryParameters["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
             val all = call.request.queryParameters["all"] == "1"
@@ -405,7 +407,7 @@ internal fun Route.notificationRoutes(source: NoticeSource = AppNoticeSource()) 
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                return@get call.respondFetchError(e, "加载通知")
+                return@get call.respondFetchError(e, ServerStrings.current.actionLoadNotifications)
             }
             call.respond(
                 ApiEnvelope.ok(
@@ -424,7 +426,7 @@ internal fun Route.notificationRoutes(source: NoticeSource = AppNoticeSource()) 
         /** 站内检索：`sources` 同列表，`keyword` 必填；形状与列表相同（一次给全，`hasMore` 恒 false）。 */
         get(NOTIFICATION_SEARCH_SEGMENT) {
             val keyword = call.request.queryParameters["keyword"]?.trim().orEmpty()
-            if (keyword.isEmpty()) return@get call.respondBadRequest("缺少搜索关键词")
+            if (keyword.isEmpty()) return@get call.respondBadRequest(ServerStrings.current.notificationMissingKeyword)
             val codes = call.request.queryParameters["sources"]
                 ?.split(',')
                 ?.map { it.trim() }
@@ -433,14 +435,14 @@ internal fun Route.notificationRoutes(source: NoticeSource = AppNoticeSource()) 
                 .ifEmpty { listOf(DEFAULT_NOTIFICATION_SOURCE) }
             val sources = codes.map { code ->
                 NotificationSource.entries.firstOrNull { it.name == code.uppercase() }
-                    ?: return@get call.respondBadRequest("未知的通知来源：$code")
+                    ?: return@get call.respondBadRequest(ServerStrings.current.notificationUnknownSource(code))
             }
             val result = try {
                 source.search(sources, keyword)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                return@get call.respondFetchError(e, "站内搜索")
+                return@get call.respondFetchError(e, ServerStrings.current.actionSearchNotifications)
             }
             call.respond(
                 ApiEnvelope.ok(
@@ -533,7 +535,7 @@ internal fun Route.inboxRoutes(session: ServeSession) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return@get call.respondFetchError(e, "刷新消息收纳")
+            return@get call.respondFetchError(e, ServerStrings.current.actionRefreshInbox)
         }
         call.respond(ApiEnvelope.ok(data.toDto()))
     }
@@ -607,9 +609,9 @@ internal fun Route.emptyRoomRoutes(session: ServeSession) {
     get(EMPTY_ROOM_CDN_SEGMENT) {
         val source = sourceOf(session)
         val campus = call.request.queryParameters["campus"]?.trim().orEmpty()
-        if (campus.isEmpty()) return@get call.respondBadRequest("参数 campus 必填：校区名，如 兴庆校区")
+        if (campus.isEmpty()) return@get call.respondBadRequest(ServerStrings.current.emptyroomCampusRequired)
         val buildings = queriedBuildings(campus, call.request.queryParameters["building"])
-        if (buildings.isEmpty()) return@get call.respondBadRequest("不认识的校区或教学楼：$campus")
+        if (buildings.isEmpty()) return@get call.respondBadRequest(ServerStrings.current.emptyroomUnknownCampusOrBuilding(campus))
         val date = call.request.queryParameters["date"]?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?: source.availableDates().first()
@@ -620,13 +622,13 @@ internal fun Route.emptyRoomRoutes(session: ServeSession) {
     /** 座位数（`:shared:model` 的 `EmptyRoomSource.seatCount`）：按教室名取一个数字。 */
     get(EMPTY_ROOM_SEAT_COUNT_SEGMENT) {
         val room = call.request.queryParameters["room"]?.trim().orEmpty()
-        if (room.isEmpty()) return@get call.respondBadRequest("参数 room 必填：教室名，如 主楼A-101")
+        if (room.isEmpty()) return@get call.respondBadRequest(ServerStrings.current.emptyroomRoomRequired)
         val seats = try {
             sourceOf(session).seatCount(room)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return@get call.respondFetchError(e, "查询教室座位数")
+            return@get call.respondFetchError(e, ServerStrings.current.actionQuerySeatCount)
         }
         call.respond(ApiEnvelope.ok(SeatCountPayload(room = room, seats = seats)))
     }
@@ -636,13 +638,13 @@ internal fun Route.emptyRoomRoutes(session: ServeSession) {
         val source = sourceOf(session)
         val tier = call.request.queryParameters["source"]?.trim()?.lowercase() ?: "direct"
         if (tier != "direct" && tier != "live") {
-            return@get call.respondBadRequest("参数 source 只认 direct / live，实际：$tier")
+            return@get call.respondBadRequest(ServerStrings.current.emptyroomInvalidSource(tier))
         }
         val campus = call.request.queryParameters["campus"]?.trim().orEmpty()
-        if (campus.isEmpty()) return@get call.respondBadRequest("参数 campus 必填：校区名，如 兴庆校区")
+        if (campus.isEmpty()) return@get call.respondBadRequest(ServerStrings.current.emptyroomCampusRequired)
         val buildings = queriedBuildings(campus, call.request.queryParameters["building"])
         if (tier == "direct" && buildings.isEmpty()) {
-            return@get call.respondBadRequest("不认识的校区或教学楼：$campus")
+            return@get call.respondBadRequest(ServerStrings.current.emptyroomUnknownCampusOrBuilding(campus))
         }
         val date = call.request.queryParameters["date"]?.trim()?.takeIf { it.isNotEmpty() }
         val force = call.request.queryParameters["force"] == "1"
@@ -655,7 +657,7 @@ internal fun Route.emptyRoomRoutes(session: ServeSession) {
             } catch (e: NoDataException) {
                 return@get call.respondRoomNoData(session, campus, emptyList(), source.availableDates().first(), direct = false, e.message)
             } catch (e: Exception) {
-                return@get call.respondFetchError(e, "查询实时状态")
+                return@get call.respondFetchError(e, ServerStrings.current.actionQueryLiveRooms)
             }
             call.respond(
                 ApiEnvelope.ok(
@@ -701,7 +703,7 @@ private suspend fun ApplicationCall.respondRoomRows(
     } catch (e: NoDataException) {
         return respondRoomNoData(session, campus, buildings, date, direct, e.message)
     } catch (e: Exception) {
-        return respondFetchError(e, if (direct) "直查教务" else "加载课表数据")
+        return respondFetchError(e, if (direct) ServerStrings.current.actionQueryDirectRooms else ServerStrings.current.actionLoadCdnRooms)
     }
     respond(
         ApiEnvelope.ok(
@@ -737,7 +739,7 @@ private suspend fun ApplicationCall.respondRoomNoData(
                 buildings = buildings,
                 date = date,
                 noData = true,
-                note = note?.takeIf { it.isNotBlank() } ?: "当天暂无空闲教室数据，请稍后再试",
+                note = note?.takeIf { it.isNotBlank() } ?: ServerStrings.current.emptyroomNoData,
                 rooms = emptyList(),
             ),
         ),
@@ -815,9 +817,9 @@ private fun availableSources(session: ServeSession): List<RoomSourceDto> {
 
 
 private fun displayName(source: RoomSource): String = when (source) {
-    RoomSource.LIVE -> "实时状态"
-    RoomSource.CDN -> "CDN 课表"
-    RoomSource.DIRECT -> "直查教务"
+    RoomSource.LIVE -> ServerStrings.current.emptyroomSourceLive
+    RoomSource.CDN -> ServerStrings.current.emptyroomSourceCdn
+    RoomSource.DIRECT -> ServerStrings.current.emptyroomSourceDirect
 }
 
 /** `building` 参数（逗号分隔多个楼）→ 楼名单；留空 = 该校区全部楼（[CAMPUS_BUILDINGS]）。 */
@@ -839,7 +841,7 @@ private fun queriedBuildings(campus: String, raw: String?): List<String> {
 private suspend fun ApplicationCall.respondFetchError(e: Throwable, action: String) {
     if (e is CancellationException) throw e
     val message = FriendlyError.of(e, action, ResolvedLanguage.ZH_CN)
-    val needsLogin = FriendlyError.isAuthFailure(e) || "登录" in message
+    val needsLogin = FriendlyError.isAuthFailure(e) || "登录" in message // l10n-ignore
     respond(
         if (needsLogin) HttpStatusCode.Unauthorized else HttpStatusCode.BadGateway,
         ApiErrors.loginFailed(message, retryable = !needsLogin),

@@ -9,9 +9,11 @@ import com.xjtu.toolbox.error.isClosedNotice
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.ui.l10n.TbdTextDecorator
 import com.xjtu.toolbox.ui.skin.AppSkins
 import io.github.dzhz.ui.LocalUiWords
 import io.github.dzhz.ui.UiWords
+import io.github.dzhz.ui.controls.LocalTextDecorator
 import io.github.dzhz.ui.feedback.LocalClosedNotice
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.platformInputProfile
@@ -68,6 +70,7 @@ fun XJTUToolBoxTheme(
             CompositionLocalProvider(
                 LocalClosedNotice provides ::isClosedNotice,
                 LocalUiWords provides uiWords,
+                LocalTextDecorator provides TbdTextDecorator,
                 content = content,
             )
         },

@@ -17,7 +17,9 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.controls.TextLink
 
 import io.github.dzhz.ui.glass.tabContentBottomPadding
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.coupon.formatYuan
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.CodeMatrix
 import com.xjtu.toolbox.ui.components.CodeMatrixView
@@ -70,9 +72,10 @@ fun PaymentCodeScreen(
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val strings = CampusStrings.current
 
     var isLoading by remember { mutableStateOf(true) }
-    var loadingStage by remember { mutableStateOf("连接中…") }
+    var loadingStage by remember { mutableStateOf(strings.payStageConnecting) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var barCodeNumber by remember { mutableStateOf("") }
     var qrMatrix by remember { mutableStateOf<CodeMatrix?>(null) }
@@ -100,7 +103,7 @@ fun PaymentCodeScreen(
     LaunchedEffect(refreshTrigger) {
         isLoading = true
         errorMessage = null
-        loadingStage = "连接中…"
+        loadingStage = strings.payStageConnecting
 
         val authOk = try {
             withTimeoutOrNull(AUTH_TIMEOUT_MS) {
@@ -111,15 +114,15 @@ fun PaymentCodeScreen(
             throw e
         } catch (e: Exception) {
             errorMessage = if (classifyNetworkFailure(e) != null) {
-                "网络连接失败，请检查网络"
+                strings.payNetworkFailed
             } else {
-                "认证失败，请稍后重试"
+                strings.payAuthFailed
             }
             isLoading = false
             return@LaunchedEffect
         }
         if (authOk == null) {
-            errorMessage = "认证超时，请检查网络"
+            errorMessage = strings.payAuthTimeout
             isLoading = false
             return@LaunchedEffect
         }
@@ -130,21 +133,21 @@ fun PaymentCodeScreen(
             voucherError = null
             runCatching {
                 withTimeoutOrNull(FETCH_TIMEOUT_MS) { source.getVouchers() }
-                    ?: throw RuntimeException("获取超时")
+                    ?: throw RuntimeException("获取超时") // l10n-ignore
             }.onSuccess {
                 vouchers = it
             }.onFailure {
-                voucherError = com.xjtu.toolbox.error.FriendlyError.of(it, "加载加餐券")
+                voucherError = com.xjtu.toolbox.error.FriendlyError.of(it, strings.payActionLoadVouchers)
             }
             isVoucherLoading = false
         }
 
-        loadingStage = "加载付款码…"
+        loadingStage = strings.payStageLoadingCode
 
         while (isActive) {
             try {
                 val code = withTimeoutOrNull(FETCH_TIMEOUT_MS) { source.getBarCode() }
-                    ?: throw RuntimeException("获取超时")
+                    ?: throw RuntimeException("获取超时") // l10n-ignore
                 if (latestSelectionConfigured) {
                     // 加餐券同步失败不能把已经拿到的付款码换成报错页（#1027）：只在券那一栏提示，码照常显示。
                     // 只同步当前还在券列表里的：用掉、过期的券号留着会每轮都失败
@@ -156,7 +159,7 @@ fun PaymentCodeScreen(
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        voucherStatusMessage = "加餐券同步失败，付款时可能不会自动抵扣"
+                        voucherStatusMessage = strings.payVoucherSyncFailed
                     }
                 }
                 barCodeNumber = code
@@ -166,7 +169,7 @@ fun PaymentCodeScreen(
                 errorMessage = null
             } catch (e: Exception) {
                 if (!isActive) return@LaunchedEffect
-                errorMessage = com.xjtu.toolbox.error.FriendlyError.of(e, "刷新")
+                errorMessage = com.xjtu.toolbox.error.FriendlyError.of(e, strings.payActionRefresh)
                 isLoading = false
             }
 
@@ -189,7 +192,7 @@ fun PaymentCodeScreen(
                 .verticalScroll(rememberScrollState()).tabContentBottomPadding()
         ) {
             Text(
-                "付款码",
+                strings.payTitle,
                 style = DzhzTheme.type.title,
                 fontWeight = FontWeight.Bold
             )
@@ -206,7 +209,7 @@ fun PaymentCodeScreen(
                         // 编码器编不出（null）时只画下面那串数字，不画假码。
                         if (qrMatrix == null && barMatrix == null) {
                             Text(
-                                "付款码图片暂不可用，下方为数字付款码。",
+                                strings.payCodeImageUnavailable,
                                 fontSize = TextSizes.Note,
                                 textAlign = TextAlign.Center,
                             )
@@ -242,7 +245,7 @@ fun PaymentCodeScreen(
 
                         Spacer(Modifier.height(10.dp))
 
-                        Text("$countdown 秒后自动刷新，点击二维码立即刷新", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+                        Text(strings.payRefreshHint(countdown), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
 
                         Spacer(Modifier.height(14.dp))
 
@@ -271,7 +274,7 @@ fun PaymentCodeScreen(
                                     try {
                                         source.updateVoucherStatus(next)
                                     } catch (e: Exception) {
-                                        voucherStatusMessage = "同步失败，请重试"
+                                        voucherStatusMessage = strings.payVoucherSyncRetry
                                     } finally {
                                         isVoucherSyncing = false
                                     }
@@ -284,7 +287,7 @@ fun PaymentCodeScreen(
                                     try {
                                         vouchers = source.getVouchers()
                                     } catch (e: Exception) {
-                                        voucherError = com.xjtu.toolbox.error.FriendlyError.of(e, "加载加餐券")
+                                        voucherError = com.xjtu.toolbox.error.FriendlyError.of(e, strings.payActionLoadVouchers)
                                     } finally {
                                         isVoucherLoading = false
                                     }
@@ -313,12 +316,14 @@ private fun VoucherSelectorCard(
     onToggle: (PaymentVoucher) -> Unit,
     onRetry: () -> Unit
 ) {
+    val strings = CampusStrings.current
+    val common = CommonStrings.current
     SolidCard(Modifier.fillMaxWidth(), color = DzhzTheme.colors.page) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             // 一行标题，状态用右边一个词说：暂无可用 / 未使用 / 已选 N 张（只读那一档见 [canSelect]）
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "加餐券抵扣",
+                    strings.payVoucherSectionTitle,
                     style = DzhzTheme.type.small.strong,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
@@ -327,10 +332,10 @@ private fun VoucherSelectorCard(
                 when {
                     isLoading || isSyncing -> LoadingArc(size = 18.dp, strokeWidth = 2.dp)
                     error != null -> Unit
-                    vouchers.isEmpty() -> Text("暂无可用", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
-                    !canSelect -> Text("共 ${vouchers.size} 张 · 仅供查看", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
-                    selected > 0 -> Text("已选 $selected 张", style = DzhzTheme.type.note, color = DzhzTheme.colors.accent)
-                    else -> Text("未使用", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+                    vouchers.isEmpty() -> Text(strings.payVoucherNone, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+                    !canSelect -> Text(strings.payVoucherReadonlyCount(vouchers.size), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+                    selected > 0 -> Text(strings.payVoucherSelectedCount(selected), style = DzhzTheme.type.note, color = DzhzTheme.colors.accent)
+                    else -> Text(strings.payVoucherUnused, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 }
             }
             when {
@@ -347,18 +352,18 @@ private fun VoucherSelectorCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    TextLink(text = "重试", onClick = onRetry)
+                    TextLink(text = common.retry, onClick = onRetry)
                 }
                 else -> Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     vouchers.take(4).forEach { voucher ->
                         val checked = voucher.showCardId in selectedIds
-                        val due = "${formatYuan(voucher.amountFen)} · 至 ${voucher.endDate.ifBlank { "—" }}"
+                        val due = strings.payVoucherDue(formatYuan(voucher.amountFen), voucher.endDate.ifBlank { "—" })
                         if (canSelect) ChoiceTile(voucher.voucherName, checked, multiple = true, onClick = { onToggle(voucher) }, note = due)
                         else ListRow(voucher.voucherName, Modifier.clip(ContinuousRoundedShape(Corners.Menu)).background(DzhzTheme.colors.card), note = due, titleLines = 1, noteLines = 1)
                     }
                     if (vouchers.size > 4) {
                         Text(
-                            "还有 ${vouchers.size - 4} 张",
+                            strings.payVoucherMoreCount(vouchers.size - 4),
                             style = DzhzTheme.type.note,
                             color = DzhzTheme.colors.muted
                         )

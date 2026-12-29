@@ -1657,6 +1657,18 @@ private fun bindKtorAccount(
                                 )
                             }
                         },
+                        campusMap = { route ->
+                            com.xjtu.toolbox.campusmap.CampusMapScreen(route.place, ::back) {
+                                platform.foregroundFix(100)
+                            }
+                        },
+                        faceCheckIn = {
+                            // Generic web views cannot provide the dedicated camera permission checks.
+                            androidx.compose.runtime.LaunchedEffect(Unit) {
+                                com.xjtu.toolbox.platform.showBriefMessage("当前设备暂不支持应用内人脸签到，请使用学校官方入口")
+                                back()
+                            }
+                        },
                         campus = { current ->
                             KtorCampusRouteContent(
                                 platform = platform, current = current, navigator = navigator,

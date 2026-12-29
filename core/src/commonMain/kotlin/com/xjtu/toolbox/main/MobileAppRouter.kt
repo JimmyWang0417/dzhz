@@ -161,4 +161,4 @@ class MobileAppRouter(
     private fun notify(message: String) = showBriefMessage(message)
 }
 
-private val routePolicy = MobileRoutePolicy(AppRoute::isAvailableInDemo, DEMO_UNAVAILABLE)
+private val routePolicy get() = MobileRoutePolicy(AppRoute::isAvailableInDemo, DEMO_UNAVAILABLE)

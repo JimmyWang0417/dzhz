@@ -132,6 +132,18 @@ class CommunityNavigationJvmTest {
     }
 
     @Test
+    fun imageExamplesInsideInlineCodeKeepTextOnlyMotion() {
+        val image = "![x](https://h.example/x.png)"
+        assertEquals(emptyList<String>(), extractDiscussionImages("`$image`"))
+        val body = """
+            ``one ` $image`` and `<img src="https://h.example/hidden.png">`
+            before ```two `` $image``` ![ok](https://h.example/real.png)
+            unmatched ` $image
+        """.trimIndent()
+        assertEquals(listOf("https://h.example/real.png", "https://h.example/x.png"), extractDiscussionImages(body))
+    }
+
+    @Test
     fun wideSidebarSwitchesSections() = verifyNavigation(width = 900)
 
     @Test

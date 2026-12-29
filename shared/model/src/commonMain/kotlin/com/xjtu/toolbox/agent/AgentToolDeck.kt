@@ -96,12 +96,15 @@ class AgentToolDeck(definitions: List<JsonObject>, scopeOf: (String) -> String =
         private const val NAME_LINE = "- name: "
         private const val REFERENCE_SUFFIX = " (见前文 input_schema)"
 
-        /** 每次请求都带的工具：高频校园查询、联网、偏好。其余一律进检索目录。 */
+        /**
+         * 每次请求都带的工具：天天会问的校园查询、联网、偏好，以及提示里直接提到的（当前页面）。
+         * 多一件，每次请求就多一段说明让模型权衡；偶尔用的一律进检索目录，并在 [searchDefinition] 里写上类别。
+         */
         val RESIDENT = setOf(
             "get_calendar", "get_schedule", "get_exam_schedule", "get_empty_rooms", "get_grades",
-            "get_notifications", "get_library", "get_card_info", "get_attendance", "search_school_courses",
+            "get_notifications", "get_library", "get_card_info", "get_attendance",
             "get_campus_bus", "get_campus_weather", "campus_map", "add_schedule_event", "todo", "preference",
-            "web_search", "web_fetch", "calculate", "open_page", "app_guide", "search_campus_guide",
+            "web_search", "web_fetch", "open_page", "read_current_page", "app_guide", "search_campus_guide",
         )
 
         fun nameOf(definition: JsonObject): String? =
@@ -161,7 +164,8 @@ class AgentToolDeck(definitions: List<JsonObject>, scopeOf: (String) -> String =
 
         /** [direct]：Anthropic 线检索后原生放出、按真实名字调用，没有 [CALL]。 */
         fun searchDefinition(direct: Boolean = false): JsonObject = function(SEARCH,
-            "检索常驻工具之外的工具：低频校园功能、已安装插件、MCP 服务。返回命中工具的名字、描述和 input_schema；" +
+            "检索这里没列出的工具：思源学堂的作业和课件、学辅资料、教材、全校开课、培养方案、体测、社区活动、体育场馆、加餐券、" +
+                "教师主页、校园黄页、学籍信息、公众号文章、闹钟、定时任务、社区发帖、App 设置、计算器、已安装插件、MCP 服务。返回命中工具的名字、描述和 input_schema；" +
                 if (direct) "检索到的工具按名字直接调用。" else "检索到的工具经 $CALL 调用。",
             properties = mapOf("query" to prop("string", "关键词，空格分隔，如「体测 成绩」「闹钟」「插件名」。")),
             required = listOf("query"),

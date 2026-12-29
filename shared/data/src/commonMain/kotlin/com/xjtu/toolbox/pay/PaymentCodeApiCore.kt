@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.pay
 
 import kotlinx.serialization.json.add

@@ -27,7 +27,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.LocalAuthExpiry
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.L10nFormat
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.score.l10n.ScoreStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.page.AppTabPager
@@ -42,16 +46,20 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
     // 会话失效：与校历/体测/成绩同一条缝（:app 注入 AppLoginState.handleAuthExpired）
     val authExpiry = LocalAuthExpiry.current
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.Judge, onBack) } }
+    val strings = ScoreStrings.current
+    val commonStrings = CommonStrings.current
+    val lang = AppLocale.current
     // 0=未评, 1=已评
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var confirming by remember { mutableStateOf(false) }
     com.xjtu.toolbox.ui.components.ReportToPidai(title) {
         if (vm.isLoading) return@ReportToPidai null
+        val s = ScoreStrings.current
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            filter("栏", if (selectedTab == 0) "未评" else "已评")
-            note("未评 ${vm.unfinished.size} 门，已评 ${vm.finished.size} 门")
+            filter(s.judgePidaiFilterTab, if (selectedTab == 0) s.judgeTabUnfinishedName else s.judgeTabFinishedName)
+            note(s.judgePidaiSummary(vm.unfinished.size, vm.finished.size))
             val list = if (selectedTab == 0) vm.unfinished else vm.finished
-            section(if (selectedTab == 0) "未评课程" else "已评课程", list, max = 30) {
+            section(if (selectedTab == 0) s.judgePidaiUnfinishedSection else s.judgePidaiFinishedSection, list, max = 30) {
                 val c = vm.card(it)
                 "${c.course}｜${c.teacher}｜${c.tag}"
             }
@@ -64,7 +72,7 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
         scrollBehavior = scrollBehavior,
         bottomContent = {
             io.github.dzhz.ui.page.DockedPageTabs(
-                tabs = listOf("未评 (${vm.unfinished.size})", "已评 (${vm.finished.size})"),
+                tabs = listOf(strings.judgeTabUnfinished(vm.unfinished.size), strings.judgeTabFinished(vm.finished.size)),
                 selectedTabIndex = selectedTab,
                 onTabSelected = { selectedTab = it },
             )
@@ -80,11 +88,11 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
             BackHandler(enabled = confirming) { confirming = false }
             RoundDialog(
                 show = confirming,
-                title = "确认一键好评",
-                summary = "将为 ${vm.unfinished.size} 门课程全部提交好评${vm.confirmText}",
+                title = strings.judgeConfirmTitle,
+                summary = strings.judgeConfirmSummary(vm.unfinished.size, vm.confirmText),
                 onDismissRequest = { confirming = false }
             ) {
-                DialogButtons("确定", { confirming = false; vm.autoJudgeAll() }, cancel = "取消", onCancel = { confirming = false })
+                DialogButtons(commonStrings.ok, { confirming = false; vm.autoJudgeAll() }, cancel = commonStrings.cancel, onCancel = { confirming = false })
             }
 
             DropRefresh(
@@ -97,7 +105,7 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
             ) {
                 when {
                     vm.isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) { SkeletonList(Modifier.fillMaxSize()) }
-                    vm.errorMessage != null -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) { ErrorState(message = vm.errorMessage.orEmpty(), onRetry = { vm.load() }, modifier = Modifier.fillMaxSize()) }
+                    vm.errorText != null -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) { ErrorState(message = vm.errorText?.resolve(lang).orEmpty(), onRetry = { vm.load() }, modifier = Modifier.fillMaxSize()) }
                     else -> AppTabPager(
                         pageCount = 2,
                         selectedTabIndex = selectedTab,
@@ -108,8 +116,8 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
                         if (list.isEmpty()) {
                             FullPageState(Modifier.fillMaxSize().padding(top = page.top)) {
                                 EmptyState(
-                                    title = if (tab == 0) "暂无待评课程" else "暂无已评课程",
-                                    subtitle = if (tab == 0) "本学期所有课程均已完成评教" else "尚未完成任何课程评教",
+                                    title = if (tab == 0) strings.judgeEmptyUnfinishedTitle else strings.judgeEmptyFinishedTitle,
+                                    subtitle = if (tab == 0) strings.judgeEmptyUnfinishedSubtitle else strings.judgeEmptyFinishedSubtitle,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -145,26 +153,31 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
 /** 一键好评按钮 + 进度条 + 结果说明。 */
 @Composable
 private fun <Q> AutoJudgeBlock(vm: JudgeViewModel<Q>, onClick: () -> Unit) {
+    val strings = ScoreStrings.current
+    val lang = AppLocale.current
+    val message = vm.autoJudgeMessageText?.resolve(lang).orEmpty()
     Column(Modifier.readableWidth().fillMaxWidth().padding(bottom = 2.dp)) {
         PillButton(
-            "一键全部好评",
+            strings.judgeAutoAllButton,
             onClick = { if (!vm.isAutoJudging) onClick() },
             modifier = Modifier.fillMaxWidth(),
             primary = true,
-            phase = if (vm.isAutoJudging) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "评教中",
+            phase = if (vm.isAutoJudging) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.judgeAutoJudging,
             progress = if (vm.isAutoJudging && vm.total > 0) ({ vm.progress.toFloat() / vm.total }) else null,
             icon = Icons.Default.ThumbUp,
         )
-        if (!vm.isAutoJudging && vm.autoJudgeMessage.isEmpty()) return@Column
+        if (!vm.isAutoJudging && message.isEmpty()) return@Column
         Spacer(Modifier.height(8.dp))
-        if (vm.autoJudgeMessage.isNotEmpty()) {
-            NoticeBar(vm.autoJudgeMessage, Modifier.padding(top = 4.dp), onClose = if (vm.isAutoJudging) null else ({ vm.autoJudgeMessage = "" }))
+        if (message.isNotEmpty()) {
+            NoticeBar(message, Modifier.padding(top = 4.dp), onClose = if (vm.isAutoJudging) null else ({ vm.autoJudgeMessageText = null }))
         }
     }
 }
 
 @Composable
 private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boolean, onUndo: (() -> Unit)?) {
+    val strings = ScoreStrings.current
+    val lang = AppLocale.current
     SolidCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
@@ -179,13 +192,13 @@ private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boole
                     val days = com.xjtu.toolbox.util.todayOnCampus().daysUntil(deadline)
                     // 没评且一周内截止的标红提醒
                     val urgent = !finished && days in 0..6
+                    val dateText = L10nFormat.monthDay(deadline, lang)
                     Text(
-                        "${deadline.month.ordinal + 1}月${deadline.day}日截止 · " +
-                            when {
-                                days > 0 -> "还剩 $days 天"
-                                days == 0 -> "今天截止"
-                                else -> "已截止"
-                            },
+                        when {
+                            days > 0 -> strings.judgeDeadlineDaysLeft(dateText, days)
+                            days == 0 -> strings.judgeDeadlineToday(dateText)
+                            else -> strings.judgeDeadlineOverdue(dateText)
+                        },
                         style = DzhzTheme.type.note,
                         color = if (urgent) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
                         fontWeight = if (urgent) FontWeight.Medium else FontWeight.Normal,
@@ -194,7 +207,7 @@ private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boole
                 if (card.tag.isNotBlank()) Tag(card.tag, Modifier.padding(top = 4.dp))
             }
             if (finished && onUndo != null) {
-                PillButton("撤回评教", onUndo, tonal = true, small = true, phase = if (undoing) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "撤回中…")
+                PillButton(strings.judgeUndoButton, onUndo, tonal = true, small = true, phase = if (undoing) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.judgeUndoing)
             }
         }
     }

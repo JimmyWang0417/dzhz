@@ -49,7 +49,7 @@ actual fun archiveDataRoot(): String? = androidPlatformContext()?.filesDir?.abso
 actual fun archiveStoreBackend(): ArchiveStoreBackend = AndroidPrefsBackend(
     prefsOf = { name ->
         val context = androidPlatformContext()
-            ?: error("initAndroidPlatform(context) 还没被调用 —— 见 :core 的 platform/KeyValueStore.android.kt")
+            ?: error("initAndroidPlatform(context) 还没被调用 —— 见 :core 的 platform/KeyValueStore.android.kt") // l10n-ignore
         context.getSharedPreferences(name, Context.MODE_PRIVATE)
     },
     namesOf = {

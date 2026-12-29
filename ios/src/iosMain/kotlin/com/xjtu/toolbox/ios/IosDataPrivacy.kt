@@ -50,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /**
  * 设置里「数据与隐私」一组。[workspace] 为空是还没登录：只能恢复和导出，没有跟账号走的几行。
@@ -63,9 +64,9 @@ internal fun IosDataPrivacySection(workspace: IosWorkspace?, onRestored: () -> U
     val changed = { refreshAfterIosArchive(onRestored) }
     SideEffect { IosSync.refreshAppearance = onRestored }
 
-    SmallTitle("数据存档")
+    SmallTitle(IosStrings.current.dataSectionArchive)
     SettingsCard {
-        ExportRow(scope, "导出数据存档", "ZIP 文件，不含登录密码", Icons.Default.Upload, SettingsColors.Teal, "dzhz-archive") {
+        ExportRow(scope, IosStrings.current.dataExportArchiveTitle, IosStrings.current.dataExportArchiveSummary, Icons.Default.Upload, SettingsColors.Teal, "dzhz-archive") {
             IosArchive.export()
         }
         ArchiveImportRow(workspace, scope, changed)
@@ -73,16 +74,16 @@ internal fun IosDataPrivacySection(workspace: IosWorkspace?, onRestored: () -> U
         WebDavBackupPreference(remote, scope, onRestored = changed)
     }
 
-    SmallTitle("单项导入与导出")
+    SmallTitle(IosStrings.current.dataSectionIndividual)
     SettingsCard {
-        ExportRow(scope, "导出外观与偏好", "含场馆收藏，不含图片", Icons.Default.Palette, SettingsColors.Purple, "dzhz-preferences") {
+        ExportRow(scope, IosStrings.current.dataExportPrefsTitle, IosStrings.current.dataExportPrefsSummary, Icons.Default.Palette, SettingsColors.Purple, "dzhz-preferences") {
             IosArchive.exportPreferences()
         }
         PreferenceImportRow(workspace, scope, changed)
         if (workspace != null) {
             val courses = remember { KeyValueCustomCourseStore(keyValueStore(IOS_CUSTOM_COURSE_STORE)) }
             ExportRow(
-                scope, "导出自建日程", "当前账号各学期的自建日程",
+                scope, IosStrings.current.dataExportCoursesTitle, IosStrings.current.dataExportCoursesSummary,
                 Icons.Default.CalendarMonth, SettingsColors.Green, "dzhz-courses",
             ) {
                 CourseArchiveExport.prepare(
@@ -94,7 +95,7 @@ internal fun IosDataPrivacySection(workspace: IosWorkspace?, onRestored: () -> U
         }
     }
 
-    SmallTitle("本机")
+    SmallTitle(IosStrings.current.dataSectionLocal)
     SettingsCard {
         if (workspace != null) ExamPlaceRow()
         CacheRow(scope)
@@ -137,14 +138,14 @@ private fun ExportRow(
     val task = remember(scope) { RowTask(scope) }
     ArrowPreference(
         title = title,
-        summary = if (task.busy) "正在导出…" else summary,
+        summary = if (task.busy) IosStrings.current.commonLoadingExporting else summary,
         startAction = { SettingsIcon(icon, color) },
         onClick = {
-            task.run("导出") {
+            task.run(IosStrings.current.commonActionExport) {
                 val zip = withContext(Dispatchers.IO) { prepare() }
                 when {
-                    zip == null -> showBriefMessage("没有可导出的内容")
-                    !shareIosBytes("$fileName-${dateStamp()}.zip", zip) -> showFailure("无法打开分享面板")
+                    zip == null -> showBriefMessage(IosStrings.current.dataNothingToExport)
+                    !shareIosBytes("$fileName-${dateStamp()}.zip", zip) -> showFailure(IosStrings.current.commonSharePanelFailed)
                 }
             }
         },
@@ -166,11 +167,11 @@ private fun ArchiveImportRow(workspace: IosWorkspace?, scope: CoroutineScope, on
         mirror = null
     }
     ArrowPreference(
-        title = "导入数据存档",
-        summary = if (task.busy && opened == null) "正在读取…" else "与现有数据合并，导入前可预览",
+        title = IosStrings.current.dataImportArchiveTitle,
+        summary = if (task.busy && opened == null) IosStrings.current.commonLoadingReading else IosStrings.current.dataImportArchiveSummary,
         startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
         onClick = {
-            task.run("导入") {
+            task.run(IosStrings.current.commonActionImport) {
                 val zip = pickIosZip() ?: return@run
                 val (archive, plan) = withContext(Dispatchers.IO) {
                     IosArchive.open(zip, workspace).let { it to it.requirePlan(ArchiveImportMode.MERGE) }
@@ -188,13 +189,13 @@ private fun ArchiveImportRow(workspace: IosWorkspace?, scope: CoroutineScope, on
         note = null,
         busy = task.busy,
         onNeedMirror = {
-            if (mirror == null) task.run("比对") {
+            if (mirror == null) task.run(IosStrings.current.commonActionCompare) {
                 mirror = withContext(Dispatchers.IO) { archive.requirePlan(ArchiveImportMode.MIRROR) }
             }
         },
         onImport = { mode ->
             val plan = if (mode == ArchiveImportMode.MIRROR) mirror else merge
-            if (plan != null) task.run("导入") {
+            if (plan != null) task.run(IosStrings.current.commonActionImport) {
                 try {
                     val result = withContext(Dispatchers.IO) { archive.apply(plan) }
                     // 没有完全撤回时本机也可能变了，成败都让界面重读
@@ -202,7 +203,7 @@ private fun ArchiveImportRow(workspace: IosWorkspace?, scope: CoroutineScope, on
                     showFailure(
                         when (result) {
                             is ImportResult.Ok -> ArchiveImportPrompt.resultMessage(result)
-                            is ImportResult.Failed -> "导入失败：${result.reason}"
+                            is ImportResult.Failed -> IosStrings.current.dataImportFailed(result.reason)
                         },
                     )
                 } finally {
@@ -216,7 +217,7 @@ private fun ArchiveImportRow(workspace: IosWorkspace?, scope: CoroutineScope, on
 
 private fun IosArchiveImport.requirePlan(mode: ArchiveImportMode): ArchiveImportPlan = when (val planned = plan(mode)) {
     is ArchivePlanOutcome.Ok -> planned.plan
-    is ArchivePlanOutcome.Failed -> throw IllegalArgumentException("无法识别这份存档：${planned.reason}")
+    is ArchivePlanOutcome.Failed -> throw IllegalArgumentException(IosStrings.current.archiveUnrecognized(planned.reason))
 }
 
 @Composable
@@ -224,28 +225,28 @@ private fun PreferenceImportRow(workspace: IosWorkspace?, scope: CoroutineScope,
     val task = remember(scope) { RowTask(scope) }
     var opened by remember { mutableStateOf<IosPreferenceImport?>(null) }
     ArrowPreference(
-        title = "导入外观与偏好",
-        summary = if (task.busy) "正在读取…" else "只补入本机没有设置过的",
+        title = IosStrings.current.dataImportPrefsTitle,
+        summary = if (task.busy) IosStrings.current.commonLoadingReading else IosStrings.current.dataImportPrefsSummary,
         startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Purple) },
         onClick = {
-            task.run("导入") {
+            task.run(IosStrings.current.commonActionImport) {
                 val zip = pickIosZip() ?: return@run
                 val loaded = withContext(Dispatchers.IO) { IosArchive.openPreferences(zip, workspace) }
-                if (loaded.count == 0) showBriefMessage("没有可补入的设置") else opened = loaded
+                if (loaded.count == 0) showBriefMessage(IosStrings.current.dataNoPrefsToImport) else opened = loaded
             }
         },
     )
     opened?.let { loaded ->
         ConfirmDialog(
-            title = "导入外观与偏好",
-            summary = "将补入以下设置：\n${loaded.summary}",
-            confirm = "导入",
+            title = IosStrings.current.dataImportPrefsTitle,
+            summary = IosStrings.current.dataImportPrefsConfirm(loaded.summary),
+            confirm = IosStrings.current.commonActionImport,
             onConfirm = {
                 opened = null
-                task.run("导入") {
+                task.run(IosStrings.current.commonActionImport) {
                     loaded.apply()
                     onChanged()
-                    showBriefMessage("已导入 ${loaded.count} 项设置")
+                    showBriefMessage(IosStrings.current.dataImportedPrefsCount(loaded.count))
                 }
             },
             onDismiss = { opened = null },
@@ -258,16 +259,16 @@ private fun CourseImportRow(workspace: IosWorkspace, courses: KeyValueCustomCour
     val task = remember(workspace) { RowTask(workspace.scope) }
     var opened by remember { mutableStateOf<CourseArchiveImport?>(null) }
     ArrowPreference(
-        title = "导入自建日程",
-        summary = if (task.busy && opened == null) "正在读取…" else "只导入当前账号的日程，不修改系统日历",
+        title = IosStrings.current.dataImportCoursesTitle,
+        summary = if (task.busy && opened == null) IosStrings.current.commonLoadingReading else IosStrings.current.dataImportCoursesSummary,
         startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Green) },
         onClick = {
-            task.run("导入") {
+            task.run(IosStrings.current.commonActionImport) {
                 val zip = pickIosZip() ?: return@run
                 val loaded = withContext(Dispatchers.IO) {
                     CourseArchiveImport.preview(IosArchive.courseEntries(zip), workspace.accountId, courses)
                 }
-                if (loaded == null) showBriefMessage("没有可导入的自建日程") else opened = loaded
+                if (loaded == null) showBriefMessage(IosStrings.current.dataNoCoursesToImport) else opened = loaded
             }
         },
     )
@@ -280,14 +281,14 @@ private fun CourseImportRow(workspace: IosWorkspace, courses: KeyValueCustomCour
             busy = task.busy,
             onNeedMirror = {},
             onImport = { mode ->
-                task.run("导入") {
+                task.run(IosStrings.current.commonActionImport) {
                     try {
                         withContext(Dispatchers.IO) {
                             if (mode == ArchiveImportMode.MIRROR) loaded.replaceMatching(courses, workspace::isCurrent)
                             else loaded.applyTo(courses, workspace::isCurrent)
                         }
                         onChanged()
-                        showBriefMessage(if (mode == ArchiveImportMode.MIRROR) "自建日程已按备份更新" else "自建日程已导入")
+                        showBriefMessage(if (mode == ArchiveImportMode.MIRROR) IosStrings.current.dataCoursesMirrored else IosStrings.current.dataCoursesImported)
                     } finally {
                         opened = null
                     }
@@ -302,8 +303,8 @@ private fun CourseImportRow(workspace: IosWorkspace, courses: KeyValueCustomCour
 private fun ExamPlaceRow() {
     var shown by remember { mutableStateOf(ScheduleCards.showExamPlace()) }
     SwitchPreference(
-        title = "小组件显示考场与座位号",
-        summary = "关闭时只显示考试名称与时间",
+        title = IosStrings.current.dataWidgetExamPlaceTitle,
+        summary = IosStrings.current.dataWidgetExamPlaceSummary,
         checked = shown,
         startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Teal) },
         onCheckedChange = {
@@ -322,21 +323,21 @@ private fun CacheRow(scope: CoroutineScope) {
     var confirming by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { bytes = runCatching { visitCaches(clear = false) }.getOrNull() }
     ArrowPreference(
-        title = "清除缓存",
+        title = IosStrings.current.dataClearCacheTitle,
         summary = bytes?.let(::formatByteSize),
         startAction = { SettingsIcon(Icons.Default.Refresh, SettingsColors.BlueGray) },
         onClick = { confirming = true },
     )
     if (confirming) ConfirmDialog(
-        title = "清除缓存",
-        summary = "将清除教材页图、校历图片等缓存，打开时重新加载。登录、课表和下载的文件不受影响。",
-        confirm = "清除",
+        title = IosStrings.current.dataClearCacheTitle,
+        summary = IosStrings.current.dataClearCacheSummary,
+        confirm = IosStrings.current.commonActionClear,
         onConfirm = {
             confirming = false
-            task.run("清除缓存") {
+            task.run(IosStrings.current.dataClearCacheTitle) {
                 visitCaches(clear = true)
                 bytes = visitCaches(clear = false)
-                showBriefMessage("缓存已清除")
+                showBriefMessage(IosStrings.current.dataCacheCleared)
             }
         },
         onDismiss = { confirming = false },

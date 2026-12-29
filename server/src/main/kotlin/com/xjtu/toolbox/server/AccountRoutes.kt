@@ -4,6 +4,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import java.util.Base64
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -75,7 +76,7 @@ internal fun Route.accountRoutes(
             val body = call.receiveOrNull<AccountAddRequest>() ?: return@post call.respondBadRequestMessage(ADD_BODY_MESSAGE)
             val type = body.accountType?.let { key ->
                 AccountType.entries.firstOrNull { it.key == key.trim() }
-                    ?: return@post call.respondBadRequestMessage("accountType 只认 undergraduate 或 postgraduate")
+                    ?: return@post call.respondBadRequestMessage(ServerStrings.current.accountInvalidType)
             } ?: AccountType.UNDERGRADUATE
             call.respondOutcome(
                 writes.add(body.username, body.password, type, body.activate),
@@ -191,15 +192,13 @@ internal data class AccountDeleteRequest(val id: String = "", val confirm: Boole
 @Serializable
 internal data class AccountPasswordRequest(val id: String = "", val newPassword: String = "")
 
-private const val SWITCH_BODY_MESSAGE = "请求体需要 JSON：{\"id\":\"…\"}（打码 id 也认）"
+private val SWITCH_BODY_MESSAGE: String get() = ServerStrings.current.accountSwitchBody
 
-private const val ADD_BODY_MESSAGE =
-    "请求体需要 JSON：{\"username\":\"…\",\"password\":\"…\"}（可选 \"accountType\":\"undergraduate|postgraduate\"、\"activate\":true）"
+private val ADD_BODY_MESSAGE: String get() = ServerStrings.current.accountAddBody
 
-private const val DELETE_BODY_MESSAGE =
-    "删除会清掉本端这个账号的凭据与会话缓存，要做二次确认：请求体写成 {\"id\":\"…\",\"confirm\":true}"
+private val DELETE_BODY_MESSAGE: String get() = ServerStrings.current.accountDeleteBody
 
-private const val PASSWORD_BODY_MESSAGE = "请求体需要 JSON：{\"id\":\"…\",\"newPassword\":\"…\"}"
+private val PASSWORD_BODY_MESSAGE: String get() = ServerStrings.current.accountPasswordBody
 
 /** 账号表 + serve 当前会话 → 线上形状（见文件头「它答的是什么」）。 */
 private fun accountsSnapshot(session: ServeSession, store: AccountStore, httpsEnabled: Boolean): AccountsData {

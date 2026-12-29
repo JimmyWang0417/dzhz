@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.score.l10n.ScoreStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -26,7 +28,8 @@ class JudgeViewModel<Q>(
 ) : ViewModel() {
     var isLoading by mutableStateOf(true); private set
     var isRefreshing by mutableStateOf(false); private set
-    var errorMessage by mutableStateOf<String?>(null); private set
+    var errorText by mutableStateOf<UiText?>(null); private set
+    val errorMessage: String? get() = errorText?.resolve()
     var unfinished by mutableStateOf<List<Q>>(emptyList()); private set
     var finished by mutableStateOf<List<Q>>(emptyList()); private set
 
@@ -34,7 +37,12 @@ class JudgeViewModel<Q>(
     var progress by mutableIntStateOf(0); private set
     var total by mutableIntStateOf(0); private set
     /** 一键评教的进度 / 结果说明，用户可关掉。 */
-    var autoJudgeMessage by mutableStateOf("")
+    var autoJudgeMessageText by mutableStateOf<UiText?>(null)
+    var autoJudgeMessage: String
+        get() = autoJudgeMessageText?.resolve().orEmpty()
+        set(value) {
+            autoJudgeMessageText = value.takeIf { it.isNotEmpty() }?.let { UiText.raw(it) }
+        }
     var undoingKey by mutableStateOf<String?>(null); private set
 
     val confirmText get() = source.confirmText
@@ -51,7 +59,7 @@ class JudgeViewModel<Q>(
     /** [silent]：下拉刷新时保住当前列表，只转指示器。 */
     fun load(silent: Boolean = false) {
         if (silent) isRefreshing = true else isLoading = true
-        errorMessage = null
+        errorText = null
         viewModelScope.launch {
             try {
                 val (u, f) = source.load()
@@ -66,8 +74,8 @@ class JudgeViewModel<Q>(
                 if (e is SessionExpiredFailure) authExpiredChannel.send(Unit)
                 // 手上已有列表时（下拉刷新）只提示一句，别把整页换成错误页（#1026）
                 else if (unfinished.isNotEmpty() || finished.isNotEmpty()) {
-                    com.xjtu.toolbox.platform.showFailure(FriendlyError.of(e, "刷新"))
-                } else errorMessage = FriendlyError.of(e, "加载")
+                    com.xjtu.toolbox.platform.showFailure(FriendlyError.of(e, ScoreStrings.current.actionRefresh))
+                } else errorText = FriendlyError.uiText(e) { ScoreStrings.of(it).actionLoad }
             } finally {
                 isLoading = false
                 isRefreshing = false
@@ -81,15 +89,15 @@ class JudgeViewModel<Q>(
         isAutoJudging = true
         total = list.size
         progress = 0
-        autoJudgeMessage = "正在准备…"
+        autoJudgeMessageText = UiText.dynamic { ScoreStrings.of(it).judgePreparing }
         viewModelScope.launch {
             var failed = 0
-            var lastError = ""
+            var lastError: UiText? = null
             try {
                 source.prepare()
                 for ((index, q) in list.withIndex()) {
                     val name = source.card(q).course
-                    autoJudgeMessage = "正在评教: $name (${index + 1}/${list.size})"
+                    autoJudgeMessageText = UiText.dynamic { ScoreStrings.of(it).judgeProgressItem(name, index + 1, list.size) }
                     progress = index
                     try {
                         source.judge(q)
@@ -97,17 +105,20 @@ class JudgeViewModel<Q>(
                         throw e
                     } catch (e: Exception) {
                         failed++
-                        lastError = "$name: ${FriendlyError.of(e, "评教")}"
+                        lastError = UiText.dynamic { lang -> "$name: ${FriendlyError.of(e, ScoreStrings.of(lang).actionJudge, lang)}" }
                     }
                     progress = index + 1
                     delay(300) // 间隔避免被限流
                 }
-                autoJudgeMessage = if (failed == 0) "全部评教完成！" else "${list.size - failed}门成功，${failed}门失败（$lastError）"
+                autoJudgeMessageText = UiText.dynamic { lang ->
+                    val s = ScoreStrings.of(lang)
+                    if (failed == 0) s.judgeAllDone else s.judgePartialDone(list.size - failed, failed, lastError?.resolve(lang).orEmpty())
+                }
                 load()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                autoJudgeMessage = FriendlyError.of(e, "评教")
+                autoJudgeMessageText = FriendlyError.uiText(e) { ScoreStrings.of(it).actionJudge }
             } finally {
                 isAutoJudging = false
             }
@@ -121,11 +132,11 @@ class JudgeViewModel<Q>(
             try {
                 val error = undo(q)
                 // 撤回失败只提示，列表留着（#1026）
-                if (error == null) load(silent = true) else com.xjtu.toolbox.platform.showFailure("撤回失败: $error")
+                if (error == null) load(silent = true) else com.xjtu.toolbox.platform.showFailure(ScoreStrings.current.judgeUndoFailed(error))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                com.xjtu.toolbox.platform.showFailure(FriendlyError.of(e, "撤回"))
+                com.xjtu.toolbox.platform.showFailure(FriendlyError.of(e, ScoreStrings.current.actionUndo))
             } finally {
                 undoingKey = null
             }

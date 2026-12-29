@@ -24,6 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.core.l10n.CoreStrings
+import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.l10n.UiText
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundDialog
@@ -61,13 +64,13 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
         var sending by remember(req) { mutableStateOf(false) }
         var codeSent by remember(req) { mutableStateOf(false) }
         var verifying by remember(req) { mutableStateOf(false) }
-        var err by remember(req) { mutableStateOf<String?>(null) }
+        var err by remember(req) { mutableStateOf<UiText?>(null) }
         val rejections by req.rejections.collectAsStateWithLifecycle()
         LaunchedEffect(rejections) {
             if (rejections > 0) {
                 verifying = false
                 codeInput = ""
-                err = "验证码不对，请重新输入"
+                err = UiText.dynamic { CoreStrings.of(it).mfaInvalidCode }
             }
         }
         LaunchedEffect(req) {
@@ -78,10 +81,11 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                err = com.xjtu.toolbox.error.FriendlyError.of(e, "获取验证手机号")
+                err = FriendlyError.uiText(e) { CoreStrings.of(it).mfaActionFetchPhone }
             }
             sending = false
         }
+        val strings = CoreStrings.current
         val body: @Composable () -> Unit = {
             Column(
                 Modifier.fillMaxWidth().imePadding(),
@@ -89,10 +93,10 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
             ) {
                 Text(
                     when {
-                        phone.isNotEmpty() -> "验证码已发送至 $phone"
+                        phone.isNotEmpty() -> strings.mfaCodeSentTo(phone)
                         // 网页版不把手机号带到浏览器
-                        codeSent -> "验证码已发送到绑定的手机"
-                        else -> "正在获取手机号…"
+                        codeSent -> strings.mfaCodeSentBound
+                        else -> strings.mfaFetchingPhone
                     },
                     style = DzhzTheme.type.body,
                     color = DzhzTheme.colors.muted,
@@ -101,23 +105,26 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
                     TextField(
                         value = codeInput,
                         onValueChange = { codeInput = it.take(6); err = null },
-                        label = "6位验证码",
+                        label = strings.mfaCodeLabel,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
                 }
                 err?.let {
-                    Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
+                    Text(it.resolve(), color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
                 }
                 if (codeSent) {
                     PillButton(
-                        text = if (verifying) "验证中…" else "验证并登录",
+                        text = if (verifying) strings.mfaVerifying else strings.mfaVerifyAndSignIn,
                         onClick = {
-                            if (codeInput.length != 6) { err = "请输入6位验证码"; return@PillButton }
+                            if (codeInput.length != 6) {
+                                err = UiText.dynamic { CoreStrings.of(it).mfaEnter6Digits }
+                                return@PillButton
+                            }
                             verifying = true; err = null
                             if (!req.submit(codeInput)) {
-                                err = "提交失败"
+                                err = UiText.dynamic { CoreStrings.of(it).mfaSubmitFailed }
                                 verifying = false
                             }
                         },
@@ -129,13 +136,13 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         LoadingArc(size = 18.dp, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("准备中…", style = DzhzTheme.type.body)
+                        Text(strings.mfaPreparing, style = DzhzTheme.type.body)
                     }
                 }
             }
         }
-        val title = "两步验证"
-        val summary = "登录「${req.siteName}」需要短信验证码"
+        val title = strings.mfaTitle
+        val summary = strings.mfaSummary(req.siteName)
         if (inWindow) {
             RoundDialog(show = true, title = title, summary = summary, onDismissRequest = { req.cancel() }, zIndex = MfaZIndex, content = body)
         } else {

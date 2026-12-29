@@ -687,6 +687,7 @@ class AgentRunner(
                         snapshots[tc.id] = Snapshot(name, made)
                         if (made.isNotEmpty()) result += "\ncard_rows (original, 1-based):\n" + AgentWidgetPresentation.catalog(made)
                         result += "\nresult_id: ${tc.id}\npresentation: ready; not_shown; type: ${if (made.isEmpty()) "page_entry" else "data_card"}"
+                        result += AgentWidgetPresentation.optionsLine(made)
                     }
                     // 兼容旧历史中的 show 参数；新工具表只提供后置展示。
                     if (executed && ToolShow.requested(args)) {

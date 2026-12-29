@@ -1,3 +1,4 @@
+// l10n-ignore-file (internal archive path & storage invariants)
 package com.xjtu.toolbox.archive
 
 import android.content.Context

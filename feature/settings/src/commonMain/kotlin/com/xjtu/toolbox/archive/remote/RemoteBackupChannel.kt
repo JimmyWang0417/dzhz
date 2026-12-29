@@ -5,6 +5,7 @@ import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 
 /** 远端存档备份通道抽象，供 WebDAV 及后续通道实现共用。 */
 interface RemoteBackupChannel {
@@ -59,13 +60,14 @@ class WebDavBackupChannel(
     }
 
     private fun validateConfig(raw: WebDavConfig): Result<WebDavConfig> {
+        val strings = SettingsStrings.current
         if (raw.serverUrl.isBlank()) {
-            return Result.failure(IllegalStateException("请先配置 WebDAV 服务器地址"))
+            return Result.failure(IllegalStateException(strings.webdavUrlMissing))
         }
         val validated = WebDavUrlPolicy.validateServerUrl(raw.serverUrl)
             .getOrElse { return Result.failure(it) }
         if (validated.policy == UrlTransportPolicy.INSECURE_PUBLIC_HTTP) {
-            return Result.failure(IllegalArgumentException("非局域网地址必须使用 HTTPS，已禁止明文传输"))
+            return Result.failure(IllegalArgumentException(strings.webdavUrlPublicHttp))
         }
         val dir = WebDavUrlPolicy.normalizeRemoteDir(raw.remoteDir)
             .getOrElse { return Result.failure(it) }

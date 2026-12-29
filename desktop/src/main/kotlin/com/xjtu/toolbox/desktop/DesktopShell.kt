@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.home.HomeIcons
@@ -38,14 +39,17 @@ internal fun desktopTabs(
 )
 
 /** 格子 id → 这一格；认不得（路由已不存在）返回 null。 */
-private fun shellTabOf(id: String): ShellTab? = when (id) {
-    SettingsStore.TAB_HOME -> ShellTab(id, "首页", Icons.Filled.Home, ShellTarget.App(AppRoute.Main), iconSize = 24.dp)
-    SettingsStore.TAB_COURSES -> ShellTab(id, "日程", Icons.Filled.CalendarMonth, ShellTarget.App(AppRoute.Schedule), iconSize = 23.dp)
-    SettingsStore.TAB_PIDAI -> ShellTab(id, "小岱", Icons.Filled.SmartToy, ShellTarget.App(AppRoute.Agent), iconSize = 27.dp)
-    SettingsStore.TAB_TOOLS -> ShellTab(id, "学辅", Icons.AutoMirrored.Filled.MenuBook, ShellTarget.App(AppRoute.Zyxf), iconSize = 22.dp)
-    SettingsStore.TAB_PROFILE -> ShellTab(id, "我的", Icons.Filled.Person, profileTarget, iconSize = 27.dp)
-    else -> appRouteOf(id)?.let { route ->
-        ShellTab(id, BottomBarTabs.label(route), HomeIcons.of(route), ShellTarget.App(route), iconSize = 24.dp)
+private fun shellTabOf(id: String): ShellTab? {
+    val strings = DesktopStrings.current
+    return when (id) {
+        SettingsStore.TAB_HOME -> ShellTab(id, strings.tabHome, Icons.Filled.Home, ShellTarget.App(AppRoute.Main), iconSize = 24.dp)
+        SettingsStore.TAB_COURSES -> ShellTab(id, strings.tabCourses, Icons.Filled.CalendarMonth, ShellTarget.App(AppRoute.Schedule), iconSize = 23.dp)
+        SettingsStore.TAB_PIDAI -> ShellTab(id, strings.tabPidai, Icons.Filled.SmartToy, ShellTarget.App(AppRoute.Agent), iconSize = 27.dp)
+        SettingsStore.TAB_TOOLS -> ShellTab(id, strings.tabTools, Icons.AutoMirrored.Filled.MenuBook, ShellTarget.App(AppRoute.Zyxf), iconSize = 22.dp)
+        SettingsStore.TAB_PROFILE -> ShellTab(id, strings.tabProfile, Icons.Filled.Person, profileTarget, iconSize = 27.dp)
+        else -> appRouteOf(id)?.let { route ->
+            ShellTab(id, BottomBarTabs.label(route), HomeIcons.of(route), ShellTarget.App(route), iconSize = 24.dp)
+        }
     }
 }
 

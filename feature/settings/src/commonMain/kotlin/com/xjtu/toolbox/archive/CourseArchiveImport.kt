@@ -3,6 +3,7 @@ package com.xjtu.toolbox.archive
 import com.xjtu.toolbox.schedule.CustomCourse
 import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.schedule.MAX_SECTIONS
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.*
 
@@ -19,25 +20,34 @@ class CourseArchiveImport private constructor(
         ArchiveImportDiff(rows = listOf(row.copy(replaced = it.size, unchanged = row.unchanged - it.size)))
     }
     val mirrorSummary get() = mirrorDiff?.let {
+        val strings = SettingsStrings.current
         val existing = local.associateBy { row -> row.id }
-        ArchiveImportPrompt.mirrorSummary(it) + "\n仅更新当前账号匹配的日程，保留本机编号和其他日程。不修改系统日历。" +
+        ArchiveImportPrompt.mirrorSummary(it) + strings.courseImportMirrorNote +
             replacements.joinToString("") { row ->
                 val old = existing.getValue(row.id)
                 val fields = buildList {
-                    if (old.teacher != row.teacher) add("教师")
-                    if (old.location != row.location) add("地点")
-                    if (old.note != row.note) add("备注")
-                    if (old.startMinuteOfDay != row.startMinuteOfDay || old.endMinuteOfDay != row.endMinuteOfDay) add("时间")
+                    if (old.teacher != row.teacher) add(strings.courseImportFieldTeacher)
+                    if (old.location != row.location) add(strings.courseImportFieldLocation)
+                    if (old.note != row.note) add(strings.courseImportFieldNote)
+                    if (old.startMinuteOfDay != row.startMinuteOfDay || old.endMinuteOfDay != row.endMinuteOfDay) add(strings.courseImportFieldTime)
                 }
-                "\n${row.termCode} · ${row.courseName} · 周${row.dayOfWeek} 第${row.startSection}节（${fields.joinToString("、")}）"
+                strings.courseImportDiffLine(
+                    term = row.termCode,
+                    name = row.courseName,
+                    weekday = strings.courseImportWeekday(row.dayOfWeek),
+                    section = strings.courseImportSection(row.startSection),
+                    fields = fields.joinToString(strings.archiveListSeparator),
+                )
             }
     }
-    val summary get() = (if (diff.quiet) "没有可新增的日程，备份中有 ${replacements.size} 条日程与本机内容不同。"
-        else ArchiveImportPrompt.mergeSummary(diff)) + "\n仅导入当前账号的应用内日程。" +
-        added.groupingBy { it.termCode }.eachCount().termSummary()
+    val summary get() = SettingsStrings.current.let { strings ->
+        (if (diff.quiet) strings.courseImportQuietWithReplacements(replacements.size)
+            else ArchiveImportPrompt.mergeSummary(diff)) + strings.courseImportMergeNote +
+            added.groupingBy { it.termCode }.eachCount().termSummary()
+    }
 
     private fun Map<String, Int>.termSummary() =
-        keys.sorted().joinToString("") { "\n$it · ${getValue(it)} 条" }
+        keys.sorted().joinToString("") { SettingsStrings.current.courseImportTermLine(it, getValue(it)) }
 
     suspend fun applyTo(store: KeyValueCustomCourseStore, current: () -> Boolean) =
         store.appendIfUnchanged(account, local, added, current)

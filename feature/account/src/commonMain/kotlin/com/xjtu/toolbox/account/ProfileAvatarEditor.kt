@@ -17,6 +17,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.account.l10n.AccountStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.background.ImageCropContent
 import io.github.dzhz.ui.controls.PillButton
@@ -38,6 +40,8 @@ private fun <Selection : Any> rememberProfileAvatarEditor(
     restore: suspend () -> Unit,
     blocked: () -> Unit = {},
 ): () -> Unit {
+    val strings = AccountStrings.current
+    val commonStrings = CommonStrings.current
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf<Selection?>(null) }
     var showActions by remember { mutableStateOf(false) }
@@ -52,21 +56,20 @@ private fun <Selection : Any> rememberProfileAvatarEditor(
         BackHandler { dismiss() }
         RoundDialog(
             show = true,
-            title = "更换头像",
-            summary = if (hasCustomAvatar) "只保存在本机，不会修改学校系统里的照片。可重新选择，或恢复为证件照。"
-                else "默认使用学工系统证件照。换成自己的图片只在本机生效，不会修改学校系统里的照片。",
+            title = strings.avatarDialogTitle,
+            summary = if (hasCustomAvatar) strings.avatarDialogSummaryCustom else strings.avatarDialogSummaryDefault,
             onDismissRequest = ::dismiss,
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton(
-                    text = if (saving) "处理中…" else "从相册选择",
+                    text = if (saving) strings.avatarProcessing else strings.avatarPickFromAlbum,
                     onClick = { if (!saving && isCurrent()) pick() },
                     modifier = Modifier.fillMaxWidth(),
                     primary = true,
                 )
                 if (hasCustomAvatar) {
                     PillButton(
-                        text = "恢复默认头像",
+                        text = strings.avatarRestoreDefault,
                         danger = true, tonal = true,
                         onClick = {
                             if (!saving && isCurrent()) {
@@ -84,7 +87,7 @@ private fun <Selection : Any> rememberProfileAvatarEditor(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                PillButton(text = "取消", onClick = ::dismiss, modifier = Modifier.fillMaxWidth())
+                PillButton(text = commonStrings.cancel, onClick = ::dismiss, modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -101,10 +104,10 @@ private fun <Selection : Any> rememberProfileAvatarEditor(
         }
         val cancel = { selected = null }
         BackHandler { cancel() }
-        RoundDialog(show = true, title = "调整头像", onDismissRequest = cancel) {
+        RoundDialog(show = true, title = strings.avatarCropTitle, onDismissRequest = cancel) {
             val bitmap = source
             when {
-                failed -> Text("这张图片读不出来，换一张试试")
+                failed -> Text(strings.avatarDecodeFailed)
                 bitmap == null -> LoadingArc(size = 24.dp)
                 else -> ImageCropContent(
                     image = bitmap,

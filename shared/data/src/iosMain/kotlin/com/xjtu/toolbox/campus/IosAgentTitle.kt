@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.campus
 
 import com.xjtu.toolbox.agent.AGENT_TITLE_MAX_CHARS

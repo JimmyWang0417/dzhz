@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.attendance
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.schedule.PortalTerm
 import com.xjtu.toolbox.util.intValue
@@ -26,7 +27,7 @@ internal object KqPortalProtocol {
         val data = fetchSemester(send) ?: run {
             openSession(send)
             fetchSemester(send)
-        } ?: throw IOException("考勤门户建立会话后仍读不到课表")
+        } ?: throw IOException(SharedDataStrings.current.attendancePortalNoTimetable)
         return parse(data)
     }
 
@@ -60,11 +61,11 @@ internal object KqPortalProtocol {
             throw IOException("考勤门户认证地址无效")
         val requestId = plain.casParameter("loginRequestId")
         val ticket = plain.casParameter("ticket")
-        if (requestId.isNullOrBlank() || ticket.isNullOrBlank()) throw IOException("考勤门户免密认证没有完成")
+        if (requestId.isNullOrBlank() || ticket.isNullOrBlank()) throw IOException(SharedDataStrings.current.attendancePortalSsoIncomplete)
         send(AttendanceLogin.exchangeRequest(AttendanceLogin.BASE_URL, requestId, ticket)).casUse { resp ->
             val body = resp.casText()
             val json = runCatching { body.safeParseJsonObject() }.getOrNull()
-            if (resp.code !in 200..299 || json?.codeIsZero() != true) throw IOException("考勤门户换票失败 (HTTP ${resp.code})")
+            if (resp.code !in 200..299 || json?.codeIsZero() != true) throw IOException(SharedDataStrings.current.attendancePortalExchangeFailed(resp.code))
         }
     }
 

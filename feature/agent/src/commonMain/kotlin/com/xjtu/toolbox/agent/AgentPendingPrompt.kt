@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.util.singletonState
 import kotlin.concurrent.Volatile
+import kotlinx.serialization.json.JsonElement
 
 /** 页外请求在屁岱页新开对话，或仅填入草稿。 */
 object AgentPendingPrompt {
@@ -96,6 +97,12 @@ internal object AgentAnnex {
 
     fun where(title: String) = PAGE + "用户正在看 App 的「$title」页。"
 
+    /** 历史里最近一次告诉模型的所在页面；还在那一页就不用再说。 */
+    fun lastPageIn(history: List<JsonElement>): String? =
+        AgentNowTag.userTextsBackward(history).firstNotNullOfOrNull { PAGE_TITLE.find(it)?.groupValues?.get(1) }
+
+    private val PAGE_TITLE = Regex("""^(?:\[[^\n]*\]\n)*?\[当前页面\]\n用户(?:正在看|是在) App 的「([^」\n]*)」页""")
+
     fun snapshot(snapshot: String) = SNAPSHOT +
         "用户从 App 里的提醒或小岱卡片点进来，快照是他当时在看的东西，接着它聊。" +
         "快照够用就直接用，别再查一遍；用户要最新情况、完整清单或快照里没有的内容时才调工具。缺的字段不要编。\n" +
@@ -103,11 +110,12 @@ internal object AgentAnnex {
 
     /**
      * 从发给模型的那条 user 消息 [sent] 里取回当时的附注，改问题重发时接着用；[text] 是用户自己写的那句。
-     * 附注夹在开头的时间行和用户的话中间（见 `AgentViewModel` 拼消息那一段）。
+     * 附注夹在开头那一两行（[AgentNowTag]、[AgentNowFacts]）和用户的话中间（见 `AgentViewModel` 拼消息那一段）。
      */
     fun recover(sent: String, text: String): String? {
         val before = sent.removeSuffix(text).takeIf { it.length < sent.length } ?: return null
-        val body = if (startsAnnex(before)) before else before.substringAfter('\n', "")
+        var body = before
+        repeat(2) { if (!startsAnnex(body)) body = body.substringAfter('\n', "") }
         return body.trim().takeIf(::startsAnnex)
     }
 

@@ -48,7 +48,7 @@
 	<key>NSCalendarsUsageDescription</key>
 	<string>用于在日程中显示系统日历，并将课表写入系统日历。</string>
 	<key>NSCameraUsageDescription</key>
-	<string>用于扫描电脑登录码、图书馆座位码和联机对战二维码，以及在网页中拍照上传。</string>
+	<string>用于扫描电脑登录码、图书馆座位码和联机对战二维码，以及在网页中拍照上传和进行学校人脸考勤验证。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>用于选择图片，以及识别图片中的二维码。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

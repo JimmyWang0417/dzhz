@@ -31,6 +31,7 @@ import platform.UIKit.UIImageJPEGRepresentation
 import platform.UIKit.UIRectFill
 import platform.darwin.NSObject
 import kotlin.coroutines.resume
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 送给模型的图：长边 1300，和服务端自己缩到的尺寸一致，再大只是白费流量。 */
 private const val MODEL_IMAGE_EDGE = 1300.0
@@ -122,10 +123,10 @@ internal fun rememberIosAgentImagePicker(host: IosAgentHost): AgentImagePicker {
                     throw cancel
                 } catch (_: Exception) {
                     // 手机空间不够，图片目录建不出来
-                    showFailure("图片未能添加")
+                    showFailure(IosStrings.current.photoAddFailed)
                     return@launch
                 }
-                if (saved.size < picked.size) showFailure("${picked.size - saved.size} 张图片未能添加")
+                if (saved.size < picked.size) showFailure(IosStrings.current.photoSomeAddFailed(picked.size - saved.size))
                 if (saved.isNotEmpty()) onPicked(saved)
             }
         }

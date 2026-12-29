@@ -104,7 +104,7 @@ internal class MergeGamePage(private val session: MergeGameSession) : AutoClosea
 
     companion object {
         private val bridgeTemplate: String by lazy {
-            checkNotNull(MergeGamePage::class.java.classLoader?.getResourceAsStream("desktop/merge-bridge.js")) { "缺少资源 desktop/merge-bridge.js" }
+            checkNotNull(MergeGamePage::class.java.classLoader?.getResourceAsStream("desktop/merge-bridge.js")) { "缺少资源 desktop/merge-bridge.js" } // l10n-ignore
                 .use { it.readBytes().decodeToString() }
         }
 

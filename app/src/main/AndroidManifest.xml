@@ -315,6 +315,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".notification.TimedReminderReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".notification.DynamicScheduleReceiver"
             android:exported="false">
             <intent-filter>

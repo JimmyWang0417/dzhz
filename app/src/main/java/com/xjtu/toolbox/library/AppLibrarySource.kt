@@ -7,7 +7,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
-class AppLibrarySource(site: SiteSession, context: Context) : LibrarySource by mobileLibrary(site, context)
+class AppLibrarySource(site: SiteSession, context: Context) : LibrarySource by mobileLibrary(site, context) {
+    override val keepsLog: Boolean get() = true
+}
 
 private fun mobileLibrary(site: SiteSession, context: Context): MobileLibrarySource {
     val epoch = AccountContext.switchEpoch

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.card
 
 import io.github.dzhz.ui.media.MiniBars
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import io.github.dzhz.ui.media.MiniBar
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,6 +69,7 @@ internal fun SpendingHeroCard(
     rangeLabel: String,
 ) {
     val shape = ContinuousRoundedShape(Corners.Card)
+    val strings = CampusStrings.current
     val primary = DzhzTheme.colors.accent
     val summary = DzhzTheme.colors.muted
     SolidCard(Modifier.fillMaxWidth().appCardShadow(shape = shape, strong = true)) {
@@ -75,7 +77,7 @@ Box(Modifier.fillMaxWidth()) {
         HeroMesh(base = AppCardColor, accent = primary, modifier = Modifier.matchParentSize())
         Column(Modifier.padding(20.dp)) {
             Text(
-                if (rangeLabel.isNotEmpty()) "$rangeLabel · 总支出" else "总支出",
+                if (rangeLabel.isNotEmpty()) strings.cardHeroTotalSpendRange(rangeLabel) else strings.cardHeroTotalSpend,
                 style = DzhzTheme.type.note, color = summary,
             )
             Spacer(Modifier.height(2.dp))
@@ -89,10 +91,10 @@ Box(Modifier.fillMaxWidth()) {
             )
             val facts = buildList {
                 if (activeDays > 0) {
-                    add("在校" to "$activeDays 天")
-                    add("在校日均" to "¥" + money1(totalSpend / activeDays))
+                    add(strings.cardHeroCampus to strings.cardHeroDays(activeDays))
+                    add(strings.cardStatCampusDaily to "¥" + money1(totalSpend / activeDays))
                 }
-                perMeal?.let { add("每顿" to "¥" + money1(it)) }
+                perMeal?.let { add(strings.cardHeroPerMeal to "¥" + money1(it)) }
             }
             if (facts.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
@@ -134,8 +136,14 @@ private fun PersonaChip(emoji: String, text: String, index: Int, tint: Color) {
 @Composable
 internal fun MealRhythmCard(hourly: List<Int>, mealStats: Map<String, MealTimeStats>) {
     if (hourly.size != 24 || hourly.all { it == 0 }) return
+    val strings = CampusStrings.current
     val palette = campusCardPalette()
-    val mealColors = linkedMapOf("早餐" to palette[3], "午餐" to palette[7], "晚餐" to palette[2], "夜宵" to palette[4])
+    val mealColors = linkedMapOf(
+        "早餐" to (palette[3] to strings.cardMealBreakfast), // l10n-ignore
+        "午餐" to (palette[7] to strings.cardMealLunch), // l10n-ignore
+        "晚餐" to (palette[2] to strings.cardMealDinner), // l10n-ignore
+        "夜宵" to (palette[4] to strings.cardMealSupper), // l10n-ignore
+    )
     val max = hourly.max().toFloat()
     val peak = hourly.indices.maxBy { hourly[it] }
     val idle = DzhzTheme.colors.muted
@@ -143,16 +151,19 @@ internal fun MealRhythmCard(hourly: List<Int>, mealStats: Map<String, MealTimeSt
 
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
-            AnalyticsHeader(Icons.Default.Schedule, "一天的饭点", if (picked >= 0) "$picked 点 · ${hourly[picked]} 笔" else "最常 $peak 点刷卡")
+            AnalyticsHeader(Icons.Default.Schedule, strings.cardRhythmTitle, if (picked >= 0) strings.cardRhythmPicked(picked, hourly[picked]) else strings.cardRhythmPeak(peak))
             Spacer(Modifier.height(16.dp))
             MiniBars(
-                hourly.mapIndexed { h, n -> MiniBar(listOf(n.toFloat() to (mealSlotOf(h)?.let { mealColors[it] } ?: idle)), if (h % 6 == 0) "$h" else "", "$h 点 $n 笔") },
+                hourly.mapIndexed { h, n -> MiniBar(listOf(n.toFloat() to (mealSlotOf(h)?.let { mealColors[it]?.first } ?: idle)), if (h % 6 == 0) "$h" else "", strings.cardRhythmBarDesc(h, n)) },
                 max, height = 92.dp, isPicked = { it == picked }, onPick = { picked = if (it == picked) -1 else it },
             )
             val present = mealColors.keys.filter { mealStats[it] != null }
             if (present.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                StatTiles(present.map { name -> mealStats.getValue(name).let { StatItem("$name · ${it.count} 天", "¥" + money1(it.avgAmount), mealColors.getValue(name)) } }, plain = true)
+                StatTiles(present.map { name ->
+                    val (color, label) = mealColors.getValue(name)
+                    mealStats.getValue(name).let { StatItem(strings.cardRhythmSlotDays(label, it.count), "¥" + money1(it.avgAmount), color) }
+                }, plain = true)
             }
         }
     }
@@ -171,16 +182,17 @@ internal fun TopMerchantsCard(monthlyStats: List<MonthlyStats>) {
     if (merchants.isEmpty()) return
     val summary = DzhzTheme.colors.muted
 
+    val strings = CampusStrings.current
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
-            AnalyticsHeader(Icons.Default.EmojiEvents, "消费排行", "按金额")
+            AnalyticsHeader(Icons.Default.EmojiEvents, strings.cardTopMerchantsTitle, strings.cardTopMerchantsByAmount)
             Spacer(Modifier.height(16.dp))
             val onPodium = if (merchants.size >= 3) 3 else 0
             if (onPodium == 3) {
-                Podium(merchants.take(3).map { PodiumPlace(it.name, "¥" + money0(it.totalAmount), "${it.count} 次") })
+                Podium(merchants.take(3).map { PodiumPlace(it.name, "¥" + money0(it.totalAmount), strings.cardTopMerchantsCount(it.count)) })
             }
             merchants.drop(onPodium).forEachIndexed { i, m ->
-                RankRow(onPodium + i + 1, m.name, "¥" + money0(m.totalAmount), note = "${m.count} 次")
+                RankRow(onPodium + i + 1, m.name, "¥" + money0(m.totalAmount), note = strings.cardTopMerchantsCount(m.count))
             }
         }
     }

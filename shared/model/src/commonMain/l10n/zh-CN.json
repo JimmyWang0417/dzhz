@@ -1,0 +1,4 @@
+{
+  "notif_walk_prompt": "该去 {building} 了，步行约 {walkMin} 分钟（{leftMin} 分钟后上课）",
+  "notif_free_gap_library": "空堂 {gapMin} 分钟 · 最近图书馆 {name}，步行约 {walkMin} 分钟"
+}

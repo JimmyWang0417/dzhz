@@ -170,7 +170,7 @@ abstract class RecordDao {
             val moves = mutableListOf<RecordOrder>()
             for (part in next) {
                 val identity = part.group to part.id
-                require(seen.add(identity)) { "同一分组内的记录 ID 必须唯一" }
+                require(seen.add(identity)) { "同一分组内的记录 ID 必须唯一" } // l10n-ignore
                 val previous = old.remove(identity)
                 if (previous == null || previous.payload != part.payload || previous.timestamp != part.timestamp) {
                     writes += RecordRow(owner, part)

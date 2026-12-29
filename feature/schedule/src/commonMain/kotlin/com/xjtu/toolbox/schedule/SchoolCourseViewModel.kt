@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
+
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.error.FriendlyError
 import androidx.compose.runtime.getValue
@@ -60,7 +62,7 @@ internal class SchoolCourseViewModel(private val source: SchoolCourseSource) : V
                     authExpiredChannel.send(Unit)
                 } else {
                     Log.e(TAG, "init failed", e)
-                    initError = FriendlyError.of(e, "初始化")
+                    initError = FriendlyError.of(e, ScheduleStrings.current.scActionInit)
                 }
             } finally {
                 isInitializing = false
@@ -87,7 +89,7 @@ internal class SchoolCourseViewModel(private val source: SchoolCourseSource) : V
                     authExpiredChannel.send(Unit)
                 } else {
                     Log.e(TAG, "search failed", e)
-                    searchError = FriendlyError.of(e, "查询")
+                    searchError = FriendlyError.of(e, ScheduleStrings.current.scActionQuery)
                 }
             } finally {
                 if (searchJob === coroutineContext[kotlinx.coroutines.Job]) isSearching = false

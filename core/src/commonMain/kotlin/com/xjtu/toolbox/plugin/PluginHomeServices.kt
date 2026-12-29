@@ -1,7 +1,9 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.ServiceCategory
+import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.nav.AppRoute
 
 /** 管理页与代码插件、工具和 Web 插件的运行入口分开。 */
@@ -22,7 +24,7 @@ fun pluginServices(
                 AppService(
                     route = AppRoute.PluginWeb(record.id),
                     title = manifest.name,
-                    subtitle = "网页插件",
+                    subtitle = CoreStrings.current.pluginWebSubtitle,
                     category = ServiceCategory.TOOL,
                     aliases = listOf(manifest.name, manifest.summary).filter { it.isNotBlank() },
                     pluginPage = true,
@@ -51,7 +53,8 @@ fun pluginPageService(record: PluginRecord, page: PluginPageManifest): AppServic
 @androidx.compose.runtime.Composable
 fun MobilePluginHost.homeServices(): List<AppService> {
     androidx.compose.runtime.LaunchedEffect(this) { refresh() }
-    return androidx.compose.runtime.remember(this, records, brokenIds) {
+    val language = AppLocale.current
+    return androidx.compose.runtime.remember(this, records, brokenIds, language) {
         pluginServices(records, brokenIds, ::supportsHomeEntry)
     }
 }

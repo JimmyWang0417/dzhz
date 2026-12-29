@@ -91,7 +91,7 @@ object LibraryStatus {
             else -> null
         }
         // 闸机签到之后状态自己就说明在馆，这条标记可以退休
-        val seatedAtDesk = current != null && booking?.statusText != "使用中"
+        val seatedAtDesk = current != null && booking?.statusText != "使用中" // l10n-ignore
         val keep = if (seatedAtDesk) current else null
         if (keep == null) p.edit().remove(KEY_DESK_SEAT).apply()
         else if (keep != remembered) p.edit().putString(KEY_DESK_SEAT, keep).apply()

@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.faculty
 
 import com.xjtu.toolbox.error.FriendlyError

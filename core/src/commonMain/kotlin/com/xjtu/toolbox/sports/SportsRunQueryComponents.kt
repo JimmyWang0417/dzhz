@@ -38,6 +38,8 @@ import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.morphSource
 import io.github.dzhz.ui.overlay.rememberElementAnchor
 import io.github.dzhz.ui.overlay.rememberMorphSharedText
+import com.xjtu.toolbox.core.l10n.CoreStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /**
  * 卡片标题行：左标题，右侧可点的展开/收起。
@@ -72,7 +74,7 @@ internal fun RunMonthCard(label: String, rows: List<SportsRunRecord>, onDetail: 
                 val b = rows.filter { it.kind == SportsRunKind.B }.sumOf { it.count ?: 0 }
                 if (a > 0) RunCountBadge(SportsRunKind.A, a)
                 if (b > 0) RunCountBadge(SportsRunKind.B, b)
-                if (a == 0 && b == 0) Text("${rows.size} 条", style = DzhzTheme.type.note, color = summary)
+                if (a == 0 && b == 0) Text(CoreStrings.current.sportsQRowsCount(rows.size), style = DzhzTheme.type.note, color = summary)
             }
             rows.forEach { record -> RunRecordItem(record) { onDetail(record) } }
         }
@@ -82,7 +84,7 @@ internal fun RunMonthCard(label: String, rows: List<SportsRunRecord>, onDetail: 
 @Composable
 private fun RunCountBadge(kind: SportsRunKind, count: Int) {
     val color = runKindColor(kind)
-    Tag("${kind.name} $count 次", color = color)
+    Tag(CoreStrings.current.sportsQKindCount(kind.name, count), color = color)
 }
 
 @Composable
@@ -114,7 +116,7 @@ internal fun RunOptionPicker(
 
 @Composable
 internal fun RunQueryNotice(title: String, message: String, onRetry: () -> Unit) =
-    NoticeBar(message, tone = NoticeTone.Warning, title = title, trailing = { PillButton("重试", onRetry, small = true) })
+    NoticeBar(message, tone = NoticeTone.Warning, title = title, trailing = { PillButton(CommonStrings.current.retry, onRetry, small = true) })
 
 @Composable
 internal fun RunClassLabel(kind: SportsRunKind?, modifier: Modifier = Modifier) {
@@ -134,18 +136,18 @@ internal fun RunRecordItem(record: SportsRunRecord, onDetail: () -> Unit) {
     ListRow(
         record.dayLabel.ifBlank { record.title },
         Modifier.morphSource(anchor, containerColor = AppCardColor),
-        note = record.fields.filter { it.label != "类型" }.joinToString(" · ") { it.value },
+        note = record.fields.filter { it.label != "类型" }.joinToString(" · ") { it.value }, // l10n-ignore
         leading = { RunClassLabel(record.kind) },
         chevron = true, titleLines = Int.MAX_VALUE, noteLines = Int.MAX_VALUE,
         onClick = { if (remote) onDetail() else summary = true },
     )
-    RoundDialog(show = summary, title = "记录摘要", anchor = anchor, onDismissRequest = { summary = false }) {
+    RoundDialog(show = summary, title = CoreStrings.current.sportsQSummaryTitle, anchor = anchor, onDismissRequest = { summary = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                RunInformationFields(listOf(SportsField("日期",
+                RunInformationFields(listOf(SportsField(CoreStrings.current.sportsQDateLabel,
                     record.title.ifBlank { "${record.monthLabel} ${record.dayLabel}".trim() })) + record.fields)
             }
-            PillButton("关闭", { summary = false }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+            PillButton(CommonStrings.current.close, { summary = false }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         }
     }
 }
@@ -185,17 +187,17 @@ internal fun RunInformationFields(fields: List<SportsField>, title: String = "")
                 }
             }
         }
-        if (fields.isEmpty()) Text("学校暂未返回可展示的信息", Modifier.padding(vertical = 16.dp),
+        if (fields.isEmpty()) Text(CoreStrings.current.sportsNoInfo, Modifier.padding(vertical = 16.dp),
             style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
     }
 }
 
 @Composable
 internal fun RunInformation(information: SportsInformation, rules: Boolean) {
-    val notes = information.fields.filter { it.label in setOf("跑步须知", "跑步提示") }
+    val notes = information.fields.filter { it.label in setOf("跑步须知", "跑步提示") } // l10n-ignore
     val data = information.fields - notes.toSet()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        RunInformationFields(data, if (rules) "计次与进度" else "本次运动")
+        RunInformationFields(data, if (rules) CoreStrings.current.sportsQCountsAndProgress else CoreStrings.current.sportsQThisRun)
         notes.forEach { field ->
             SportsCard {
                 Text(field.label, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)

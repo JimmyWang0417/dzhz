@@ -1,3 +1,4 @@
+// l10n-ignore-file (internal plugin package validation errors)
 package com.xjtu.toolbox.plugin
 
 import com.xjtu.toolbox.util.toHex

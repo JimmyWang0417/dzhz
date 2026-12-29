@@ -2,14 +2,27 @@ package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SiteLoginGateResult
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.main.SiteLoginHost
 import com.xjtu.toolbox.settings.SettingsStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class MobileHomeTabTest {
+    @BeforeTest
+    fun setUp() {
+        AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        AppLocale.overrideForTest(null)
+    }
     private class Login(private val ready: Set<LoginType>) : SiteLoginHost {
         override val accountId = "A"
         override val hasCredentials = true

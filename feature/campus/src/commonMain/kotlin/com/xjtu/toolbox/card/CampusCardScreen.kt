@@ -64,6 +64,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.LocalAuthExpiry
+import com.xjtu.toolbox.campus.l10n.CampusStrings
+import com.xjtu.toolbox.campus.l10n.CampusStringsTable
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.controls.AppDatePickerDialog
 import io.github.dzhz.ui.controls.AppSegmentedTabs
@@ -132,24 +135,26 @@ fun CampusCardScreen(
     mealReportExport: MealReportExport? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
+    val strings = CampusStrings.current
+    val common = CommonStrings.current
     val vm: CampusCardViewModel = viewModel {
         CampusCardViewModel(source, savedState(), onBalanceChanged)
     }
-    com.xjtu.toolbox.ui.components.ReportToPidai("校园卡", hint = "要我帮你分析下这段时间的流水吗？") {
+    com.xjtu.toolbox.ui.components.ReportToPidai(strings.cardTitle, hint = strings.cardPidaiHint) {
         val info = vm.cardInfo ?: return@ReportToPidai null
         val list = vm.transactions
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            filter("流水范围", vm.timeRange.label)
+            filter(strings.cardPidaiFilterRange, vm.timeRange.localizedLabel(strings))
             note(
-                "余额 ${info.balance} 元" +
-                    (if (info.pendingAmount != 0.0) "，待入账 ${info.pendingAmount} 元" else "") +
-                    (if (info.lostFlag) "，已挂失" else "") + (if (info.frozenFlag) "，已冻结" else "") +
-                    "；这段时间支出 ${kotlin.math.round(-list.filter { it.amount < 0 }.sumOf { it.amount } * 100) / 100} 元",
+                strings.cardPidaiBalance(info.balance) +
+                    (if (info.pendingAmount != 0.0) strings.cardPidaiPending(info.pendingAmount) else "") +
+                    (if (info.lostFlag) strings.cardPidaiLost else "") + (if (info.frozenFlag) strings.cardPidaiFrozen else "") +
+                    strings.cardPidaiSpend(kotlin.math.round(-list.filter { it.amount < 0 }.sumOf { it.amount } * 100) / 100),
             )
             vm.stats.categories.takeIf { it.isNotEmpty() }?.let { cats ->
-                note("分类：" + cats.entries.sortedByDescending { it.value }.joinToString("，") { (k, v) -> "$k ${kotlin.math.round(v * 100) / 100} 元" })
+                note(strings.cardPidaiCategories(cats.entries.sortedByDescending { it.value }.joinToString("，") { (k, v) -> strings.cardPidaiCatItem(categoryLabel(k, strings), kotlin.math.round(v * 100) / 100) })) // l10n-ignore
             }
-            section("流水", list, max = 30) { "${it.time}｜${it.displayMerchant}｜${it.amount} 元" }
+            section(strings.cardPidaiSectionTx, list, max = 30) { strings.cardPidaiTxLine(it.time, it.displayMerchant, it.amount) }
         }
     }
     LaunchedEffect(vm) {
@@ -181,18 +186,18 @@ fun CampusCardScreen(
     val menuRangeLabel = if (vm.timeRange == TimeRange.CUSTOM) {
         vm.range.let { (start, end) -> formatRangeChip(start, end) }
     } else {
-        "近${vm.timeRange.label}"
+        strings.cardRangeRecent(vm.timeRange.localizedLabel(strings))
     }
     // 页面上这份数据实际的范围：副标题、流水和分析栏的小字都说它，换范围没成功之前不变
     val shown = vm.shown
-    val rangeLabel = shown?.label.orEmpty()
+    val rangeLabel = shown?.localizedLabel(strings).orEmpty()
     // 宽屏「流水 / 分析」两栏的选中项。标签行在顶栏里，所以提到 Scaffold 外面
     val isWideTop = io.github.dzhz.ui.adaptive.isWideLayout()
     var wideTab by rememberSaveable { mutableIntStateOf(0) }
     PageScaffold(
-        title = "校园卡",
-        largeTitle = "校园卡",
-        subtitle = shown?.label,
+        title = strings.cardTitle,
+        largeTitle = strings.cardTitle,
+        subtitle = shown?.localizedLabel(strings),
         navigationIcon = {
             BackButton(onBack)
         },
@@ -209,21 +214,21 @@ fun CampusCardScreen(
                 io.github.dzhz.ui.glass.GlassIconMenu(
                     expanded = showRangeMenu,
                     onExpandedChange = { showRangeMenu = it },
-                    icon = { Icon(Icons.Default.DateRange, contentDescription = "时间范围：$menuRangeLabel") },
+                    icon = { Icon(Icons.Default.DateRange, contentDescription = strings.cardMenuRangeDesc(menuRangeLabel)) },
                 ) {
                     TimeRange.entries.filter { it != TimeRange.CUSTOM }.forEach { range ->
-                        option("近${range.label}", selected = range == vm.timeRange) { vm.selectRange(range) }
+                        option(strings.cardRangeRecent(range.localizedLabel(strings)), selected = range == vm.timeRange) { vm.selectRange(range) }
                     }
                     divider()
                     val custom = vm.timeRange == TimeRange.CUSTOM
-                    submenu("自定义", summary = menuRangeLabel.takeIf { custom }) {
+                    submenu(strings.cardRangeCustom, summary = menuRangeLabel.takeIf { custom }) {
                         quickRanges(todayOnCampus()).forEach { (label, dates) ->
                             option(label, selected = custom && vm.range == dates) {
                                 vm.selectCustomRange(dates.first, dates.second)
                             }
                         }
                         divider()
-                        option("选择日期…") { showCustomRange = true }
+                        option(strings.cardMenuPickDates) { showCustomRange = true }
                     }
                 }
             }
@@ -233,7 +238,7 @@ fun CampusCardScreen(
             val showTabs = !(cardInfo == null && transactions.isEmpty() &&
                 (vm.isLoading || vm.errorMessage != null))
             if (showTabs) io.github.dzhz.ui.page.DockedPageTabs(
-                tabs = if (isWideTop) listOf("流水", "分析") else listOf("概览", "流水", "分析"),
+                tabs = if (isWideTop) listOf(strings.cardTabTransactions, strings.cardTabAnalytics) else listOf(strings.cardTabOverview, strings.cardTabTransactions, strings.cardTabAnalytics),
                 selectedTabIndex = if (isWideTop) wideTab else selectedTab,
                 onTabSelected = { if (isWideTop) wideTab = it else selectedTab = it },
             )
@@ -264,7 +269,7 @@ fun CampusCardScreen(
         when {
             // 骨架外层已经扣过「横向 + 底部」，这里只要顶栏那一截，别再 padding(page.scaffold)
             vm.isLoading && cardInfo == null && transactions.isEmpty() ->
-                LoadingState("正在加载校园卡数据…", Modifier.fillMaxSize().padding(top = page.top))
+                LoadingState(strings.cardLoading, Modifier.fillMaxSize().padding(top = page.top))
             vm.errorMessage != null && transactions.isEmpty() && cardInfo == null ->
                 ErrorState(vm.errorMessage.orEmpty(), { vm.load() }, Modifier.fillMaxSize().padding(top = page.top))
             else -> {
@@ -409,7 +414,8 @@ private fun CouponTopAction(badge: Int, onOpen: () -> Unit) {
             modifier = Modifier
                 .then(zoom.modifier)
                 .semantics(mergeDescendants = true) {
-                    contentDescription = if (badge > 0) "加餐券，$badge 张待领或待用" else "加餐券"
+                    val strings = CampusStrings.current
+                    contentDescription = if (badge > 0) strings.cardCouponDescBadge(badge) else strings.cardCouponDesc
                 },
         ) {
             Icon(Icons.Default.Restaurant, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
@@ -427,14 +433,15 @@ private fun CouponTopAction(badge: Int, onOpen: () -> Unit) {
  */
 @Composable
 private fun StaleTransactionsBar(shown: ShownRange?, error: String, onRetry: () -> Unit) {
+    val strings = CampusStrings.current
     val text = if (shown == null) {
-        "流水加载失败：$error"
+        strings.cardStaleTxNoData(error)
     } else {
         val at = Instant.fromEpochMilliseconds(shown.updatedAt).toLocalDateTime(CampusTimeZone)
         val time = "${at.month.number}/${at.day} ${at.hour.toString().padStart(2, '0')}:${at.minute.toString().padStart(2, '0')}"
-        "流水没更新成功，显示的是${shown.label}（$time）的数据"
+        strings.cardStaleTxBanner(shown.localizedLabel(strings), time)
     }
-    NoticeBar(text, Modifier.padding(horizontal = 16.dp), tone = NoticeTone.Warning, trailing = { PillButton("重试", onRetry, small = true) })
+    NoticeBar(text, Modifier.padding(horizontal = 16.dp), tone = NoticeTone.Warning, trailing = { PillButton(CommonStrings.current.retry, onRetry, small = true) })
 }
 
 // ==================== 概览 Tab ====================
@@ -474,9 +481,9 @@ private fun OverviewTab(
         if (recentTransactions.isNotEmpty()) {
             item {
                 OverviewCard(Modifier.enterOnce()) {
-                    OverviewHeader("最近交易", Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp)) {
+                    OverviewHeader(CampusStrings.current.cardOverviewRecentTx, Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp)) {
                         io.github.dzhz.ui.controls.TextLink(
-                            text = "全部",
+                            text = CommonStrings.current.all,
                             onClick = onOpenTransactions,
                             chevron = true,
                         )
@@ -522,6 +529,7 @@ private fun rememberBalanceMeshVertices(accent: Color): Pair<List<List<Color>>, 
 @Composable
 private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today: TodaySpendSummary?) {
     // 浅色卡：余额和图标用主题色，其余文字用常规的正文 / 次要文字颜色
+    val strings = CampusStrings.current
     val accent = DzhzTheme.colors.accent
     val secondary = DzhzTheme.colors.muted
     val (lightVertices, darkVertices) = rememberBalanceMeshVertices(accent)
@@ -541,10 +549,10 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("校园卡余额", style = DzhzTheme.type.small,
+                        Text(strings.cardBalanceLabel, style = DzhzTheme.type.small,
                             color = secondary)
                         Spacer(Modifier.height(6.dp))
-                        PrivateContent(PrivateThings.Amounts, "校园卡余额", color = accent) {
+                        PrivateContent(PrivateThings.Amounts, strings.cardBalanceLabel, color = accent) {
                             Row(verticalAlignment = Alignment.Bottom) {
                                 Text("¥", style = DzhzTheme.type.title,
                                     fontWeight = FontWeight.Medium,
@@ -564,12 +572,12 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                     }
                     IconTile(Icons.Default.CreditCard, accent, size = 48.dp)
                 }
-                val identity = listOf(info.name, info.cardType, info.account.takeIf { it.isNotBlank() }?.let { "一卡通号 $it" })
+                val identity = listOf(info.name, info.cardType, info.account.takeIf { it.isNotBlank() }?.let { strings.cardAccountNo(it) })
                     .filter { !it.isNullOrBlank() }.joinToString(" · ")
-                val pending = if (info.pendingAmount > 0) "待入账 ¥" + money2(info.pendingAmount) else null
+                val pending = if (info.pendingAmount > 0) strings.cardPendingAmount(money2(info.pendingAmount)) else null
                 listOfNotNull(pending, identity.ifBlank { null }).joinToString("　").takeIf { it.isNotEmpty() }?.let {
                     Spacer(Modifier.height(4.dp))
-                    PrivateContent(PrivateThings.Identity, "姓名与一卡通号", color = secondary) {
+                    PrivateContent(PrivateThings.Identity, strings.cardIdentityPrivacy, color = secondary) {
                         Text(it, style = DzhzTheme.type.note, color = secondary,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -578,7 +586,7 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                     val error = DzhzTheme.colors.danger
                     Spacer(Modifier.height(12.dp))
                     NoticeBar(
-                    listOfNotNull("已挂失".takeIf { info.lostFlag }, "已冻结".takeIf { info.frozenFlag }).joinToString("、") + "，消费和付款码可能暂不可用",
+                    strings.cardStatusWarning(listOfNotNull(strings.cardStatusLost.takeIf { info.lostFlag }, strings.cardStatusFrozen.takeIf { info.frozenFlag }).joinToString("、")), // l10n-ignore
                     tone = NoticeTone.Danger,
                 )
                 }
@@ -592,7 +600,7 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                         Spacer(Modifier.width(4.dp))
                         Text(runwayText(runway), style = DzhzTheme.type.small,
                             fontWeight = FontWeight.Medium, color = gauge, modifier = Modifier.weight(1f))
-                        Text("近 30 天日均 ¥" + money1(dailyRate),
+                        Text(strings.cardDailyRate30d(money1(dailyRate)),
                             style = DzhzTheme.type.note, color = secondary)
                     }
                     Spacer(Modifier.height(6.dp))
@@ -616,11 +624,12 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
 /** 余额卡底部的今天三餐：「现在」的另一半，和余额放一起看。 */
 @Composable
 private fun TodayMealsStrip(today: TodaySpendSummary, secondary: Color) {
+    val strings = CampusStrings.current
     val hour = Clock.System.now().toLocalDateTime(CampusTimeZone).hour
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("今天", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium,
+        Text(strings.dayToday, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f))
-        Text(if (today.total > 0) "共 ¥" + money2(today.total) else "还没刷卡",
+        Text(if (today.total > 0) strings.cardTodayTotal(money2(today.total)) else strings.cardTodayNone,
             style = DzhzTheme.type.note, color = secondary)
     }
     Spacer(Modifier.height(8.dp))
@@ -628,17 +637,17 @@ private fun TodayMealsStrip(today: TodaySpendSummary, secondary: Color) {
         val palette = campusCardPalette()
         StatTiles(
             listOf(
-                Triple("早餐", today.breakfast, 5..10) to palette[3],
-                Triple("午餐", today.lunch, 11..14) to palette[7],
-                Triple("晚餐", today.dinner, 17..21) to palette[2],
+                Triple(strings.cardMealBreakfast, today.breakfast, 5..10) to palette[3],
+                Triple(strings.cardMealLunch, today.lunch, 11..14) to palette[7],
+                Triple(strings.cardMealDinner, today.dinner, 17..21) to palette[2],
             ).map { (meal, color) ->
                 val (name, amount, hours) = meal
                 StatItem(
                     name,
                     when {
                         amount > 0 -> "¥" + money1(amount)
-                        hour > hours.last -> "没刷卡"
-                        hour >= hours.first -> "饭点中"
+                        hour > hours.last -> strings.cardTodayNoSwipe
+                        hour >= hours.first -> strings.cardTodayInMeal
                         else -> "—"
                     },
                     color,
@@ -651,6 +660,7 @@ private fun TodayMealsStrip(today: TodaySpendSummary, secondary: Color) {
 /** 这段时间的总账；明细在分析栏，整卡点进去。 */
 @Composable
 private fun RangeSpendCard(summary: RangeSpendSummary, activeDays: Int, onOpen: () -> Unit) {
+    val strings = CampusStrings.current
     val secondary = DzhzTheme.colors.muted
     OverviewCard(onClick = onOpen) {
         Column(Modifier.padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 18.dp)) {
@@ -664,13 +674,13 @@ private fun RangeSpendCard(summary: RangeSpendSummary, activeDays: Int, onOpen: 
                 if (summary.changePercent != null && summary.changeCaption != null) {
                     val change = summary.changePercent
                     val isUp = change > 0
-                    Text("${summary.changeCaption}" + (if (isUp) "多 " else "少 ") + percent0(abs(change)), style = DzhzTheme.type.note, color = secondary)
+                    Text(strings.cardRangeVsCaption(summary.changeCaption, if (isUp) strings.cardRangeUp else strings.cardRangeDown, percent0(abs(change))), style = DzhzTheme.type.note, color = secondary)
                 }
             }
             Spacer(Modifier.height(14.dp))
             // 按刷过卡的天数摊，和分析页头卡同一口径；放假的日子不算进分母
-            val daily = if (activeDays > 0) StatItem("在校日均", "¥" + money1(summary.totalSpend / activeDays)) else StatItem("日均", "¥" + money1(summary.avgDailySpend))
-            StatTiles(listOf(StatItem("充值", "¥" + money0(summary.totalIncome)), StatItem("笔数", "${summary.transactionCount}"), daily), plain = true)
+            val daily = if (activeDays > 0) StatItem(strings.cardStatCampusDaily, "¥" + money1(summary.totalSpend / activeDays)) else StatItem(strings.cardStatDaily, "¥" + money1(summary.avgDailySpend))
+            StatTiles(listOf(StatItem(strings.cardStatIncome, "¥" + money0(summary.totalIncome)), StatItem(strings.cardStatTxCount, "${summary.transactionCount}"), daily), plain = true)
         }
     }
 }
@@ -711,6 +721,7 @@ private fun TransactionTab(
             .sortedByDescending { it.key }
     }
 
+    val strings = CampusStrings.current
     PageList(
         modifier = Modifier.padding(horizontal = 16.dp),
         contentPadding = PaddingValues(top = topContentPadding + 12.dp, bottom = 12.dp),
@@ -722,7 +733,7 @@ private fun TransactionTab(
                     io.github.dzhz.ui.fields.SearchField(
                         query = searchQuery,
                         onQueryChange = onSearchChange,
-                        label = "搜索商户或交易类型",
+                        label = strings.cardTxSearchLabel,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                     Row(
@@ -730,14 +741,14 @@ private fun TransactionTab(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            if (searchQuery.isNotBlank()) "搜索结果: ${filtered.size} 笔"
-                            else if (rangeLabel.isNotEmpty()) "$rangeLabel · 共 $total 笔"
-                            else "共 $total 笔交易",
+                            if (searchQuery.isNotBlank()) strings.cardTxSearchCount(filtered.size)
+                            else if (rangeLabel.isNotEmpty()) strings.cardTxRangeCount(rangeLabel, total)
+                            else strings.cardTxTotalCount(total),
                             style = DzhzTheme.type.note,
                             color = DzhzTheme.colors.muted)
                         val totalSpend = filtered.filter { it.amount < 0 }.sumOf { -it.amount }
                         val totalIncome = filtered.filter { it.amount > 0 }.sumOf { it.amount }
-                        Text("支出¥" + money0(totalSpend) + " | 收入¥" + money0(totalIncome),
+                        Text(strings.cardTxSpendIncome(money0(totalSpend), money0(totalIncome)),
                             style = DzhzTheme.type.note,
                             color = DzhzTheme.colors.muted)
                     }
@@ -753,7 +764,7 @@ private fun TransactionTab(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(formatDateHeader(date),
+                            Text(formatDateHeader(date, strings),
                                 style = DzhzTheme.type.small,
                                 fontWeight = FontWeight.Medium,
                                 color = DzhzTheme.colors.muted)
@@ -772,13 +783,13 @@ private fun TransactionTab(
             item {
                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                     if (isLoadingMore) LoadingArc(size = 24.dp)
-                    else PillButton("加载更多", onLoadMore, small = true)
+                    else PillButton(strings.cardLoadMore, onLoadMore, small = true)
                 }
             }
         }
         if (filtered.isEmpty() && searchQuery.isNotBlank()) {
             item {
-                io.github.dzhz.ui.feedback.EmptyState("未找到匹配的交易", icon = Icons.Default.SearchOff)
+                io.github.dzhz.ui.feedback.EmptyState(strings.cardTxSearchEmpty, icon = Icons.Default.SearchOff)
             }
         }
     }
@@ -791,12 +802,13 @@ private fun TransactionRows(list: List<Transaction>) { for (tx in list) Transact
 private fun TransactionItem(tx: Transaction) {
     val isExpense = tx.amount < 0
     val icon = getTransactionIcon(tx)
+    val strings = CampusStrings.current
 
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(icon, Brights.of(icon.name), size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(tx.displayMerchant.ifBlank { tx.type.ifBlank { tx.description.ifBlank { "未知交易" } } },
+                Text(tx.displayMerchant.ifBlank { tx.type.ifBlank { tx.description.ifBlank { strings.cardTxUnknown } } },
                     style = DzhzTheme.type.small,
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(tx.time.substringAfter(" ").substringBeforeLast(":"),
@@ -809,8 +821,8 @@ private fun TransactionItem(tx: Transaction) {
                     // 支出是常态，用正文色；进账才上色
                     color = if (isExpense) DzhzTheme.colors.ink else DzhzTheme.colors.accent)
                 val faint = DzhzTheme.colors.muted.copy(alpha = 0.6f)
-                PrivateContent(PrivateThings.Amounts, "交易后余额", color = faint) {
-                    Text("余额 ¥" + money2(tx.balance), style = DzhzTheme.type.note, color = faint)
+                PrivateContent(PrivateThings.Amounts, strings.cardTxBalancePrivacy, color = faint) {
+                    Text(strings.cardTxBalance(money2(tx.balance)), style = DzhzTheme.type.note, color = faint)
                 }
             }
         }
@@ -843,9 +855,10 @@ private fun AnalyticsTab(
     if (showReport && mealReport != null && mealReportExport != null) {
         MealReportDialog(mealReport, mealReportExport) { showReport = false }
     }
-    val foodSpend = categorySpending["餐饮"] ?: 0.0
+    val foodSpend = categorySpending["餐饮"] ?: 0.0 // l10n-ignore
     val meals = mealTimeStats.values.sumOf { it.count }
     val totalSpend = monthlyStats.sumOf { it.totalSpend }
+    val strings = CampusStrings.current
     PageList(
         modifier = Modifier.padding(horizontal = 16.dp),
         contentPadding = PaddingValues(top = topContentPadding + 12.dp, bottom = 12.dp),
@@ -854,7 +867,7 @@ private fun AnalyticsTab(
         if (categorySpending.isEmpty() && monthlyStats.isEmpty() && mealTimeStats.isEmpty()) {
             item {
                 EmptyState(
-                    title = "这段时间没有消费记录",
+                    title = strings.cardAnalyticsEmpty,
                     modifier = Modifier.fillParentMaxSize()
                 )
             }
@@ -901,42 +914,44 @@ private fun CustomRangeDialog(
     val today = remember { todayOnCampus() }
     val earliest = remember { today.minus(6, DateTimeUnit.YEAR) }
 
+    val strings = CampusStrings.current
+    val common = CommonStrings.current
     BackHandler(enabled = show && !picking) { onDismiss() }
     RoundDialog(
         show = show && !picking,
-        title = "自定义时间段",
+        title = strings.cardCustomRangeTitle,
         onDismissRequest = onDismiss
     ) {
         ArrowPreference(
-            title = "开始",
+            title = strings.cardCustomStart,
             summary = slashDate(draftStart),
             onClick = { pickingEnd = false; picking = true }
         )
         ArrowPreference(
-            title = "结束",
+            title = strings.cardCustomEnd,
             summary = slashDate(draftEnd),
             onClick = { pickingEnd = true; picking = true }
         )
         if (draftStart > draftEnd) {
             Text(
-                "开始日晚于结束日时，确定后会自动对调。",
+                strings.cardCustomSwapHint,
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted
             )
         }
         DialogButtons(
-            "确定",
+            common.ok,
             {
                 if (draftStart > draftEnd) onConfirm(draftEnd, draftStart)
                 else onConfirm(draftStart, draftEnd)
             },
-            cancel = "取消",
+            cancel = common.cancel,
             onCancel = onDismiss,
         )
     }
     AppDatePickerDialog(
         show = picking,
-        title = if (pickingEnd) "结束日期" else "开始日期",
+        title = if (pickingEnd) strings.cardCustomEndTitle else strings.cardCustomStartTitle,
         date = if (pickingEnd) draftEnd else draftStart,
         minDate = earliest,
         maxDate = today,
@@ -950,18 +965,19 @@ private fun CustomRangeDialog(
 
 @Composable
 private fun CategoryCard(categories: Map<String, Double>) {
+    val strings = CampusStrings.current
     val total = categories.values.sum()
     val categoryIcons = mapOf(
-        "餐饮" to Icons.Default.Restaurant, "超市" to Icons.Default.ShoppingCart,
-        "洗浴" to Icons.Default.Shower, "水电" to Icons.Default.ElectricBolt,
-        "学习" to Icons.AutoMirrored.Filled.MenuBook, "洗衣" to Icons.Default.LocalLaundryService,
-        "交通" to Icons.Default.DirectionsBus, "医疗" to Icons.Default.LocalHospital,
-        "充值" to Icons.Default.AddCard, "其他" to Icons.Default.MoreHoriz)
+        "餐饮" to Icons.Default.Restaurant, "超市" to Icons.Default.ShoppingCart, // l10n-ignore
+        "洗浴" to Icons.Default.Shower, "水电" to Icons.Default.ElectricBolt, // l10n-ignore
+        "学习" to Icons.AutoMirrored.Filled.MenuBook, "洗衣" to Icons.Default.LocalLaundryService, // l10n-ignore
+        "交通" to Icons.Default.DirectionsBus, "医疗" to Icons.Default.LocalHospital, // l10n-ignore
+        "充值" to Icons.Default.AddCard, "其他" to Icons.Default.MoreHoriz) // l10n-ignore
     val categoryColors = categoryIcons.keys.zip(campusCardPalette()).toMap()
 
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
-            AnalyticsHeader(Icons.Default.PieChart, "消费类别", "总计 ¥" + money0(total))
+            AnalyticsHeader(Icons.Default.PieChart, strings.cardCategoryTitle, strings.cardCategoryTotal(money0(total)))
             Spacer(Modifier.height(16.dp))
             categories.entries.forEach { (category, amount) ->
                 val percent = if (total > 0) amount / total else 0.0
@@ -971,7 +987,7 @@ private fun CategoryCard(categories: Map<String, Double>) {
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, null, modifier = Modifier.size(20.dp), tint = color)
                     Spacer(Modifier.width(8.dp))
-                    Text(category, style = DzhzTheme.type.small,
+                    Text(categoryLabel(category, strings), style = DzhzTheme.type.small,
                         modifier = Modifier.width(48.dp))
                     io.github.dzhz.ui.motion.AnimatedBar(
                             progress = percent.toFloat().coerceIn(0f, 1f),
@@ -1005,25 +1021,27 @@ private fun FoodBreakdownCard(breakdown: Map<String, Double>, mealCount: Int, fo
     val total = breakdown.values.sum()
     if (total <= 0) return
     val entries = breakdown.entries.toList()
-    val foodColors = listOf("面食", "米饭", "自选", "汤粥", "小吃", "饺包", "饮品").zip(campusCardPalette()).toMap()
+    val strings = CampusStrings.current
+    val foodColors = listOf("面食", "米饭", "自选", "汤粥", "小吃", "饺包", "饮品").zip(campusCardPalette()).toMap() // l10n-ignore
 
     val trackColor = DzhzTheme.colors.muted.copy(alpha = 0.12f)
 
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
-            AnalyticsHeader(Icons.Default.Restaurant, "主食构成", "¥" + money0(if (foodSpend > 0) foodSpend else total))
+            AnalyticsHeader(Icons.Default.Restaurant, strings.cardFoodTitle, "¥" + money0(if (foodSpend > 0) foodSpend else total))
             Spacer(Modifier.height(18.dp))
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 var picked by remember(breakdown) { mutableIntStateOf(-1) }
                 var looked by remember(breakdown) { mutableIntStateOf(-1) }
+                val mealsText = strings.cardFoodMeals(mealCount)
                 RingChart(
-                    entries.map { (name, amount) -> RingPart(amount.toFloat(), foodColors[name] ?: trackColor, name) },
-                    description = "$mealCount 顿饭，" + entries.joinToString("，") { (name, amount) -> "$name " + percent0(amount / total * 100) },
-                    title = "$mealCount 顿饭", format = { "¥" + money0(it.toDouble()) }, size = 168.dp,
+                    entries.map { (name, amount) -> RingPart(amount.toFloat(), foodColors[name] ?: trackColor, foodLabel(name, strings)) },
+                    description = strings.cardFoodDesc(mealsText, entries.joinToString("，") { (name, amount) -> "${foodLabel(name, strings)} " + percent0(amount / total * 100) }), // l10n-ignore
+                    title = mealsText, format = { "¥" + money0(it.toDouble()) }, size = 168.dp,
                     picked = picked, onPick = { picked = it }, onLook = { looked = it },
                 )
                 Legend(
-                    entries.map { (name, amount) -> LegendItem(name, foodColors[name] ?: trackColor, "¥" + money0(amount) + " · " + percent0(amount / total * 100)) },
+                    entries.map { (name, amount) -> LegendItem(foodLabel(name, strings), foodColors[name] ?: trackColor, "¥" + money0(amount) + " · " + percent0(amount / total * 100)) },
                     picked = if (looked >= 0) looked else picked, onPick = { picked = if (picked == it) -1 else it },
                 )
             }
@@ -1038,9 +1056,10 @@ private fun MonthlyTrendCard(stats: List<MonthlyStats>, rangeStart: LocalDate, r
         .dropWhile { it.totalSpend <= 0 }
         .dropLastWhile { it.totalSpend <= 0 }
     if (months.isEmpty()) return
+    val strings = CampusStrings.current
     val spanYears = CampusCardAnalysis.spansYears(rangeStart, rangeEnd)
     fun label(m: MonthlyStats) =
-        if (spanYears) "${m.month.year % 100}/${m.month.month.number}" else "${m.month.month.number}月"
+        if (spanYears) "${m.month.year % 100}/${m.month.month.number}" else strings.cardMonthShort(m.month.month.number)
     val max = months.maxOf { it.totalSpend }
     // 刷卡不足 5 天的月份多半是假期，画浅色，也不进月均
     val inSchool = months.filter { it.spendDays >= 5 }
@@ -1055,7 +1074,7 @@ private fun MonthlyTrendCard(stats: List<MonthlyStats>, rangeStart: LocalDate, r
 
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
-            AnalyticsHeader(Icons.Default.BarChart, "月度趋势", avg?.let { "在校月均 ¥" + money0(it) })
+            AnalyticsHeader(Icons.Default.BarChart, strings.cardTrendTitle, avg?.let { strings.cardTrendMonthlyAvg(money0(it)) })
             Spacer(Modifier.height(18.dp))
             MiniBars(
                 months.mapIndexed { i, m ->
@@ -1065,8 +1084,8 @@ private fun MonthlyTrendCard(stats: List<MonthlyStats>, rangeStart: LocalDate, r
             )
             Spacer(Modifier.height(12.dp))
             RollText(
-                if (shown != null) "${label(shown)} ¥${money0(shown.totalSpend)} · 刷卡 ${shown.spendDays} 天"
-                else "最高 ${label(peak)} ¥${money0(peak.totalSpend)}" + if (inSchool.size < months.size) " · 浅色为假期月" else "",
+                if (shown != null) strings.cardTrendSelected(label(shown), money0(shown.totalSpend), shown.spendDays)
+                else strings.cardTrendPeak(label(peak), money0(peak.totalSpend)) + if (inSchool.size < months.size) strings.cardTrendHolidayNote else "",
                 style = DzhzTheme.type.note, color = if (shown != null) DzhzTheme.colors.ink else DzhzTheme.colors.muted,
             )
         }
@@ -1085,22 +1104,23 @@ private fun SpendingInsightsCard(
     balance: Double,
     dailyRate: Double?,
 ) {
-    val insights = remember(stats, categories, mealStats, weekdayWeekend, activeCampusDays, rangeStart, rangeEnd, balance, dailyRate) {
-        generateInsights(stats, categories, mealStats, weekdayWeekend, activeCampusDays, rangeStart, rangeEnd, balance, dailyRate)
+    val strings = CampusStrings.current
+    val insights = remember(stats, categories, mealStats, weekdayWeekend, activeCampusDays, rangeStart, rangeEnd, balance, dailyRate, strings) {
+        generateInsights(stats, categories, mealStats, weekdayWeekend, activeCampusDays, rangeStart, rangeEnd, balance, dailyRate, strings)
     }
     if (insights.isEmpty()) return
     val tints = campusCardPalette()
 
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
-            AnalyticsHeader(Icons.Default.Lightbulb, "消费小结")
+            AnalyticsHeader(Icons.Default.Lightbulb, strings.cardInsightsTitle)
             Spacer(Modifier.height(12.dp))
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 insights.forEach { (icon, text) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(icon, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted)
                         Spacer(Modifier.width(12.dp))
-                        if (text.startsWith("余额")) PrivateContent(PrivateThings.Amounts, "余额") { Text(text, style = DzhzTheme.type.small) }
+                        if (text.startsWith(strings.cardInsightBalancePrivacy)) PrivateContent(PrivateThings.Amounts, strings.cardInsightBalancePrivacy) { Text(text, style = DzhzTheme.type.small) }
                         else Text(text, style = DzhzTheme.type.small)
                     }
                 }
@@ -1115,28 +1135,28 @@ private fun getTransactionIcon(tx: Transaction): ImageVector {
     val m = tx.displayMerchant.lowercase()
     val d = tx.description.lowercase()
     return when {
-        m.contains("浴室") || m.contains("澡堂") -> Icons.Default.Shower
-        m.contains("能源") || d.contains("电费") || m.contains("电控") -> Icons.Default.ElectricBolt
-        m.contains("超市") || m.contains("超级市场") || m.contains("商店") || m.contains("便利") || m.contains("卖场") -> Icons.Default.ShoppingCart
-        m.contains("图书") || m.contains("打印") || m.contains("复印") -> Icons.AutoMirrored.Filled.MenuBook
-        m.contains("洗衣") || m.contains("洗涤") -> Icons.Default.LocalLaundryService
-        m.contains("医院") || m.contains("药") -> Icons.Default.LocalHospital
-        tx.type.contains("充值") || tx.type.contains("圈存") -> Icons.Default.AddCard
+        m.contains("浴室") || m.contains("澡堂") -> Icons.Default.Shower // l10n-ignore
+        m.contains("能源") || d.contains("电费") || m.contains("电控") -> Icons.Default.ElectricBolt // l10n-ignore
+        m.contains("超市") || m.contains("超级市场") || m.contains("商店") || m.contains("便利") || m.contains("卖场") -> Icons.Default.ShoppingCart // l10n-ignore
+        m.contains("图书") || m.contains("打印") || m.contains("复印") -> Icons.AutoMirrored.Filled.MenuBook // l10n-ignore
+        m.contains("洗衣") || m.contains("洗涤") -> Icons.Default.LocalLaundryService // l10n-ignore
+        m.contains("医院") || m.contains("药") -> Icons.Default.LocalHospital // l10n-ignore
+        tx.type.contains("充值") || tx.type.contains("圈存") -> Icons.Default.AddCard // l10n-ignore
         tx.amount > 0 -> Icons.Default.AddCard
         else -> Icons.Default.Restaurant
     }
 }
 
-private fun formatDateHeader(dateStr: String): String {
+private fun formatDateHeader(dateStr: String, strings: CampusStringsTable): String {
     return try {
         val date = LocalDate.parse(dateStr)
         val today = todayOnCampus()
         when {
-            date == today -> "今天"
-            date == today.minus(1, DateTimeUnit.DAY) -> "昨天"
-            date == today.minus(2, DateTimeUnit.DAY) -> "前天"
-            date.year == today.year -> "${date.month.number}月${date.day}日"
-            else -> "${date.year}年${date.month.number}月${date.day}日"
+            date == today -> strings.dayToday
+            date == today.minus(1, DateTimeUnit.DAY) -> strings.dayYesterday
+            date == today.minus(2, DateTimeUnit.DAY) -> strings.dayBeforeYesterday
+            date.year == today.year -> "${date.month.number}月${date.day}日" // l10n-ignore
+            else -> "${date.year}年${date.month.number}月${date.day}日" // l10n-ignore
         }
     } catch (_: Exception) { dateStr }
 }
@@ -1151,6 +1171,7 @@ private fun generateInsights(
     rangeEnd: LocalDate,
     balance: Double = 0.0,
     dailyRate: Double? = null,
+    strings: CampusStringsTable,
 ): List<Pair<ImageVector, String>> {
     val insights = mutableListOf<Pair<ImageVector, String>>()
     val total = categories.values.sum()
@@ -1160,19 +1181,19 @@ private fun generateInsights(
     // 只留图上看不出来、要算一下才知道的结论。
 
     CampusCardAnalysis.monthChangeInsight(stats, rangeEnd)?.let { line ->
-        val up = "增长" in line
+        val up = strings.cardChangeUp in line
         insights.add(
             (if (up) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown) to line
         )
     }
 
-    val lunchStats = mealStats["午餐"]
-    val dinnerStats = mealStats["晚餐"]
+    val lunchStats = mealStats["午餐"] // l10n-ignore
+    val dinnerStats = mealStats["晚餐"] // l10n-ignore
     if (lunchStats != null && dinnerStats != null) {
         val diff = dinnerStats.avgAmount - lunchStats.avgAmount
         if (abs(diff) > 1.0) {
             insights.add(Icons.Default.Compare to
-                    (if (diff > 0) "晚餐比午餐平均贵 ¥" else "午餐比晚餐平均贵 ¥") + money1(abs(diff)))
+                    if (diff > 0) strings.cardInsightDinnerPricier(money1(abs(diff))) else strings.cardInsightLunchPricier(money1(abs(diff))))
         }
     }
 
@@ -1184,30 +1205,56 @@ private fun generateInsights(
         if (wd.count > 0 && we.count > 0 && minOf(wdAvg, weAvg) > 0 &&
             maxOf(wdAvg, weAvg) / minOf(wdAvg, weAvg) >= 1.15
         ) {
+            val high = money1(maxOf(wdAvg, weAvg))
+            val low = money1(minOf(wdAvg, weAvg))
             insights.add(Icons.Default.CalendarMonth to
-                    (if (weAvg > wdAvg) "周末单笔比工作日高（¥" else "工作日单笔比周末高（¥") +
-                        money1(maxOf(wdAvg, weAvg)) + " / ¥" + money1(minOf(wdAvg, weAvg)) + "）")
+                    if (weAvg > wdAvg) strings.cardInsightWeekendHigher(high, low) else strings.cardInsightWeekdayHigher(high, low))
         }
     }
 
     // 早餐频率（用"在校天数"做分母，即至少有一顿正餐的自然日）
-    val breakfast = mealStats["早餐"]
+    val breakfast = mealStats["早餐"] // l10n-ignore
     val calendarDays = CampusCardAnalysis.calendarDays(rangeStart, rangeEnd)
     val denominator = if (activeCampusDays > 3) activeCampusDays else calendarDays
     if (breakfast != null && denominator > 3) {
         val breakfastRate = (breakfast.count.toDouble() / denominator * 100).coerceAtMost(100.0)
-        insights.add(Icons.Default.WbSunny to "在校日里 " + percent0(breakfastRate) + " 吃了早餐")
+        insights.add(Icons.Default.WbSunny to strings.cardInsightBreakfastRate(percent0(breakfastRate)))
     }
 
     val peakMonth = stats.maxByOrNull { it.peakDayAmount }
     if (peakMonth != null && peakMonth.peakDayAmount > 0) {
         insights.add(Icons.Default.LocalFireDepartment to
-                "单日最高：${CampusCardAnalysis.formatPeakDay(peakMonth.peakDay, spanYears)} ¥" + money0(peakMonth.peakDayAmount))
+                strings.cardInsightPeakDay(CampusCardAnalysis.formatPeakDay(peakMonth.peakDay, spanYears), money0(peakMonth.peakDayAmount)))
     }
 
     runwayDays(balance, dailyRate)?.let { days ->
-        insights.add(Icons.Default.AccountBalanceWallet to "余额 ¥" + money0(balance) + "，" + runwayText(days))
+        insights.add(Icons.Default.AccountBalanceWallet to strings.cardInsightRunway(money0(balance), runwayText(days)))
     }
 
     return insights
+}
+
+private fun categoryLabel(category: String, strings: CampusStringsTable): String = when (category) {
+    "餐饮" -> strings.cardCatFood // l10n-ignore
+    "超市" -> strings.cardCatGrocery // l10n-ignore
+    "洗浴" -> strings.cardCatShower // l10n-ignore
+    "水电" -> strings.cardCatUtilities // l10n-ignore
+    "学习" -> strings.cardCatStudy // l10n-ignore
+    "洗衣" -> strings.cardCatLaundry // l10n-ignore
+    "交通" -> strings.cardCatTransport // l10n-ignore
+    "医疗" -> strings.cardCatMedical // l10n-ignore
+    "充值" -> strings.cardCatTopup // l10n-ignore
+    "其他" -> strings.cardCatOther // l10n-ignore
+    else -> category
+}
+
+private fun foodLabel(food: String, strings: CampusStringsTable): String = when (food) {
+    "面食" -> strings.cardFoodNoodle // l10n-ignore
+    "米饭" -> strings.cardFoodRice // l10n-ignore
+    "自选" -> strings.cardFoodBuffet // l10n-ignore
+    "汤粥" -> strings.cardFoodSoup // l10n-ignore
+    "小吃" -> strings.cardFoodSnack // l10n-ignore
+    "饺包" -> strings.cardFoodDumpling // l10n-ignore
+    "饮品" -> strings.cardFoodDrink // l10n-ignore
+    else -> food
 }

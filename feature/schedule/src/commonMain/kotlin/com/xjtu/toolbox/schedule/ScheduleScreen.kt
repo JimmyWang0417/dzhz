@@ -34,6 +34,8 @@ import kotlinx.coroutines.delay
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
 import com.xjtu.toolbox.util.WEEKDAY_CHARS_ZH
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.todayOnCampus
@@ -90,6 +92,7 @@ import kotlinx.datetime.plus
 import com.xjtu.toolbox.nav.AppRoute
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.util.campusTimeHint
+import com.xjtu.toolbox.venue.isVenueBooking
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.LocalMorphSourceTracker
 import io.github.dzhz.ui.overlay.ElementSheet
@@ -186,7 +189,7 @@ fun ScheduleScreen(
     val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     val exportScope = key(host, host.login.accountId, vm.selectedTermCode, vm.startOfTerm, pageVisible.value) { rememberCoroutineScope() }
     val onExportIcs = icsExportAction(s, d.courses, exportScope, pageVisible::peek)
-    ScheduleDialogs(s, campusNow.date, onExportIcs, systemCalendarPanel)
+    ScheduleDialogs(s, campusNow.date, onExportIcs, systemCalendarPanel, onNavigate)
     ReportSchedulePidai(s, d)
     if (s.showWallpaper) wallpaperEditor?.invoke(d.courses, vm.currentWeek) { s.showWallpaper = false }
 
@@ -445,6 +448,7 @@ private fun ScheduleDialogs(
     today: LocalDate,
     onExportIcs: (() -> Unit)?,
     systemCalendarPanel: (@Composable (onIcs: (String) -> Unit, onExport: (() -> Unit)?, onDismiss: () -> Unit) -> Unit)?,
+    onNavigate: (AppRoute) -> Unit,
 ) {
     val vm = s.vm
     val host = s.host
@@ -458,6 +462,7 @@ private fun ScheduleDialogs(
             val event = entry.item
             SystemCalendarEventSheet(
                 entry = entry,
+                onOpenVenue = { onNavigate(AppRoute.Venue) },
                 opener = host.systemCalendarOpener,
                 onOpen = { opener ->
                     val requestedAt = kotlin.time.Clock.System.now().toEpochMilliseconds()
@@ -474,8 +479,8 @@ private fun ScheduleDialogs(
                 onSave = {
                     s.calendarSheets.remove(entry)
                     if (vm.draftFromCalendar(event)) s.showAddCourseDialog = true
-                    else showBriefMessage("全天、跨天或不在本学期的日程存不了")
-                }.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored && !event.allDay },
+                    else showBriefMessage(ScheduleStrings.current.calendarSaveUnsupported)
+                }.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored && !event.allDay && !event.isVenueBooking },
                 onDismiss = { s.calendarSheets.remove(entry) },
             )
         }
@@ -531,30 +536,31 @@ private fun ScheduleDialogs(
 private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
     vm.pendingSave?.let { submission ->
         val (courses, conflicts, overlaps) = submission
+        val strings = ScheduleStrings.current
         val lines = conflicts.joinToString("\n") { other ->
             val weeks = courses.filter { course ->
                 CustomCourseConflicts.conflicts(course.toCourseItem(), other.toCourseItem(), sameTerm = course.termCode == other.termCode)
             }.flatMap { CustomCourseConflicts.sharedWeeks(it.weekBits, other.weekBits) }.distinct().sorted()
-            "「${other.courseName}」：${CustomCourseConflicts.describeWeeks(weeks)}"
+            strings.conflictLine(other.courseName, CustomCourseConflicts.describeWeeks(weeks, strings))
         }
         val summary = buildList {
             if (overlaps.isNotEmpty()) {
-                add(overlaps.joinToString("\n", prefix = "本次添加的时段有重叠：\n") { overlap ->
-                    val weeks = CustomCourseConflicts.describeWeeks(overlap.weeks)
-                    val first = courseDetailTime(courses[overlap.firstIndex].toCourseItem(), null, isAgenda = true)
-                    val second = courseDetailTime(courses[overlap.secondIndex].toCourseItem(), null, isAgenda = true)
-                    "$first 与 $second（$weeks）"
+                add(overlaps.joinToString("\n", prefix = strings.conflictBatchPrefix) { overlap ->
+                    val weeks = CustomCourseConflicts.describeWeeks(overlap.weeks, strings)
+                    val first = courseDetailTime(courses[overlap.firstIndex].toCourseItem(), null, isAgenda = true, strings = strings)
+                    val second = courseDetailTime(courses[overlap.secondIndex].toCourseItem(), null, isAgenda = true, strings = strings)
+                    strings.conflictBatchPair(first, second, weeks)
                 })
             }
             if (conflicts.isNotEmpty()) {
-                add("「${courses.first().courseName}」与以下日程在同一时段重叠：\n$lines")
+                add(strings.conflictExistingHeader(courses.first().courseName, lines))
             }
         }.joinToString("\n\n")
         // Window* 自带窗口，不依赖外层 Scaffold 宿主
         BackHandler { vm.pendingSave = null }
         RoundDialog(
             show = true,
-            title = "时间冲突",
+            title = strings.conflictTitle,
             onDismissRequest = { vm.pendingSave = null },
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -569,21 +575,21 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
                     color = DzhzTheme.colors.muted,
                 )
                 PillButton(
-                    text = if (overlaps.isEmpty()) "都保留" else "保留重叠时段",
+                    text = if (overlaps.isEmpty()) strings.conflictKeepBoth else strings.conflictKeepOverlaps,
                     onClick = { vm.commitCustomCourses(submission, replaceExisting = false) },
                     modifier = Modifier.fillMaxWidth(),
                     primary = true,
                 )
                 if (conflicts.isNotEmpty()) {
                     PillButton(
-                        text = if (overlaps.isEmpty()) "替换原有日程" else "保留重叠时段并替换原日程",
+                        text = if (overlaps.isEmpty()) strings.conflictReplace else strings.conflictKeepAndReplace,
                         onClick = { vm.commitCustomCourses(submission, replaceExisting = true) },
                         modifier = Modifier.fillMaxWidth(),
                         primary = true, tonal = true,
                     )
                 }
                 PillButton(
-                    text = if (overlaps.isEmpty()) "取消" else "返回修改",
+                    text = if (overlaps.isEmpty()) strings.customActionCancel else strings.conflictBackEdit,
                     onClick = {
                         vm.pendingSave = null
                         if (overlaps.isNotEmpty()) onReviseBatch()
@@ -600,15 +606,16 @@ private fun IcsPreviewDialog(vm: ScheduleViewModel) {
     vm.icsPreview?.let { preview ->
         val dismiss = { vm.icsPreview = null }
         BackHandler(onBack = dismiss)
+        val strings = ScheduleStrings.current
         RoundDialog(
             show = true,
-            title = "导入 ${preview.courses.size} 条日程",
+            title = strings.icsPreviewTitle(preview.courses.size),
             summary = preview.courses.take(6).joinToString("\n") { "· ${it.courseName}" } +
                 (if (preview.courses.size > 6) "\n…" else "") +
-                if (preview.skipped > 0) "\n\n另有 ${preview.skipped} 条全天、跨天或已有的跳过" else "",
+                if (preview.skipped > 0) strings.icsPreviewSkipped(preview.skipped) else "",
             onDismissRequest = dismiss,
         ) {
-            DialogButtons("导入", vm::importIcs, cancel = "取消", onCancel = dismiss)
+            DialogButtons(strings.icsPreviewImportBtn, vm::importIcs, cancel = strings.customActionCancel, onCancel = dismiss)
         }
     }
 }
@@ -621,50 +628,50 @@ private fun ReportSchedulePidai(s: ScheduleScreenState, d: ScheduleData) {
     val pidaiScheduleState = androidx.compose.runtime.rememberUpdatedState(
         listOf(currentContent, d.courses, d.upcomingItems, d.nextExam, d.overlayFriend, s.unifiedSelectedCourse, d.now.date),
     )
-    com.xjtu.toolbox.ui.components.ReportToPidai("日程", hint = "要我帮你排一排今天吗？") {
+    com.xjtu.toolbox.ui.components.ReportToPidai(ScheduleStrings.current.pidaiScheduleTitle, hint = ScheduleStrings.current.pidaiScheduleHint) {
         pidaiScheduleState.value
         if (vm.isLoading) return@ReportToPidai null
-        val dowNames = listOf("", "一", "二", "三", "四", "五", "六", "日")
+        val dowNames = listOf("", "一", "二", "三", "四", "五", "六", "日") // l10n-ignore
         fun courseLine(c: CourseItem): String {
-            val day = dowNames.getOrNull(c.dayOfWeek)?.let { "周$it " }.orEmpty()
-            val sec = if (c.startSection > 0) "${c.startSection}-${c.endSection}节" else ""
+            val day = dowNames.getOrNull(c.dayOfWeek)?.let { "周$it " }.orEmpty() // l10n-ignore
+            val sec = if (c.startSection > 0) "${c.startSection}-${c.endSection}节" else "" // l10n-ignore
             val loc = c.location.takeIf { it.isNotBlank() }?.let { " @ $it" }.orEmpty()
             return "$day$sec ${c.courseName}$loc"
         }
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            val tabName = when (currentContent) { "today" -> "今日"; "week" -> "周视图"; else -> "学期" }
-            filter("视图", tabName)
-            filter("学期", vm.termLabel(vm.selectedTermCode).takeIf { it.isNotBlank() })
-            filter("周次", if (vm.showAllWeeks) "全学期" else "第${vm.currentWeek}周")
-            d.nextExam?.let { note("最近考试：${it.exam.courseName}（${it.label}，${it.exam.examDate} ${it.exam.examTime} ${it.exam.location}）") }
-            s.unifiedSelectedCourse?.let { note("正在看课程详情：${courseLine(it)}") }
+            val tabName = when (currentContent) { "today" -> "今日"; "week" -> "周视图"; else -> "学期" } // l10n-ignore
+            filter("视图", tabName) // l10n-ignore
+            filter("学期", vm.termLabel(vm.selectedTermCode).takeIf { it.isNotBlank() }) // l10n-ignore
+            filter("周次", if (vm.showAllWeeks) "全学期" else "第${vm.currentWeek}周") // l10n-ignore
+            d.nextExam?.let { note("最近考试：${it.exam.courseName}（${it.label}，${it.exam.examDate} ${it.exam.examTime} ${it.exam.location}）") } // l10n-ignore
+            s.unifiedSelectedCourse?.let { note("正在看课程详情：${courseLine(it)}") } // l10n-ignore
             when (currentContent) {
                 "today" -> {
                     val todayDow = d.now.date.dayOfWeek.ordinal + 1
                     val todayList = d.courses
                         .filter { it.isInWeek(vm.realCurrentWeek) && it.dayOfWeek == todayDow }
                         .sortedBy { it.startSection }
-                    section("今日课程（第${vm.realCurrentWeek}周）", todayList, max = 20, line = ::courseLine)
+                    section("今日课程（第${vm.realCurrentWeek}周）", todayList, max = 20, line = ::courseLine) // l10n-ignore
                     if (d.upcomingItems.isNotEmpty()) {
-                        section("接下来", d.upcomingItems, max = 15) { "${it.title}｜${it.subtitle}" }
+                        section("接下来", d.upcomingItems, max = 15) { "${it.title}｜${it.subtitle}" } // l10n-ignore
                     }
                     if (vm.homeworkDue.isNotEmpty()) {
-                        section("待交作业", vm.homeworkDue, max = 15) { "${it.courseName}：${it.title}（截止 ${it.deadline}）" }
+                        section("待交作业", vm.homeworkDue, max = 15) { "${it.courseName}：${it.title}（截止 ${it.deadline}）" } // l10n-ignore
                     }
                 }
                 "week" -> {
-                    d.overlayFriend?.let { note("叠加好友课表：${it.name}") }
+                    d.overlayFriend?.let { note("叠加好友课表：${it.name}") } // l10n-ignore
                     val weekCourses = (if (vm.showAllWeeks) d.courses else d.courses.filter { it.isInWeek(vm.currentWeek) })
                         .sortedWith(compareBy({ it.dayOfWeek }, { it.startSection }))
-                    section(if (vm.showAllWeeks) "全学期课程" else "第${vm.currentWeek}周课程", weekCourses, max = 40, line = ::courseLine)
+                    section(if (vm.showAllWeeks) "全学期课程" else "第${vm.currentWeek}周课程", weekCourses, max = 40, line = ::courseLine) // l10n-ignore
                 }
                 else -> {
                     val distinct = d.courses.distinctBy { it.courseCode.ifBlank { it.courseName } }
-                    section("本学期课程", distinct, max = 35) {
+                    section("本学期课程", distinct, max = 35) { // l10n-ignore
                         listOfNotNull(it.courseName, it.teacher.takeIf(String::isNotBlank), it.location.takeIf(String::isNotBlank)).joinToString("｜")
                     }
                     if (vm.exams.isNotEmpty()) {
-                        section("考试安排", vm.exams, max = 20) { "${it.courseName}｜${it.examDate} ${it.examTime}｜${it.location}" }
+                        section("考试安排", vm.exams, max = 20) { "${it.courseName}｜${it.examDate} ${it.examTime}｜${it.location}" } // l10n-ignore
                     }
                 }
             }
@@ -694,33 +701,34 @@ private fun ScheduleHeaderActions(
                     if (vm.ensureTermForAdd()) {
                         s.showAddCourseDialog = true
                     } else {
-                        showBriefMessage("还没拿到学期信息，下拉刷新后再添加")
+                        showBriefMessage(ScheduleStrings.current.errNeedTermBeforeAdd)
                     }
                 },
             ) {
-                Icon(Icons.Default.Add, contentDescription = "添加日程")
+                Icon(Icons.Default.Add, contentDescription = ScheduleStrings.current.actionAddEvent)
             }
         }
         // 周视图/全部周叠加的切换在标签行「第 N 周」那一格的选周里，
         // 这里不再放一个意思含糊的按钮。
         Box {
+            val strings = ScheduleStrings.current
             // 主菜单
             io.github.dzhz.ui.glass.GlassIconMenu(
                 expanded = s.showExportMenu,
                 onExpandedChange = { s.showExportMenu = it },
-                icon = { Icon(Icons.Default.MoreVert, contentDescription = "更多") },
+                icon = { Icon(Icons.Default.MoreVert, contentDescription = strings.actionMore) },
             ) {
                 // 视图切换已经提到工具栏上了，这里不再重复一份——
                 // 同一个开关两个入口，用户按了哪个都得再确认一次状态。
                 // 课表壁纸：先进取景页预览，再设锁屏 / 桌面或存相册
                 if (hasWallpaper) {
-                    option("课表壁纸", icon = Icons.Default.Schedule) { s.showWallpaper = true }
+                    option(strings.wallpaperEditorTitle, icon = Icons.Default.Schedule) { s.showWallpaper = true }
                 }
                 if (d.friends.isNotEmpty()) {
-                    submenu(title = "好友课表", icon = Icons.Default.Group) {
-                        option(text = "不叠加", selected = d.overlayFriend == null) { friendStore?.overlayId = null }
+                    submenu(title = strings.menuFriendSchedule, icon = Icons.Default.Group) {
+                        option(text = strings.menuFriendNone, selected = d.overlayFriend == null) { friendStore?.overlayId = null }
                         d.friends.forEach { f ->
-                            val label = if (f.term == vm.selectedTermCode) f.name else "${f.name}（${vm.termLabel(f.term)}）"
+                            val label = if (f.term == vm.selectedTermCode) f.name else strings.menuFriendOtherTerm(f.name, vm.termLabel(f.term))
                             option(text = label, selected = f.id == d.overlayFriend?.id) {
                                 friendStore?.overlayId = f.id
                                 s.selectedTab = 1
@@ -729,11 +737,11 @@ private fun ScheduleHeaderActions(
                     }
                 }
                 if (hasCalendarPanel) {
-                    option("系统日历与导入导出", icon = Icons.Default.Event) { s.showCalendarPanel = true }
+                    option(strings.menuCalendarIo, icon = Icons.Default.Event) { s.showCalendarPanel = true }
                 }
                 val syncChoices = s.calendarSync.choices()
                 if (syncChoices.isNotEmpty()) {
-                    submenu("同步第${vm.currentWeek}周的自建日程", icon = Icons.Default.Event) {
+                    submenu(strings.menuSyncWeekCustom(vm.currentWeek.toString()), icon = Icons.Default.Event) {
                         syncChoices.forEach { occurrence ->
                             option("${calendarSyncDateTime(occurrence.fields.startMs)} · ${occurrence.fields.title}") {
                                 s.calendarSync.prepare(occurrence)
@@ -745,7 +753,7 @@ private fun ScheduleHeaderActions(
                 // 不再在标题后面写「已开启 / 已关闭」。没授权时点它是去系统权限页。
                 host.autoDnd?.takeIf { ScheduleCapability.AUTO_DND in host.honored }?.let { dnd ->
                     option(
-                        text = "上课、在馆自动勿扰",
+                        text = strings.menuAutoDnd,
                         selected = dnd.granted && dnd.enabled,
                         icon = Icons.Default.Notifications,
                     ) {
@@ -754,7 +762,7 @@ private fun ScheduleHeaderActions(
                 }
                 // 有日历面板的端，导出和导入一起放在面板里；没有面板的端仍在这里
                 if (!hasCalendarPanel) onExport?.let { export ->
-                    option("导出日历 (ICS)", icon = Icons.Default.Event, onClick = export)
+                    option(strings.menuExportIcs, icon = Icons.Default.Event, onClick = export)
                 }
                 // 切换学期放在最后一行：当前学期在子项里有勾选，标题只写「切换学期」四个字，
                 // 不再在标题后面拼「· <学年学期>」那一长串。
@@ -763,7 +771,7 @@ private fun ScheduleHeaderActions(
                     .let { if (vm.selectedTermCode in vm.termList && vm.selectedTermCode !in it) it + vm.selectedTermCode else it }
                 if (terms.isNotEmpty()) {
                     submenu(
-                        title = "切换学期",
+                        title = strings.menuSwitchTerm,
                         icon = Icons.Default.SwapHoriz,
                     ) {
                         terms.forEach { term ->
@@ -803,14 +811,15 @@ private fun exportIcs(
         return
     }
     val st = vm.startOfTerm
+    val strings = ScheduleStrings.current
     if (st == null) {
-        showBriefMessage("缺少开学日期，下拉刷新后再导出")
+        showBriefMessage(strings.icsExportNeedStart)
         return
     }
     val session = host.captureSession()
     val current = { visible() && session() && vm.selectedTermCode == term && vm.startOfTerm == st }
     exportScope.launch {
-        showBriefMessage("正在导出日历…")
+        showBriefMessage(strings.icsExporting)
         try {
             shareScheduleIcs(host, courses, st, term, current) { showBriefMessage(it) }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -825,14 +834,15 @@ private fun exportIcs(
 @Composable
 private fun ScheduleTabStrip(s: ScheduleScreenState, d: ScheduleData, modifier: Modifier) {
     val vm = s.vm
+    val strings = ScheduleStrings.current
     val haptics = io.github.dzhz.ui.rememberHaptics()
     val firstTab = s.firstTab
     // 中间一格直接写看的是哪一周；已选中时再点弹出选周，不另占位置
-    val weekLabel = if (vm.showAllWeeks) "全学期" else "第${vm.currentWeek}周"
+    val weekLabel = if (vm.showAllWeeks) strings.tabAllTerms else strings.tabWeekN(vm.currentWeek.toString())
     Box(modifier.fillMaxWidth()) {
         AppSegmentedTabs(
             // 今日 / 周 / 学期三格；非本学期去掉今日
-            tabs = listOf("今日", if (s.selectedTab == 1) "$weekLabel ▾" else weekLabel, "学期").drop(firstTab),
+            tabs = listOf(strings.tabToday, if (s.selectedTab == 1) "$weekLabel ▾" else weekLabel, strings.tabSemester).drop(firstTab),
             selectedTabIndex = (s.selectedTab - firstTab).coerceAtLeast(0),
             // 原版分段控件不重复回调已选中项；选周要靠「第 N 周」二次点击，这里打开
             reselectable = true,
@@ -848,7 +858,7 @@ private fun ScheduleTabStrip(s: ScheduleScreenState, d: ScheduleData, modifier: 
                 if (tab == 2) vm.ensureTextbooks(requireApi = false)
             },
         )
-        RoundDialog(show = s.showWeekPicker, title = "选择周次", onDismissRequest = { s.showWeekPicker = false }) {
+        RoundDialog(show = s.showWeekPicker, title = strings.weekPickerTitle, onDismissRequest = { s.showWeekPicker = false }) {
             WeekPicker(
                 totalWeeks = d.pageWeeks,
                 selectedWeek = vm.currentWeek.takeUnless { vm.showAllWeeks },
@@ -933,7 +943,7 @@ private fun ScheduleMainContent(
     if (vm.isLoading) {
         // 和真实列表一样让出玻璃顶栏（#845）：骨架屏以前直接铺满，画到了标题和导航栏底下
         SkeletonList(
-            Modifier.fillMaxSize().padding(top = listTopPadding).semantics { contentDescription = "正在加载日程" },
+            Modifier.fillMaxSize().padding(top = listTopPadding).semantics { contentDescription = ScheduleStrings.current.loadingScheduleCd },
         )
     } else if (vm.loginRequired) {
         EmptyState(
@@ -941,7 +951,7 @@ private fun ScheduleMainContent(
             icon = Icons.Filled.CalendarMonth,
             modifier = Modifier.fillMaxSize().padding(top = listTopPadding, bottom = contentBottomPadding),
         ) {
-            PillButton("去登录", { onNavigate(AppRoute.Accounts) }, primary = true)
+            PillButton(ScheduleStrings.current.actionGoLogin, { onNavigate(AppRoute.Accounts) }, primary = true)
         }
     } else if (vm.errorMessage != null) {
         ErrorState(
@@ -1044,11 +1054,11 @@ private fun SchedulePageHeader(
             )
         }
         dndPrompt?.let {
-            AutoDndPromptCard(it, onDismissed = { showBriefMessage("好，不再提醒自动勿扰了") })
+            AutoDndPromptCard(it, onDismissed = { showBriefMessage(ScheduleStrings.current.dndDismissedMsg) })
         }
         // 刷新失败但有缓存时告知「这可能是旧数据」
         if (showStale) {
-            NoticeBar("网络异常，正在展示缓存数据", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), trailing = { PillButton("重试", { vm.refreshSchedule() }, small = true) })
+            NoticeBar(ScheduleStrings.current.staleBannerText, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), trailing = { PillButton(ScheduleStrings.current.actionRetry, { vm.refreshSchedule() }, small = true) })
         }
         // 没有独立的「考试」tab，改成横幅，点开是完整考试列表
         examBanner?.let { n ->
@@ -1262,7 +1272,7 @@ private fun ScheduleSidePane(
             ) {
                 if (todayFocus != null) {
                     Text(
-                        if (todayFocus.ongoing) "正在上" else "下一节",
+                        if (todayFocus.ongoing) ScheduleStrings.current.sidePaneOngoing else ScheduleStrings.current.sidePaneNext,
                         style = DzhzTheme.type.note,
                         fontWeight = FontWeight.Bold,
                         color = schedulePageInk(DzhzTheme.colors.accent),
@@ -1290,14 +1300,14 @@ private fun ScheduleSidePane(
             WeekGlance(courses = weekCourses, today = campusNow.date)
         } else if (!s.viewingCurrentTerm) {
             Text(
-                "点一门课查看详情",
+                ScheduleStrings.current.sidePanePickHint,
                 style = DzhzTheme.type.small,
                 color = pageMutedColor,
                 modifier = Modifier.padding(16.dp),
             )
         } else {
             Text(
-                "今天的课",
+                ScheduleStrings.current.sidePaneTodayClasses,
                 style = DzhzTheme.type.small.strong,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1339,7 +1349,7 @@ private fun ExamListSheet(
     var endedExpanded by rememberSaveable { mutableStateOf(false) }
     RoundSheet(
         show = show.value,
-        title = "考试安排",
+        title = ScheduleStrings.current.examSheetTitle,
         onDismissRequest = { show.value = false; onDismiss() },
     ) {
         Box(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
@@ -1355,7 +1365,7 @@ private fun ExamListSheet(
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "本学期暂无考试安排",
+                        ScheduleStrings.current.examSheetEmpty,
                         style = DzhzTheme.type.body,
                         color = DzhzTheme.colors.muted,
                     )
@@ -1440,18 +1450,18 @@ private fun ScheduleTabContent(
     var recolor by remember { mutableStateOf<CourseItem?>(null) }
     recolor?.let { course ->
         CourseColorDialog(
-            course.courseName, rememberCourseColors(allNames).colorOf(course.courseName), agenda = course.courseType == "日程",
+            course.courseName, rememberCourseColors(allNames).colorOf(course.courseName), agenda = course.courseType == "日程", // l10n-ignore
         ) { recolor = null }
     }
     fun menuOf(slot: ScheduleSlot, occurrence: Occurrence?): SlotMenu? {
         val course = slot as? CourseItem ?: return null
         return SlotMenu(preview = { SlotPreview(course, it, occurrence) }) { openDetail ->
-            option("查看详情", icon = Icons.Outlined.Info, onClick = openDetail)
+            option(ScheduleStrings.current.menuViewDetail, icon = Icons.Outlined.Info, onClick = openDetail)
             // 考试固定红色、系统日历固定一个色，改不了
             if (host.rememberCourseNames && !course.isExam && !course.isSystemCalendar) {
-                option("更换颜色", icon = Icons.Outlined.Palette) { recolor = course }
+                option(ScheduleStrings.current.menuChangeColor, icon = Icons.Outlined.Palette) { recolor = course }
             }
-            if (course.location.isNotBlank()) option("复制地点", icon = Icons.Outlined.ContentCopy) { copy(course.location) }
+            if (course.location.isNotBlank()) option(ScheduleStrings.current.menuCopyLocation, icon = Icons.Outlined.ContentCopy) { copy(course.location) }
         }
     }
 
@@ -1476,7 +1486,7 @@ private fun ScheduleTabContent(
         val nothingToShow = courses.isEmpty() &&
             if (showAllWeeks) termExam.slots.isEmpty() else exams.isEmpty() && startOfTerm == null
         if (nothingToShow) {
-            EmptyScrollNotice("本学期没有课程", "下拉刷新，或点击右上角切换学期", gridHeader, gridTopPadding, bottomPadding)
+            EmptyScrollNotice(ScheduleStrings.current.emptyTermTitle, ScheduleStrings.current.emptyTermSubtitle, gridHeader, gridTopPadding, bottomPadding)
             return@Column
         }
         // 主体：每周用 Pager 横滑切周；总览单页
@@ -1518,7 +1528,7 @@ private fun ScheduleTabContent(
                     val weekN = page + 1
                     val w = rememberWeekData(host, weekN, courses, friendCourses, startOfTerm, exams, customCourses, calendarRevision)
                     if (w.slots.isEmpty() && w.friend.isEmpty() && w.allDay.isEmpty()) {
-                        EmptyScrollNotice("这周没课", "第 $weekN 周，课表留白", gridHeader, gridTopPadding, bottomPadding)
+                        EmptyScrollNotice(ScheduleStrings.current.emptyWeekTitle, ScheduleStrings.current.emptyWeekSubtitle(weekN.toString()), gridHeader, gridTopPadding, bottomPadding)
                     } else {
                         ScheduleGrid(
                             w.slots, allNames,
@@ -1562,7 +1572,7 @@ private fun ScheduleTabContent(
                     val (from, to) = SystemCalendarRules.queryWindow(TermWeeks.dateOf(startOfTerm, 1, 1), pageWeeks * 7)
                     try {
                         kotlinx.coroutines.withContext(host.io) {
-                            termCalendar(startOfTerm, pageWeeks, host.systemCalendarEvents(from, to).withoutSaved(customCourses, startOfTerm))
+                            termCalendar(startOfTerm, pageWeeks, host.outsideEvents(from, to).withoutSaved(customCourses, startOfTerm))
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
@@ -1723,7 +1733,7 @@ private fun rememberWeekData(
         value = if (days == null) emptyList() else {
             val (from, to) = SystemCalendarRules.queryWindow(days.first(), 7)
             try {
-                kotlinx.coroutines.withContext(host.io) { host.systemCalendarEvents(from, to) }
+                kotlinx.coroutines.withContext(host.io) { host.outsideEvents(from, to) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1780,7 +1790,7 @@ private fun dispatchSlotClick(
 /** 叠着好友课表时网格上方那一条：说清怎么读，随手能关。 */
 @Composable
 private fun FriendOverlayBar(name: String, otherTerm: Boolean, onClear: () -> Unit) = NoticeBar(
-    if (otherTerm) "$name 的课表不是这学期的" else "叠加 $name：灰底他有课，描边是都有课",
+    if (otherTerm) ScheduleStrings.current.friendOverlayOtherTerm(name) else ScheduleStrings.current.friendOverlayActive(name),
     Modifier.padding(horizontal = 12.dp, vertical = 2.dp), onClose = onClear,
 )
 
@@ -1799,7 +1809,7 @@ private fun WeekPicker(
             List(totalWeeks) { "${it + 1}" }, { it + 1 == selectedWeek }, { onPickWeek(it + 1) }, columns = 6, single = true,
             marked = (thisWeek ?: 0) - 1, faded = { !hasCourse(it + 1) },
         )
-        PillButton("全学期总览", onOverview, Modifier.fillMaxWidth(), primary = selectedWeek == null)
+        PillButton(ScheduleStrings.current.weekPickerOverview, onOverview, Modifier.fillMaxWidth(), primary = selectedWeek == null)
     }
 }
 
@@ -1810,13 +1820,14 @@ private fun WeekPicker(
 @Composable
 private fun AutoDndPromptCard(dnd: AutoDndAccess, onDismissed: () -> Unit) {
     var hidden by remember { mutableStateOf(false) }
-    val window = "课前 3 分钟到课后 3 分钟、图书馆签到入座期间自动切换"
+    val strings = ScheduleStrings.current
+    val window = strings.dndWindowDesc
     NoticeBar(
-        if (dnd.granted) "$window。" else "$window，需要在系统里授权一次。",
-        Modifier.padding(horizontal = 16.dp, vertical = 6.dp), visible = !hidden, title = "上课时自动开启勿扰？",
+        if (dnd.granted) "$window." else strings.dndPermNeededDesc(window),
+        Modifier.padding(horizontal = 16.dp, vertical = 6.dp), visible = !hidden, title = strings.dndPromptTitle,
         onClose = { dnd.dismissPrompt(); hidden = true; onDismissed() },
         trailing = {
-            PillButton(if (dnd.granted) "开启" else "去授权", { if (dnd.granted) dnd.setEnabled(true) else dnd.openAccessSettings(); hidden = true }, small = true, tonal = true)
+            PillButton(if (dnd.granted) strings.dndBtnEnable else strings.dndBtnAuthorize, { if (dnd.granted) dnd.setEnabled(true) else dnd.openAccessSettings(); hidden = true }, small = true, tonal = true)
         },
     )
 }
@@ -1847,7 +1858,7 @@ private fun CourseDetailContent(
     onRequestTextbooks: () -> Unit = {},
     onNavigate: (AppRoute) -> Unit = {},
 ) {
-    val isAgenda = course.courseType == "日程"
+    val isAgenda = course.courseType == "日程" // l10n-ignore
         // 标题一段、信息一块、下钻一块。原来是所有行平铺、统一 8dp，
         // 标题、地点、时间、教材、回放一视同仁地排下来，看不出哪些是一组的。
         Column(
@@ -1864,7 +1875,7 @@ private fun CourseDetailContent(
                     var pickColor by remember { mutableStateOf(false) }
                     val color = rememberCourseColors(allCourseNames).colorOf(course.courseName)
                     if (host.rememberCourseNames) {
-                        AppIconButton({ pickColor = true }, Modifier.semantics { contentDescription = "课程颜色" }) { Dot(color, size = 26.dp) }
+                        AppIconButton({ pickColor = true }, Modifier.semantics { contentDescription = ScheduleStrings.current.cdCourseColor }) { Dot(color, size = 26.dp) }
                     } else Dot(color, size = 26.dp)
                     if (pickColor) CourseColorDialog(course.courseName, color, agenda = isAgenda) { pickColor = false }
                 }
@@ -1888,7 +1899,7 @@ private fun CourseDetailContent(
 private fun courseDetailSubtitle(course: CourseItem, credits: Map<String, Double>, isAgenda: Boolean): String? {
     val credit = credits[course.courseCode]?.takeIf { !isAgenda }
     return listOfNotNull(
-        credit?.takeIf { it.isFinite() }?.let { c -> "${formatCreditValue(c)} 学分" },
+        credit?.takeIf { it.isFinite() }?.let { c -> ScheduleStrings.current.creditLabel(formatCreditValue(c)) },
         course.courseType.takeIf { it.isNotBlank() && !isAgenda },
     ).joinToString(" · ").takeIf { it.isNotEmpty() }
 }
@@ -1905,7 +1916,7 @@ private fun CourseDetailBody(
     onRequestTextbooks: () -> Unit,
     onNavigate: (AppRoute) -> Unit,
 ) {
-    val isAgenda = course.courseType == "日程"
+    val isAgenda = course.courseType == "日程" // l10n-ignore
     // 异步获取教室座位数。只有本端真接了这一档才去问（见 ScheduleCapability.SEAT_COUNT）：
     // 空闲教室那套取数在 `:data`、要站点会话，桌面还没接。
     var seatCount by remember { mutableStateOf<Int?>(null) }
@@ -1941,9 +1952,10 @@ private fun CourseDetailBody(
 private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, isAgenda: Boolean, seatCount: Int?) {
     val timeText = courseDetailTime(course, occurrence, isAgenda)
     // 具体到某一次时直接报日期，比让人自己数第几周有用。
+    val strings = ScheduleStrings.current
     val dateText = occurrence?.let {
-        "${it.date.monthNumber}/${it.date.dayOfMonth} · 第${it.week}周"
-    } ?: course.getWeeks().takeIf { it.isNotEmpty() }?.let { "${TermWeeks.formatRanges(it, sep = ", ")}周" }
+        strings.courseDetailDateWeek("${it.date.monthNumber}/${it.date.dayOfMonth}", it.week.toString())
+    } ?: course.getWeeks().takeIf { it.isNotEmpty() }?.let { strings.weekRangeShort(TermWeeks.formatRanges(it, sep = ", ")) }
 
     // 两行元信息合进一张卡：它们回答的是同一个问题（这门课在哪、什么时候），
     // 裸排在弹窗底色上时和下面的下钻入口分不开。
@@ -1971,7 +1983,7 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
                     }
                     if (seatCount != null) {
                         Spacer(Modifier.width(8.dp))
-                        Tag("${seatCount}座")
+                        Tag(ScheduleStrings.current.seatCountTag(seatCount.toString()))
                     }
                 }
             }
@@ -1994,7 +2006,8 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
 @Composable
 private fun SlotPreview(course: CourseItem, color: Color, occurrence: Occurrence?) {
     // 自建日程和系统日历按钟点说；课按节次，知道是哪天时再补上那天作息的钟点
-    val isAgenda = course.courseType == "日程" || course.isSystemCalendar
+    val strings = ScheduleStrings.current
+    val isAgenda = course.courseType == "日程" || course.isSystemCalendar // l10n-ignore
     val clock = occurrence?.takeIf { !isAgenda }?.let {
         val (start, end) = course.clockMinutes(XjtuTime.isSummerTime(it.date.monthNumber))
         " ${minuteOfDayText(start)}-${minuteOfDayText(end)}"
@@ -2002,23 +2015,28 @@ private fun SlotPreview(course: CourseItem, color: Color, occurrence: Occurrence
     WeekPreview(
         course.courseName, color,
         listOf(
-            courseDetailTime(course, occurrence, isAgenda) + clock,
+            courseDetailTime(course, occurrence, isAgenda, strings) + clock,
             course.location,
             course.teacher,
-            course.getWeeks().takeIf { it.isNotEmpty() }?.let { TermWeeks.formatRanges(it) + "周" }.orEmpty(),
+            course.getWeeks().takeIf { it.isNotEmpty() }?.let { strings.weekRangeShort(TermWeeks.formatRanges(it)) }.orEmpty(),
         ),
-        tag = if (course.isExam) "考试" else if (course.isSystemCalendar) "日历" else "",
+        tag = if (course.isExam) strings.tagExam else if (course.isSystemCalendar) strings.tagCalendar else "",
     )
 }
 
-private fun courseDetailTime(course: CourseItem, occurrence: Occurrence?, isAgenda: Boolean): String {
-    val dayName = WEEKDAY_CHARS_ZH.getOrElse(course.dayOfWeek - 1) { "?" }
+private fun courseDetailTime(
+    course: CourseItem,
+    occurrence: Occurrence?,
+    isAgenda: Boolean,
+    strings: com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable = ScheduleStrings.current,
+): String {
+    val weekday = localizedWeekdayFull(course.dayOfWeek, AppLocale.current)
     return if (isAgenda) {
         val summer = XjtuTime.isSummerTime((occurrence?.date ?: todayOnCampus()).monthNumber)
         val (start, end) = course.clockMinutes(summer)
-        "星期$dayName ${minuteOfDayText(start)}-${minuteOfDayText(end)}"
+        strings.courseDetailTimeAgenda(weekday, "${minuteOfDayText(start)}-${minuteOfDayText(end)}")
     } else {
-        "星期$dayName 第${course.startSection}-${course.endSection}节"
+        strings.courseDetailTimeSection(weekday, course.startSection.toString(), course.endSection.toString())
     }
 }
 
@@ -2050,7 +2068,7 @@ private fun CourseDetailDialog(
     onRequestTextbooks: () -> Unit = {},
     onNavigate: (AppRoute) -> Unit = {},
 ) {
-    val isAgenda = course.courseType == "日程"
+    val isAgenda = course.courseType == "日程" // l10n-ignore
     val color = rememberCourseColors(allCourseNames).colorOf(course.courseName)
     val glyph = remember(course.courseName, isAgenda) { courseHeaderGlyph(course.courseName, isAgenda) }
     val subtitle = courseDetailSubtitle(course, credits, isAgenda)
@@ -2087,13 +2105,13 @@ private fun CourseDetailDialog(
 internal fun unscheduledCreditLabel(course: UnscheduledCourse, credits: Map<String, Double>): String? {
     val resolved = course.courseCode.takeIf { it.isNotBlank() }?.let { credits[it] }
     if (resolved != null && resolved.isFinite() && resolved > 0.0) {
-        return "${formatCreditValue(resolved)} 学分"
+        return ScheduleStrings.current.creditLabel(formatCreditValue(resolved))
     }
     val raw = course.credit.trim()
     if (raw.isEmpty()) return null
-    val parsed = raw.toDoubleOrNull() ?: return "$raw 学分"
+    val parsed = raw.toDoubleOrNull() ?: return ScheduleStrings.current.creditLabel(raw)
     if (!parsed.isFinite() || parsed <= 0.0) return null
-    return "${formatCreditValue(parsed)} 学分"
+    return ScheduleStrings.current.creditLabel(formatCreditValue(parsed))
 }
 
 /** 没排时间地点的课（#360），常驻页面顶部：每门课可忽略，或填时间地点存成自定义日程。 */
@@ -2105,10 +2123,11 @@ private fun UnscheduledBanner(
     credits: Map<String, Double> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
+    val strings = ScheduleStrings.current
     WallpaperPanel(modifier) {
         Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 6.dp)) {
             Text(
-                "${courses.size} 门课没有时间地点",
+                strings.unscheduledBannerTitle(courses.size),
                 style = DzhzTheme.type.small,
                 fontWeight = FontWeight.Medium,
                 color = DzhzTheme.colors.muted,
@@ -2127,11 +2146,11 @@ private fun UnscheduledBanner(
                         }
                     }
                     io.github.dzhz.ui.controls.TextLink(
-                        text = "忽略",
+                        text = strings.unscheduledIgnore,
                         onClick = { onDismiss(u) },
                         color = DzhzTheme.colors.muted,
                     )
-                    if (onFill != null) PillButton("填时间", { onFill(u) }, small = true)
+                    if (onFill != null) PillButton(strings.unscheduledFillTime, { onFill(u) }, small = true)
                 }
             }
         }

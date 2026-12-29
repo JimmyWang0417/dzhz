@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 更新包的下载（#1262）。跟着进程走，不跟着弹窗走：弹窗收起、切到别的应用都继续下，
@@ -103,12 +104,12 @@ object UpdateDownloads {
             } else {
                 installPending = true
                 AppUpdater.requestInstallPermission(app)
-                showBriefMessage("允许安装后返回，会自动继续")
+                showBriefMessage(AppStrings.current.updateAllowInstallHint)
             }
         }.onFailure {
-            Log.w(TAG, "打不开安装界面", it)
+            Log.w(TAG, "打不开安装界面", it) // l10n-ignore
             installPending = false
-            showBriefMessage("打不开系统安装界面")
+            showBriefMessage(AppStrings.current.updateCannotOpenInstaller)
         }
     }
 
@@ -158,11 +159,11 @@ object UpdateDownloads {
             } catch (e: Exception) {
                 // 已经取消、别的下载接手了：这次的失败与现在的状态无关
                 ensureActive()
-                Log.w(TAG, "下载更新失败：${info.version}", e)
+                Log.w(TAG, "下载更新失败：${info.version}", e) // l10n-ignore
                 if (isQuiet()) {
                     _state.value = null
                 } else {
-                    val message = FriendlyError.of(e, "下载更新")
+                    val message = FriendlyError.of(e, AppStrings.current.updateDownloadAction)
                     _state.value = State.Failed(info, message)
                     if (inForeground()) showBriefMessage(message) else UpdateNotifications.showFailed(app, info)
                 }
@@ -207,5 +208,5 @@ object UpdateDownloads {
     }.getOrDefault(false)
 
     /** 提前下载途中离开了 Wi-Fi。 */
-    private class LeftWifi : IllegalStateException("已离开 Wi-Fi")
+    private class LeftWifi : IllegalStateException(AppStrings.current.updateLeftWifi)
 }

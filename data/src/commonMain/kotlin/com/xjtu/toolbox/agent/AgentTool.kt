@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import kotlinx.serialization.json.jsonObject
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.add
@@ -104,7 +105,7 @@ class AgentToolRegistry(
             val lms = com.xjtu.toolbox.schedule.lmsCourseMatched(courses, c) ?: return null
             val open = dues.filter { it.courseId == lms.id && !it.submitted && lmsInstant(it.deadline)?.let { d -> d > now } ?: true }
                 .sortedBy { it.deadline }
-            return "思源 id ${lms.id}" + if (open.isEmpty()) "" else "｜待交 ${open.size}，最近 ${lmsAgentTime(open.first().deadline)} 截止"
+            return "思源 id ${lms.id}" + if (open.isEmpty()) "" else "｜待交 ${open.size}，最近 ${lmsAgentTime(open.first().deadline)} 截止" // l10n-ignore
         })
     }
     override fun yellowPage() = env.yellowPage()
@@ -137,28 +138,29 @@ class AgentToolRegistry(
     /** 持久写入每次都要用户点头：偏好会进之后每段对话的系统提示，应用设置改了一直生效。 */
     override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrNull() ?: return null
+        val s = DataStrings.current
         return when (toolName) {
             "preference" -> {
                 if (args.argStr("action")?.trim() == "list") return null
                 val key = args.argStr("key").orEmpty().trim()
                 val value = args.argStr("value").orEmpty().trim()
                 if (key.isEmpty()) null
-                else if (value.isEmpty()) ToolApproval("允许小岱忘掉这条偏好？", "忘掉：$key", ToolApproval.Kind.PERSISTENT)
-                else ToolApproval("允许小岱记住这条偏好？", "$key：$value\n之后每段对话都会带上它。", ToolApproval.Kind.PERSISTENT)
+                else if (value.isEmpty()) ToolApproval(s.agentApproveForgetPrefTitle, s.agentApproveForgetPrefDetail(key), ToolApproval.Kind.PERSISTENT)
+                else ToolApproval(s.agentApproveRememberPrefTitle, s.agentApproveRememberPrefDetail(key, value), ToolApproval.Kind.PERSISTENT)
             }
             "app_setting" -> {
                 val key = args.argStr("key").orEmpty().trim()
                 val value = args.argStr("value").orEmpty().trim()
                 if (key.isEmpty() || value.isEmpty()) null
-                else ToolApproval("允许小岱修改设置？", "$key 改为 $value", ToolApproval.Kind.PERSISTENT)
+                else ToolApproval(s.agentApproveSettingTitle, s.agentApproveSettingDetail(key, value), ToolApproval.Kind.PERSISTENT)
             }
             "get_empty_rooms" -> when (runCatching { AgentSeatAction.of(args) }.getOrNull()) {
                 AgentSeatAction.SET -> args.argStr("room")?.trim()?.takeIf { it.isNotEmpty() }?.let { room ->
                     val old = StudySeatStore.current(seatAccount)?.room?.takeIf { it != room }
-                    ToolApproval("允许小岱记下你坐在这间？", room + old?.let { "\n会替换现在的 $it。" }.orEmpty(), ToolApproval.Kind.LOCAL)
+                    ToolApproval(s.agentApproveSeatSetTitle, room + old?.let { s.agentApproveSeatSetReplace(it) }.orEmpty(), ToolApproval.Kind.LOCAL)
                 }
                 AgentSeatAction.CLEAR -> StudySeatStore.current(seatAccount)?.let {
-                    ToolApproval("允许小岱取消「我坐这儿」？", it.room, ToolApproval.Kind.LOCAL)
+                    ToolApproval(s.agentApproveSeatClearTitle, it.room, ToolApproval.Kind.LOCAL)
                 }
                 null -> null
             }
@@ -227,14 +229,14 @@ class AgentToolRegistry(
         val (name, college) = nameAndCollege(allowNetwork)
 
         val lines = mutableListOf<String>()
-        name?.let { lines.add("- 姓名：$it") }
+        name?.let { lines.add("- 姓名：$it") } // l10n-ignore
         // 登录名是手机号时不当学号写进画像，也不从里面推年级和生源地
         val enrolled = com.xjtu.toolbox.account.ProvinceCode.enrollYear(sid, com.xjtu.toolbox.util.todayOnCampus().year)
         if (sid.isNotBlank() && !(sid.length == 11 && sid.startsWith("1"))) {
             lines.add(studentIdLine(sid, enrolled))
-            if (enrolled != null) com.xjtu.toolbox.account.ProvinceCode.of(sid)?.let { lines.add("- 生源地：${it}省（学号省码${sid.substring(3, 5)}）") }
+            if (enrolled != null) com.xjtu.toolbox.account.ProvinceCode.of(sid)?.let { lines.add("- 生源地：${it}省（学号省码${sid.substring(3, 5)}）") } // l10n-ignore
         }
-        college?.let { lines.add("- 学院：$it") }
+        college?.let { lines.add("- 学院：$it") } // l10n-ignore
 
         // 学籍档案（hello.xjtu.edu.cn，本地缓存，不联网）。
         // **刻意不做成工具**：这些字段静态、在"我的"页面就摆着，让模型专门调一次工具去查
@@ -282,8 +284,8 @@ class AgentToolRegistry(
 
     /** 学号一行：入学年，以及按课表缓存的当前学期算好的年级与学期。 */
     private fun studentIdLine(sid: String, enrollYear: Int?): String = buildString {
-        append("- 学号：$sid")
-        enrollYear?.let { append("（${it} 级，$it 年秋入学）") }
+        append("- 学号：$sid") // l10n-ignore
+        enrollYear?.let { append("（${it} 级，$it 年秋入学）") } // l10n-ignore
         // 年级和学期直接算好写出来，不让模型从入学年自己推（跨年、春季学期最容易推错）。
         // 以课表缓存里的当前学期代码为准，如 2025-2026-2 → 学年起始 2025、第 2 学期
         val y = enrollYear
@@ -295,10 +297,10 @@ class AgentToolRegistry(
             val postgrad = runCatching {
                 env.accountType == AccountType.POSTGRADUATE
             }.getOrDefault(false)
-            val names = if (postgrad) listOf("研一", "研二", "研三") else listOf("大一", "大二", "大三", "大四", "大五")
-            val gradeName = names.getOrElse(grade - 1) { "入学第 $grade 年" }
-            val half = when (termNo) { 1 -> "上"; 2 -> "下"; else -> "小学期" }
-            append("；当前 $gradeName$half（${term.joinToString("-")} 学期）")
+            val names = if (postgrad) listOf("研一", "研二", "研三") else listOf("大一", "大二", "大三", "大四", "大五") // l10n-ignore
+            val gradeName = names.getOrElse(grade - 1) { "入学第 $grade 年" } // l10n-ignore
+            val half = when (termNo) { 1 -> "上"; 2 -> "下"; else -> "小学期" } // l10n-ignore
+            append("；当前 $gradeName$half（${term.joinToString("-")} 学期）") // l10n-ignore
         }
     }
 
@@ -530,7 +532,7 @@ class AgentToolRegistry(
             )
             if (result.courses.isEmpty()) return ToolReply.empty("school_courses")
             buildString {
-                append("全校课程查询：共找到${result.totalSize}条，展示${result.courses.size}条：\n")
+                append("全校课程查询：共找到${result.totalSize}条，展示${result.courses.size}条：\n") // l10n-ignore
                 result.courses.forEach { appendSchoolCourse(it) }
                 if (result.totalSize > result.courses.size) append("shown: ${result.courses.size}/${result.totalSize}")
             }.trimEnd()
@@ -549,8 +551,8 @@ class AgentToolRegistry(
         append("• ${course.courseName}（${course.courseCode}-${course.sectionNumber}）")
         if (course.teacher.isNotBlank()) append(" / ${course.teacher}")
         append("\n")
-        append("  ${course.credit}学分")
-        if (course.className.isNotBlank()) append(" · 班级:${course.className}")
+        append("  ${course.credit}学分") // l10n-ignore
+        if (course.className.isNotBlank()) append(" · 班级:${course.className}") // l10n-ignore
         if (course.department.isNotBlank()) append(" · ${course.department}")
         if (course.campus.isNotBlank()) append(" · ${course.campus}")
         if (course.scheduleLocation.isNotBlank()) append("\n  ${course.scheduleLocation}")
@@ -559,7 +561,7 @@ class AgentToolRegistry(
         val enrolled = course.enrollCount
         val remaining = course.remaining
         if (capacity != null && enrolled != null && remaining != null && capacity > 0) {
-            append("\n  已选${enrolled}/${capacity}，剩余${remaining.coerceAtLeast(0)}")
+            append("\n  已选${enrolled}/${capacity}，剩余${remaining.coerceAtLeast(0)}") // l10n-ignore
         }
         append("\n")
     }
@@ -610,14 +612,14 @@ class AgentToolRegistry(
         fun counts(list: List<com.xjtu.toolbox.attendance.AttendanceWaterRecord>) =
             list.groupingBy { it.status.displayName }.eachCount().entries.sortedByDescending { it.value }
                 .joinToString("，") { "${it.key} ${it.value}" }
-        append("本学期 ${all.size} 条｜${counts(all)}\n")
-        append("按课程：\n")
+        append("本学期 ${all.size} 条｜${counts(all)}\n") // l10n-ignore
+        append("按课程：\n") // l10n-ignore
         all.groupBy { it.courseName }.entries.sortedByDescending { it.value.size }.forEach { (course, list) ->
             append("• $course｜${counts(list)}\n")
         }
-        append("最近 ${records.size} 条" + (if (all.size > records.size) "（shown: ${records.size}/${all.size}）" else "") + "：\n")
+        append("最近 ${records.size} 条" + (if (all.size > records.size) "（shown: ${records.size}/${all.size}）" else "") + "：\n") // l10n-ignore
         records.forEach { r ->
-            append("${r.courseName}｜${r.date} ${r.startTime}–${r.endTime}节｜${r.status.displayName}")
+            append("${r.courseName}｜${r.date} ${r.startTime}–${r.endTime}节｜${r.status.displayName}") // l10n-ignore
             if (r.location.isNotBlank()) append("｜${r.location}")
             append("\n")
         }
@@ -657,10 +659,10 @@ class AgentToolRegistry(
             pendingWidgets.emitWidget(GradeWidget(grades, gpa, totalPoints))
             val text = buildString {
                 // 统计先算好放第一行（仿问舟的做法），模型不用自己心算
-                append("${grades.size} 门｜总学分 %.1f".format(grades.sumOf { it.coursePoint }))
-                gpa?.let { append("｜加权 GPA %.3f".format(it)) }
-                weightedAvg?.let { append("｜加权均分 %.2f（仅数值成绩）".format(it)) }
-                if (notInGpa > 0) append("｜不计入 GPA $notInGpa 门")
+                append("${grades.size} 门｜总学分 %.1f".format(grades.sumOf { it.coursePoint })) // l10n-ignore
+                gpa?.let { append("｜加权 GPA %.3f".format(it)) } // l10n-ignore
+                weightedAvg?.let { append("｜加权均分 %.2f（仅数值成绩）".format(it)) } // l10n-ignore
+                if (notInGpa > 0) append("｜不计入 GPA $notInGpa 门") // l10n-ignore
                 append("\n")
                 // 不截断：用户可能要求排除某些课程重算 GPA，需要完整成绩列表
                 appendGrades(grades, grouped = term == null || grades.map { it.term }.distinct().size > 1)
@@ -678,10 +680,10 @@ class AgentToolRegistry(
     /** 成绩明细；[grouped] 时按学期分段，新学期在前。 */
     private fun StringBuilder.appendGrades(grades: List<com.xjtu.toolbox.score.ReportedGrade>, grouped: Boolean) {
         grades.groupBy { it.term }.toSortedMap(compareByDescending { it }).forEach { (t, list) ->
-            if (grouped) append("【${t.ifBlank { "学期不明" }}｜${list.size} 门】\n")
+            if (grouped) append("【${t.ifBlank { "学期不明" }}｜${list.size} 门】\n") // l10n-ignore
             list.forEach { g ->
-                append("${g.courseName}｜${g.score}｜${g.coursePoint} 学分")
-                g.gpa?.let { append("｜绩点 %.2f".format(it)) }
+                append("${g.courseName}｜${g.score}｜${g.coursePoint} 学分") // l10n-ignore
+                g.gpa?.let { append("｜绩点 %.2f".format(it)) } // l10n-ignore
                 append("\n")
             }
         }
@@ -691,23 +693,23 @@ class AgentToolRegistry(
     private fun StringBuilder.appendCardFlow(txs: List<com.xjtu.toolbox.card.Transaction>, d: Int, detail: Boolean) {
         val spend = txs.filter { it.amount < 0 }.sumOf { -it.amount }
         val income = txs.filter { it.amount > 0 }.sumOf { it.amount }
-        append("\n最近${d}天流水（共${txs.size}笔，支出¥${"%.2f".format(spend)}，充值/收入¥${"%.2f".format(income)}）\n")
+        append("\n最近${d}天流水（共${txs.size}笔，支出¥${"%.2f".format(spend)}，充值/收入¥${"%.2f".format(income)}）\n") // l10n-ignore
         val full = detail || txs.size <= CARD_DETAIL_ROWS
         if (!full) {
             val out = txs.filter { it.amount < 0 }
-            append("按商户支出（前 15）：\n")
+            append("按商户支出（前 15）：\n") // l10n-ignore
             out.groupBy { it.displayMerchant }
                 .map { (m, l) -> Triple(m, l.size, l.sumOf { -it.amount }) }
                 .sortedByDescending { it.third }.take(15)
-                .forEach { (m, n, sum) -> append("• $m｜$n 笔｜¥${"%.2f".format(sum)}\n") }
-            append(if (d > 31) "按月支出：\n" else "按天支出：\n")
+                .forEach { (m, n, sum) -> append("• $m｜$n 笔｜¥${"%.2f".format(sum)}\n") } // l10n-ignore
+            append(if (d > 31) "按月支出：\n" else "按天支出：\n") // l10n-ignore
             out.groupBy { it.time.take(if (d > 31) 7 else 10) }
                 .toSortedMap(compareByDescending { it })
-                .forEach { (k, l) -> append("• $k｜${l.size} 笔｜¥${"%.2f".format(l.sumOf { -it.amount })}\n") }
-            append("明细（shown: $CARD_DETAIL_ROWS/${txs.size}）：\n")
-        } else append("明细：\n")
+                .forEach { (k, l) -> append("• $k｜${l.size} 笔｜¥${"%.2f".format(l.sumOf { -it.amount })}\n") } // l10n-ignore
+            append("明细（shown: $CARD_DETAIL_ROWS/${txs.size}）：\n") // l10n-ignore
+        } else append("明细：\n") // l10n-ignore
         txs.take(if (full) txs.size else CARD_DETAIL_ROWS).forEach { t ->
-            append("${t.time}｜${t.displayMerchant}｜${"%+.2f".format(t.amount)}｜余额 ${"%.2f".format(t.balance)}\n")
+            append("${t.time}｜${t.displayMerchant}｜${"%+.2f".format(t.amount)}｜余额 ${"%.2f".format(t.balance)}\n") // l10n-ignore
         }
     }
 
@@ -738,23 +740,23 @@ class AgentToolRegistry(
             var transactions = emptyList<com.xjtu.toolbox.card.Transaction>()
             var transactionsLoaded = false
             val text = buildString {
-                append("校园卡余额：¥%.2f".format(info.balance))
-                if (info.pendingAmount > 0) append("，待入账¥%.2f".format(info.pendingAmount))
-                if (info.lostFlag) append("（已挂失）")
-                if (info.frozenFlag) append("（已冻结）")
+                append("校园卡余额：¥%.2f".format(info.balance)) // l10n-ignore
+                if (info.pendingAmount > 0) append("，待入账¥%.2f".format(info.pendingAmount)) // l10n-ignore
+                if (info.lostFlag) append("（已挂失）") // l10n-ignore
+                if (info.frozenFlag) append("（已冻结）") // l10n-ignore
                 if (days != null && flow != null) {
                     val d = days.coerceIn(1, 180)   // 放宽：用户可能要看整月/整学期账单
                     flow.onSuccess { txs ->
                         transactions = txs
                         transactionsLoaded = true
-                        if (txs.isEmpty()) append("\n最近${d}天无消费记录。") else appendCardFlow(txs, d, detail)
+                        if (txs.isEmpty()) append("\n最近${d}天无消费记录。") else appendCardFlow(txs, d, detail) // l10n-ignore
                     }.onFailure {
                         append("\n" + ToolReply.failed("transactions_${d}d", it.message))
                     }
                 }
             }.trimEnd()
             pendingWidgets.emitWidget(CardWidget(
-                info, transactions, days?.let { "最近${it.coerceIn(1, 180)}天" }.orEmpty(), transactionsLoaded,
+                info, transactions, days?.let { DataStrings.current.agentWidgetCardRecentDays(it.coerceIn(1, 180)) }.orEmpty(), transactionsLoaded,
                 spend = transactions.filter { it.amount < 0 }.sumOf { -it.amount },
                 income = transactions.filter { it.amount > 0 }.sumOf { it.amount },
             ))
@@ -812,23 +814,23 @@ class AgentToolRegistry(
             }
             // 告诉模型查了哪几个站：没查到时它能说清范围，用户想看别的站也知道该怎么问
             val scope = sources.joinToString("、") { it.displayName } +
-                if (source.isNullOrBlank()) "（按你的身份自动选）" else ""
+                if (source.isNullOrBlank()) "（按你的身份自动选）" else "" // l10n-ignore
             val api = com.xjtu.toolbox.notification.NotificationApi()
             if (!keyword.isNullOrBlank()) {
                 // 站内搜索：查的是各站全站索引，不是本地已抓的那几页（见 NotificationApi.search）
                 val found = api.search(sources, keyword)
                 val hits = found.items.take(limit.coerceIn(1, 20))
                 if (hits.isEmpty()) return if (found.skipped.isNotEmpty()) {
-                    ToolReply.failed("get_notifications", "部分来源暂时搜索失败：${found.skipped.joinToString("、") { it.displayName }}；已完成的来源未找到匹配，不能认定全站没有结果。")
-                } else ToolReply.empty("notifications: $keyword（已查：$scope）")
+                    ToolReply.failed("get_notifications", "部分来源暂时搜索失败：${found.skipped.joinToString("、") { it.displayName }}；已完成的来源未找到匹配，不能认定全站没有结果。") // l10n-ignore
+                } else ToolReply.empty("notifications: $keyword（已查：$scope）") // l10n-ignore
                 pendingWidgets.emitWidget(NoticeWidget(hits.map { NoticeWidgetItem(it.title, it.source.displayName, it.date.toString(), it.link, excerpt = it.description, dated = it.dated) }, query = keyword))
                 return buildString {
-                    append("「$keyword」站内搜索结果（${hits.size}条，按日期从新到旧")
-                    if (found.skipped.isNotEmpty()) append("；${found.skipped.joinToString("、") { it.displayName }}这次没搜成")
-                    append("）\n已查：$scope\n")
+                    append("「$keyword」站内搜索结果（${hits.size}条，按日期从新到旧") // l10n-ignore
+                    if (found.skipped.isNotEmpty()) append("；${found.skipped.joinToString("、") { it.displayName }}这次没搜成") // l10n-ignore
+                    append("）\n已查：$scope\n") // l10n-ignore
                     hits.forEach { n ->
                         append("${n.dateText}｜${n.source.displayName}｜${n.title}｜${n.link}\n")
-                        noticeExcerpt(n.description)?.let { append("  摘要：$it\n") }
+                        noticeExcerpt(n.description)?.let { append("  摘要：$it\n") } // l10n-ignore
                     }
                 }
             }
@@ -838,14 +840,14 @@ class AgentToolRegistry(
                 .sortedByDescending { it.date }
                 .take(limit.coerceIn(1, 20))
             val missed = merged.skipped.takeIf { it.isNotEmpty() }?.joinToString("、") { it.displayName }
-            if (list.isEmpty()) return ToolReply.empty("notifications（已查：$scope${missed?.let { "；没取到：$it" }.orEmpty()}）")
+            if (list.isEmpty()) return ToolReply.empty("notifications（已查：$scope${missed?.let { "；没取到：$it" }.orEmpty()}）") // l10n-ignore
             pendingWidgets.emitWidget(NoticeWidget(list.map { NoticeWidgetItem(it.title, it.source.displayName, it.date.toString(), it.link, excerpt = it.description, dated = it.dated) }))
             val text = buildString {
-                append("校内最新通知（${list.size}条）\n已查：$scope\n")
-                missed?.let { append("这次没取到：$it\n") }
+                append("校内最新通知（${list.size}条）\n已查：$scope\n") // l10n-ignore
+                missed?.let { append("这次没取到：$it\n") } // l10n-ignore
                 list.forEach { n ->
                     append("${n.dateText}｜${n.source.displayName}｜${n.title}｜${n.link}\n")
-                    noticeExcerpt(n.description)?.let { append("  摘要：$it\n") }
+                    noticeExcerpt(n.description)?.let { append("  摘要：$it\n") } // l10n-ignore
                 }
             }
             dataCache.writeJson("agent_notifications", text)
@@ -863,7 +865,7 @@ class AgentToolRegistry(
     private suspend fun getLibraryBooking(): String {
         demo?.library?.let { library ->
             val booking = library.bookingInfo()
-            val reservation = booking?.let { "当前预约：${it.area}，座位 ${it.seatId}" } ?: "当前没有预约"
+            val reservation = booking?.let { "当前预约：${it.area}，座位 ${it.seatId}" } ?: "当前没有预约" // l10n-ignore
             return reservation
         }
         val site = ensureSite(LoginType.LIBRARY)
@@ -872,9 +874,9 @@ class AgentToolRegistry(
             val b = com.xjtu.toolbox.library.LibraryApi(com.xjtu.toolbox.library.AppLibrarySession(site)).getMyBooking()
                 ?: return ToolReply.empty("library_booking")
             buildString {
-                append("当前图书馆预约：座位 ${b.seatId ?: "?"}")
+                append("当前图书馆预约：座位 ${b.seatId ?: "?"}") // l10n-ignore
                 b.area?.let { append("，$it") }
-                b.statusText?.let { append("，状态：$it") }
+                b.statusText?.let { append("，状态：$it") } // l10n-ignore
             }
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
@@ -892,11 +894,11 @@ class AgentToolRegistry(
     /** 一行条目的统一写法，目录和文件在同一份列表里要能一眼分清。 */
     private fun zyxfLine(e: com.xjtu.toolbox.zyxf.ZyxfApi.Entry): String = buildString {
         if (e.isFolder) {
-            append("📁 ${e.name}（目录 ID ${e.id}）")
+            append("📁 ${e.name}（目录 ID ${e.id}）") // l10n-ignore
         } else {
-            append("📄 ${e.name}（文件 ID ${e.id}")
+            append("📄 ${e.name}（文件 ID ${e.id}") // l10n-ignore
             e.sizeText.takeIf { it.isNotBlank() }?.let { append("，$it") }
-            if (!e.readable) append("，不可直接阅读")
+            if (!e.readable) append("，不可直接阅读") // l10n-ignore
             append("）")
         }
         e.path.takeIf { it.isNotBlank() }?.let { append("  ← $it") }
@@ -928,8 +930,8 @@ class AgentToolRegistry(
             }
             pendingWidgets.emitWidget(zyxfWidgetOf(keyword, r.entries))
             buildString {
-                append("仲英学辅资料站「$keyword」检索结果（共 ${r.entries.size} 条")
-                if (r.truncated) append("，服务端已截断")
+                append("仲英学辅资料站「$keyword」检索结果（共 ${r.entries.size} 条") // l10n-ignore
+                if (r.truncated) append("，服务端已截断") // l10n-ignore
                 append("）：\n")
                 r.entries.take(25).forEach { append("• ${zyxfLine(it)}\n") }
                 append("\ntap_to_download: true")
@@ -943,14 +945,14 @@ class AgentToolRegistry(
     private suspend fun browseZyxf(folderId: Int): String = withContext(Dispatchers.IO) {
         try {
             val entries = com.xjtu.toolbox.zyxf.ZyxfApi.listFolder(folderId.coerceAtLeast(0))
-            val where = if (folderId <= 0) "根目录"
-                else com.xjtu.toolbox.zyxf.ZyxfApi.breadcrumb(folderId).ifBlank { "目录 $folderId" }
-            if (entries.isEmpty()) return@withContext "仲英学辅资料站 $where 是空的。"
+            val where = if (folderId <= 0) "根目录" // l10n-ignore
+                else com.xjtu.toolbox.zyxf.ZyxfApi.breadcrumb(folderId).ifBlank { "目录 $folderId" } // l10n-ignore
+            if (entries.isEmpty()) return@withContext "仲英学辅资料站 $where 是空的。" // l10n-ignore
             pendingWidgets.emitWidget(zyxfWidgetOf(where, entries))
             buildString {
-                append("仲英学辅资料站 · $where（${entries.size} 项）：\n")
+                append("仲英学辅资料站 · $where（${entries.size} 项）：\n") // l10n-ignore
                 entries.take(40).forEach { append("• ${zyxfLine(it)}\n") }
-                if (entries.size > 40) append("…（还有 ${entries.size - 40} 项）\n")
+                if (entries.size > 40) append("…（还有 ${entries.size - 40} 项）\n") // l10n-ignore
                 append("\ntap_to_download: true")
             }.trimEnd()
         } catch (e: Exception) {
@@ -999,7 +1001,7 @@ class AgentToolRegistry(
                 "zyxf" -> {
                     val id = fileId?.takeIf { it > 0 } ?: return@withContext ToolReply.missing("file_id")
                     val saved = runCatching { com.xjtu.toolbox.zyxf.ZyxfApi.download(env.zyxfSaver, id)?.name }.getOrNull()
-                    if (saved != null) "ok: saved; file: $saved; where: 我的 → 下载管理" else ToolReply.failed("save_file", "download")
+                    if (saved != null) "ok: saved; file: $saved; where: 我的 → 下载管理" else ToolReply.failed("save_file", "download") // l10n-ignore
                 }
                 "lms" -> {
                     val (name, bytes) = when (val r = lmsAttachmentBytes(ref, file)) {
@@ -1007,7 +1009,7 @@ class AgentToolRegistry(
                         is LmsFile.Error -> return@withContext r.reply
                     }
                     val saved = env.saveDownload(name, bytes)
-                    if (saved != null) "ok: saved; file: $name; where: 我的 → 下载管理" else ToolReply.failed("save_file", "write")
+                    if (saved != null) "ok: saved; file: $name; where: 我的 → 下载管理" else ToolReply.failed("save_file", "write") // l10n-ignore
                 }
                 else -> ToolReply.badValue("source", "zyxf/lms")
             }
@@ -1020,8 +1022,8 @@ class AgentToolRegistry(
         val api = com.xjtu.toolbox.library.LibraryApi(com.xjtu.toolbox.library.AppLibrarySession(site))
         val bookingResult = api.fetchMyBooking()
         val booking = if (bookingResult.isSuccess) bookingResult.getOrNull()?.let {
-            listOfNotNull(it.area, it.seatId?.let { id -> "座位 $id" }, it.statusText).joinToString(" · ")
-        } ?: "当前没有预约" else null
+            listOfNotNull(it.area, it.seatId?.let { id -> "座位 $id" }, it.statusText).joinToString(" · ") // l10n-ignore
+        } ?: "当前没有预约" else null // l10n-ignore
         val home = com.xjtu.toolbox.library.LibraryHomeCampus.forActiveAccount()
         var current = withContext(Dispatchers.IO) { runCatching { api.getCurrentCampus() }.getOrNull() }
         // 上次查别的校区时进程被杀、没切回去：先切回原校区（图书馆页也认这份记录）
@@ -1058,7 +1060,7 @@ class AgentToolRegistry(
         val switched = switchOutcome == true
         if (away && switchOutcome == false) home.remember(null)
         if (current != null && campus != current && !switched) {
-            return ToolReply.failed("get_library.campus", "切到${campus.displayName}查询失败")
+            return ToolReply.failed("get_library.campus", "切到${campus.displayName}查询失败") // l10n-ignore
         }
         try {
             // 卡片记在这次调用自己的那份里（并行时是格子）；回写本人预约也对着它
@@ -1068,7 +1070,7 @@ class AgentToolRegistry(
             for (index in firstWidget until mine.size) {
                 (mine[index] as? LibraryWidget)?.let { mine[index] = it.copy(booking = booking) }
             }
-            return result + (booking?.let { "\n本人预约：$it" } ?: "")
+            return result + (booking?.let { "\n本人预约：$it" } ?: "") // l10n-ignore
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
@@ -1090,19 +1092,19 @@ class AgentToolRegistry(
         val stats = library.areaStats()
         if (area.isNullOrBlank()) {
             pendingWidgets.emitWidget(LibraryWidget(
-                campusId = campus.id, campusName = campus.displayName, areaName = "图书馆空座",
+                campusId = campus.id, campusName = campus.displayName, areaName = DataStrings.current.agentWidgetLibraryEmptySeats,
                 display = WidgetDisplay(view = "summary"),
                 areas = areas.map { (code, name) -> LibraryAreaRef(code, name, stats[code]?.available, stats[code]?.total) },
             ))
-            return areas.entries.joinToString("\n") { (code, name) -> "$name：空闲 ${stats[code]?.label.orEmpty()}" }
+            return areas.entries.joinToString("\n") { (code, name) -> "$name：空闲 ${stats[code]?.label.orEmpty()}" } // l10n-ignore
         }
         val selected = areas.entries.firstOrNull { (code, name) -> area == code || area in name }
             ?: return ToolReply.notFound("area", area, areas.values)
         val result = library.seats(selected.key) as? com.xjtu.toolbox.library.SeatResult.Success
             ?: return ToolReply.empty("library_seats")
         val free = result.seats.filter { it.available }
-        return "${selected.value}：空闲 ${free.size} / ${result.seats.size} 座" +
-            free.takeIf { it.isNotEmpty() }.orEmpty().joinToString("、", prefix = if (free.isEmpty()) "" else "\n空闲座位：") { it.seatId }
+        return "${selected.value}：空闲 ${free.size} / ${result.seats.size} 座" + // l10n-ignore
+            free.takeIf { it.isNotEmpty() }.orEmpty().joinToString("、", prefix = if (free.isEmpty()) "" else "\n空闲座位：") { it.seatId } // l10n-ignore
     }
 
     private suspend fun librarySeatsIn(
@@ -1121,10 +1123,10 @@ class AgentToolRegistry(
             }
         }
         val areaMap = discovered.ifEmpty { com.xjtu.toolbox.library.LibraryApi.AREA_MAP }
-        val where = "${campus.displayName}校区"
+        val where = "${campus.displayName}校区" // l10n-ignore
         if (area.isNullOrBlank()) {
             pendingWidgets.emitWidget(LibraryWidget(
-                campusId = campus.id, campusName = campus.displayName, areaName = "图书馆空座",
+                campusId = campus.id, campusName = campus.displayName, areaName = DataStrings.current.agentWidgetLibraryEmptySeats,
                 display = WidgetDisplay(view = "summary"),
                 areas = areaMap.map { (name, code) -> LibraryAreaRef(code, name, stats[code]?.available, stats[code]?.total) },
             ))
@@ -1132,11 +1134,11 @@ class AgentToolRegistry(
                 val s = stats[code]
                 when {
                     s == null -> "- $name"
-                    !s.isOpen -> "- $name：未开放"
-                    else -> "- $name：空闲 ${s.available} / ${s.total}"
+                    !s.isOpen -> "- $name：未开放" // l10n-ignore
+                    else -> "- $name：空闲 ${s.available} / ${s.total}" // l10n-ignore
                 }
             }
-            return "$where 图书馆各区域（按楼层）：\n" + lines.joinToString("\n")
+            return "$where 图书馆各区域（按楼层）：\n" + lines.joinToString("\n") // l10n-ignore
         }
         val entry = areaMap.entries.firstOrNull {
             it.key == area || it.key.contains(area) || area.contains(it.key)
@@ -1163,11 +1165,11 @@ class AgentToolRegistry(
                     }
                 }
                 buildString {
-                    append("$where ${entry.key}：空闲 ${free.size} / 共 ${r.seats.size} 座")
-                    if (free.isNotEmpty()) append("\n空闲座位（节选）：" + free.take(20).joinToString("、") { it.seatId })
+                    append("$where ${entry.key}：空闲 ${free.size} / 共 ${r.seats.size} 座") // l10n-ignore
+                    if (free.isNotEmpty()) append("\n空闲座位（节选）：" + free.take(20).joinToString("、") { it.seatId }) // l10n-ignore
                 }
             }
-            is com.xjtu.toolbox.library.SeatResult.AuthError -> "登录失效：图书馆"
+            is com.xjtu.toolbox.library.SeatResult.AuthError -> "登录失效：图书馆" // l10n-ignore
             is com.xjtu.toolbox.library.SeatResult.Error -> ToolReply.failed("get_library.seats", r.message)
         }
     }
@@ -1209,18 +1211,18 @@ class AgentToolRegistry(
         }
         return buildString {
             if (cached) append("source: cache\n")
-            append("${termCode}教材信息")
-            if (key.isNotBlank()) append("（筛选：$key）")
-            append("，共${filtered.size}条：\n")
+            append("${termCode}教材信息") // l10n-ignore
+            if (key.isNotBlank()) append("（筛选：$key）") // l10n-ignore
+            append("，共${filtered.size}条：\n") // l10n-ignore
             filtered.sortedBy { if (it.hasSubstantiveTextbook) 0 else 1 }.take(30).forEach { appendTextbook(it) }
             if (filtered.size > 30) append("shown: 30/${filtered.size}")
         }.trimEnd()
     }
 
     private fun StringBuilder.appendTextbook(item: com.xjtu.toolbox.schedule.TextbookItem) {
-        append("• ${item.courseName.ifBlank { "未知课程" }}：")
+        append("• ${item.courseName.ifBlank { "未知课程" }}：") // l10n-ignore
         if (!item.hasSubstantiveTextbook) {
-            append("无")
+            append("无") // l10n-ignore
         } else {
             append("《${item.textbookName}》")
             val meta = buildList {
@@ -1246,14 +1248,14 @@ class AgentToolRegistry(
             when (action) {
                 "group_proof" -> api.groupProofCandidates().take(20)
                     .ifEmpty { return ToolReply.empty("group_proof_activities") }
-                    .joinToString("\n", "未结束的讲座、报告、分享类活动（逐个 detail 看能否报名）：\n") { ssActivityLine(it) }
+                    .joinToString("\n", "未结束的讲座、报告、分享类活动（逐个 detail 看能否报名）：\n") { ssActivityLine(it) } // l10n-ignore
                 "search", null -> api.list(keyword.orEmpty(), when (order) {
                     "hot" -> com.xjtu.toolbox.ss.SsActivityApi.Order.HOT
                     "points" -> com.xjtu.toolbox.ss.SsActivityApi.Order.POINTS
                     else -> com.xjtu.toolbox.ss.SsActivityApi.Order.TIME
                 }).ifEmpty { return ToolReply.empty("activities") }.joinToString("\n") { ssActivityLine(it) }
                 "mine" -> api.myApplies().ifEmpty { return ToolReply.empty("my_applies") }
-                    .joinToString("\n") { listOf("id ${it.activityId}", it.title, it.start, it.activityStatus, "审核 ${it.review}").filter { s -> s.isNotBlank() }.joinToString("｜") }
+                    .joinToString("\n") { listOf("id ${it.activityId}", it.title, it.start, it.activityStatus, "审核 ${it.review}").filter { s -> s.isNotBlank() }.joinToString("｜") } // l10n-ignore
                 "detail", "apply", "cancel" -> ssActivityOne(api, action, id, confirmed)
                 else -> ToolReply.badValue("action", "group_proof, search, detail, apply, cancel, mine")
             }
@@ -1267,9 +1269,9 @@ class AgentToolRegistry(
 
     private fun ssActivityLine(a: com.xjtu.toolbox.ss.SsActivity) = listOf(
         "id ${a.id}", a.title, a.status.label, a.start, a.type, a.org, a.nature, a.ability,
-        a.points.takeIf { it.isNotBlank() && it != "0" }?.let { "积分 $it" }.orEmpty(),
-        "${a.participants} 人参与",
-        if (a.likelyGroupProof) "讲座类，常可开集体活动证明" else "",
+        a.points.takeIf { it.isNotBlank() && it != "0" }?.let { "积分 $it" }.orEmpty(), // l10n-ignore
+        "${a.participants} 人参与", // l10n-ignore
+        if (a.likelyGroupProof) "讲座类，常可开集体活动证明" else "", // l10n-ignore
     ).filter { it.isNotBlank() }.joinToString("｜")
 
     /** 单个活动：看详情，或核对条件后报名 / 取消（没 [confirmed] 只出确认卡）。 */
@@ -1285,13 +1287,13 @@ class AgentToolRegistry(
         return when (action) {
             "apply" -> {
                 d.applyBlocker(com.xjtu.toolbox.util.nowOnCampus())?.let { return ToolReply.failed("apply", it) }
-                if (!confirmed) return confirmCard(if (d.needReview) "报名后需审核" else "")
+                if (!confirmed) return confirmCard(if (d.needReview) "报名后需审核" else "") // l10n-ignore
                 api.apply(hd)
-                "ok: applied; ${d.base.title}${if (d.needReview) "; 需审核，结果看 mine" else ""}"
+                "ok: applied; ${d.base.title}${if (d.needReview) "; 需审核，结果看 mine" else ""}" // l10n-ignore
             }
             "cancel" -> {
-                if (!d.applied) return ToolReply.failed("cancel", "还没报名")
-                if (!d.canCancel) return ToolReply.failed("cancel", "这个活动不允许取消报名")
+                if (!d.applied) return ToolReply.failed("cancel", "还没报名") // l10n-ignore
+                if (!d.canCancel) return ToolReply.failed("cancel", "这个活动不允许取消报名") // l10n-ignore
                 if (!confirmed) return confirmCard("")
                 api.cancel(hd)
                 "ok: cancelled; ${d.base.title}"
@@ -1302,19 +1304,19 @@ class AgentToolRegistry(
 
     private fun ssActivityDetailText(d: com.xjtu.toolbox.ss.SsActivityDetail): String = buildString {
         append(ssActivityLine(d.base)).append('\n')
-        if (d.place.isNotBlank()) append("地点：").append(d.place).append('\n')
-        if (d.scope.isNotBlank()) append("范围：").append(d.scope).append('\n')
+        if (d.place.isNotBlank()) append("地点：").append(d.place).append('\n') // l10n-ignore
+        if (d.scope.isNotBlank()) append("范围：").append(d.scope).append('\n') // l10n-ignore
         if (d.needApply) {
-            append("报名：").append(d.applyStart).append(" 至 ").append(d.applyEnd)
-            d.quota?.let { append("，名额 ").append(it) }
-            append("，").append(if (d.applied) "已报名" else d.applyBlocker(com.xjtu.toolbox.util.nowOnCampus()) ?: "现在可一键报名")
+            append("报名：").append(d.applyStart).append(" 至 ").append(d.applyEnd) // l10n-ignore
+            d.quota?.let { append("，名额 ").append(it) } // l10n-ignore
+            append("，").append(if (d.applied) "已报名" else d.applyBlocker(com.xjtu.toolbox.util.nowOnCampus()) ?: "现在可一键报名") // l10n-ignore
             append('\n')
-        } else append("无需报名\n")
-        if (d.pointsBreakdown.isNotBlank()) append("积分构成：").append(d.pointsBreakdown).append('\n')
-        if (d.onsiteSignIn) append("需现场签到（在 App「活动报名」里输验证码）\n")
+        } else append("无需报名\n") // l10n-ignore
+        if (d.pointsBreakdown.isNotBlank()) append("积分构成：").append(d.pointsBreakdown).append('\n') // l10n-ignore
+        if (d.onsiteSignIn) append("需现场签到（在 App「活动报名」里输验证码）\n") // l10n-ignore
         val body = com.xjtu.toolbox.lms.htmlToPlainText(d.contentHtml).take(1500)
-        if (body.isNotBlank()) append("正文：").append(body).append('\n')
-        if (d.notice.isNotBlank()) append("须知：").append(d.notice.take(500))
+        if (body.isNotBlank()) append("正文：").append(body).append('\n') // l10n-ignore
+        if (d.notice.isNotBlank()) append("须知：").append(d.notice.take(500)) // l10n-ignore
     }.trimEnd()
 
     private suspend fun getCoupons(status: String? = null): String {
@@ -1323,8 +1325,8 @@ class AgentToolRegistry(
         return try {
             val api = com.xjtu.toolbox.coupon.CouponApi(site)
             val filters = when (status?.lowercase()?.trim()) {
-                "available", "可领取", "unclaimed" -> listOf(com.xjtu.toolbox.coupon.CouponFilter.AVAILABLE)
-                "usable", "可用", "可使用" -> listOf(com.xjtu.toolbox.coupon.CouponFilter.USABLE)
+                "available", "可领取", "unclaimed" -> listOf(com.xjtu.toolbox.coupon.CouponFilter.AVAILABLE) // l10n-ignore
+                "usable", "可用", "可使用" -> listOf(com.xjtu.toolbox.coupon.CouponFilter.USABLE) // l10n-ignore
                 else -> listOf(
                     com.xjtu.toolbox.coupon.CouponFilter.AVAILABLE,
                     com.xjtu.toolbox.coupon.CouponFilter.USABLE
@@ -1334,16 +1336,16 @@ class AgentToolRegistry(
             if (pages.values.all { it.records.isEmpty() }) return ToolReply.empty("coupons")
             val text = buildString {
                 pages[com.xjtu.toolbox.coupon.CouponFilter.AVAILABLE]?.records?.takeIf { it.isNotEmpty() }?.let { records ->
-                    append("可领取加餐券（${records.size}张）：\n")
+                    append("可领取加餐券（${records.size}张）：\n") // l10n-ignore
                     records.take(20).forEach { c ->
-                        append("${c.voucherName}｜面额 ¥${"%.2f".format(c.amountFen / 100.0)}｜${c.startDate}~${c.endDate}\n")
+                        append("${c.voucherName}｜面额 ¥${"%.2f".format(c.amountFen / 100.0)}｜${c.startDate}~${c.endDate}\n") // l10n-ignore
                     }
                 }
                 pages[com.xjtu.toolbox.coupon.CouponFilter.USABLE]?.records?.takeIf { it.isNotEmpty() }?.let { records ->
                     if (isNotEmpty()) append("\n")
-                    append("可使用加餐券（${records.size}张）：\n")
+                    append("可使用加餐券（${records.size}张）：\n") // l10n-ignore
                     records.take(20).forEach { c ->
-                        append("${c.voucherName}｜${c.typeName}｜余额 ¥${"%.2f".format(c.leftAmountFen / 100.0)}｜${c.startDate}~${c.endDate}\n")
+                        append("${c.voucherName}｜${c.typeName}｜余额 ¥${"%.2f".format(c.leftAmountFen / 100.0)}｜${c.startDate}~${c.endDate}\n") // l10n-ignore
                     }
                 }
             }
@@ -1449,12 +1451,12 @@ class AgentToolRegistry(
             val current = com.xjtu.toolbox.lms.currentLmsSemester(today)
             val terms = com.xjtu.toolbox.lms.lmsTerms(courses)
             buildString {
-                append("思源学堂课程（${courses.size} 门，${terms.size} 个学期）｜今天 $today｜当前学期 $current")
-                if (terms.none { it.label == current }) append("（没有这学期的课）")
+                append("思源学堂课程（${courses.size} 门，${terms.size} 个学期）｜今天 $today｜当前学期 $current") // l10n-ignore
+                if (terms.none { it.label == current }) append("（没有这学期的课）") // l10n-ignore
                 append('\n')
                 terms.forEach { t ->
                     append("【${t.label}")
-                    if (t.label == current) append("｜当前")
+                    if (t.label == current) append("｜当前") // l10n-ignore
                     if (t.start != null || t.end != null) append("｜${t.start ?: "?"} ~ ${t.end ?: "?"}")
                     if (t.label == current) t.progress(today)?.let { append("｜$it") }
                     append("】\n")
@@ -1494,7 +1496,7 @@ class AgentToolRegistry(
             if (acts.isEmpty()) return ToolReply.empty("lms_activities; course: ${course.agentLabel()}")
             buildString {
                 c.note?.let { append(it).append('\n') }
-                append("${course.agentLabel()} 活动（${acts.size} 项，时间为北京时间）：\n")
+                append("${course.agentLabel()} 活动（${acts.size} 项，时间为北京时间）：\n") // l10n-ignore
                 acts.groupBy { it.type }.forEach { (t, list) ->
                     append("【${agentLmsTypeName(t)}")
                     if (list.size > LMS_PER_TYPE) append("｜shown: $LMS_PER_TYPE/${list.size}")
@@ -1502,7 +1504,7 @@ class AgentToolRegistry(
                     list.take(LMS_PER_TYPE).forEach { a ->
                         append("• ${a.title}（id ${a.id}）")
                         a.agentTimeText().takeIf { it.isNotEmpty() }?.let { append("｜$it") }
-                        (outline.homeworkSubmitted[a.id] ?: due.submitted(a, course.id))?.let { append(if (it) "｜已交" else "｜未交") }
+                        (outline.homeworkSubmitted[a.id] ?: due.submitted(a, course.id))?.let { append(if (it) "｜已交" else "｜未交") } // l10n-ignore
                         append("\n")
                     }
                 }
@@ -1532,18 +1534,18 @@ class AgentToolRegistry(
                 .filter { it.submitted || lmsInstant(it.deadline)?.let { d -> d < now } == true }
                 .sortedByDescending { it.deadline }
             buildString {
-                append("思源待交（学校待办，${shown.size} 项，时间为北京时间）：\n")
-                if (shown.isEmpty()) append("（无）\n")
+                append("思源待交（学校待办，${shown.size} 项，时间为北京时间）：\n") // l10n-ignore
+                if (shown.isEmpty()) append("（无）\n") // l10n-ignore
                 shown.forEach { t ->
                     append("• [${t.courseName}] ${t.title}（${agentLmsTypeName(com.xjtu.toolbox.lms.LmsActivityType.fromString(t.type))}；course_id ${t.courseId}，activity_id ${lmsTodoActivityId(t)}）")
-                    lmsAgentTime(t.endTime)?.let { append("｜截止 $it") }
+                    lmsAgentTime(t.endTime)?.let { append("｜截止 $it") } // l10n-ignore
                     append('\n')
                 }
                 if (recent.isNotEmpty()) {
-                    append("已交或已截止（本机记录）：\n")
+                    append("已交或已截止（本机记录）：\n") // l10n-ignore
                     recent.take(20).forEach { d ->
-                        append("• [${d.courseName}] ${d.title}｜${if (d.submitted) "已交" else "已截止、未见提交"}")
-                        lmsAgentTime(d.deadline)?.let { append("｜截止 $it") }
+                        append("• [${d.courseName}] ${d.title}｜${if (d.submitted) "已交" else "已截止、未见提交"}") // l10n-ignore
+                        lmsAgentTime(d.deadline)?.let { append("｜截止 $it") } // l10n-ignore
                         append('\n')
                     }
                 }
@@ -1583,7 +1585,7 @@ class AgentToolRegistry(
         val sorted = due.sortedBy { it.second.dueRaw() ?: "9999" }
         return buildString {
             append(failedNote)
-            append("${term.label} 思源作业与测试（${sorted.size} 项，时间为北京时间）")
+            append("${term.label} 思源作业与测试（${sorted.size} 项，时间为北京时间）") // l10n-ignore
             if (sorted.size > 25) append("｜shown: 25/${sorted.size}")
             append("：\n")
             sorted.take(25).forEach { (c, a) ->
@@ -1612,22 +1614,22 @@ class AgentToolRegistry(
             if (files.isNotEmpty()) pendingWidgets.emitWidget(LmsFileWidget(c.name, a.title, c.id, brief.id, files.distinctBy { it.id }))
             buildString {
                 courseHit.note?.let { append(it).append('\n') }
-                append("${c.agentLabel()} ${agentLmsTypeName(a.type)}详情：${a.title}（id ${a.id}；时间为北京时间）\n")
-                lmsAgentTime(a.startTime)?.let { append("开始：$it\n") }
-                lmsAgentTime(a.visibleStartAt)?.let { append("可见：$it\n") }
+                append("${c.agentLabel()} ${agentLmsTypeName(a.type)}详情：${a.title}（id ${a.id}；时间为北京时间）\n") // l10n-ignore
+                lmsAgentTime(a.startTime)?.let { append("开始：$it\n") } // l10n-ignore
+                lmsAgentTime(a.visibleStartAt)?.let { append("可见：$it\n") } // l10n-ignore
                 a.agentTimeText().takeIf { it.isNotEmpty() }?.let { append("$it\n") }
-                if (a.isClosed) append("已关闭\n")
+                if (a.isClosed) append("已关闭\n") // l10n-ignore
                 if (a.type == com.xjtu.toolbox.lms.LmsActivityType.HOMEWORK) {
                     when {
-                        a.nonSubmitTimes -> append("提交次数：不限\n")
-                        a.submitTimes != null -> append("提交次数上限：${a.submitTimes}，已交 ${a.userSubmitCount} 次\n")
+                        a.nonSubmitTimes -> append("提交次数：不限\n") // l10n-ignore
+                        a.submitTimes != null -> append("提交次数上限：${a.submitTimes}，已交 ${a.userSubmitCount} 次\n") // l10n-ignore
                     }
                 }
                 // 跨模块无法 smart cast：先落成本地 val
                 val desc = a.description
-                if (!desc.isNullOrBlank()) append("说明：${org.jsoup.Jsoup.parse(desc).text().take(1200)}\n")
+                if (!desc.isNullOrBlank()) append("说明：${org.jsoup.Jsoup.parse(desc).text().take(1200)}\n") // l10n-ignore
                 if (a.uploads.isNotEmpty()) {
-                    append("附件：\n")
+                    append("附件：\n") // l10n-ignore
                     a.uploads.forEach { u ->
                         append("• ${u.name}（${u.readableSize}；file=${u.id}）")
                         val url = u.downloadUrl.ifBlank { u.attachmentUrl.ifBlank { u.previewUrl } }
@@ -1636,10 +1638,10 @@ class AgentToolRegistry(
                     }
                 }
                 a.submissionList?.list?.firstOrNull()?.let { s ->
-                    append("提交状态：${s.statusLabel}，分数：${s.scoreDisplay}\n")
-                    if (s.content.isNotBlank()) append("提交内容：${org.jsoup.Jsoup.parse(s.content).text().take(800)}\n")
-                    if (s.uploads.isNotEmpty()) append("我的提交附件：${s.uploads.joinToString("、") { "${it.name}（file=${it.id}）" }}\n")
-                    if (s.instructorComment.isNotBlank()) append("教师评语：${s.instructorComment}\n")
+                    append("提交状态：${s.statusLabel}，分数：${s.scoreDisplay}\n") // l10n-ignore
+                    if (s.content.isNotBlank()) append("提交内容：${org.jsoup.Jsoup.parse(s.content).text().take(800)}\n") // l10n-ignore
+                    if (s.uploads.isNotEmpty()) append("我的提交附件：${s.uploads.joinToString("、") { "${it.name}（file=${it.id}）" }}\n") // l10n-ignore
+                    if (s.instructorComment.isNotBlank()) append("教师评语：${s.instructorComment}\n") // l10n-ignore
                 }
             }.trimEnd()
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
@@ -1725,9 +1727,9 @@ class AgentToolRegistry(
             }
             val score = api.score(selected.yearNum)
             buildString {
-                append("体测成绩（${selected.name}）：${score.studentName} ${score.studentNumber}\n")
-                append("总分：${score.totalScore}，等级：${score.totalGrade}\n")
-                if (score.reportStatus.isNotBlank()) append("状态：${score.reportStatus}\n")
+                append("体测成绩（${selected.name}）：${score.studentName} ${score.studentNumber}\n") // l10n-ignore
+                append("总分：${score.totalScore}，等级：${score.totalGrade}\n") // l10n-ignore
+                if (score.reportStatus.isNotBlank()) append("状态：${score.reportStatus}\n") // l10n-ignore
                 score.items.forEach { item ->
                     append("• ${item.name}: ${item.value}")
                     if (item.grade.isNotBlank()) append("（${item.grade}）")
@@ -1783,7 +1785,7 @@ class AgentToolRegistry(
         // weeks 给了就按周重复（星期取 date 那天），否则只加 date 所在的这一周
         val weekList = weeks?.takeIf { it.isNotBlank() }
             ?.let { com.xjtu.toolbox.schedule.parseWeeksString(it).filter { w -> w in 1..maxWeeks } }
-            ?.ifEmpty { return ToolReply.badFormat("weeks", "如 3-5,8，范围 1-$maxWeeks") }
+            ?.ifEmpty { return ToolReply.badFormat("weeks", "如 3-5,8，范围 1-$maxWeeks") } // l10n-ignore
             ?: listOf(week)
 
         // 节次和日程页自建日程同一个算法：按学校作息表换算，下课那一刻不多占下一节
@@ -1812,7 +1814,7 @@ class AgentToolRegistry(
             .filter { com.xjtu.toolbox.schedule.CustomCourseConflicts.conflicts(entity.toCourseItem(), it.toCourseItem(), sameTerm = entity.termCode == it.termCode) }
             .forEach { other ->
                 val shared = com.xjtu.toolbox.schedule.CustomCourseConflicts.sharedWeeks(entity.weekBits, other.weekBits)
-                conflicts += "${other.courseName}（自建，${com.xjtu.toolbox.schedule.CustomCourseConflicts.describeWeeks(shared)}）"
+                conflicts += "${other.courseName}（自建，${com.xjtu.toolbox.schedule.CustomCourseConflicts.describeWeeks(shared)}）" // l10n-ignore
             }
         // 正式课按真实上课时刻比：节次换算成钟点，夏季 / 冬季作息按 date 所在月份
         val summer = XjtuTime.isSummerTime(day.monthValue)
@@ -1822,7 +1824,7 @@ class AgentToolRegistry(
             if (startMin < cEnd && cStart < endMin) {
                 val shared = com.xjtu.toolbox.schedule.CustomCourseConflicts.sharedWeeks(entity.weekBits, c.weekBits)
                 if (shared.isNotEmpty()) {
-                    conflicts += "${c.courseName}（课程，${com.xjtu.toolbox.schedule.CustomCourseConflicts.describeWeeks(shared)}）"
+                    conflicts += "${c.courseName}（课程，${com.xjtu.toolbox.schedule.CustomCourseConflicts.describeWeeks(shared)}）" // l10n-ignore
                 }
             }
         }

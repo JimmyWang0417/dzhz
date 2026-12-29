@@ -21,7 +21,7 @@ internal class LmsAttachmentState(
 
     private suspend fun checkOwner() {
         currentCoroutineContext().ensureActive()
-        if (files?.accountId != account) throw CancellationException("账号已切换")
+        if (files?.accountId != account) throw CancellationException("Account switched")
     }
 
     suspend fun refresh() {

@@ -120,8 +120,7 @@ class AgentMemory(
             append("\n# 用户让你记住的\n")
             // 老数据里可能有换行：逐条压成一行，值里写不出新的标题段
             items.forEach { (k, v) -> append("- ${oneLine(k)}：${oneLine(v)}\n") }
-            append("和上面的用户画像冲突时（校区、学院、专业、年级、书院等）以这里为准：学校系统常常没更新（校区搬迁、转专业）。")
-            append("选通知来源、找教室食堂、排日程都按这里的说法来。\n")
+            append("和上面的用户画像冲突时以这里为准。\n")
         }.trimEnd()
     }
 

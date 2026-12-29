@@ -41,7 +41,9 @@ import io.github.dzhz.ui.motion.rememberLoopPhase
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.score.l10n.ScoreStrings
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.theme.SemanticColors
 
@@ -83,20 +85,22 @@ fun TranscriptScreen(
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
+    val strings = ScoreStrings.current
+    val lang = AppLocale.current
 
     // ── UI ──
     PageScaffold(
-        title = "电子成绩单",
+        title = strings.transcriptTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
         when {
             vm.isLoading -> LoadingState(
-                message = "正在连接成绩单服务…",
+                message = strings.transcriptConnecting,
                 modifier = Modifier.fillMaxSize().padding(top = page.top)
             )
-            vm.errorMessage != null -> ErrorState(
-                message = vm.errorMessage.orEmpty(),
+            vm.errorText != null -> ErrorState(
+                message = vm.errorText?.resolve(lang).orEmpty(),
                 onRetry = vm::loadForm,
                 modifier = Modifier.fillMaxSize().padding(top = page.top)
             )
@@ -119,7 +123,7 @@ fun TranscriptScreen(
                 ) {
                     item {
                         Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("成绩单类型", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
+                            Text(strings.transcriptTypeTitle, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
                             ctx.typeOptions.filterNot { it.cancelled }.forEach { option ->
                                 ChoiceTile(
                                     option.name, option.value == vm.selectedType, multiple = false,
@@ -127,7 +131,7 @@ fun TranscriptScreen(
                                     enabled = vm.workflowState != WorkflowState.RUNNING,
                                 )
                             }
-                            if (ctx.typeOptions.none { !it.cancelled }) Text("学校暂未提供可申请的类型", modifier = Modifier.padding(horizontal = 4.dp))
+                            if (ctx.typeOptions.none { !it.cancelled }) Text(strings.transcriptNoTypes, modifier = Modifier.padding(horizontal = 4.dp))
                         }
                     }
 
@@ -136,7 +140,7 @@ fun TranscriptScreen(
                         if (source.canRunWorkflow) {
                             WorkflowProgressCard(
                                 state = vm.workflowState,
-                                progress = vm.workflowProgress,
+                                progress = vm.workflowProgressText?.resolve(lang).orEmpty(),
                                 onStart = vm::start,
                                 enabled = vm.workflowState != WorkflowState.RUNNING && vm.selectedType != null,
                             )
@@ -178,17 +182,18 @@ enum class WorkflowState {
 /** serve 模式下替代 [WorkflowProgressCard] 的那张卡（见屏的 KDoc）：契约只端了七步里的第一步，第 2~7 步没有端点——这里把哪几步没有、为什么没有写在屏幕上，而不是画一个点了会失败的按钮。 */
 @Composable
 private fun TranscriptWorkflowGapCard() {
+    val strings = ScoreStrings.current
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
-                "暂不支持申请成绩单",
+                strings.transcriptUnsupportedTitle,
                 fontSize = TextSizes.Small,
                 fontWeight = FontWeight.SemiBold,
                 color = DzhzTheme.colors.ink
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "请使用 App 或桌面版申请。",
+                strings.transcriptUnsupportedSubtitle,
                 fontSize = TextSizes.Note,
                 color = DzhzTheme.colors.muted,
             )
@@ -207,6 +212,7 @@ private fun WorkflowProgressCard(
     onStart: () -> Unit,
     enabled: Boolean
 ) {
+    val strings = ScoreStrings.current
     SolidCard(Modifier.fillMaxWidth()) {
         Column(
             // 必须 fillMaxWidth：IDLE/RUNNING/ERROR 三态都有撑满宽度的按钮或进度条，
@@ -221,7 +227,7 @@ private fun WorkflowProgressCard(
                     StepsPreview()
                     Spacer(Modifier.height(16.dp))
                     PillButton(
-                        text = "一键申请成绩单",
+                        text = strings.transcriptApplyButton,
                         onClick = onStart,
                         primary = true,
                         modifier = Modifier.fillMaxWidth()
@@ -275,7 +281,7 @@ private fun WorkflowProgressCard(
                     )
                     Spacer(Modifier.height(12.dp))
                     PillButton(
-                        text = "重新申请",
+                        text = strings.transcriptReapplyButton,
                         onClick = onStart,
                         primary = true, tonal = true,
                         modifier = Modifier.fillMaxWidth()
@@ -288,7 +294,17 @@ private fun WorkflowProgressCard(
 
 @Composable
 private fun StepsPreview() {
-    StationLine(listOf("验证学籍", "生成成绩单", "提交审核", "签章认证", "下载文件").map { Station(it) }, Modifier.fillMaxWidth())
+    val strings = ScoreStrings.current
+    StationLine(
+        listOf(
+            strings.transcriptStepVerify,
+            strings.transcriptStepGenerate,
+            strings.transcriptStepSubmit,
+            strings.transcriptStepSign,
+            strings.transcriptStepDownload,
+        ).map { Station(it) },
+        Modifier.fillMaxWidth(),
+    )
 }
 
 // ══════════════════════════════════════
@@ -302,6 +318,7 @@ private fun DownloadSuccessCard(
     /** 见屏的 `saveSink` 槽位。 */
     sink: TranscriptSaveSink?,
 ) {
+    val strings = ScoreStrings.current
     // 取成局部 val：`sink` 是函数参数，下面的 lambda（点击回调）里拿不到 smart cast
     val saver = sink
     val scope = rememberCoroutineScope()
@@ -328,7 +345,7 @@ private fun DownloadSuccessCard(
                     if (info.filesize.isNotEmpty() && saver != null && saver.locationLabel.isNotEmpty()) {
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            "${info.filesize} · 将保存到 ${saver.locationLabel}",
+                            strings.transcriptFilesizeLocation(info.filesize, saver.locationLabel),
                             fontSize = TextSizes.Note,
                             color = DzhzTheme.colors.ink.copy(alpha = 0.5f)
                         )

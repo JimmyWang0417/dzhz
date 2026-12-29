@@ -75,6 +75,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.agent.AgentForward
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.score.l10n.ScoreStrings
+import com.xjtu.toolbox.score.l10n.ScoreStringsTable
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.overlay.AppDropdownMenu
@@ -141,13 +145,17 @@ private fun DegreeContent(vm: DegreeViewModel, onBack: () -> Unit, onAskAgent: (
     var choosingPlan by remember { mutableStateOf(false) }
     var showUnplaced by remember { mutableStateOf(false) }
     var reconciling by remember { mutableStateOf(false) }
+    val strings = ScoreStrings.current
+    val commonStrings = CommonStrings.current
+    val lang = AppLocale.current
     val progress = vm.progress
-    com.xjtu.toolbox.ui.components.ReportToPidai("学业进度", hint = "要我帮你看看还差哪些学分吗？") {
+    com.xjtu.toolbox.ui.components.ReportToPidai(strings.degreeTitle, hint = strings.degreePidaiHint) {
         val p = vm.progress ?: return@ReportToPidai null
+        val s = ScoreStrings.current
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            filter("方案", p.planName)
+            filter(s.degreePidaiFilterPlan, p.planName)
             if (vm.browsing && vm.gradesMissing) {
-                note("自选方案暂时没取到成绩，不能据此判断已修和未修学分。")
+                note(s.degreePidaiGradesMissing)
                 return@pidaiSnapshot
             }
             if (vm.browsing) filter("模式", "自选培养方案，按个人成绩估算")
@@ -155,42 +163,52 @@ private fun DegreeContent(vm: DegreeViewModel, onBack: () -> Unit, onAskAgent: (
                 (if (p.inProgressCredits > 0) "，在修 ${credits(p.inProgressCredits)}" else ""))
             val unmet = p.nodes.filter { !it.satisfied }
             if (unmet.isNotEmpty()) {
-                section("未达标模块", unmet, max = 20) { "${it.name}：已算 ${credits(it.counted)} / 要求 ${credits(it.required)}" }
+                section(s.degreePidaiUnmetSection, unmet, max = 20) { s.degreePidaiUnmetLine(it.name, credits(it.counted), credits(it.required)) }
             } else {
-                note("所有模块均已达标。")
+                note(s.degreePidaiAllMet)
             }
             if (p.unplaced.isNotEmpty()) {
-                section("未归组课程", p.unplaced, max = 20) { "${it.name}（${credits(it.credit)} 学分，${it.score ?: "无成绩"}）" }
+                section(s.degreePidaiUnplacedSection, p.unplaced, max = 20) {
+                    s.degreePidaiUnplacedLine(it.name, credits(it.credit), it.score ?: s.degreePidaiNoScore)
+                }
             }
         }
     }
 
     PageScaffold(
-        title = "学业进度",
+        title = strings.degreeTitle,
         subtitle = com.xjtu.toolbox.cache.savedSubtitle(vm.savedAt.takeIf { !vm.browsing }, updating = vm.isLoading),
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         actions = {
             if (onAskAgent != null && progress != null) com.xjtu.toolbox.ui.components.AskAgentAction(
-                summary = if (vm.browsing) "让小岱分析这个培养方案" else "让小岱分析你的学业进度",
+                summary = if (vm.browsing) strings.degreeAskAgentBrowse else strings.degreeAskAgentMine,
             ) {
-                onAskAgent(if (vm.browsing) askAboutPlan(progress.planName) else ASK_PROGRESS)
+                onAskAgent(if (vm.browsing) askAboutPlan(progress.planName, strings) else askProgress(strings))
             }
         },
     ) { page ->
         Box(Modifier.fillMaxSize()) {
             when {
-                progress == null && vm.isLoading -> SkeletonList(Modifier.fillMaxSize().padding(top = page.top), rows = 7, rowHeight = 84.dp, slowMessage = "正在对照培养方案和成绩…")
-                progress == null -> ErrorState(
-                    message = FriendlyError.of(vm.error ?: RuntimeException("没有数据"), "加载培养方案"),
-                    onRetry = vm::load,
-                    title = vm.viewingPlan?.name,
-                    modifier = Modifier.fillMaxSize().padding(top = page.top).verticalScroll(rememberScrollState()),
-                    secondaryAction = {
-                        // 已保存的方案失效时仍能切换，不能只留下原地重试。
-                        PlanActions(vm, onChoose = { choosingPlan = true })
-                    },
-                )
+                progress == null && vm.isLoading -> SkeletonList(Modifier.fillMaxSize().padding(top = page.top), rows = 7, rowHeight = 84.dp, slowMessage = strings.degreeLoadingSlow)
+                progress == null -> {
+                    val err = vm.error
+                    val errMsg = when (err) {
+                        is DegreePlanNotFoundException -> strings.degreePlanNotFound
+                        is DegreeGradesMissingException -> strings.degreeGradesUnavailable
+                        else -> FriendlyError.of(err ?: RuntimeException(commonStrings.empty), strings.actionLoadDegreePlan, lang)
+                    }
+                    ErrorState(
+                        message = errMsg,
+                        onRetry = vm::load,
+                        title = vm.viewingPlan?.name,
+                        modifier = Modifier.fillMaxSize().padding(top = page.top).verticalScroll(rememberScrollState()),
+                        secondaryAction = {
+                            // 已保存的方案失效时仍能切换，不能只留下原地重试。
+                            PlanActions(vm, onChoose = { choosingPlan = true })
+                        },
+                    )
+                }
                 else -> DropRefresh(
                     refreshing = vm.isLoading,
                     // 先显示着上次的时不自己转圈，顶栏那行字说明在更新
@@ -241,7 +259,7 @@ private fun DegreeContent(vm: DegreeViewModel, onBack: () -> Unit, onAskAgent: (
                                     otherPlan = vm.browsing,
                                     onToggle = { showUnplaced = !showUnplaced },
                                     onPick = { picking = PickTarget(it.code, it.name, it, null) },
-                                    onAskAgent = onAskAgent?.let { ask -> { ask(if (vm.browsing) askAboutPlan(progress.planName) else ASK_UNPLACED) } },
+                                    onAskAgent = onAskAgent?.let { ask -> { ask(if (vm.browsing) askAboutPlan(progress.planName, strings) else askUnplaced(strings)) } },
                                 )
                             }
                         }
@@ -268,27 +286,28 @@ private fun DegreeContent(vm: DegreeViewModel, onBack: () -> Unit, onAskAgent: (
     }
 }
 
-private val ASK_PROGRESS = AgentForward(
-    text = "看看我的学业进度，还差什么？",
-    snapshot = "用户从学业进度页进来。用 get_degree_progress 查，重算结果和教务原值不同时都说清楚，结论以教务为准。",
-    label = "学业进度",
+private fun askProgress(strings: ScoreStringsTable) = AgentForward(
+    text = strings.degreeAskProgressText,
+    snapshot = strings.degreeAskProgressSnapshot,
+    label = strings.degreeTitle,
 )
 
-private val ASK_UNPLACED = AgentForward(
-    text = "帮我看看这些没归进培养方案的课，可能抵哪些要求？",
-    snapshot = "用户从学业进度页进来。用 get_degree_progress 查 unplaced 和各组要求，按课程名和学分给出可能的对应和理由。这只是建议：请用户在学业进度页自己确认，并向教务核实。",
-    label = "学业进度",
+private fun askUnplaced(strings: ScoreStringsTable) = AgentForward(
+    text = strings.degreeAskUnplacedText,
+    snapshot = strings.degreeAskUnplacedSnapshot,
+    label = strings.degreeTitle,
 )
 
-private fun askAboutPlan(name: String) = AgentForward(
-    text = "按「$name」估算，我还要补哪些课？",
-    snapshot = "用户在学业进度页查看自选培养方案。用 get_degree_progress 的 plan 参数查这个方案（名称：$name），说明现有的课能算多少、要补哪些、哪些用不上。学分认定以学院当年文件为准，没有收录就如实说。",
-    label = "培养方案「$name」",
+private fun askAboutPlan(name: String, strings: ScoreStringsTable) = AgentForward(
+    text = strings.degreeAskPlanText(name),
+    snapshot = strings.degreeAskPlanSnapshot(name),
+    label = strings.degreeAskPlanLabel(name),
 )
 
 @Composable
 private fun PlanChooser(name: String, onClick: () -> Unit) {
     val cs = DzhzTheme.colors
+    val strings = ScoreStrings.current
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -297,35 +316,58 @@ private fun PlanChooser(name: String, onClick: () -> Unit) {
         Spacer(Modifier.width(8.dp))
         Icon(Icons.Default.SwapHoriz, null, tint = cs.accent, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(2.dp))
-        Text("换方案", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = cs.accent)
+        Text(strings.degreeChangePlan, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = cs.accent)
+    }
+}
+
+/** 标题只算已修学分，图例的灰色段还扣除了在修学分。 */
+internal class DegreeCreditSummary(p: DegreeProgress, browsing: Boolean, strings: com.xjtu.toolbox.score.l10n.ScoreStringsTable = ScoreStrings.current) {
+    private val current = (p.required - p.counted).coerceAtLeast(0.0)
+    // 图例保留实际在修学分，只有进度条的色段受剩余长度限制。
+    val pending = p.inProgressCredits.coerceAtLeast(0.0)
+    private val afterPending = (current - pending).coerceAtLeast(0.0)
+
+    val headline = when {
+        current > 0 -> if (browsing) strings.degreeBrowseRemaining(credits(current)) else strings.degreeHeadlineRemaining(credits(current))
+        browsing -> strings.degreeBrowseCompleted
+        else -> {
+            val unmet = p.nodes.count { !it.satisfied }
+            if (unmet > 0) strings.degreeHeadlineUnmetGroups(unmet) else strings.degreeHeadlineCompleted
+        }
+    }
+    val remainingLegend = when {
+        current <= 0 -> null
+        pending > 0 -> strings.degreeRemainingAfterPending(credits(afterPending))
+        else -> strings.degreeLegendToTake
     }
 }
 
 /** 首屏共用部分：方案名、总学分、三段条与图例、各大类环形概览。 */
 @Composable
-private fun HeroCore(p: DegreeProgress, headline: String, onChoose: () -> Unit, onJump: (DegreeNode) -> Unit) {
+private fun HeroCore(p: DegreeProgress, browsing: Boolean, onChoose: () -> Unit, onJump: (DegreeNode) -> Unit) {
     val cs = DzhzTheme.colors
-    val pending = p.inProgressCredits.coerceAtMost((p.required - p.counted).coerceAtLeast(0.0))
-    val remaining = (p.required - p.counted - pending).coerceAtLeast(0.0)
+    val strings = ScoreStrings.current
+    val summary = DegreeCreditSummary(p, browsing, strings)
     PlanChooser(p.planName, onChoose)
-    Row(verticalAlignment = Alignment.Bottom) {
-        io.github.dzhz.ui.motion.RollingNumberText(
-            value = p.counted,
-            format = { credits(it.toDouble()) },
-            style = DzhzTheme.type.large,
-            fontWeight = FontWeight.Bold,
-            color = cs.ink,
-        )
-        Text(" / ${credits(p.required)} 学分", style = DzhzTheme.type.small, color = cs.muted, modifier = Modifier.padding(bottom = 4.dp))
-        Spacer(Modifier.weight(1f))
-        Text(headline, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink, modifier = Modifier.padding(bottom = 4.dp))
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.Bottom) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            io.github.dzhz.ui.motion.RollingNumberText(
+                value = p.counted,
+                format = { credits(it.toDouble()) },
+                style = DzhzTheme.type.large,
+                fontWeight = FontWeight.Bold,
+                color = cs.ink,
+            )
+            Text(strings.degreeCreditsOfTotal(credits(p.required)), style = DzhzTheme.type.small, color = cs.muted, modifier = Modifier.padding(bottom = 4.dp))
+        }
+        Text(summary.headline, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink, modifier = Modifier.padding(bottom = 4.dp))
     }
-    SegmentBar(p.counted, pending, p.required, height = 10.dp)
+    SegmentBar(p.counted, summary.pending, p.required, height = 10.dp)
     Legend(
         listOfNotNull(
-            LegendItem("计入方案 ${credits(p.counted)}", cs.accent),
-            LegendItem("在修 ${credits(pending)}", cs.accent.copy(alpha = 0.35f)).takeIf { pending > 0 },
-            LegendItem("还差 ${credits(remaining)}", cs.ink.copy(alpha = 0.12f)).takeIf { remaining > 0 },
+            LegendItem(strings.degreeLegendEarned(credits(p.counted)), cs.accent),
+            LegendItem(strings.degreeLegendInProgress(credits(summary.pending)), cs.accent.copy(alpha = 0.35f)).takeIf { summary.pending > 0 },
+            summary.remainingLegend?.let { LegendItem(it, cs.ink.copy(alpha = 0.12f)) },
         ),
     )
     val rings = p.nodes.filter { it.required > 0 }
@@ -342,31 +384,25 @@ private fun HeroCore(p: DegreeProgress, headline: String, onChoose: () -> Unit, 
 @Composable
 private fun ProgressHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () -> Unit, onReconcile: () -> Unit, onJump: (DegreeNode) -> Unit) {
     val cs = DzhzTheme.colors
-    val remaining = (p.required - p.counted).coerceAtLeast(0.0)
-    val unmet = p.nodes.count { !it.satisfied }
+    val strings = ScoreStrings.current
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            HeroCore(
-                p,
-                headline = when {
-                    remaining > 0 -> "还差 ${credits(remaining)}"
-                    unmet > 0 -> "$unmet 组没达标"
-                    else -> "已修满"
-                },
-                onChoose = onChoose,
-                onJump = onJump,
-            )
+            HeroCore(p, browsing = false, onChoose = onChoose, onJump = onJump)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    p.officialTaken?.let { "教务显示 ${credits(it)}" + (p.calculatedAt?.let { at -> " · ${at.take(10)}" } ?: "") } ?: "暂无教务报告",
+                    p.officialTaken?.let {
+                        val c = credits(it)
+                        p.calculatedAt?.let { at -> strings.degreeOfficialTakenWithDate(c, at.take(10)) }
+                            ?: strings.degreeOfficialTaken(c)
+                    } ?: strings.degreeNoOfficialReport,
                     style = DzhzTheme.type.note,
                     color = cs.muted,
                     modifier = Modifier.weight(1f),
                 )
                 val diffs = p.reconcileCount()
-                if (diffs > 0) TextLink("对账 · $diffs 处", onReconcile)
+                if (diffs > 0) TextLink(strings.degreeReconcileLink(diffs), onReconcile)
                 Spacer(Modifier.width(8.dp))
-                PillButton("重新计算", vm::recalculate, small = true, phase = if (vm.recalculating) ButtonPhase.Busy else ButtonPhase.Idle)
+                PillButton(strings.degreeRecalculate, vm::recalculate, small = true, phase = if (vm.recalculating) ButtonPhase.Busy else ButtonPhase.Idle)
             }
             PlanActions(vm)
         }
@@ -376,17 +412,17 @@ private fun ProgressHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () ->
 @Composable
 private fun BrowseHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () -> Unit, onJump: (DegreeNode) -> Unit) {
     val cs = DzhzTheme.colors
-    val remaining = (p.required - p.counted).coerceAtLeast(0.0)
+    val strings = ScoreStrings.current
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (vm.gradesMissing) {
                 PlanChooser(p.planName, onChoose)
-                NoticeBar("暂时没取到成绩，无法准确估算。请下拉刷新。", tone = NoticeTone.Danger)
+                NoticeBar(strings.degreeBrowseGradesMissing, tone = NoticeTone.Danger)
             } else {
-                HeroCore(p, headline = if (remaining > 0) "预计还差 ${credits(remaining)}" else "预计已修满", onChoose = onChoose, onJump = onJump)
+                HeroCore(p, browsing = true, onChoose = onChoose, onJump = onJump)
             }
-            val status = if (vm.isDefaultPlan) "已设为账号默认" else "临时预览"
-            val detail = if (vm.gradesMissing) "仅供查看课程要求" else "按个人成绩估算，不更改教务记录"
+            val status = if (vm.isDefaultPlan) strings.degreeStatusDefault else strings.degreeStatusPreview
+            val detail = if (vm.gradesMissing) strings.degreeDetailNoGrades else strings.degreeDetailEstimated
             Text(
                 "$status · $detail",
                 style = DzhzTheme.type.note,
@@ -400,19 +436,21 @@ private fun BrowseHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () -> U
 /** 预览、切回和存成默认是三件事，各有各的入口；窄屏或大字号时换行。 */
 @Composable
 private fun PlanActions(vm: DegreeViewModel, onChoose: (() -> Unit)? = null) {
+    val strings = ScoreStrings.current
+    val lang = AppLocale.current
     val saved = vm.defaultPlan
     if (onChoose != null || vm.browsing || saved != null) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (onChoose != null) PillButton("换方案", onChoose, small = true)
-            if (vm.canSaveDefault) PillButton("设为默认", vm::saveAsDefault, small = true)
-            if (vm.browsing) PillButton(if (saved == null) "回到教务方案" else "临时查看教务方案", vm::backToMine, small = true)
+            if (onChoose != null) PillButton(strings.degreeChangePlan, onChoose, small = true)
+            if (vm.canSaveDefault) PillButton(strings.degreeSetDefault, vm::saveAsDefault, small = true)
+            if (vm.browsing) PillButton(if (saved == null) strings.degreeBackToOfficial else strings.degreePreviewOfficial, vm::backToMine, small = true)
             if (saved != null) {
-                if (!vm.isDefaultPlan) PillButton("查看默认方案", vm::openDefault, small = true)
-                if (vm.isDefaultPlan || !vm.browsing) PillButton("恢复教务默认", vm::clearDefault, small = true)
+                if (!vm.isDefaultPlan) PillButton(strings.degreeViewDefault, vm::openDefault, small = true)
+                if (vm.isDefaultPlan || !vm.browsing) PillButton(strings.degreeRestoreOfficial, vm::clearDefault, small = true)
             }
         }
     }
-    vm.notice?.let { NoticeBar(it, tone = NoticeTone.Danger) }
+    vm.noticeText?.let { NoticeBar(it.resolve(lang), tone = NoticeTone.Danger) }
 }
 
 /** 大类概览：环形进度 + 名字，点一下滚到那一组。 */
@@ -439,12 +477,13 @@ private fun RingTile(node: DegreeNode, onClick: () -> Unit) {
 @Composable
 private fun ProgressRing(node: DegreeNode, size: Dp, stroke: Dp) {
     val cs = DzhzTheme.colors
+    val strings = ScoreStrings.current
     val counted = node.counted.coerceIn(0.0, node.required.coerceAtLeast(0.0))
     val pending = node.pendingCredits.coerceIn(0.0, (node.required - counted).coerceAtLeast(0.0))
     val percent = "${(fraction(node.counted, node.required) * 100).toInt()}%"
     RingChart(
         listOf(RingPart(counted.toFloat(), cs.accent), RingPart(pending.toFloat(), cs.accent.copy(alpha = 0.35f))),
-        description = if (node.satisfied) "已完成" else "进度",
+        description = if (node.satisfied) strings.degreeRingDone else strings.degreeRingProgress,
         total = node.required.toFloat(),
         size = size,
         stroke = stroke,
@@ -475,18 +514,19 @@ private fun SegmentBar(done: Double, pending: Double, total: Double, height: Dp 
 @Composable
 private fun Unplaced(courses: List<DegreeLooseCourse>, open: Boolean, otherPlan: Boolean, onToggle: () -> Unit, onPick: (DegreeLooseCourse) -> Unit, onAskAgent: (() -> Unit)?) {
     val cs = DzhzTheme.colors
+    val strings = ScoreStrings.current
     SolidCard(Modifier.fillMaxWidth()) {
         ExpandRow(
             open, onToggle,
             header = {
                 Text(
-                    if (otherPlan) "${courses.size} 门课在这个方案里没对上" else "${courses.size} 门课没归进方案",
+                    if (otherPlan) strings.degreeUnplacedOtherPlan(courses.size) else strings.degreeUnplacedMine(courses.size),
                     style = DzhzTheme.type.body,
                     fontWeight = FontWeight.Medium,
                     color = cs.ink,
                     modifier = Modifier.weight(1f),
                 )
-                if (open && onAskAgent != null) TextLink("问小岱", onAskAgent)
+                if (open && onAskAgent != null) TextLink(strings.degreeAskAgentShort, onAskAgent)
             },
         ) {
             courses.forEach { c ->
@@ -498,8 +538,10 @@ private fun Unplaced(courses: List<DegreeLooseCourse>, open: Boolean, otherPlan:
                     trailing = {
                         Text(
                             when {
-                                c.inProgress -> "在修"
-                                else -> "${credits(c.credit)} 学分" + (c.score?.let { " · $it" } ?: "") + if (c.passed) "" else " · 未通过"
+                                c.inProgress -> strings.degreeInProgressTag
+                                else -> strings.degreeCreditsValue(credits(c.credit)) +
+                                    (c.score?.let { " · $it" } ?: "") +
+                                    if (c.passed) "" else " · ${strings.degreeNotPassed}"
                             },
                             style = DzhzTheme.type.note,
                             color = when {
@@ -533,6 +575,7 @@ private val DegreeNode.hasBody: Boolean get() = children.isNotEmpty() || courses
 @Composable
 private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
     val cs = DzhzTheme.colors
+    val strings = ScoreStrings.current
     val open = node.hasBody && fold.isOpen(node, byDefault = !node.satisfied)
     SolidCard(Modifier.fillMaxWidth()) {
         ExpandRow(
@@ -553,8 +596,8 @@ private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
                     )
                 }
                 when {
-                    node.satisfied -> Text("已完成", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = cs.accent)
-                    node.required > 0 -> Text("差 ${credits(node.required - node.counted)}", style = DzhzTheme.type.small, fontWeight = FontWeight.Bold, color = cs.ink)
+                    node.satisfied -> Text(strings.degreeRingDone, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = cs.accent)
+                    node.required > 0 -> Text(strings.degreeNodeShortBy(credits(node.required - node.counted)), style = DzhzTheme.type.small, fontWeight = FontWeight.Bold, color = cs.ink)
                 }
             },
         ) {
@@ -646,10 +689,11 @@ private fun NodeBody(node: DegreeNode, actions: ConfirmedActions) {
 @Composable
 private fun ManualCard(items: List<Pair<DegreeNode, DegreeCourse>>, actions: ConfirmedActions) {
     val cs = DzhzTheme.colors
+    val strings = ScoreStrings.current
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
             Text(
-                "手动抵扣 ${items.size} 门",
+                strings.degreeManualCardTitle(items.size),
                 style = DzhzTheme.type.body,
                 fontWeight = FontWeight.Medium,
                 color = cs.ink,
@@ -659,13 +703,13 @@ private fun ManualCard(items: List<Pair<DegreeNode, DegreeCourse>>, actions: Con
                 ConfirmedMenuHost(course, node.id, actions) { open ->
                     ListRow(
                         course.name,
-                        note = "抵到「${node.name}」",
+                        note = strings.degreeManualAssignedTo(node.name),
                         titleLines = Int.MAX_VALUE,
                         noteLines = Int.MAX_VALUE,
                         onClick = open,
                         trailing = {
-                            Text("${credits(course.credit)} 学分", style = DzhzTheme.type.note, color = cs.muted)
-                            Icon(Icons.Default.MoreVert, contentDescription = "改组或撤销", tint = cs.muted, modifier = Modifier.size(18.dp))
+                            Text(strings.degreeCreditsValue(credits(course.credit)), style = DzhzTheme.type.note, color = cs.muted)
+                            Icon(Icons.Default.MoreVert, contentDescription = strings.degreeManualMoreDesc, tint = cs.muted, modifier = Modifier.size(18.dp))
                         },
                     )
                 }
@@ -677,12 +721,13 @@ private fun ManualCard(items: List<Pair<DegreeNode, DegreeCourse>>, actions: Con
 /** 已抵扣课程的那一行 + 它的弹出菜单（改抵到其他组 / 撤销抵扣）。 */
 @Composable
 private fun ConfirmedMenuHost(course: DegreeCourse, nodeId: String, actions: ConfirmedActions, row: @Composable (open: () -> Unit) -> Unit) {
+    val strings = ScoreStrings.current
     var open by remember { mutableStateOf(false) }
     Box {
         row { open = true }
         AppDropdownMenu(expanded = open, onDismissRequest = { open = false }, morph = MenuMorph.FromRow) {
-            option("改抵到其他组", icon = Icons.Default.SwapHoriz) { actions.onChange(course, nodeId) }
-            option("撤销抵扣", icon = Icons.Default.Close, danger = true) { actions.onUndo(course.code) }
+            option(strings.degreeManualChangeGroup, icon = Icons.Default.SwapHoriz) { actions.onChange(course, nodeId) }
+            option(strings.degreeManualUndo, icon = Icons.Default.Close, danger = true) { actions.onUndo(course.code) }
         }
     }
 }
@@ -691,17 +736,18 @@ private fun ConfirmedMenuHost(course: DegreeCourse, nodeId: String, actions: Con
 @Composable
 private fun GroupPicker(target: PickTarget, roots: List<DegreeNode>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val cs = DzhzTheme.colors
+    val strings = ScoreStrings.current
     // 抽屉默认白底，里面的课组卡也是白的；垫 surface 灰底才分得出
-    RoundSheet(show = true, title = "「${target.name}」抵哪一组", onDismissRequest = onDismiss) {
+    RoundSheet(show = true, title = strings.degreeGroupPickerTitle(target.name), onDismissRequest = onDismiss) {
         Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("只记在本机，用来估算进度，教务那边不变", style = DzhzTheme.type.note, color = cs.muted)
+            Text(strings.degreeGroupPickerHint, style = DzhzTheme.type.note, color = cs.muted)
             roots.forEach { root ->
                 val leaves = root.flattened.filter { it.children.isEmpty() }
                 if (leaves.isEmpty()) return@forEach
                 Text(root.name, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = cs.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
                 leaves.forEach { node ->
                     val current = node.id == target.current
-                    val amount = if (node.required > 0) "${credits(node.counted)}/${credits(node.required)}" else "已修 ${credits(node.earned)}"
+                    val amount = if (node.required > 0) "${credits(node.counted)}/${credits(node.required)}" else strings.degreeNodeEarnedOnly(credits(node.earned))
                     ChoiceTile(node.name, current, multiple = false, note = amount, onClick = { if (!current) onPick(node.id) })
                 }
             }
@@ -714,12 +760,13 @@ private fun GroupPicker(target: PickTarget, roots: List<DegreeNode>, onPick: (St
 @Composable
 private fun ReconcileSheet(p: DegreeProgress, onDismiss: () -> Unit) {
     val cs = DzhzTheme.colors
+    val strings = ScoreStrings.current
     val diffs = p.nodes.flatMap { it.flattened }.filter { it.differsFromOfficial }
-    RoundSheet(show = true, title = "与教务对账", onDismissRequest = onDismiss) {
+    RoundSheet(show = true, title = strings.degreeReconcileTitle, onDismissRequest = onDismiss) {
         Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                "本页按课程成绩重算；教务的完成报告可能没刷新，以教务为准。" +
-                    (p.officialTaken?.let { "\n总学分：教务 ${credits(it)}，重算 ${credits(p.counted)}" } ?: ""),
+                p.officialTaken?.let { strings.degreeReconcileTotalSummary(credits(it), credits(p.counted)) }
+                    ?: strings.degreeReconcileIntro,
                 style = DzhzTheme.type.note,
                 color = cs.muted,
             )
@@ -729,7 +776,7 @@ private fun ReconcileSheet(p: DegreeProgress, onDismiss: () -> Unit) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(node.name, style = DzhzTheme.type.small, color = cs.ink, modifier = Modifier.weight(1f))
                             Text(
-                                "教务 ${credits(node.officialTaken ?: 0.0)} · 重算 ${credits(node.counted)}",
+                                strings.degreeReconcileItemCompare(credits(node.officialTaken ?: 0.0), credits(node.counted)),
                                 style = DzhzTheme.type.note,
                                 color = cs.muted,
                             )
@@ -738,7 +785,7 @@ private fun ReconcileSheet(p: DegreeProgress, onDismiss: () -> Unit) {
                 }
             }
             if (p.warnings.isNotEmpty()) {
-                Text("方案数据", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = cs.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+                Text(strings.degreeReconcileWarningsTitle, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = cs.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
                 Text(p.warnings.joinToString("\n"), style = DzhzTheme.type.note, color = cs.muted, modifier = Modifier.padding(start = 4.dp))
             }
             Spacer(Modifier.height(16.dp))
@@ -750,13 +797,14 @@ private fun ReconcileSheet(p: DegreeProgress, onDismiss: () -> Unit) {
 @Composable
 private fun Amount(node: DegreeNode) {
     val cs = DzhzTheme.colors
+    val strings = ScoreStrings.current
     val style = DzhzTheme.type.note
     if (node.required <= 0) {
-        Text("已修 ${credits(node.earned)}", style = style, color = cs.muted)
+        Text(strings.degreeNodeEarnedOnly(credits(node.earned)), style = style, color = cs.muted)
         return
     }
-    if (node.satisfied) Text("已完成", style = style, color = cs.muted)
-    else Text("差 ${credits(node.required - node.counted)}", style = style, fontWeight = FontWeight.SemiBold, color = cs.ink)
+    if (node.satisfied) Text(strings.degreeRingDone, style = style, color = cs.muted)
+    else Text(strings.degreeNodeShortBy(credits(node.required - node.counted)), style = style, fontWeight = FontWeight.SemiBold, color = cs.ink)
 }
 
 @Composable
@@ -771,10 +819,11 @@ private fun CourseRow(c: DegreeCourse, nodeId: String, actions: ConfirmedActions
 @Composable
 private fun CourseRowContent(c: DegreeCourse, modifier: Modifier) {
     val cs = DzhzTheme.colors
+    val strings = ScoreStrings.current
     val passed = c.status == DegreeCourseStatus.PASSED
     val note = when {
         passed || c.userConfirmed || c.matchedByName -> null
-        c.status == DegreeCourseStatus.NOT_TAKEN -> c.plannedTerm?.let { "建议 $it" }
+        c.status == DegreeCourseStatus.NOT_TAKEN -> c.plannedTerm?.let { strings.degreePlannedTerm(it) }
         c.status == DegreeCourseStatus.IN_PROGRESS -> null
         else -> c.statusText.ifEmpty { null }
     }
@@ -788,9 +837,9 @@ private fun CourseRowContent(c: DegreeCourse, modifier: Modifier) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(c.name, style = DzhzTheme.type.small, color = if (passed) cs.ink else cs.muted, modifier = Modifier.weight(1f, fill = false))
                 when {
-                    c.userConfirmed -> Tag("手动")
-                    c.matchedByName -> Tag("按课名")
-                    c.status == DegreeCourseStatus.IN_PROGRESS -> Tag("在修", color = cs.accent)
+                    c.userConfirmed -> Tag(strings.degreeTagManual)
+                    c.matchedByName -> Tag(strings.degreeTagByName)
+                    c.status == DegreeCourseStatus.IN_PROGRESS -> Tag(strings.degreeInProgressTag, color = cs.accent)
                 }
             }
             note?.let {
@@ -801,7 +850,7 @@ private fun CourseRowContent(c: DegreeCourse, modifier: Modifier) {
         Text(
             buildString {
                 if (c.score != null) append(c.score).append(" · ")
-                append(credits(c.credit)).append(" 学分")
+                append(strings.degreeCreditsValue(credits(c.credit)))
             },
             style = DzhzTheme.type.note,
             color = cs.muted,
@@ -826,33 +875,35 @@ private fun CourseMark(status: DegreeCourseStatus) {
 @Composable
 private fun PlanPicker(vm: DegreeViewModel, onDismiss: () -> Unit) {
     val cs = DzhzTheme.colors
+    val strings = ScoreStrings.current
+    val lang = AppLocale.current
     var query by remember { mutableStateOf("") }
     var grade by remember { mutableStateOf(vm.defaultGrade) }
     LaunchedEffect(query, grade) {
         delay(300)
         vm.searchPlans(query, grade)
     }
-    RoundSheet(halfFirst = false, show = true, title = "换培养方案", onDismissRequest = onDismiss) {
+    RoundSheet(halfFirst = false, show = true, title = strings.degreePlanPickerTitle, onDismissRequest = onDismiss) {
         Column(Modifier.heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                if (vm.canPersist) "点选后先预览。默认方案按账号保存，可通过 WebDAV 同步，不会更改教务记录。" else "当前仅可临时预览，不会更改教务记录。",
+                if (vm.canPersist) strings.degreePlanPickerHintPersist else strings.degreePlanPickerHintTemp,
                 style = DzhzTheme.type.note, color = cs.muted,
             )
-            SearchField(query = query, onQueryChange = { query = it }, label = "搜专业名，如：计算机", modifier = Modifier.fillMaxWidth())
-            AppChipTabRow(vm.gradeChoices, grade, { grade = it }, { "${it}级" }, containerColor = LayerColors.sheet, bleed = 16.dp)
+            SearchField(query = query, onQueryChange = { query = it }, label = strings.degreePlanSearchLabel, modifier = Modifier.fillMaxWidth())
+            AppChipTabRow(vm.gradeChoices, grade, { grade = it }, { strings.degreeGradeChip(it) }, containerColor = LayerColors.sheet, bleed = 16.dp)
             Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (vm.browsing) {
-                    ChoiceTile("教务方案", selected = false, multiple = false, note = if (vm.defaultPlan != null) "仅本次查看，保留默认选择" else "", onClick = {
+                    ChoiceTile(strings.degreeOfficialPlan, selected = false, multiple = false, note = if (vm.defaultPlan != null) strings.degreeOfficialPlanKeepDefaultNote else "", onClick = {
                         vm.backToMine()
                         onDismiss()
                     })
                 }
                 when {
                     vm.planLoading && vm.planResults.isEmpty() -> io.github.dzhz.ui.feedback.LoadingState(message = null, compact = true)
-                    vm.planError != null -> io.github.dzhz.ui.feedback.ErrorState(vm.planError.orEmpty(), onRetry = { vm.searchPlans(query, grade) }, compact = true)
-                    vm.planResults.isEmpty() -> io.github.dzhz.ui.feedback.EmptyState("没有找到方案", compact = true)
+                    vm.planErrorText != null -> io.github.dzhz.ui.feedback.ErrorState(vm.planErrorText?.resolve(lang).orEmpty(), onRetry = { vm.searchPlans(query, grade) }, compact = true)
+                    vm.planResults.isEmpty() -> io.github.dzhz.ui.feedback.EmptyState(strings.degreePlanSearchEmpty, compact = true)
                     else -> vm.planResults.forEach { plan ->
-                        val note = listOf(if (plan.code == vm.defaultPlan?.code) "账号默认" else "", plan.college).filter { it.isNotBlank() }.joinToString(" · ")
+                        val note = listOf(if (plan.code == vm.defaultPlan?.code) strings.degreePlanDefaultBadge else "", plan.college).filter { it.isNotBlank() }.joinToString(" · ")
                         ChoiceTile(plan.name, selected = plan.code == vm.viewingPlan?.code, multiple = false, note = note, onClick = {
                             vm.browse(plan)
                             onDismiss()
@@ -860,7 +911,7 @@ private fun PlanPicker(vm: DegreeViewModel, onDismiss: () -> Unit) {
                     }
                 }
                 if (vm.planHasMore) {
-                    Text("只列前 ${vm.planResults.size} 个", style = DzhzTheme.type.note, color = cs.muted, modifier = Modifier.padding(8.dp))
+                    Text(strings.degreePlanResultsTruncated(vm.planResults.size), style = DzhzTheme.type.note, color = cs.muted, modifier = Modifier.padding(8.dp))
                 }
                 Spacer(Modifier.height(16.dp))
             }

@@ -6,6 +6,7 @@ import com.xjtu.toolbox.jwapp.NoScoreDetailException
 import com.xjtu.toolbox.jwapp.ScoreDetail
 import com.xjtu.toolbox.jwapp.ScoreDetailItem
 import com.xjtu.toolbox.jwapp.TermScore
+import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -22,14 +23,14 @@ internal fun Route.jwappRoutes(session: ServeSession) {
             val raw = call.request.queryParameters[JWAPP_PARAM_TERM]
             // 省略 = 全部学期；给了个空白串是「形状不对」（不是「省略」）
             if (raw != null && raw.trim().isEmpty()) {
-                return@get call.respondBadRequestMessage("term 要么省略（= 全部学期），要么给学期码，形如 2026-2027-1")
+                return@get call.respondBadRequestMessage(ServerStrings.current.jwappTermInvalid)
             }
             val term = raw?.trim()
             try {
                 val terms = session.jwappScoreSource().getGrade(term)
                 call.respond(ApiEnvelope.ok(JwappScoresData(term = term, count = terms.size, terms = terms)))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载学期成绩")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadTermScores)
             }
         }
 
@@ -40,7 +41,7 @@ internal fun Route.jwappRoutes(session: ServeSession) {
                 val scores = session.jwappScoreSource().preciseScores()
                 call.respond(ApiEnvelope.ok(JwappPreciseScoresData(count = scores.size, scores = scores.map { it.toDto() })))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载教务精确成绩")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadPreciseScores)
             }
         }
 
@@ -50,7 +51,7 @@ internal fun Route.jwappRoutes(session: ServeSession) {
             val courseId = call.request.queryParameters[JWAPP_PARAM_COURSE_ID]?.trim().orEmpty()
             if (courseId.isEmpty()) {
                 return@get call.respondBadRequestMessage(
-                    "courseId 必填（取自 /api/jwapp/scores 那一行的 id）",
+                    ServerStrings.current.jwappCourseIdRequired,
                 )
             }
             try {
@@ -60,7 +61,7 @@ internal fun Route.jwappRoutes(session: ServeSession) {
                 // 上游明确说没有分项（null ≠ 字段缺失）⇒ 回 detail:null，不是故障。
                 call.respond(ApiEnvelope.ok(ScoreDetailData(courseId = courseId, detail = null)))
             } catch (e: Exception) {
-                call.respondUpstreamFailure(e, "加载分项成绩")
+                call.respondUpstreamFailure(e, ServerStrings.current.actionLoadScoreDetail)
             }
         }
     }

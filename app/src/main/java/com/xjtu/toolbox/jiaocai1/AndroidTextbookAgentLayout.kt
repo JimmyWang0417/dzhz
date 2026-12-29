@@ -40,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 @Composable
 internal fun AndroidTextbookAgentLayout(
@@ -78,7 +79,7 @@ internal fun AndroidTextbookAgentLayout(
                 return@ask
             }
             if (path == null) {
-                showFailure("当前页图读取失败，请稍后重试")
+                showFailure(AppStrings.current.jiaocaiPageImageFailed)
                 return@ask
             }
             val useSidebar = wideNow && assistant.presentation == PluginReaderPresentation.SidebarOnWide
@@ -147,7 +148,7 @@ internal fun textbookPageDraft(
     text = prompt.replace("{page}", pageLabel),
     draftOnly = true,
     images = listOf(path),
-    label = "教材页图",
+    label = AppStrings.current.jiaocaiPageImageLabel,
     keepSession = keepSession,
     isCurrent = isCurrent,
     abandon = { File(path).delete() },

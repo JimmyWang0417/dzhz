@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -30,8 +31,8 @@ internal actual suspend fun saveSkikoText(name: String, text: String): TextSave?
     val safeName = name.replace('/', '_').ifBlank { "export.txt" }
     val url = NSURL.fileURLWithPath(NSTemporaryDirectory() + safeName)
     val ok = NSString.create(string = text).writeToURL(url, atomically = true, encoding = NSUTF8StringEncoding, error = null)
-    if (!ok) return TextSave.Failed("保存失败：写不进临时目录")
-    if (topViewController() == null) return TextSave.Failed("无法打开系统分享面板")
+    if (!ok) return TextSave.Failed(CommonStrings.current.textFileSaveFailedTempDir)
+    if (topViewController() == null) return TextSave.Failed(CommonStrings.current.shareUnavailable)
     presentOnTop(UIActivityViewController(activityItems = listOf(url), applicationActivities = null))
     return null
 }
@@ -52,7 +53,7 @@ private class TextPickerDelegate(
         }
         // asCopy = true：系统已拷进沙盒，不需要 security-scoped 访问
         val text = NSString.stringWithContentsOfURL(url, encoding = NSUTF8StringEncoding, error = null)
-        if (text == null) onError(IllegalStateException(TEXT_READ_FAILURE)) else onResult(text)
+        if (text == null) onError(IllegalStateException(textReadFailure())) else onResult(text)
     }
 
     override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) {

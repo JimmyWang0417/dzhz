@@ -20,7 +20,10 @@ import kotlin.uuid.Uuid
 /** 先清快照，再删除账号及其缓存，期间阻止后台考试检查向该账号的收纳补写消息。 */
 suspend fun <T> withExamReminderCacheCleared(account: String, remove: suspend () -> T): T =
     ExamChangeTracker().withCacheCleared(account) {
-        ReminderState().clearExamAndBalance(account)
+        ReminderState().apply {
+            clearExamAndBalance(account)
+            clearLmsAccount(account)
+        }
         GradeCursorStore.clearAccount(account)
         // 键里带着学号和 GitHub 用户名，不删会留在本机
         CommunityWatch().clearAccount(account)
@@ -74,7 +77,7 @@ internal class ExamChangeTracker(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("ExamChangeTracker", "考试变更的待投递记录将在下次重试", e)
+            Log.w("ExamChangeTracker", "Pending exam change record will be retried next round", e)
             snapshot
         }
 
@@ -93,7 +96,7 @@ internal class ExamChangeTracker(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("ExamChangeTracker", "考试变更快照暂不可读，本轮仍检查临近考试", e)
+            Log.w("ExamChangeTracker", "Exam change snapshot temporarily unreadable; still checking upcoming exams", e)
             Result.failure(e)
         }
         // 删除账号只等待持久化操作，可以在网络请求尚未返回时完成。

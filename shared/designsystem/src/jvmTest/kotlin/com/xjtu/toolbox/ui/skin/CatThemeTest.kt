@@ -118,6 +118,7 @@ class CatThemeTest {
         val body = chunks.joinToString(",\n") { "\"\"\"" + it + "\"\"\"" }
         check("$" !in body)
         return "package com.xjtu.toolbox.ui.skin\n\n" +
+            "// l10n-ignore-file\n" +
             "// 由 CatThemeTest 从 jvmTest 的 skin/cat/ 导出，别手改。改猫的办法见那个测试，格式见 docs/themes.md。\n" +
             "internal val CatThemeJson: String\n    get() = listOf(\n$body,\n    ).joinToString(\"\").trimEnd() + \"\\n\"\n"
     }

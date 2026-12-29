@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.safeParseJsonObject
@@ -28,10 +29,10 @@ class YwtbLogin(
     override fun postLogin(response: CasResponse) {
         val ticketJwt = response.casLandingUrls().firstNotNullOfOrNull(::landingTicket)
             ?: retryForTicket(response)
-            ?: throw RuntimeException("登录失败：无法获取 YWTB ticket")
+            ?: throw RuntimeException(SharedDataStrings.current.authYwtbTicketMissing)
 
         val parts = ticketJwt.split(".")
-        if (parts.size < 2) throw RuntimeException("登录信息无效，请重新登录")
+        if (parts.size < 2) throw RuntimeException(SharedDataStrings.current.authYwtbInvalidLoginInfo)
 
         // JWT payload 使用 Base64url 编码（可能有或无 padding）
         // 先补齐 padding 再解码，兼容所有格式
@@ -45,7 +46,7 @@ class YwtbLogin(
         val payloadJson = Base64.UrlSafe.decode(payload64).decodeToString()
         val payload = payloadJson.safeParseJsonObject()
         idToken = payload.get("idToken")?.stringValue
-            ?: throw RuntimeException("JWT 中未找到 idToken")
+            ?: throw RuntimeException(SharedDataStrings.current.authYwtbIdTokenMissing)
 
         Log.d(TAG, "postLogin: idToken obtained")
     }

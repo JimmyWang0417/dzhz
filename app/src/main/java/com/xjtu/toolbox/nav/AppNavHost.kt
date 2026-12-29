@@ -364,6 +364,19 @@ private class PageEnv(
         study = {
             ZyxfRoutePage(onBack = back, onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) }, demo = demo != null)
         },
+        campusMap = { route ->
+            val mapContext = LocalContext.current
+            com.xjtu.toolbox.campusmap.CampusMapScreen(route.place, back) {
+                com.xjtu.toolbox.agent.AgentLocation.current(mapContext)
+            }
+        },
+        faceCheckIn = {
+            if (demo != null || loginState.accountType != AccountType.UNDERGRADUATE || loginState.accountId.isBlank()) {
+                LaunchedEffect(Unit) { back() }
+            } else WithSite("new_attendance") { site ->
+                com.xjtu.toolbox.attendance.FaceCheckInScreen(site, loginState.accountId, onBack = back)
+            }
+        },
         campus = { route ->
             val destination = MobileCampusPage.pages.getValue(route)
             val context = LocalContext.current
@@ -418,6 +431,9 @@ private class PageEnv(
                 calendar = { demo?.schoolCalendar ?: remember { com.xjtu.toolbox.calendar.SchoolCalendarApi() } },
                 calendarImage = if (demo == null) ({ year -> com.xjtu.toolbox.calendar.AppSchoolCalendarImage(year) }) else null,
                 certificateAccount = { loginState.accountType },
+                onOpenFaceCheckIn = if (demo == null) com.xjtu.toolbox.attendance.faceCheckInLauncher(loginState.accountType) {
+                    router.open(AppRoute.FaceCheckIn)
+                } else null,
                 attendance = {
                     demo?.student?.attendance ?: run {
                         val site = loginState.sessionManager?.getSiteOrNull("new_attendance")

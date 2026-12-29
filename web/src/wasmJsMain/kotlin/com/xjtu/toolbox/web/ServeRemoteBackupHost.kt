@@ -11,14 +11,15 @@ import com.xjtu.toolbox.archive.sync.*
 import com.xjtu.toolbox.core.net.*
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.util.*
+import com.xjtu.toolbox.web.l10n.WebStrings
 import io.ktor.client.HttpClient
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
-internal const val SERVE_SYNC_NOTICE =
-    "通过本地 serve 服务端安全代理 WebDAV 同步，不受浏览器 CORS 限制，凭据仅保存在 serve 本机加密存储。"
+internal val SERVE_SYNC_NOTICE: String
+    get() = WebStrings.current.serveSyncNotice
 
 @Serializable
 internal data class ServeSyncAutoState(
@@ -54,7 +55,7 @@ internal class ServeRemoteBackupHost(
     private val allowCredentials: Boolean = true,
 ) : RemoteBackupHost {
     override val store = WebDavSyncStore(configMem, credentialMem)
-    override val platformNotice = SERVE_SYNC_NOTICE
+    override val platformNotice get() = SERVE_SYNC_NOTICE
     override val persistCredentialsSupported = true
     override val formFactor = DeviceFormFactor.DESKTOP_WEB
     override val supportsWifiOnlyConstraint = false
@@ -101,15 +102,15 @@ internal class ServeRemoteBackupHost(
 
     override val channel = object : RemoteBackupChannel {
         override val id = "serve-webdav"
-        override val displayName = "WebDAV（serve 代理）"
+        override val displayName get() = WebStrings.current.serveSyncChannelName
         override suspend fun testConnection() = proxyTestConnection()
         override suspend fun fetchMetadata() = refreshConfig().map { c ->
             RemoteBackupMeta(c.lastUploadAtMs > 0L, "state.json", c.lastUploadSizeBytes.takeIf { it > 0L }, etag = c.lastEtag.ifBlank { null })
         }
         override suspend fun uploadArchive(zipBytes: ByteArray): Result<RemoteBackupMeta> =
-            Result.failure(UnsupportedOperationException("serve 代理模式不支持上传浏览器本地压缩包，请使用服务端同步"))
+            Result.failure(UnsupportedOperationException(WebStrings.current.serveSyncUploadUnsupported))
         override suspend fun downloadArchive(): Result<ByteArray> =
-            Result.failure(UnsupportedOperationException("serve 代理模式不支持拉取压缩包到浏览器，请使用服务端同步"))
+            Result.failure(UnsupportedOperationException(WebStrings.current.serveSyncDownloadUnsupported))
     }
 
     override suspend fun exportArchiveZip() = runGuard { WebArchiveHost.exportArchiveZipBytes() }
@@ -123,7 +124,7 @@ internal class ServeRemoteBackupHost(
 
     suspend fun refreshConfig() = runGuard {
         val generation = configGeneration
-        val cfg = parseServeSyncConfig(client.serveData("读取同步配置", baseUrl, "/api/sync/config"))
+        val cfg = parseServeSyncConfig(client.serveData(WebStrings.current.serveSyncReadConfig, baseUrl, "/api/sync/config"))
         if (generation == configGeneration) applyRemoteConfig(cfg) else (lastAppliedConfig ?: cfg)
     }
 
@@ -168,11 +169,11 @@ internal class ServeRemoteBackupHost(
     }
 
     suspend fun undoLastSync() = runGuard {
-        writeSync("/api/sync/undo", HttpMethod.Post)["message"].safeString().ifBlank { "已撤销上次自动同步" }
+        writeSync("/api/sync/undo", HttpMethod.Post)["message"].safeString().ifBlank { WebStrings.current.serveSyncUndoDefault }
     }
 
     suspend fun listProfiles(): Result<Map<String, SyncProfileRef>> = runGuard {
-        val raw = client.serveData("读取远端布局", baseUrl, "/api/sync/profiles")["profiles"] as? JsonObject ?: return@runGuard emptyMap()
+        val raw = client.serveData(WebStrings.current.serveSyncReadProfiles, baseUrl, "/api/sync/profiles")["profiles"] as? JsonObject ?: return@runGuard emptyMap()
         raw.mapValues { (_, v) -> AppJson.decodeFromJsonElement(SyncProfileRef.serializer(), v) }
     }
 
@@ -183,7 +184,7 @@ internal class ServeRemoteBackupHost(
     private suspend fun writeSync(path: String, method: HttpMethod, body: String? = null): JsonObject {
         val res = client.serveWrite(baseUrl, path, method, body)
         if (!res.ok) error(res.message)
-        return res.data ?: error("服务端返回缺少 data")
+        return res.data ?: error(WebStrings.current.serveSyncMissingData)
     }
 
     private fun applyRemoteConfig(cfg: ServeSyncConfig): ServeSyncConfig {
@@ -226,6 +227,6 @@ private fun parseSyncOutcome(d: JsonObject): SyncOutcome {
         "NEEDS_CONFIRMATION" -> SyncOutcome.NeedsConfirmation(msg, d["deletedKeys"].safeInt())
         "PAUSED_AUTH_ERROR" -> SyncOutcome.PausedAuthError(msg, d["statusCode"].safeInt(401))
         "SKIPPED" -> SyncOutcome.Skipped(msg)
-        else -> SyncOutcome.Failed(msg.ifBlank { "同步未完成" }, d["retryAfterMs"].safeLong())
+        else -> SyncOutcome.Failed(msg.ifBlank { WebStrings.current.serveSyncFailedDefault }, d["retryAfterMs"].safeLong())
     }
 }

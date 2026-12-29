@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.archive
 
 import com.xjtu.toolbox.platform.ProcessSnapshotStore
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
@@ -10,7 +11,8 @@ import kotlinx.serialization.json.jsonObject
 
 /** Each supported global store has one key. Never emit a partial store for v1 mirror imports. */
 object PortablePreferences {
-    private class Preference(val base: String, val key: String, val label: String) {
+    private class Preference(val base: String, val key: String, private val labelProvider: () -> String) {
+        val label: String get() = labelProvider()
         val path = ArchivePaths.storePath(base, "")
         init {
             val entry = ArchiveRegistry.allEntries().getValue(base)
@@ -19,12 +21,12 @@ object PortablePreferences {
         }
     }
 
-    private val venues = Preference("venue_favorites", "favorite_venue_ids", "场馆收藏").also {
+    private val venues = Preference("venue_favorites", "favorite_venue_ids") { SettingsStrings.current.portablePrefVenues }.also {
         check(ArchiveRegistry.isStringSet(it.base, it.key))
     }
     private val preferences = listOf(
-        Preference("haptics_prefs", "enabled", "触感反馈"),
-        Preference("jiaocai1_reader_prefs", "vertical_scroll", "教材纵向滚动"),
+        Preference("haptics_prefs", "enabled") { SettingsStrings.current.portablePrefHaptics },
+        Preference("jiaocai1_reader_prefs", "vertical_scroll") { SettingsStrings.current.portablePrefJiaocaiScroll },
         venues,
     )
     val paths = preferences.mapTo(mutableSetOf("manifest.json")) { it.path }.toSet()
@@ -80,7 +82,7 @@ object PortablePreferences {
             when (value) {
                 is StoreValue.B -> store.putBoolean(key, value.v)
                 is StoreValue.SetValue -> store.putStringSet(key, value.v.toSet())
-                else -> error("不支持的偏好类型")
+                else -> error(SettingsStrings.current.portablePrefUnsupportedType)
             }
             check(current())
         }
@@ -105,10 +107,11 @@ object PortablePreferences {
                 val ids = (value as? StoreValue.SetValue)?.v ?: return@mapNotNull null
                 if (field["v"] != JsonArray(ids.map { JsonPrimitive(it) }) ||
                     !ids.all(::validVenueId) || ids.distinct().size != ids.size) return@mapNotNull null
-                "${pref.label} · ${ids.size} 个"
+                SettingsStrings.current.portablePrefVenuesCount(pref.label, ids.size)
             } else {
+                val strings = SettingsStrings.current
                 if (value !is StoreValue.B || field["v"] != JsonPrimitive(value.v)) return@mapNotNull null
-                pref.label + if (value.v) " · 开启" else " · 关闭"
+                strings.archiveImportFlagState(pref.label, if (value.v) strings.optionOn else strings.optionOff)
             }
             Addition(label, store(pref.base), pref.key, value).takeIf { it.available() }
         }

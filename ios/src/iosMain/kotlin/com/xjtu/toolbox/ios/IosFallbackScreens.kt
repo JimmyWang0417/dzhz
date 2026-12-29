@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.controls.PillButton
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 没接入的功能一律落到这里：说清楚是「iOS 暂不支持」，而不是出错。 */
 @Composable
@@ -34,18 +35,18 @@ internal fun IosUnsupportedScreen(route: AppRoute, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "「${BottomBarTabs.label(route)}」iOS 暂不支持",
+                IosStrings.current.fallbackIosUnsupported(BottomBarTabs.label(route)),
                 color = colors.ink,
                 style = DzhzTheme.type.title,
                 textAlign = TextAlign.Center,
             )
             Text(
-                "请在手机或电脑上的其他版本使用。",
+                IosStrings.current.fallbackUseOtherPlatform,
                 color = colors.muted,
                 style = DzhzTheme.type.small,
                 textAlign = TextAlign.Center,
             )
-            PillButton("返回", onClick = onBack, primary = true)
+            PillButton(IosStrings.current.commonBack, onClick = onBack, primary = true)
         }
     }
 }

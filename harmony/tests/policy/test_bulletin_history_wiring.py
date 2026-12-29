@@ -1,5 +1,6 @@
 """Keep Harmony Tips connected to the shared announcement history flow."""
 
+import json
 import unittest
 from pathlib import Path
 
@@ -25,7 +26,9 @@ class BulletinHistoryWiringTest(unittest.TestCase):
 
         tips = TIPS.read_text()
         self.assertIn("history: BulletinHistorySource? = null", tips)
-        self.assertIn('title = "历史通知"', tips)
+        self.assertIn("title = strings.bulletinHistoryTitle", tips)
+        catalog = REPO / "feature/home/src/commonMain/l10n/zh-CN.json"
+        self.assertEqual(json.loads(catalog.read_text())["bulletin_history_title"], "历史通知")
         self.assertIn("BulletinHistoryScreen(history,", tips)
 
     def test_shared_history_owns_cache_refresh_and_offline_projection(self):

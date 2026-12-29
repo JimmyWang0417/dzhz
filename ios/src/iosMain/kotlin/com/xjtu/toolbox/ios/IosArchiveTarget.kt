@@ -9,6 +9,7 @@ import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /**
  * 导入和同步往本机写的落点。只写普通存储和对话文件，钥匙串一个字都不碰。
@@ -22,7 +23,7 @@ internal class IosArchiveTarget(
     private val currentAccount: () -> String?,
 ) : ArchiveImportTarget {
 
-    private fun checkCurrent() = check(isCurrent()) { "账号已变更，已停止写入" }
+    private fun checkCurrent() = check(isCurrent()) { IosStrings.current.commonAccountSwitchedStop }
 
     override fun rowAccountPartition(): String = currentAccount().orEmpty()
 
@@ -30,7 +31,7 @@ internal class IosArchiveTarget(
     private fun baseOf(rawName: String): String {
         IosArchiveRules.requireWritable(rawName)
         val base = ArchiveNames.split(listOf(rawName), suffixes).single().base
-        require(IosArchiveRules.acceptsStore(base)) { "不允许写入：$rawName" }
+        require(IosArchiveRules.acceptsStore(base)) { IosStrings.current.archiveWriteForbidden(rawName) }
         return base
     }
 
@@ -91,7 +92,7 @@ internal class IosArchiveTarget(
                 }
             }
             session != null -> IosAgentSessionFiles.write(suffix, session, content)
-            else -> error("本机不接收：$relPath")
+            else -> error(IosStrings.current.archiveUnsupportedPath(relPath))
         }
     }
 

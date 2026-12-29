@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jwapp
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.SessionExpiredException
 import com.xjtu.toolbox.auth.SessionManager
@@ -20,7 +21,7 @@ class AppJwappScoreSource(
 ) : JwappScoreSource, JwxtScoreSupplement {
 
     private fun jwappSite() = sessionManager.getSiteOrNull(JWAPP_SITE_KEY)
-        ?: throw SessionExpiredException("移动教务", "移动教务站点会话不存在")
+        ?: throw SessionExpiredException(SharedDataStrings.current.jwappSiteName, SharedDataStrings.current.jwappSessionMissing)
 
     /** 成绩页只登了移动教务；教务这半用到时再静默补登（已登录时不发请求）。 */
     private suspend fun jwxtSite() = sessionManager.ensureSite(JWXT_SITE_KEY, silent = true)
@@ -51,7 +52,7 @@ class AppJwappScoreSource(
 
     override suspend fun reportedGrades(): List<ReportedGrade> {
         val id = studentId()?.trim().orEmpty()
-        if (id.isEmpty()) throw SessionExpiredException("教务", "未获取到学号")
+        if (id.isEmpty()) throw SessionExpiredException(SharedDataStrings.current.jwxtSiteName, SharedDataStrings.current.jwxtStudentIdMissing)
         return withContext(Dispatchers.IO) { ScoreReportApi(jwxtSite()).getReportedGrade(id) }
     }
 

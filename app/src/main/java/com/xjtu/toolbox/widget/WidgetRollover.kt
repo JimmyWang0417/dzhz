@@ -28,7 +28,7 @@ internal object WidgetRollover {
     fun schedule(context: Context, provider: Class<out AppWidgetProvider>, requestCode: Int, atMillis: Long) {
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return
         runCatching { alarms.setWindow(AlarmManager.RTC, atMillis, WINDOW_MS, intent(context, provider, requestCode)) }
-            .onFailure { android.util.Log.w("WidgetRollover", "约小组件刷新失败", it) }
+            .onFailure { android.util.Log.w("WidgetRollover", "约小组件刷新失败", it) } // l10n-ignore
     }
 
     fun cancel(context: Context, provider: Class<out AppWidgetProvider>, requestCode: Int) {

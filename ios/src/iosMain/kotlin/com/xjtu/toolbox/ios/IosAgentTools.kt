@@ -64,6 +64,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlin.time.Clock
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 internal val IOS_AGENT_CAPABILITIES = setOf(
     AgentCapability.IMAGE_INPUT,
@@ -142,7 +143,7 @@ internal abstract class IosAgentToolBase(protected val memory: AgentMemory, priv
                 is AccountSwitchedFailure -> throw StaleSessionOperation()
                 // 参数写错的说明就在消息里
                 is IllegalArgumentException -> ToolReply.failed(name, e.message)
-                else -> ToolReply.failed(name, FriendlyError.of(e, "查询"))
+                else -> ToolReply.failed(name, FriendlyError.of(e, "查询")) // l10n-ignore
             }
         }
         ensureCurrent()
@@ -179,22 +180,22 @@ internal abstract class IosAgentToolBase(protected val memory: AgentMemory, priv
             "preference" -> when {
                 arg("action") == "list" || arg("key").isEmpty() -> null
                 arg("value").isEmpty() ->
-                    ToolApproval("允许小岱忘掉这条偏好？", "忘掉：${arg("key")}", ToolApproval.Kind.PERSISTENT)
+                    ToolApproval(IosStrings.current.agentApproveForgetPrefTitle, IosStrings.current.agentApproveForgetPrefBody(arg("key")), ToolApproval.Kind.PERSISTENT)
                 else -> ToolApproval(
-                    "允许小岱记住这条偏好？", "${arg("key")}：${arg("value")}\n之后每段对话都会带上它。", ToolApproval.Kind.PERSISTENT,
+                    IosStrings.current.agentApproveRememberPrefTitle, IosStrings.current.agentApproveRememberPrefBody(arg("key"), arg("value")), ToolApproval.Kind.PERSISTENT,
                 )
             }
             "app_setting" -> AgentAppSettings.approval(args)
             "add_schedule_event" -> ToolApproval(
-                "允许小岱添加这条日程？",
-                listOf(arg("title"), "${arg("date")} ${arg("start")}–${arg("end").ifEmpty { "一小时后" }}", arg("location"))
+                IosStrings.current.agentApproveAddEventTitle,
+                listOf(arg("title"), "${arg("date")} ${arg("start")}–${arg("end").ifEmpty { IosStrings.current.agentApproveOneHourLater }}", arg("location"))
                     .filter { it.isNotEmpty() }.joinToString("\n") +
-                    arg("weeks").takeIf { it.isNotEmpty() }?.let { "\n每周重复：第 $it 周" }.orEmpty(),
+                    arg("weeks").takeIf { it.isNotEmpty() }?.let { IosStrings.current.agentApproveRepeatWeeks(it) }.orEmpty(),
                 ToolApproval.Kind.LOCAL,
             )
             "save_file" -> ToolApproval(
-                "允许小岱保存这个文件？",
-                if (arg("source") == "lms") "思源附件：${arg("file")}" else "学辅资料，编号 ${arg("file_id")}",
+                IosStrings.current.agentApproveSaveFileTitle,
+                if (arg("source") == "lms") IosStrings.current.agentApproveSaveLmsFile(arg("file")) else IosStrings.current.agentApproveSaveZyxfFile(arg("file_id")),
                 ToolApproval.Kind.LOCAL,
             )
             else -> null
@@ -242,24 +243,24 @@ internal class IosAgentTools(
         val id = session.accountId
         val enrolled = ProvinceCode.enrollYear(id, todayOnCampus().year)
         return listOfNotNull(
-            (profile?.name?.ifBlank { null } ?: workspace.nickname)?.let { "- 姓名：$it" },
+            (profile?.name?.ifBlank { null } ?: workspace.nickname)?.let { "- 姓名：$it" }, // l10n-ignore
             // 登录名可能是手机号，那就不当学号写
             id.takeUnless { it.length == 11 && it.startsWith("1") }
-                ?.let { "- 学号：$it" + enrolled?.let { year -> "（$year 级，$year 年秋入学）" }.orEmpty() },
-            "- 身份：" + if (session.accountType == AccountType.POSTGRADUATE) "研究生" else "本科生",
-            ScheduleCache.readCurrentTerm(workspace.cache)?.let { "- 当前学期：$it" },
-            profile?.departmentName?.ifBlank { null }?.let { "- 学院：$it" },
-            profile?.academyName?.ifBlank { null }?.let { "- 书院：$it" },
-            profile?.professionName?.ifBlank { null }?.let { "- 专业：$it" },
-            profile?.className?.ifBlank { null }?.let { "- 班级：$it" },
-            profile?.campusName?.ifBlank { null }?.let { "- 校区：$it" },
+                ?.let { "- 学号：$it" + enrolled?.let { year -> "（$year 级，$year 年秋入学）" }.orEmpty() }, // l10n-ignore
+            "- 身份：" + if (session.accountType == AccountType.POSTGRADUATE) "研究生" else "本科生", // l10n-ignore
+            ScheduleCache.readCurrentTerm(workspace.cache)?.let { "- 当前学期：$it" }, // l10n-ignore
+            profile?.departmentName?.ifBlank { null }?.let { "- 学院：$it" }, // l10n-ignore
+            profile?.academyName?.ifBlank { null }?.let { "- 书院：$it" }, // l10n-ignore
+            profile?.professionName?.ifBlank { null }?.let { "- 专业：$it" }, // l10n-ignore
+            profile?.className?.ifBlank { null }?.let { "- 班级：$it" }, // l10n-ignore
+            profile?.campusName?.ifBlank { null }?.let { "- 校区：$it" }, // l10n-ignore
         ).joinToString("\n")
     }
 
     private suspend fun currentPage(args: JsonObject): String {
         val (title, body) = PidaiPageContext.describe() ?: return ToolReply.empty("current_page")
         // iOS 没有存叫出小岱那一刻的截图，如实说没有
-        val note = if (args.argBool("screenshot") == true) "none（iOS 暂不支持页面截图）" else "none"
+        val note = if (args.argBool("screenshot") == true) "none（iOS 暂不支持页面截图）" else "none" // l10n-ignore
         return "page: $title\n$body\nscreenshot: $note"
     }
 
@@ -273,7 +274,7 @@ internal class IosAgentTools(
         val start = clock(args.argStr("start")) ?: return ToolReply.badFormat("start", "HH:mm")
         val endText = args.argStr("end")?.trim().orEmpty()
         val end = if (endText.isEmpty()) start + 60 else clock(endText) ?: return ToolReply.badFormat("end", "HH:mm")
-        if (end !in start + 1..LAST_MINUTE) return ToolReply.outOfRange("end", "> start，且不跨天")
+        if (end !in start + 1..LAST_MINUTE) return ToolReply.outOfRange("end", "> start，且不跨天") // l10n-ignore
 
         val cache = workspace.cache
         if (!ScheduleCache.isReady(cache, null)) schedule.load(null)?.let { return it }
@@ -309,10 +310,10 @@ internal class IosAgentTools(
         val own = workspace.schedule.customCourses
             .getConflicts(session.accountId, event.termCode, event.dayOfWeek, 1, MAX_SECTIONS)
             .filter { CustomCourseConflicts.conflicts(event.toCourseItem(), it.toCourseItem(), sameTerm = true) }
-            .map { "${it.courseName}（自建，${CustomCourseConflicts.describeWeeks(shared(it.weekBits))}）" }
+            .map { "${it.courseName}（自建，${CustomCourseConflicts.describeWeeks(shared(it.weekBits))}）" } // l10n-ignore
         val official = ScheduleCache.readCourses(workspace.cache, event.termCode).orEmpty()
             .filter { plan.overlapsOfficialTime(it) && shared(it.weekBits).isNotEmpty() }
-            .map { "${it.courseName}（课程，${CustomCourseConflicts.describeWeeks(shared(it.weekBits))}）" }
+            .map { "${it.courseName}（课程，${CustomCourseConflicts.describeWeeks(shared(it.weekBits))}）" } // l10n-ignore
         return own + official
     }
 
@@ -344,7 +345,7 @@ internal class IosAgentTools(
         var total = 0L
         val meta = ZyxfTransfer(IosPublicHttp.client).download(id) { chunk ->
             total += chunk.size
-            require(total <= MAX_FILE_BYTES) { "文件超过 24 MB，请到学辅页下载后查看" }
+            require(total <= MAX_FILE_BYTES) { IosStrings.current.agentFileExceedsZyxfLimit }
             chunks += chunk.copyOf()
         }
         val bytes = ByteArray(total.toInt())
@@ -385,8 +386,8 @@ internal class IosAgentTools(
     }
 
     private suspend fun download(upload: LmsUpload): Pair<String, ByteArray> = documents.get("lms:${upload.id}:${upload.name}") {
-        require(upload.size <= MAX_FILE_BYTES) { "文件超过 24 MB，请到思源学堂页下载后查看" }
-        upload.name to checkNotNull(campus.lms.uploadBytes(upload)) { "附件没有下载地址" }
+        require(upload.size <= MAX_FILE_BYTES) { IosStrings.current.agentFileExceedsLmsLimit }
+        upload.name to checkNotNull(campus.lms.uploadBytes(upload)) { IosStrings.current.agentAttachmentNoUrl }
     }
 
     private suspend fun readAttachment(args: JsonObject): String {
@@ -407,7 +408,7 @@ internal class IosAgentTools(
             }
             else -> return ToolReply.badValue("source", "zyxf/lms")
         }
-        return "ok: saved; file: ${saved.name}; where: 我的 → 下载管理"
+        return "ok: saved; file: ${saved.name}; where: 我的 → 下载管理" // l10n-ignore
     }
 
     private companion object {
@@ -449,11 +450,11 @@ internal object IosTodoAgentTools : AgentTools by SelfTodoAgentTools {
         if (title.isEmpty()) return null
         return when (action) {
             "add", "add_todo" -> ToolApproval(
-                "允许小岱添加这条待办？",
-                title + args.argStr("due")?.trim()?.takeIf { it.isNotEmpty() }?.let { "\n截止：$it" }.orEmpty(),
+                IosStrings.current.agentApproveAddTodoTitle,
+                title + args.argStr("due")?.trim()?.takeIf { it.isNotEmpty() }?.let { IosStrings.current.agentApproveDueSuffix(it) }.orEmpty(),
                 ToolApproval.Kind.LOCAL,
             )
-            "done", "complete_todo" -> ToolApproval("允许小岱把这条待办标为完成？", title, ToolApproval.Kind.LOCAL)
+            "done", "complete_todo" -> ToolApproval(IosStrings.current.agentApproveCompleteTodoTitle, title, ToolApproval.Kind.LOCAL)
             else -> null
         }
     }

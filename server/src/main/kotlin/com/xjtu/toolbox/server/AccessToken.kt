@@ -33,7 +33,7 @@ object AccessToken {
         existing(store)?.let { return it }
         return newToken().also { token ->
             runCatching { store.putString(KEY, token) }
-                .onFailure { Log.w("AccessToken", "访问令牌没有落盘，本次运行有效", it) }
+                .onFailure { Log.w("AccessToken", "访问令牌没有落盘，本次运行有效", it) } // l10n-ignore
         }
     }
 

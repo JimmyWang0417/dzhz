@@ -205,7 +205,7 @@ internal class LoopbackStreamProxy private constructor(
          * 调用方负责 [close]。
          */
         fun start(streams: List<ProxiedStream>): LoopbackStreamProxy {
-            require(streams.isNotEmpty()) { "至少要有一条要走代理的流" }
+            require(streams.isNotEmpty()) { "至少要有一条要走代理的流" } // l10n-ignore
 
             val byToken = LinkedHashMap<String, ProxiedStream>()
             val byStream = LinkedHashMap<ProxiedStream, String>()

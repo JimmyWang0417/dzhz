@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.datetime.Instant
 import kotlinx.serialization.json.JsonArray
@@ -37,9 +38,10 @@ object ArchiveCodec {
     }
 
     private fun decodeValue(obj: JsonObject): Pair<StoreValue, Long?> {
+        val strings = SettingsStrings.current
         val tag = (obj["t"] as? JsonPrimitive)?.content
-            ?: throw IllegalStateException("缺值类型标签 t：$obj")
-        val v = obj["v"] ?: throw IllegalStateException("缺值 v：$obj")
+            ?: throw IllegalStateException(strings.archiveCodecMissingT(obj))
+        val v = obj["v"] ?: throw IllegalStateException(strings.archiveCodecMissingV(obj))
         val at = (obj["at"] as? JsonPrimitive)?.content?.toLongOrNull()
         val value: StoreValue = when (tag) {
             "s" -> StoreValue.S((v as? JsonPrimitive)?.content ?: "")
@@ -50,7 +52,7 @@ object ArchiveCodec {
             "set" -> StoreValue.SetValue(
                 (v as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList()
             )
-            else -> throw IllegalStateException("不认识的类型标签：$tag")
+            else -> throw IllegalStateException(strings.archiveCodecUnknownTag(tag))
         }
         return value to at
     }
@@ -76,16 +78,17 @@ object ArchiveCodec {
 
     /** 把一个 `stores/<store>.json` 的字节解回快照 + base/suffix。 */
     fun decodeStore(json: String): StoreRecord {
+        val strings = SettingsStrings.current
         val obj = AppJson.parseToJsonElement(json) as? JsonObject
-            ?: throw IllegalStateException("store 文件不是 JSON 对象")
+            ?: throw IllegalStateException(strings.archiveCodecStoreNotObject)
         val base = (obj["store"] as? JsonPrimitive)?.content
-            ?: throw IllegalStateException("store 文件缺 store 字段")
+            ?: throw IllegalStateException(strings.archiveCodecStoreMissingStore)
         if (!ArchivePaths.isSafeSegment(base)) {
-            throw IllegalStateException("store 字段含非法路径段：$base")
+            throw IllegalStateException(strings.archiveCodecInvalidStore(base))
         }
         val suffix = (obj["suffix"] as? JsonPrimitive)?.content ?: ""
         if (!ArchivePaths.isSafeSuffix(suffix)) {
-            throw IllegalStateException("suffix 字段含非法路径段：$suffix")
+            throw IllegalStateException(strings.archiveCodecInvalidSuffix(suffix))
         }
         val keysObj = obj["keys"] as? JsonObject ?: emptyMap<String, JsonElement>()
         val keys = linkedMapOf<String, StoreValue>()
@@ -135,7 +138,7 @@ object ArchiveCodec {
     /** 把 `manifest.json` 的字节解回 [ArchiveManifest]。 */
     fun decodeManifest(json: String): ArchiveManifest {
         val obj = AppJson.parseToJsonElement(json) as? JsonObject
-            ?: throw IllegalStateException("manifest 不是 JSON 对象")
+            ?: throw IllegalStateException(SettingsStrings.current.archiveCodecManifestNotObject)
         fun str(key: String): String = (obj[key] as? JsonPrimitive)?.content ?: ""
         val accounts = (obj["accounts"] as? JsonArray).orEmpty().mapNotNull { el ->
             val a = el as? JsonObject ?: return@mapNotNull null

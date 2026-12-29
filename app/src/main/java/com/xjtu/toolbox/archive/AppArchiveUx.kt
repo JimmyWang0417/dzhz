@@ -31,6 +31,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** `:app` 侧的导入/导出入口与通道：SAF 通道 + 导出动作 + 一次性导入触发点 + WebDAV 远端宿主。 */
 object AppArchiveUx {
@@ -118,7 +119,7 @@ object AppArchiveUx {
         val dir = exportToDirectoryBytes(context, archive)
         val bytes = ArchiveIo.zipBytes(archive)
         context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-            ?: throw IllegalStateException("无法打开导出目标：$uri")
+            ?: throw IllegalStateException(AppStrings.current.archiveExportOpenFailed(uri))
         return dir
     }
 
@@ -151,7 +152,7 @@ object AppArchiveUx {
      */
     internal fun forgetSyncBaseline(context: Context) {
         val file = File((context.applicationContext ?: context).filesDir, BASELINE_FILE)
-        check(!file.exists() || file.delete()) { "同步记录没删干净" }
+        check(!file.exists() || file.delete()) { "同步记录没删干净" } // l10n-ignore
     }
 
     /** 构建 Android 端 [UnifiedSyncEngine]；默认 `onOutcome` 留空，避免与 `performSyncNow` 重复记账。 */
@@ -338,7 +339,7 @@ object AppArchiveUx {
                 AppArchiveImport.runBytes(archive, entries, ledger) { manifest ->
                     AppArchiveImportTarget.of(context, archiveAccountIds = manifest.accounts.map { it.accountId })
                 }
-            } ?: ArchiveImportOutcome.Failed("读不出来：${archive.name}")
+            } ?: ArchiveImportOutcome.Failed(AppStrings.current.archiveItemUnreadable(archive.name))
             retire(queue, archive, if (outcome is ArchiveImportOutcome.Failed) AppArchiveHost.FAILED_DIR else AppArchiveHost.PROCESSED_DIR)
             log(outcome)
         }
@@ -358,7 +359,7 @@ object AppArchiveUx {
                 archive.renameTo(target)
                 AppArchiveImport.markerFileFor(archive).takeIf { it.exists() }?.delete()
             }
-        }.onFailure { Log.w(TAG, "没能把 ${archive.name} 挪出导入队列：${it.message}") }
+        }.onFailure { Log.w(TAG, "没能把 ${archive.name} 挪出导入队列：${it.message}") } // l10n-ignore
     }
 
     /** 设置页导入第一步：读出预览副本算差异，**端内一个字节不动**。 */
@@ -369,7 +370,7 @@ object AppArchiveUx {
         allowCredentials: Boolean = true,
     ): AppArchivePlanOutcome {
         val entries = readArchiveBytes(archive)
-            ?: return AppArchivePlanOutcome.Failed("读不出来：${archive.name}")
+            ?: return AppArchivePlanOutcome.Failed(AppStrings.current.archiveItemUnreadable(archive.name))
         return AppArchiveImport.planBytes(
             archive = archive,
             entries = entries,
@@ -390,9 +391,9 @@ object AppArchiveUx {
 
     private fun log(outcome: ArchiveImportOutcome): ArchiveImportOutcome {
         when (outcome) {
-            is ArchiveImportOutcome.Imported -> Log.i(TAG, "导入 ${outcome.archive.name}：${ArchiveImportPrompt.resultMessage(outcome.result)}")
-            is ArchiveImportOutcome.AlreadyImported -> Log.i(TAG, "${outcome.archive.name} 已经导过，跳过")
-            is ArchiveImportOutcome.Failed -> Log.w(TAG, "导入失败：${outcome.reason}")
+            is ArchiveImportOutcome.Imported -> Log.i(TAG, "导入 ${outcome.archive.name}：${ArchiveImportPrompt.resultMessage(outcome.result)}") // l10n-ignore
+            is ArchiveImportOutcome.AlreadyImported -> Log.i(TAG, "${outcome.archive.name} 已经导过，跳过") // l10n-ignore
+            is ArchiveImportOutcome.Failed -> Log.w(TAG, "导入失败：${outcome.reason}") // l10n-ignore
         }
         return outcome
     }

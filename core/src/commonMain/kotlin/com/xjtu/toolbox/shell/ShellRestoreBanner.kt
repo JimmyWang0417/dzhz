@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.core.l10n.CoreStrings
 
 /** 「正在恢复登录…」那颗胶囊：由壳画，因为它压在底栏上方（`bottomBarReserve` 那一格）。 */
 @Composable
@@ -35,7 +36,7 @@ fun ShellRestoreBanner(visible: Boolean, step: String, modifier: Modifier = Modi
                 Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
             ) {
                 LoadingArc(size = 16.dp, color = DzhzTheme.colors.accent)
-                Text(step.ifEmpty { "正在恢复登录…" }, style = DzhzTheme.type.small)
+                Text(step.ifEmpty { CoreStrings.current.shellRestoringLogin }, style = DzhzTheme.type.small)
             }
         }
     }

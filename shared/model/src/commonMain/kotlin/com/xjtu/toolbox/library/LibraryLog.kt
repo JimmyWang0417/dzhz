@@ -32,7 +32,7 @@ data class LibraryMark(
 )
 
 /**
- * 图书馆预约的本机记录，给学期总结用，不上传、按账号分开存。
+ * 图书馆预约的本机记录，给学期总结和「我的图书馆」用，不上传、按账号分开存。
  *
  * 只搭现成的便车，不额外请求：App 本来就会拉「我的预约」页（首页后台刷新、图书馆页、通知栏操作），
  * 每拉一次把页面上的预约卡合并进来、当前预约的状态变了就记一笔。学校页面只列最近的几张历史卡，
@@ -40,7 +40,10 @@ data class LibraryMark(
  */
 object LibraryLog {
     const val ENDED = "结束"
-    private const val KEEP_MS = 400L * 24 * 3600 * 1000
+
+    /** 最多保留多少天。 */
+    const val KEEP_DAYS = 400
+    private const val KEEP_MS = KEEP_DAYS * 24L * 3600 * 1000
     private const val MAX_CARDS = 800
     private const val MAX_MARKS = 4000
     private val lock = Any()

@@ -103,7 +103,7 @@ internal object DesktopActivation {
             // 没人处理：把自己写的这条带走，别留给下一个实例
             file.delete()
             false
-        }.onFailure { Log.w(TAG, "写激活命令失败：${it.javaClass.simpleName} ${it.message}") }.getOrDefault(false)
+        }.onFailure { Log.w(TAG, "写激活命令失败：${it.javaClass.simpleName} ${it.message}") }.getOrDefault(false) // l10n-ignore
     }
 
     /**
@@ -123,7 +123,7 @@ internal object DesktopActivation {
         val tag = ownerTag(lock)
         while (isActive) {
             runCatching { drain(dir, tag, onQuit, onOpen) }
-                .onFailure { Log.w(TAG, "处理激活命令失败：${it.javaClass.simpleName} ${it.message}") }
+                .onFailure { Log.w(TAG, "处理激活命令失败：${it.javaClass.simpleName} ${it.message}") } // l10n-ignore
             delay(POLL_MS)
         }
     }
@@ -148,7 +148,7 @@ internal object DesktopActivation {
             when (val command = decode(text)) {
                 ActivationCommand.Quit -> onQuit()
                 is ActivationCommand.Open -> onOpen(command.route)
-                null -> Log.w(TAG, "丢掉一条认不出的激活命令")
+                null -> Log.w(TAG, "丢掉一条认不出的激活命令") // l10n-ignore
             }
         }
     }
@@ -159,7 +159,7 @@ internal object DesktopActivation {
         ActivationCommand.Quit -> QUIT
         is ActivationCommand.Open ->
             // 用 linkFor 生成，能把 route 原样还原；生成不出来的路由说明这一档不该从通知点进来
-            OPEN + (XjtuDeepLink.linkFor(command.route) ?: throw IllegalArgumentException("路由没有深链"))
+            OPEN + (XjtuDeepLink.linkFor(command.route) ?: throw IllegalArgumentException("路由没有深链")) // l10n-ignore
     }
 
     private fun decode(text: String?): ActivationCommand? {

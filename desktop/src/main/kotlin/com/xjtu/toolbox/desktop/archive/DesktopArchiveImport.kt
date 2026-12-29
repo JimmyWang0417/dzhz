@@ -25,6 +25,7 @@ import com.xjtu.toolbox.archive.archiveSourceOf
 import com.xjtu.toolbox.archive.archiveSourceOfBytes
 import com.xjtu.toolbox.archive.archiveStoreBackend
 import com.xjtu.toolbox.desktop.DesktopScheduleHost
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.WrittenAtKeyValueStore
@@ -119,9 +120,9 @@ class DesktopArchiveImportTarget(
         val root = dataRoot ?: return
         if (!relPath.startsWith(AGENT_SESSIONS_PREFIX)) return
         val dir = agentSessionsDir(root, suffix)
-            ?: throw IllegalArgumentException("非法的会话目录后缀：$suffix")
+            ?: throw IllegalArgumentException("非法的会话目录后缀：$suffix") // l10n-ignore
         val target = resolveWithin(dir, relPath.removePrefix(AGENT_SESSIONS_PREFIX))
-            ?: throw IllegalArgumentException("非法的会话文件路径：$relPath")
+            ?: throw IllegalArgumentException("非法的会话文件路径：$relPath") // l10n-ignore
         ArchiveIo.writeFile(target, content.toByteArray(Charsets.UTF_8))
     }
 
@@ -372,9 +373,9 @@ object DesktopArchiveImport {
         target: ArchiveImportTarget = DesktopArchiveImportTarget(),
         allowCredentials: Boolean = true,
     ): ArchivePlanOutcome {
-        if (zipBytes.isEmpty()) return ArchivePlanOutcome.Failed("压缩包是空的")
+        if (zipBytes.isEmpty()) return ArchivePlanOutcome.Failed(DesktopStrings.current.archiveZipEmpty)
         val entries = runCatching { ArchiveIo.unzipBytes(zipBytes) }.getOrElse {
-            return ArchivePlanOutcome.Failed("压缩包读不出来：${it.message ?: it::class.simpleName}")
+            return ArchivePlanOutcome.Failed(DesktopStrings.current.archiveZipUnreadable(it.message ?: it::class.simpleName.orEmpty()))
         }
         val source = archiveSourceOfBytes(entries)
         val validated = StoreArchive.inspect(source)
@@ -396,11 +397,11 @@ object DesktopArchiveImport {
                 writeMarker(markerFileFor(planned.archive), planned.identity, result)
                 Log.i(
                     TAG,
-                    "导入 ${planned.archive.name}：:feature:settings 的 StoreArchive 写入 ${result.keysWritten} 个键 /" +
-                        " 保持 ${result.keysKept} 个 / 写回 ${result.filesWritten} 个文件" +
-                        (if (result.keysDeleted > 0) " / 删掉 ${result.keysDeleted} 个键" else "") +
-                        (if (result.filesDeleted > 0) " / 删掉 ${result.filesDeleted} 条文件" else "") +
-                        (if (result.filesSkipped > 0) " / 跳过 ${result.filesSkipped} 条" else ""),
+                    "导入 ${planned.archive.name}：:feature:settings 的 StoreArchive 写入 ${result.keysWritten} 个键 /" + // l10n-ignore
+                        " 保持 ${result.keysKept} 个 / 写回 ${result.filesWritten} 个文件" + // l10n-ignore
+                        (if (result.keysDeleted > 0) " / 删掉 ${result.keysDeleted} 个键" else "") + // l10n-ignore
+                        (if (result.filesDeleted > 0) " / 删掉 ${result.filesDeleted} 条文件" else "") + // l10n-ignore
+                        (if (result.filesSkipped > 0) " / 跳过 ${result.filesSkipped} 条" else ""), // l10n-ignore
                 )
                 DesktopImportOutcome.Imported(planned.archive, planned.identity, result)
             }

@@ -96,7 +96,7 @@ private external fun fetchBytes(url: String): Promise<Int8Array>
  * 运行时和素材各只取一次、大家共用；取失败的不留着，下次再试。
  */
 @JsFun(
-    """async (url) => {
+    """async (url) => { // l10n-ignore
   const shared = (globalThis.__dzhzRive ??= { files: {} });
   const once = (box, key, make) => (box[key] ??= make().catch((e) => { delete box[key]; throw e; }));
   const rive = await once(shared, 'runtime', async () => {

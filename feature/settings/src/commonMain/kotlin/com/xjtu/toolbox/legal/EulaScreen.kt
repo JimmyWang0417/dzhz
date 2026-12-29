@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.ui.components.BuildNotice
 import com.xjtu.toolbox.ui.components.LocalBuildNotices
 
@@ -27,6 +28,7 @@ import com.xjtu.toolbox.ui.components.LocalBuildNotices
 
 @Composable
 fun EulaScreen(onAccept: () -> Unit) {
+    val strings = SettingsStrings.current
     val scrollState = rememberScrollState()
     var canAccept by remember { mutableStateOf(false) }
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
@@ -51,7 +53,7 @@ fun EulaScreen(onAccept: () -> Unit) {
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     PageScaffold(
-        title = "用户协议与免责声明",
+        title = strings.eulaScreenTitle,
         scrollBehavior = scrollBehavior,
     ) { page ->
         // 宽屏上一行正文横跨整个平板宽度没法读，限宽居中；手机窄于 720dp，布局不变。
@@ -75,7 +77,7 @@ fun EulaScreen(onAccept: () -> Unit) {
             Spacer(Modifier.height(8.dp + page.top))
             BuildNotice(LocalBuildNotices.current.eula, Modifier.padding(bottom = 16.dp))
             Text(
-                "请仔细阅读以下条款。继续使用本应用即表示您同意以下全部内容。",
+                strings.eulaIntro,
                 style = DzhzTheme.type.small,
                 color = DzhzTheme.colors.muted
             )
@@ -87,7 +89,7 @@ fun EulaScreen(onAccept: () -> Unit) {
 
             if (!canAccept) {
                 Text(
-                    "↓ 请阅读至底部后同意",
+                    strings.eulaScrollHint,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                     modifier = Modifier.fillMaxWidth(),
@@ -97,7 +99,7 @@ fun EulaScreen(onAccept: () -> Unit) {
             }
 
             PillButton(
-                text = "我已阅读并同意",
+                text = strings.eulaAcceptButton,
                 onClick = onAccept,
                 enabled = canAccept,
                 primary = true,

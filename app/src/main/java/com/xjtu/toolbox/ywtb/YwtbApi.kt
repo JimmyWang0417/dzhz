@@ -9,7 +9,7 @@ class YwtbApi(private val site: SiteSession) {
             YwtbProfile.headers.forEach { (key, value) -> header(key, value) }
         }.get().build()
         return site.executeWithReAuth(request).use { response ->
-            YwtbProfile.parse(response.code, response.body?.string() ?: throw RuntimeException("空响应"))
+            YwtbProfile.parse(response.code, response.body?.string() ?: throw RuntimeException("空响应")) // l10n-ignore
         }
     }
 }

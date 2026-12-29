@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.platform.qrCodeModules
 import com.xjtu.toolbox.ui.components.CodeMatrixView
 import io.github.dzhz.ui.page.LocalPageVisible
@@ -85,7 +86,7 @@ internal fun PaymentCodeOverlay(
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            "付款码 · 自动刷新",
+            HomeStrings.current.paymentCodeAutoRefresh,
             fontSize = CompactTypography.fontSize,
             lineHeight = CompactTypography.lineHeight,
             color = Color.Black.copy(alpha = 0.65f),

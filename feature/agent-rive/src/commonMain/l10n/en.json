@@ -1,0 +1,11 @@
+{
+  "asset_load_failed": "Failed to load Rive asset",
+  "asset_read_properties_failed": "Failed to read Rive asset properties",
+  "rig_missing_properties": "Rive asset is missing properties: {missing}",
+  "asset_missing_state_machine": "Rive asset has no available state machine",
+  "rive_init_failed": "Failed to initialize Rive",
+  "rive_worker_idle_release": "No [?Xiaodai?] instances in use",
+  "rig_render_fallback": "Failed to render [?Xiaodai?] rigged character; falling back to static image: {error}",
+  "asset_missing_in_package": "Asset missing in package: {path}",
+  "bitmap_missing_pixels": "Bitmap has no pixels"
+}

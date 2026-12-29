@@ -3,6 +3,7 @@ package com.xjtu.toolbox.archive.sync
 import com.xjtu.toolbox.archive.ArchiveFile
 import com.xjtu.toolbox.archive.ArchiveImportTarget
 import com.xjtu.toolbox.archive.ArchiveRowFamilies
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.Sha256
 import kotlinx.serialization.json.JsonArray
@@ -161,18 +162,19 @@ internal object SyncRowMerger {
 
     private fun parseRowsByKey(family: ArchiveRowFamilies.Family, raw: String?): Map<String, JsonObject> {
         if (raw.isNullOrBlank()) return emptyMap()
+        val strings = SettingsStrings.current
         val parsed = runCatching { AppJson.parseToJsonElement(raw) }
-            .getOrElse { throw IllegalStateException("数据表 JSON 解析失败：${family.relPath}", it) }
+            .getOrElse { throw IllegalStateException(strings.syncErrRowJsonParse(family.relPath), it) }
         val arr = parsed as? JsonArray
-            ?: throw IllegalStateException("数据表格式不是数组：${family.relPath}")
+            ?: throw IllegalStateException(strings.syncErrRowNotArray(family.relPath))
         val out = linkedMapOf<String, JsonObject>()
         arr.forEachIndexed { idx, element ->
             val row = element as? JsonObject
-                ?: throw IllegalStateException("数据表第 $idx 行不是对象：${family.relPath}")
+                ?: throw IllegalStateException(strings.syncErrRowNotObject(idx, family.relPath))
             val bk = ArchiveRowFamilies.businessKey(family, row)
-                ?: throw IllegalStateException("数据表第 $idx 行缺少业务键：${family.relPath}")
+                ?: throw IllegalStateException(strings.syncErrRowMissingKey(idx, family.relPath))
             if (!family.requiredColumns.all { row[it] != null }) {
-                throw IllegalStateException("数据表第 $idx 行缺少必填列：${family.relPath}")
+                throw IllegalStateException(strings.syncErrRowMissingRequired(idx, family.relPath))
             }
             out[bk] = row
         }

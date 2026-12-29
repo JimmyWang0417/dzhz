@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.desktop
 
 import com.xjtu.toolbox.desktop.jiaocai1.desktopCacheRoot
+import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,7 +49,7 @@ internal object DesktopAgentImages {
      */
     fun attach(room: Int, suffix: String = AccountContext.safeSuffix()): List<String> {
         if (room <= 0) return emptyList()
-        val picked = DesktopFileDialogs.pickFiles("挑几张图", multi = true, extensions = EXTENSIONS)
+        val picked = DesktopFileDialogs.pickFiles(DesktopStrings.current.agentPickImages, multi = true, extensions = EXTENSIONS)
         if (picked.isEmpty()) return emptyList()
         val target = dir(suffix).apply { mkdirs() }
         var tooBig = 0
@@ -64,7 +65,7 @@ internal object DesktopAgentImages {
             }.getOrNull()
         }
         if (tooBig > 0) {
-            showBriefMessage("$tooBig 张图片超过 ${MAX_BYTES / 1024 / 1024}MB，未添加")
+            showBriefMessage(DesktopStrings.current.agentImagesTooLarge(tooBig, MAX_BYTES / 1024 / 1024))
         }
         return saved
     }

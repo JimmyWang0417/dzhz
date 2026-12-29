@@ -30,6 +30,7 @@ import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
 import platform.WebKit.WKWindowFeatures
 import platform.darwin.NSObject
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 // WebKit 对这些 delegate 都是弱引用，由 IosBrowserModel 留着。
 
@@ -49,6 +50,12 @@ internal class IosBrowserNavigation(private val page: IosBrowserModel) : NSObjec
         val response = decidePolicyForNavigationResponse.response
         val attachment = (response as? NSHTTPURLResponse)?.valueForHTTPHeaderField("Content-Disposition")
             ?.trimStart()?.startsWith("attachment", ignoreCase = true) == true
+        if (page.faceCheckIn && (attachment || !decidePolicyForNavigationResponse.canShowMIMEType ||
+                !faceNavigationAllowed(response.URL?.absoluteString))) {
+            if (decidePolicyForNavigationResponse.forMainFrame) page.faceResponseBlocked()
+            decisionHandler(WKNavigationResponsePolicy.WKNavigationResponsePolicyCancel)
+            return
+        }
         decisionHandler(
             if (attachment || !decidePolicyForNavigationResponse.canShowMIMEType) {
                 WKNavigationResponsePolicy.WKNavigationResponsePolicyDownload
@@ -87,6 +94,27 @@ internal class IosBrowserNavigation(private val page: IosBrowserModel) : NSObjec
 }
 
 internal class IosBrowserPanels(private val page: IosBrowserModel) : NSObject(), WKUIDelegateProtocol {
+    // 系统负责弹出相机授权。考勤只允许本科生页面自己的主框架请求视频。
+    override fun webView(
+        webView: WKWebView,
+        requestMediaCapturePermissionForOrigin: platform.WebKit.WKSecurityOrigin,
+        initiatedByFrame: WKFrameInfo,
+        type: platform.WebKit.WKMediaCaptureType,
+        decisionHandler: (platform.WebKit.WKPermissionDecision) -> Unit,
+    ) {
+        val origin = requestMediaCapturePermissionForOrigin
+        val allowed = !page.faceCheckIn || (
+            page.canRequestFaceCamera() && webView === page.webView && initiatedByFrame.mainFrame &&
+                type == platform.WebKit.WKMediaCaptureType.WKMediaCaptureTypeCamera &&
+                origin.protocol == "https" && origin.host == "bk-kq.xjtu.edu.cn" && (origin.port == 0L || origin.port == 443L)
+            )
+        if (page.faceCheckIn && allowed) page.markFaceCameraRequest()
+        decisionHandler(
+            if (allowed) platform.WebKit.WKPermissionDecision.WKPermissionDecisionPrompt
+            else platform.WebKit.WKPermissionDecision.WKPermissionDecisionDeny,
+        )
+    }
+
     /** 要开新窗口的一律在本页打开，返回 null 就是不建新窗口。 */
     override fun webView(
         webView: WKWebView,
@@ -108,7 +136,7 @@ internal class IosBrowserPanels(private val page: IosBrowserModel) : NSObject(),
     ) = page.dialogs.show(
         title = initiatedByFrame.site(),
         message = runJavaScriptAlertPanelWithMessage,
-        choices = listOf(IosWebChoice("确定") { completionHandler() }),
+        choices = listOf(IosWebChoice(IosStrings.current.commonConfirm) { completionHandler() }),
         dismissed = completionHandler,
     )
 
@@ -121,8 +149,8 @@ internal class IosBrowserPanels(private val page: IosBrowserModel) : NSObject(),
         title = initiatedByFrame.site(),
         message = runJavaScriptConfirmPanelWithMessage,
         choices = listOf(
-            IosWebChoice("取消", cancel = true) { completionHandler(false) },
-            IosWebChoice("确定") { completionHandler(true) },
+            IosWebChoice(IosStrings.current.commonCancel, cancel = true) { completionHandler(false) },
+            IosWebChoice(IosStrings.current.commonConfirm) { completionHandler(true) },
         ),
         dismissed = { completionHandler(false) },
     )
@@ -137,8 +165,8 @@ internal class IosBrowserPanels(private val page: IosBrowserModel) : NSObject(),
         title = initiatedByFrame.site(),
         message = runJavaScriptTextInputPanelWithPrompt,
         choices = listOf(
-            IosWebChoice("取消", cancel = true) { completionHandler(null) },
-            IosWebChoice("确定") { text -> completionHandler(text.orEmpty()) },
+            IosWebChoice(IosStrings.current.commonCancel, cancel = true) { completionHandler(null) },
+            IosWebChoice(IosStrings.current.commonConfirm) { text -> completionHandler(text.orEmpty()) },
         ),
         input = defaultText.orEmpty(),
         dismissed = { completionHandler(null) },

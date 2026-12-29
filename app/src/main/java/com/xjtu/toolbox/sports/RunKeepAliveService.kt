@@ -16,6 +16,7 @@ import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** The school WebView owns positioning. This service never requests, reads or stores fixes. */
 class RunKeepAliveService : Service() {
@@ -58,7 +59,7 @@ class RunKeepAliveService : Service() {
                     ?.also { lock ->
                         lock.setReferenceCounted(false)
                         // 拿不到也照样跑，只是锁屏后可能断，得说一声
-                        runCatching { lock.acquire(LIMIT_MS) }.onFailure { showBriefMessage("锁屏后可能停止记录，跑步时请保持亮屏") }
+                        runCatching { lock.acquire(LIMIT_MS) }.onFailure { showBriefMessage(AppStrings.current.sportsRunKeepaliveWarn) }
                     }
                 main.post(checkLease)
                 true
@@ -79,7 +80,7 @@ class RunKeepAliveService : Service() {
 
     private fun notification(owner: String): Notification {
         checkNotNull(getSystemService(NotificationManager::class.java)).createNotificationChannel(
-            NotificationChannel(CHANNEL, "实时乐跑", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL, AppStrings.current.sportsRunLiveTitle, NotificationManager.IMPORTANCE_LOW),
         )
         val stop = PendingIntent.getService(
             this, 0, Intent(this, RunKeepAliveService::class.java).setAction(STOP + owner),
@@ -87,12 +88,12 @@ class RunKeepAliveService : Service() {
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification_app)
-            .setContentTitle("实时乐跑")
-            .setContentText("学校跑步页正在后台定位，锁屏或切换应用后继续，最长 3 小时")
+            .setContentTitle(AppStrings.current.sportsRunLiveTitle)
+            .setContentText(AppStrings.current.sportsRunBgText)
             .setOngoing(true)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .setDeleteIntent(stop)
-            .addAction(Notification.Action.Builder(null, "停止后台定位", stop).build())
+            .addAction(Notification.Action.Builder(null, AppStrings.current.sportsRunStopBg, stop).build())
             .build()
     }
 

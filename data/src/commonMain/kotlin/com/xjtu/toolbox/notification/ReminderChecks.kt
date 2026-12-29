@@ -8,6 +8,7 @@ import com.xjtu.toolbox.card.CampusCardApi
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.community.CommunityRepo
 import com.xjtu.toolbox.community.SecureGithubSession
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.inbox.SelfTodoStore
@@ -74,7 +75,8 @@ class ReminderChecks(
         val dueOn = state.isEnabled(ReminderKind.LMS)
         val messagesOn = state.isEnabled(ReminderKind.LMS_MESSAGE)
         if (!host.isCurrent() || (!dueOn && !messagesOn)) return
-        val account = host.account
+        val account = host.account?.takeIf { it.isNotBlank() } ?: return
+        val session = state.beginLmsCheck(account)
         // 只比账号 ID 抓不住 A→B→A：一次采集期间切走又切回来，ID 相同但中间那次请求走的是 B 的后端
         val epoch = AccountContext.switchEpoch
         val site = host.site(LoginType.LMS) ?: return
@@ -84,9 +86,9 @@ class ReminderChecks(
         fun messagesCurrent() = current(ReminderKind.LMS_MESSAGE)
         fun dueCurrent() = current(ReminderKind.LMS)
         val reminder = LmsReminder(state, clock)
-        fun deliver(kind: ReminderKind, batch: LmsReminder.Batch) {
+        fun deliver(kind: ReminderKind, message: ReminderMessage) {
             host.publishIfCurrent {
-                if (current(kind) && host.deliver(batch.message)) state.markSeen(kind, batch.ids)
+                if (current(kind)) reminder.onDelivery(message, host.deliver(message))
             }
         }
         val notifications = if (messagesOn && messagesCurrent()) {
@@ -100,7 +102,7 @@ class ReminderChecks(
             }
             val visible = reminder.visibleMessages(recent, dueOn, ::messagesCurrent, api::completedHomework)
             if (messagesCurrent()) {
-                reminder.messageBatches(visible, state.seen(ReminderKind.LMS_MESSAGE).toSet(), dueOn, account)
+                reminder.prepareVisibleMessages(visible, account, messageGeneration, session)
                     .forEach { deliver(ReminderKind.LMS_MESSAGE, it) }
                 recent
             } else emptyList()
@@ -108,12 +110,13 @@ class ReminderChecks(
             emptyList()
         }
         if (!dueOn || !dueCurrent()) return
-        val due = LmsDueCollector.collect(api, account.orEmpty(), { write ->
+        val due = LmsDueCollector.collect(api, account, { write ->
             host.publishIfCurrent { if (dueCurrent()) write() }
         }, notifications, { reminder.completedDue(it, ::dueCurrent, api::completedHomework) }, ::dueCurrent)
         // 请求期间切过账号（含切走又切回）：这批作业属于别的账号，不弹也不记游标
         if (!dueCurrent()) return
-        reminder.dueBatch(due, state.seen(ReminderKind.LMS).toSet())?.let { deliver(ReminderKind.LMS, it) }
+        reminder.prepareCollectedDue(due, account, dueGeneration, session)
+            .forEach { deliver(ReminderKind.LMS, it) }
     }
 
     /** 课表被改、考试表被改、考试临近。 */
@@ -262,7 +265,7 @@ class ReminderChecks(
     fun notice(watch: NoticeWatchState = NoticeWatchState()) {
         if (!watch.enabled) return
         val selected = watch.sources().takeIf { it.isNotEmpty() } ?: return
-        val poll = watch.poll(NotificationApi(), selected, todayOnCampus()) { source, e -> Log.w(TAG, "通知来源 ${source.displayName}：${e.message}") } ?: return
+        val poll = watch.poll(NotificationApi(), selected, todayOnCampus()) { source, e -> Log.w(TAG, "Notice source ${source.displayName} failed: ${e.message}") } ?: return
         InboxStore.post(poll.fresh.map(OwnInbox::notice))
         // 收件箱写完再推游标：中途被取消时这批公告还算新的
         watch.commit(poll)
@@ -271,7 +274,7 @@ class ReminderChecks(
         host.deliver(
             ReminderMessage(
                 ReminderMessage.NOTICE,
-                if (poll.toPush.size == 1) "教务通知" else "${poll.toPush.size} 条新通知",
+                DataStrings.current.reminderNoticeTitle(poll.toPush.size),
                 lines.first(), AppRoute.Notification, lines = lines,
             ),
         )

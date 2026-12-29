@@ -16,7 +16,7 @@ private val widgetUpdates = Dispatchers.IO.limitedParallelism(1)
  * 只记日志，不让它变成未捕获异常把整个进程带走；下一次广播照常重画。
  */
 private val widgetScope = CoroutineScope(
-    widgetUpdates + SupervisorJob() + CoroutineExceptionHandler { _, e -> Log.w("Widget", "小组件更新失败", e) },
+    widgetUpdates + SupervisorJob() + CoroutineExceptionHandler { _, e -> Log.w("Widget", "小组件更新失败", e) }, // l10n-ignore
 )
 
 /**

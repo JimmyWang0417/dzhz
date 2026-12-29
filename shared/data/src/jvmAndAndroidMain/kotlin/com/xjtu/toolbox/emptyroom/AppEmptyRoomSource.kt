@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.emptyroom
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.auth.JsSession
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SessionManager
@@ -31,9 +32,9 @@ class AppEmptyRoomSource(
 
     override suspend fun liveSnapshot(campus: String, force: Boolean): LiveSnapshot {
         // 报哪句取决于没登录还是没凭据
-        val live = liveApi ?: throw RuntimeException("实时状态暂不可用，可以换成课表数据")
-        val manager = sessionManager ?: throw RuntimeException("实时状态暂不可用")
-        if (manager.credentials == null) throw RuntimeException("实时状态要登录校园账号才能看；不登录可以换成课表数据")
+        val live = liveApi ?: throw RuntimeException(SharedDataStrings.current.emptyroomLiveUnavailableFallback)
+        val manager = sessionManager ?: throw RuntimeException(SharedDataStrings.current.emptyroomLiveUnavailable)
+        if (manager.credentials == null) throw RuntimeException(SharedDataStrings.current.emptyroomLiveRequiresLogin)
         return withContext(Dispatchers.IO) {
             manager.ensureSite(JsSession.SITE_KEY, userInitiated = true)
             live.fetchCampus(campus, if (force) 0L else LiveRoomApi.FRESH_MS)
@@ -54,8 +55,8 @@ class AppEmptyRoomSource(
         return withContext(Dispatchers.IO) {
             if (direct) {
                 // 入口不先登教务（默认数据源是实时状态），切到直查时才登
-                val manager = sessionManager ?: throw RuntimeException("直查教务暂不可用，可切换到 CDN 缓存")
-                if (manager.credentials == null) throw RuntimeException("直查教务需要先登录，未登录可切换到 CDN 缓存")
+                val manager = sessionManager ?: throw RuntimeException(SharedDataStrings.current.emptyroomDirectUnavailableCdn)
+                if (manager.credentials == null) throw RuntimeException(SharedDataStrings.current.emptyroomDirectRequiresLoginCdn)
                 val client = manager.ensureSite(LoginType.JWXT, userInitiated = true).client
                 val query = EmptyRoomDirectQuery(client, cache)
                 // 直查是逐楼逐节查的：VM 逐楼调用以便报进度、楼间互不影响，所以这里通常只有一个楼。

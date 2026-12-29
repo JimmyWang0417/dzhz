@@ -12,6 +12,7 @@ import com.xjtu.toolbox.archive.ExportOptions
 import com.xjtu.toolbox.archive.StoreArchive
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.Sha256
 
@@ -68,11 +69,12 @@ internal object SyncLegacyMigration {
             }
         }
         if (includeBinaryFiles && remoteState != null) {
+            val strings = SettingsStrings.current
             remoteState.blobs.values.filter { it.kind == SyncValueCodec.KIND_BINARY_FILE }.forEach { ref ->
                 val (relPath, suffix) = ArchivePaths.parseFilePath(ref.key)
-                    ?: throw IllegalStateException("远端二进制文件路径无效：${ref.key}")
+                    ?: throw IllegalStateException(strings.syncErrInvalidBinaryPath(ref.key))
                 val bytes = blobBytes[ref.sha256]
-                    ?: throw IllegalStateException("缺少远端二进制文件：${ref.key}")
+                    ?: throw IllegalStateException(strings.syncErrMissingBinary(ref.key))
                 if (binaryFiles.none { it.suffix == suffix && it.relPath == relPath }) {
                     binaryFiles += ArchiveBinaryFile(suffix, relPath, bytes)
                 }
@@ -119,7 +121,7 @@ internal object SyncLegacyMigration {
         payload.keys.entries.mapNotNull { (k, raw) ->
             if (ArchiveRegistry.syncClassForKey("app_settings", k) != SyncClass.PROFILE_SLOT) return@mapNotNull null
             val decoded = SyncValueCodec.decodeValueJson(raw)
-                ?: throw IllegalStateException("远端布局配置键格式无效：$k")
+                ?: throw IllegalStateException(SettingsStrings.current.syncErrInvalidProfileKey(k))
             k to decoded
         }.toMap()
 
@@ -148,11 +150,12 @@ internal object SyncLegacyMigration {
             if (ArchiveBinaryPaths.isBinaryRelPath(relPath)) return@mapNotNull null
             ArchiveFile(suffix, relPath, bytes.decodeToString())
         }
+        val strings = SettingsStrings.current
         val binaries = remoteState.blobs.values.filter { it.kind == SyncValueCodec.KIND_BINARY_FILE }.map { ref ->
             val (relPath, suffix) = ArchivePaths.parseFilePath(ref.key)
-                ?: throw IllegalStateException("远端二进制文件路径无效：${ref.key}")
+                ?: throw IllegalStateException(strings.syncErrInvalidBinaryPath(ref.key))
             val bytes = blobs[ref.sha256]
-                ?: throw IllegalStateException("缺少远端二进制文件：${ref.key}")
+                ?: throw IllegalStateException(strings.syncErrMissingBinary(ref.key))
             ArchiveBinaryFile(suffix, relPath, bytes)
         }
         return StoreArchive.exportBinary(
@@ -188,7 +191,7 @@ internal object SyncLegacyMigration {
 
     private fun decodeStoreOrThrow(path: String, bytes: ByteArray): StoreSnapshot =
         runCatching { ArchiveCodec.decodeStore(bytes.decodeToString()).snapshot }
-            .getOrElse { throw IllegalStateException("远端存储解码失败：$path", it) }
+            .getOrElse { throw IllegalStateException(SettingsStrings.current.syncErrStoreDecode(path), it) }
 
     private fun mergeProfileIntoStores(stores: MutableList<StoreSnapshot>, profilePayload: SyncProfilePayload?) {
         val profileKeys = profilePayload?.let(::decodeProfilePayload).orEmpty()
@@ -213,7 +216,7 @@ internal object SyncLegacyMigration {
         val keys = snap.keys.mapValues { (k, v) ->
             val sha = (v as? StoreValue.S)?.let { SyncValueCodec.blobShaOfMarker(it.v) }
             if (sha != null && ArchiveRegistry.syncClassForKey("app_settings", k) == SyncClass.OPTIONAL_HEAVY) {
-                val bytes = blobs[sha] ?: throw IllegalStateException("缺少远端媒体对象：$sha")
+                val bytes = blobs[sha] ?: throw IllegalStateException(SettingsStrings.current.syncErrMissingMedia(sha))
                 StoreValue.S(SyncValueCodec.encodeBase64(bytes))
             } else v
         }

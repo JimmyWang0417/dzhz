@@ -59,6 +59,7 @@ import io.github.dzhz.ui.glass.GlassPageTopAppBar
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 private sealed interface ScanState {
     data object Asking : ScanState
@@ -68,7 +69,7 @@ private sealed interface ScanState {
     class Confirm(val scan: CasQrLogin.Result.Scanned) : ScanState
     data object Authorizing : ScanState
     data object Success : ScanState
-    class Failed(val message: String, val canRescan: Boolean = true, val title: String = "无法登录") : ScanState
+    class Failed(val message: String, val canRescan: Boolean = true, val title: String = IosStrings.current.scanCannotLogin) : ScanState
 }
 
 /** 从首页等处打开的扫一扫。从「我的」右上角进来的是外壳里长出来的一层，内容同一份。 */
@@ -119,7 +120,7 @@ private fun ScanContent(
         is CasQrLogin.Result.Invalid -> ScanState.Failed(result.reason)
         is CasQrLogin.Result.Expired -> ScanState.Failed(result.detail)
         is CasQrLogin.Result.Failed -> ScanState.Failed(result.detail)
-        else -> ScanState.Failed("操作未完成")
+        else -> ScanState.Failed(IosStrings.current.scanNotCompleted)
     }
 
     fun onDecoded(code: String) {
@@ -128,8 +129,8 @@ private fun ScanContent(
         when {
             seat != null -> onSeat(seat)
             !CasQrLogin.isXjtuQrLogin(code) ->
-                state = ScanState.Failed("这不是登录二维码，也不是图书馆座位码", title = "无法识别")
-            session == null -> state = ScanState.Failed("尚未登录校园账号", canRescan = false)
+                state = ScanState.Failed(IosStrings.current.scanUnrecognizedQr, title = IosStrings.current.scanUnrecognizedTitle)
+            session == null -> state = ScanState.Failed(IosStrings.current.commonNotSignedInCampus, canRescan = false)
             else -> {
                 state = ScanState.Notifying
                 scope.launch {
@@ -157,14 +158,14 @@ private fun ScanContent(
         // 取景画面铺到屏幕底边，顶部被标题栏盖住
         if (scanning) {
             Viewfinder(onResult = ::onDecoded) {
-                state = ScanState.Failed("请稍后重试", title = "无法打开相机")
+                state = ScanState.Failed(IosStrings.current.scanCameraRetry, title = IosStrings.current.scanCameraOpenFailed)
             }
         }
         Column(Modifier.fillMaxSize()) {
             // 标题栏自己让开状态栏，这层底色把状态栏那一段补上，取景画面不会透出来
             Box(Modifier.fillMaxWidth().background(DzhzTheme.colors.card)) {
                 GlassPageTopAppBar(
-                    title = "扫一扫",
+                    title = IosStrings.current.scanTitle,
                     color = DzhzTheme.colors.card,
                     titleColor = DzhzTheme.colors.ink,
                     pinned = true,
@@ -172,7 +173,7 @@ private fun ScanContent(
                         GlassToolbarActionButton(onClick = onBack) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "返回",
+                                contentDescription = IosStrings.current.commonBack,
                                 tint = DzhzTheme.colors.ink,
                             )
                         }
@@ -183,40 +184,40 @@ private fun ScanContent(
                 when (val now = state) {
                     ScanState.Asking, ScanState.Scanning -> Unit
                     ScanState.Denied -> ScanCard {
-                        ScanTitle("需要相机权限才能扫码")
-                        ScanDetail("请在「设置」中允许岱宗盒子使用相机。")
-                        PrimaryButton("去设置", IosCameraAccess::openSettings)
-                        SecondaryLink("返回", onBack)
+                        ScanTitle(IosStrings.current.scanNeedCameraTitle)
+                        ScanDetail(IosStrings.current.cameraPermissionSettings)
+                        PrimaryButton(IosStrings.current.commonOpenSettings, IosCameraAccess::openSettings)
+                        SecondaryLink(IosStrings.current.commonBack, onBack)
                     }
-                    ScanState.Notifying -> ScanCard { LoadingState("已扫描，正在通知电脑…", compact = true) }
+                    ScanState.Notifying -> ScanCard { LoadingState(IosStrings.current.scanNotifyingPc, compact = true) }
                     is ScanState.Confirm -> ScanCard {
                         ScanIcon(Icons.Filled.QrCodeScanner, DzhzTheme.colors.accent)
-                        ScanTitle("确认登录")
-                        ScanDetail("确认后，电脑将以此账号登录西安交通大学统一身份认证（$LOGIN_HOST）。")
+                        ScanTitle(IosStrings.current.scanConfirmLoginTitle)
+                        ScanDetail(IosStrings.current.scanConfirmLoginDetail(LOGIN_HOST))
                         accountLabel?.let { AccountChip(it) }
-                        PrimaryButton("确认登录") { authorize(now) }
+                        PrimaryButton(IosStrings.current.scanConfirmLoginTitle) { authorize(now) }
                         Spacer(Modifier.height(8.dp))
-                        PillButton(text = "取消", onClick = { state = ScanState.Scanning }, modifier = Modifier.fillMaxWidth())
+                        PillButton(text = IosStrings.current.commonCancel, onClick = { state = ScanState.Scanning }, modifier = Modifier.fillMaxWidth())
                     }
-                    ScanState.Authorizing -> ScanCard { LoadingState("正在授权登录…", compact = true) }
+                    ScanState.Authorizing -> ScanCard { LoadingState(IosStrings.current.scanAuthorizing, compact = true) }
                     ScanState.Success -> ScanCard {
                         LaunchedEffect(Unit) {
                             delay(1600)
                             onBack()
                         }
                         DrawCheckmark(size = 72.dp)
-                        ScanTitle("登录成功")
-                        ScanDetail("电脑端已完成登录。")
+                        ScanTitle(IosStrings.current.scanLoginSuccessTitle)
+                        ScanDetail(IosStrings.current.scanLoginSuccessDetail)
                     }
                     is ScanState.Failed -> ScanCard {
                         ScanIcon(Icons.Filled.ErrorOutline, DzhzTheme.colors.danger)
                         ScanTitle(now.title)
                         ScanDetail(now.message)
                         if (now.canRescan) {
-                            PrimaryButton("重新扫描") { state = ScanState.Scanning }
-                            SecondaryLink("返回", onBack)
+                            PrimaryButton(IosStrings.current.scanRescan) { state = ScanState.Scanning }
+                            SecondaryLink(IosStrings.current.commonBack, onBack)
                         } else {
-                            PrimaryButton("返回", onBack)
+                            PrimaryButton(IosStrings.current.commonBack, onBack)
                         }
                     }
                 }
@@ -259,7 +260,7 @@ private fun Viewfinder(onResult: (String) -> Unit, onFailure: () -> Unit) {
             }
         }
         Text(
-            "对准电脑登录码或图书馆座位码",
+            IosStrings.current.scanHint,
             color = Color.White,
             textAlign = TextAlign.Center,
             modifier = Modifier

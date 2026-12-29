@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ywtb
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.auth.YwtbHeaders
 import com.xjtu.toolbox.util.requireObj
 import com.xjtu.toolbox.util.stringValue
@@ -25,7 +26,7 @@ object YwtbProfile {
         val json = body.safeParseJsonObject()
 
         if (responseCode != 200) {
-            throw RuntimeException(json.get("message")?.stringValue ?: "服务器错误")
+            throw RuntimeException(json.get("message")?.stringValue ?: SharedDataStrings.current.commonServerError)
         }
 
         val data = json.requireObj("data")

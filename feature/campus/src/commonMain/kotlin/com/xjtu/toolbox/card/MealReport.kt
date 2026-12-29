@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.card
 
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import kotlinx.datetime.LocalDate
 
 /**
@@ -41,13 +42,16 @@ data class MealReport(
 
     /** 人设和配的那句吐槽。按最突出的那个习惯取，取不出来就是「规律干饭人」。 */
     private val personaPair: Pair<String, String>
-        get() = when {
-            days > 0 && breakfastDays.toDouble() / days >= 0.6 -> "早八战神" to "七点的食堂，有你的固定机位"
-            meals > 0 && lateNights.toDouble() / meals >= 0.15 -> "深夜食堂常客" to "月亮不睡你不睡，夜宵摊都记得你"
-            meals > 0 && drinks.toDouble() / meals >= 0.2 -> "续命饮品依赖者" to "血液成分：咖啡因、糖，和一点点 ddl"
-            canteen != null && meals > 0 && canteen.second.toDouble() / meals >= 0.6 ->
-                "${canteen.first}钉子户" to "打饭阿姨大概已经认得你了"
-            else -> "规律干饭人" to "按时吃饭，是最朴素的自律"
+        get() {
+            val s = CampusStrings.current
+            return when {
+                days > 0 && breakfastDays.toDouble() / days >= 0.6 -> s.mealReportPersonaEarlyTitle to s.mealReportPersonaEarlyLine
+                meals > 0 && lateNights.toDouble() / meals >= 0.15 -> s.mealReportPersonaNightTitle to s.mealReportPersonaNightLine
+                meals > 0 && drinks.toDouble() / meals >= 0.2 -> s.mealReportPersonaDrinkTitle to s.mealReportPersonaDrinkLine
+                canteen != null && meals > 0 && canteen.second.toDouble() / meals >= 0.6 ->
+                    s.mealReportPersonaCanteenTitle(canteen.first) to s.mealReportPersonaCanteenLine
+                else -> s.mealReportPersonaRegularTitle to s.mealReportPersonaRegularLine
+            }
         }
     val persona: String get() = personaPair.first
     val personaLine: String get() = personaPair.second
@@ -58,14 +62,15 @@ data class MealReport(
     /** 干饭高峰的钟点和一句点评；没有分时数据时 null。 */
     val peak: Pair<Int, String>?
         get() {
+            val s = CampusStrings.current
             val max = hourlyCounts.maxOrNull()?.takeIf { it > 0 } ?: return null
             val hour = hourlyCounts.indexOf(max)
             val quip = when (hour) {
-                in 5..9 -> "早起的人有早饭吃"
-                in 11..12 -> "和全校一起抢饭，手速是练出来的"
-                in 17..18 -> "晚饭一顿不落"
-                in 21..23, in 0..3 -> "夜色正浓，饭点正好"
-                else -> "错峰干饭，不用排队"
+                in 5..9 -> s.mealReportQuipMorning
+                in 11..12 -> s.mealReportQuipNoon
+                in 17..18 -> s.mealReportQuipEvening
+                in 21..23, in 0..3 -> s.mealReportQuipNight
+                else -> s.mealReportQuipOffpeak
             }
             return hour to quip
         }
@@ -73,7 +78,7 @@ data class MealReport(
     companion object {
         const val NOODLE_PRICE = 15
 
-        private val CANTEEN = Regex("""[一-龥]{1,4}(?:苑|食堂|餐厅|美食城|餐饮中心)""")
+        private val CANTEEN = Regex("""[一-龥]{1,4}(?:苑|食堂|餐厅|美食城|餐饮中心)""") // l10n-ignore
 
         /** 流水时间形如 "2026-01-05 12:03:21"。取「几点几分」换成分钟，凌晨 0–3 点算前一天的 24–27 点。 */
         internal fun clockOf(tx: Transaction): Int? {
@@ -107,16 +112,16 @@ data class MealReport(
                 totalSpend = spends.sumOf { -it.amount },
                 days = meals.map { it.time.take(10) }.distinct().size,
                 canteen = if (canteens.size * 2 >= meals.size) top(canteens) else null,
-                stall = top(meals.map { it.displayMerchant }.filter { it.isNotBlank() && it != "未知商户" }),
+                stall = top(meals.map { it.displayMerchant }.filter { it.isNotBlank() && it != "未知商户" }), // l10n-ignore
                 // 最早只认 5 点以后，免得把通宵后的那一顿算成「最早」
                 earliest = clocked.filter { it.second >= 5 * 60 }.minByOrNull { it.second }?.first,
                 latest = clocked.maxByOrNull { it.second }?.first,
                 breakfastDays = clocked.filter { it.second in 5 * 60 until 10 * 60 }.map { it.first.time.take(10) }.distinct().size,
                 lateNights = clocked.count { it.second >= 22 * 60 },
-                drinks = meals.count { foodSubCategory(it) == "饮品" },
+                drinks = meals.count { foodSubCategory(it) == "饮品" }, // l10n-ignore
                 priciest = meals.minByOrNull { it.amount },
                 hourlyCounts = (0..23).map { hour -> meals.count { it.time.substringAfter(' ', "").take(2).toIntOrNull() == hour } },
-                favoriteMerchants = meals.map { it.displayMerchant }.filter { it.isNotBlank() && it != "未知商户" }
+                favoriteMerchants = meals.map { it.displayMerchant }.filter { it.isNotBlank() && it != "未知商户" } // l10n-ignore
                     .groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
                     .take(3).map { it.key to it.value },
             )

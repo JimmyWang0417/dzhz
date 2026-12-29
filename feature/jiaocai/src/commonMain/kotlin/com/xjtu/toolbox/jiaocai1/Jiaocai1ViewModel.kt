@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStrings
+import com.xjtu.toolbox.l10n.UiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -30,7 +32,8 @@ class Jiaocai1ViewModel(
     var loading by mutableStateOf(false)
     var loadingMore by mutableStateOf(false)
     var moreFailed by mutableStateOf(false)
-    var error by mutableStateOf<String?>(null)
+    var errorText by mutableStateOf<UiText?>(null)
+    val error: String? get() = errorText?.resolve()
     var cls by mutableStateOf("")
     var clsName by mutableStateOf("")
     /** 限定分类的完整链路（从中图法大类到选中的那一类），检索框下面那颗胶囊整条显示。 */
@@ -39,7 +42,8 @@ class Jiaocai1ViewModel(
     var categoryRoots by mutableStateOf<List<Jiaocai1Category>>(emptyList())
     var categoryPath by mutableStateOf<List<Jiaocai1Category>>(emptyList())
     var categoryLoading by mutableStateOf(false)
-    var categoryError by mutableStateOf<String?>(null)
+    var categoryErrorText by mutableStateOf<UiText?>(null)
+    val categoryError: String? get() = categoryErrorText?.resolve()
     var authExpired by mutableStateOf(false)
 
     private val _shelf = MutableStateFlow<List<Jiaocai1ShelfRecord>>(emptyList())
@@ -77,7 +81,7 @@ class Jiaocai1ViewModel(
         searchJob = viewModelScope.launch {
             if (page == 1) {
                 loading = true
-                error = null
+                errorText = null
             } else {
                 loadingMore = true
             }
@@ -102,7 +106,8 @@ class Jiaocai1ViewModel(
                 // `:core` 抓不到 `:app`/`:data` 的 `AuthExpiredException` ⇒ 按 `:core` 的标记接口
                 // 会话失效交给宿主重新认证。
                 if (e is SessionExpiredFailure) authExpired = true
-                else if (page == 1) error = FriendlyError.of(e, "检索") else moreFailed = true
+                else if (page == 1) errorText = FriendlyError.uiText(e) { JiaocaiStrings.of(it).actionSearchLibrary }
+                else moreFailed = true
             } finally {
                 // 被新检索顶掉时别把新检索的加载态清了
                 if (isActive) {
@@ -117,7 +122,7 @@ class Jiaocai1ViewModel(
         if (categoryRoots.isNotEmpty() || categoryLoading) return
         viewModelScope.launch {
             categoryLoading = true
-            categoryError = null
+            categoryErrorText = null
             try {
                 val cached = cache?.readCategories(CATEGORY_TTL_MS)?.takeIf { it.isNotEmpty() }
                 if (cached != null) {
@@ -127,10 +132,12 @@ class Jiaocai1ViewModel(
                     if (fresh.isNotEmpty()) cache?.writeCategories(fresh)
                     categoryRoots = fresh
                 }
-                if (categoryRoots.isEmpty()) categoryError = "分类目录暂时取不到"
+                if (categoryRoots.isEmpty()) {
+                    categoryErrorText = UiText.dynamic { JiaocaiStrings.of(it).categoryUnavailable }
+                }
             } catch (e: Exception) {
                 if (e is SessionExpiredFailure) authExpired = true
-                else categoryError = FriendlyError.of(e, "加载分类")
+                else categoryErrorText = FriendlyError.uiText(e) { JiaocaiStrings.of(it).actionLoadCategories }
             } finally {
                 categoryLoading = false
             }
@@ -162,7 +169,7 @@ class Jiaocai1ViewModel(
         keyword = ""
         result = null
         books = emptyList()
-        error = null
+        errorText = null
         loading = false
         loadingMore = false
         moreFailed = false
@@ -190,7 +197,7 @@ class Jiaocai1ViewModel(
     /** 移出书架：先丢本地数据再删行，中断时行还在、可以再移一次，不会留下没人认领的文件。 */
     suspend fun removeFromShelf(ssno: String) {
         if (!source.removeBook(ssno) { shelfStore.delete(ssno) }) {
-            com.xjtu.toolbox.platform.showBriefMessage("文件没删掉，请稍后再移出")
+            com.xjtu.toolbox.platform.showBriefMessage(JiaocaiStrings.current.removeBookFileFailed)
         }
     }
 

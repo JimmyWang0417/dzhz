@@ -177,18 +177,31 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
 
     fun clearLmsAccount(account: String) = access {
         require(account.isNotBlank())
-        store.putInt("lms_cleanup_epoch", lmsCleanupEpoch() + 1)
+        store.remove(lmsSessionKey(account))
         store.remove(lmsKey(ReminderKind.LMS, account))
         store.remove(lmsKey(ReminderKind.LMS_MESSAGE, account))
     }
 
-    private fun lmsCleanupEpoch() = store.getInt("lms_cleanup_epoch", 0)
+    // 只为正在使用的账号保存随机标记。删号时连键一起删除，再次添加同一账号也不会接受旧回执。
+    private fun lmsSessionKey(account: String) =
+        "lms_session_" + com.xjtu.toolbox.account.AccountContext.scheduleSuffix(account)
+
+    @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+    private fun sessionFor(account: String): String {
+        val key = lmsSessionKey(account)
+        return store.getString(key) ?: kotlin.uuid.Uuid.random().toString().also { store.putString(key, it) }
+    }
+
+    internal fun beginLmsCheck(account: String): String = access {
+        require(account.isNotBlank())
+        sessionFor(account)
+    }
 
     internal class LmsReceipt(
         val kind: ReminderKind,
         val account: String,
         val generation: Int,
-        val cleanup: Int,
+        val session: String,
         val batch: LmsReminder.Batch,
     )
 
@@ -197,21 +210,23 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
         kind: ReminderKind,
         account: String,
         expected: Int?,
+        expectedSession: String? = null,
         post: (seen: Set<String>, dueEnabled: Boolean) -> List<LmsReminder.Batch>,
     ): List<LmsReceipt> = access {
         require(kind == ReminderKind.LMS || kind == ReminderKind.LMS_MESSAGE)
         val generation = readGeneration(kind)
         if (account.isBlank() || !enabled(kind) || expected != null && generation != expected)
             return@access emptyList()
-        val cleanup = lmsCleanupEpoch()
+        val session = expectedSession ?: sessionFor(account)
+        if (expectedSession != null && store.getString(lmsSessionKey(account)) != session) return@access emptyList()
         val seen = store.getStringSet(lmsKey(kind, account)).orEmpty()
-        post(seen, enabled(ReminderKind.LMS)).map { LmsReceipt(kind, account, generation, cleanup, it) }
+        post(seen, enabled(ReminderKind.LMS)).map { LmsReceipt(kind, account, generation, session, it) }
     }
 
     /** 分组的回执可能乱序到达。每次都从最新快照合并，忽略清理账号或切换开关之前的回执。 */
     internal fun commitLmsDelivery(receipt: LmsReceipt) = access {
         val kind = receipt.kind
-        if (!enabled(kind) || receipt.generation != readGeneration(kind) || receipt.cleanup != lmsCleanupEpoch())
+        if (!enabled(kind) || receipt.generation != readGeneration(kind) || receipt.session != store.getString(lmsSessionKey(receipt.account)))
             return@access
         val key = lmsKey(kind, receipt.account)
         val seen = store.getStringSet(key).orEmpty()

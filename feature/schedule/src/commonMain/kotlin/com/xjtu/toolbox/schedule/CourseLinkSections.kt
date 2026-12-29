@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.School
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,7 +32,10 @@ import com.xjtu.toolbox.ui.components.GapNote
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.datetime.LocalDate
+import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
+import com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable
 
 /** 一次具体的上课：哪一天、第几周。 */
 data class Occurrence(val date: LocalDate, val week: Int)
@@ -65,7 +69,8 @@ fun CourseLinkSections(
     onNavigate: (AppRoute) -> Unit,
 ) {
     // 自定义日程没有课程号、也不在教务的教材/考勤里，整块跳过。
-    if (course.courseType == "日程") return
+    if (course.courseType == "日程") return // l10n-ignore
+    val strings = ScheduleStrings.current
 
 
     LaunchedEffect(course.courseName) {
@@ -117,7 +122,9 @@ fun CourseLinkSections(
     val hasBook = mine.isNotEmpty()
     // 教材没取到时要说一声，所以它也算"这一区有东西"。
     val bookProblem = textbooksProblem?.takeIf { !hasBook }
-    if (!hasBook && bookProblem == null && record == null && lmsCourse == null && attendanceGap == null) return
+    // 地图上找得到这栋楼才给入口
+    val building = remember(course.location) { course.location.takeIf { it.isNotBlank() }?.let { CampusMaps.find(it)?.second } }
+    if (!hasBook && bookProblem == null && record == null && lmsCourse == null && attendanceGap == null && building == null) return
 
     // 自成一列、行距统一 6dp。以前这些行和「间隔 + 分割线 + 间隔」直接散在外层 Column 里，
     // 外层每项之间又有 10dp，叠出一条莫名的分割线和大段空白。
@@ -134,7 +141,7 @@ fun CourseLinkSections(
                 WaterType.NORMAL -> colors.success.foreground
                 WaterType.LEAVE, WaterType.UNKNOWN -> DzhzTheme.colors.muted
             },
-            title = "本次考勤：${r.status.displayName}",
+            title = strings.attendanceThisSession(attendanceStatusName(r.status, strings)),
             subtitle = null,
             onClick = null,
         )
@@ -149,7 +156,7 @@ fun CourseLinkSections(
         LinkRow(
             icon = Icons.AutoMirrored.Filled.MenuBook,
             tint = DzhzTheme.colors.muted,
-            title = "教材没取到",
+            title = strings.textbookFetchFailed,
             subtitle = it,
             onClick = null,
         )
@@ -161,16 +168,26 @@ fun CourseLinkSections(
         }
     }
 
+    building?.let {
+        LinkRow(
+            icon = Icons.Default.Map,
+            tint = DzhzTheme.colors.accent,
+            title = strings.campusMap,
+            subtitle = it.name,
+            onClick = { onNavigate(AppRoute.CampusMap(it.name)) },
+        )
+    }
+
     // 思源学堂：活动、作业、课件，以及思源自己的回放，都从这里进。
     lmsCourse?.let { lc ->
         LinkRow(
             icon = Icons.Default.School,
             tint = DzhzTheme.colors.accent,
-            title = "思源学堂",
+            title = strings.lmsTitle,
             subtitle = listOfNotNull(
                 lc.name.takeIf { it.isNotBlank() && it != course.courseName },
                 lc.instructors.firstOrNull()?.name?.takeIf { it.isNotBlank() },
-            ).joinToString("  ·  ").ifBlank { "活动、作业与课件" },
+            ).joinToString("  ·  ").ifBlank { strings.lmsSubtitleDefault },
             onClick = { onNavigate(AppRoute.Lms(lc.id)) },
         )
     }
@@ -201,17 +218,18 @@ private fun bookKey(book: TextbookItem): String =
  */
 @Composable
 private fun TextbookRow(book: TextbookItem) {
+    val strings = ScheduleStrings.current
     var expanded by remember(bookKey(book)) { mutableStateOf(false) }
     // 标题行和展开的详情同在一块里：展开的内容属于这本书，不该漂在块外面。
     SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor()) {
         ListRow(
-            book.textbookName.ifBlank { "未命名教材" },
+            book.textbookName.ifBlank { strings.textbookUnnamed },
             note = textbookSummary(book).orEmpty(),
             titleLines = 1,
             noteLines = 3,
             leading = { Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(18.dp), tint = DzhzTheme.colors.muted) },
             trailing = { ExpandArrow(expanded) },
-            onClickLabel = if (expanded) "收起" else "展开",
+            onClickLabel = if (expanded) strings.actionCollapse else strings.actionExpand,
             onClick = { expanded = !expanded },
         )
         ExpandBody(expanded) {
@@ -220,7 +238,7 @@ private fun TextbookRow(book: TextbookItem) {
                 Modifier.fillMaxWidth().padding(start = 48.dp, end = 16.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                textbookFields(book).forEach { (label, value) -> FieldRow(label, value, selectable = true) }
+                textbookFields(book, strings).forEach { (label, value) -> FieldRow(label, value, selectable = true) }
             }
         }
     }
@@ -237,12 +255,12 @@ private fun textbookSummary(book: TextbookItem): String? = listOfNotNull(
 ).joinToString("  ·  ").takeIf { it.isNotBlank() }
 
 /** 展开后逐项列出的教材信息，空字段不占行。 */
-private fun textbookFields(book: TextbookItem): List<Pair<String, String>> = listOfNotNull(
-    book.author.trim().takeIf { it.length >= 2 }?.let { "作者" to it },
-    book.publisher.trim().takeIf { it.isNotBlank() }?.let { "出版社" to it },
-    book.edition.trim().takeIf { it.isNotBlank() }?.let { "版次" to it },
+private fun textbookFields(book: TextbookItem, strings: ScheduleStringsTable): List<Pair<String, String>> = listOfNotNull(
+    book.author.trim().takeIf { it.length >= 2 }?.let { strings.textbookAuthor to it },
+    book.publisher.trim().takeIf { it.isNotBlank() }?.let { strings.textbookPublisher to it },
+    book.edition.trim().takeIf { it.isNotBlank() }?.let { strings.textbookEdition to it },
     realIsbn(book)?.let { "ISBN" to it },
-    book.price.trim().takeIf { it.isNotBlank() }?.let { "定价" to "¥$it" },
+    book.price.trim().takeIf { it.isNotBlank() }?.let { strings.textbookPrice to "¥$it" },
 )
 
 @Composable

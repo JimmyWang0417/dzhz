@@ -29,7 +29,7 @@ class CampusCardWatchWorker(context: Context, params: WorkerParameters) : Corout
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w("CampusCardWatch", "本轮检查失败：${e.message}")
+        Log.w("CampusCardWatch", "本轮检查失败：${e.message}") // l10n-ignore
         Result.retry()
     }
 }

@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.l10n.UiText
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -17,6 +19,10 @@ import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.checkSessionGuard
 import com.xjtu.toolbox.auth.withSessionGuard
+import com.xjtu.toolbox.cache.SavedPages
+import com.xjtu.toolbox.venue.VenueOrderCache
+import com.xjtu.toolbox.venue.bookings
+import com.xjtu.toolbox.venue.toCalendarEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,6 +31,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -32,6 +41,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.atStartOfDayIn
@@ -77,7 +87,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         scope = viewModelScope,
         days = SYSTEM_CALENDAR_DAYS,
         today = { nowOnCampus().date },
-        load = { from, to -> withContext(host.io) { host.systemCalendarEvents(from, to) } },
+        load = { from, to -> withContext(host.io) { host.outsideEvents(from, to) } },
         onLoaded = { systemCalendarEvents = it; calendarRevision++ },
         onError = { Log.w(TAG, "system calendar read failed: ${it.message}") },
     )
@@ -100,7 +110,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     val loginRequired get() = problem?.loginRequired == true
     var errorMessage: String?
         get() = problem?.message
-        private set(value) { problem = value?.let { ScheduleLoadProblem(it) } }
+        private set(value) { problem = value?.let { ScheduleLoadProblem(UiText.Raw(it)) } }
     /** 网络失败、正显示缓存。 */
     var showingStaleData by mutableStateOf(false); private set
 
@@ -269,7 +279,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     fun draftFromUnscheduled(u: UnscheduledCourse) {
         addScheduleDraft = CustomCourseDraft(
             courseName = u.name,
-            note = u.teacher.takeIf { it.isNotEmpty() }?.let { "教师：$it" }.orEmpty(),
+            note = u.teacher.takeIf { it.isNotEmpty() }?.let { ScheduleStrings.current.unscheduledTeacherNote(it) }.orEmpty(),
             selectedWeeks = parseWeeksText(u.weeksText).toSet(),
         )
     }
@@ -525,7 +535,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     fun refreshSystemCalendar(today: LocalDate) = systemCalendar.refresh(today)
 
     /** 日程页在前台时调用：监听系统日历库变化，防抖后重读；调用方取消（退到后台）即注销监听。 */
-    suspend fun watchSystemCalendar() = systemCalendar.watch(host.systemCalendarChanges(), host::onSystemCalendarChanged)
+    suspend fun watchSystemCalendar() = systemCalendar.watch(
+        // 场馆订单变了也重读：它和系统日历一起进时间轴
+        merge(host.systemCalendarChanges(), VenueOrderCache.revision.drop(1).map { }), host::onSystemCalendarChanged,
+    )
 
     /** 把系统日历的一条填进新建日程的草稿；全天的、不在本学期的填不了，返回 false。 */
     fun draftFromCalendar(event: SystemCalendarEvent): Boolean {
@@ -554,7 +567,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             val start = startOfTerm
             val term = selectedTermCode
             if (start == null || term.isEmpty()) {
-                eventChannel.send(ScheduleEvent.Message("还没拿到学期信息，下拉刷新后再导入"))
+                eventChannel.send(ScheduleEvent.Message(ScheduleStrings.current.icsNeedTermInfo))
                 return@launch
             }
             val weeks = editableWeeks()
@@ -563,7 +576,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 IcsImport.parse(text, TermWeeks.dateOf(start, 1, 1), TermWeeks.dateOf(start, weeks, 7))
             }
             if (events == null) {
-                eventChannel.send(ScheduleEvent.Message("这不是日历文件（.ics）"))
+                eventChannel.send(ScheduleEvent.Message(ScheduleStrings.current.icsInvalidFile))
                 return@launch
             }
             // 同一份文件再导一次不重复加
@@ -571,7 +584,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             val usable = fresh.filter { it.toCustomCourse(account, term, start, weeks) != null }
             if (usable.isEmpty()) {
                 eventChannel.send(ScheduleEvent.Message(
-                    if (events.isEmpty()) "文件里没有落在本学期的日程" else "没有可导入的日程：全天、跨天和已有的会跳过", long = true,
+                    if (events.isEmpty()) ScheduleStrings.current.icsNoEventsInTerm else ScheduleStrings.current.icsNoneImportable, long = true,
                 ))
                 return@launch
             }
@@ -601,12 +614,12 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 icsPreview = preview
-                eventChannel.send(ScheduleEvent.Message("导入失败，没有写入任何日程：${FriendlyError.of(e, "导入日程")}", long = true))
+                eventChannel.send(ScheduleEvent.Message(ScheduleStrings.current.icsImportFailed(FriendlyError.of(e, ScheduleStrings.current.icsActionImport)), long = true))
                 return@launch
             }
             customCourses = host.customCourses.getByTerm(accountId, selectedTermCode)
             host.onScheduleSynced()
-            eventChannel.send(ScheduleEvent.Message(if (saved == 0) "这些日程都已导入过" else "已导入 $saved 条日程"))
+            eventChannel.send(ScheduleEvent.Message(if (saved == 0) ScheduleStrings.current.icsAlreadyImported else ScheduleStrings.current.icsImportedCount(saved)))
         }
     }
 
@@ -804,7 +817,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             } catch (e: Exception) {
                 if (!current()) return@launch
                 if (e is SessionExpiredFailure) eventChannel.send(ScheduleEvent.AuthExpired)
-                else errorMessage = FriendlyError.of(e, "加载课表")
+                else errorMessage = FriendlyError.of(e, ScheduleStrings.current.actionLoadSchedule)
             } finally {
                 if (gen == loadGen) {
                     isLoading = false
@@ -818,7 +831,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             if (!current()) return@launch
             suggestion?.takeIf { it != selectedTermCode }?.let { target ->
                 switchTerm(target, byUser = false)
-                eventChannel.send(ScheduleEvent.Message("教务的当前学期还没有课表，已切到${termLabel(target)}", long = true))
+                eventChannel.send(ScheduleEvent.Message(ScheduleStrings.current.msgSwitchedToExpectedTerm(termLabel(target)), long = true))
             }
         }
     }
@@ -838,7 +851,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 termLookedUp = false
                 Log.w(TAG, "getCurrentTerm failed, trying cache", e)
                 // 教务的「当前学期」接口偶发返回空行或超时：按日期推一个，别把整页拖成错误页
-                lastTerm.ifEmpty { XjtuTime.expectedTermCode() ?: throw RuntimeException("网络不可用且无缓存学期数据，请连网后重试") }
+                lastTerm.ifEmpty { XjtuTime.expectedTermCode() ?: throw RuntimeException(ScheduleStrings.current.errNoCachedTermRetry) }
             }
         }
         val schedulePrefetch = lastTerm.takeIf { it.isNotEmpty() }?.let { cached ->
@@ -903,7 +916,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             ensureSameAccount()
             teachingSyncRevision++
             host.onScheduleSynced()
-            if (contentChanged && cachedOptimized != null) send(ScheduleEvent.Message("日程有更新"))
+            if (contentChanged && cachedOptimized != null) send(ScheduleEvent.Message(ScheduleStrings.current.msgScheduleUpdated))
             if (change != null) {
                 if (ScheduleCapability.SCHEDULE_CHANGE_BUBBLE in host.honored) host.postScheduleChange(change)
                 send(ScheduleEvent.Message(change, long = true))
@@ -1029,7 +1042,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             showingStaleData = true
             isRefreshingFromNetwork = false
             if (termList.isEmpty()) readCachedTerms().takeIf { it.isNotEmpty() }?.let { termList = it }
-            send(ScheduleEvent.Message("网络异常，显示的可能不是最新数据", long = true))
+            send(ScheduleEvent.Message(ScheduleStrings.current.msgNetworkStale, long = true))
             Log.w(TAG, "Network failed, showing cached data", e)
             return
         }
@@ -1037,10 +1050,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         val terms = readCachedTerms()
         if (terms.isNotEmpty()) termList = terms
         val fallbackTerm = selectedTermCode.ifEmpty { terms.firstOrNull().orEmpty() }
-        if (!paintCache(fallbackTerm)) throw RuntimeException("所选学期暂无缓存课表，请联网后重试")
+        if (!paintCache(fallbackTerm)) throw RuntimeException(ScheduleStrings.current.errNoCachedScheduleRetry)
         showingStaleData = true
         isRefreshingFromNetwork = false
-        send(ScheduleEvent.Message("网络异常 · 显示缓存日程", long = true))
+        send(ScheduleEvent.Message(ScheduleStrings.current.msgNetworkCached, long = true))
     }
 
     /** 下拉刷新：刷新正在看的学期，不去拉当前学期再把视图切回去。 */
@@ -1088,7 +1101,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                             // 只说发起刷新的那个学期；已经标了缓存的（含空课表的缓存）保持标着
                             if (current() && gen == loadGen && selectedTermCode == termCode) {
                                 if (courses.isNotEmpty()) showingStaleData = true
-                                send(ScheduleEvent.Message(FriendlyError.of(e, "刷新课表")))
+                                send(ScheduleEvent.Message(FriendlyError.of(e, ScheduleStrings.current.actionRefreshSchedule)))
                             }
                             return@guarded
                         }
@@ -1115,7 +1128,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "refreshSchedule failed", e)
-                if (current() && gen == loadGen) errorMessage = FriendlyError.of(e, "刷新课表")
+                if (current() && gen == loadGen) errorMessage = FriendlyError.of(e, ScheduleStrings.current.actionRefreshSchedule)
             } finally {
                 if (gen == loadGen) isRefreshingFromNetwork = false
             }
@@ -1147,7 +1160,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             } catch (e: Exception) {
                 if (!ownsResult()) return@launch
                 if (e is SessionExpiredFailure) eventChannel.send(ScheduleEvent.AuthExpired)
-                else eventChannel.send(ScheduleEvent.Message(FriendlyError.of(e, "刷新考试")))
+                else eventChannel.send(ScheduleEvent.Message(FriendlyError.of(e, ScheduleStrings.current.actionRefreshExams)))
             } finally {
                 examsRefreshing = false
             }
@@ -1183,10 +1196,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     private fun loadTextbooks(termCode: String, background: Boolean = false) {
         val jw = activeSource
         val blocked = when {
-            jw == null -> "尚未登录教务系统"
+            jw == null -> ScheduleStrings.current.errNotLoggedInJwxt
             // 学号是空白就不取数 —— 除非这一端的教材接口本来就不要学号（serve 契约的
             // `/api/jwxt/textbooks` 由服务端从会话里取，见 `JwxtScheduleSource.textbooksWithoutStudentId`）
-            studentId.isBlank() && !jw.textbooksWithoutStudentId -> "未获取到学号"
+            studentId.isBlank() && !jw.textbooksWithoutStudentId -> ScheduleStrings.current.errNoStudentId
             else -> null
         }
         if (jw == null || blocked != null) {
@@ -1228,11 +1241,11 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 if (e is SessionExpiredFailure) {
-                    if (background) textbooksBackgroundError = "教务登录已过期，去教材页刷新一次"
+                    if (background) textbooksBackgroundError = ScheduleStrings.current.errTextbookAuthExpired
                     else eventChannel.send(ScheduleEvent.AuthExpired)
                 } else {
                     Log.e(TAG, "loadTextbooks failed background=$background", e)
-                    val msg = FriendlyError.of(e, "查询教材")
+                    val msg = FriendlyError.of(e, ScheduleStrings.current.actionQueryTextbooks)
                     if (background) textbooksBackgroundError = msg else textbooksError = msg
                 }
             } finally {
@@ -1275,7 +1288,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             } catch (e: Exception) {
                 if (!current()) return@launch
                 if (e is SessionExpiredFailure) eventChannel.send(ScheduleEvent.AuthExpired)
-                else errorMessage = FriendlyError.of(e, "切换学期")
+                else errorMessage = FriendlyError.of(e, ScheduleStrings.current.actionSwitchTerm)
             } finally {
                 if (gen == loadGen) {
                     isSwitching = false
@@ -1354,7 +1367,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                     }
                     if (freshCourses == null) {
                         showingStaleData = true
-                        send(ScheduleEvent.Message("网络异常，显示缓存数据"))
+                        send(ScheduleEvent.Message(ScheduleStrings.current.msgNetworkCachedShort))
                     }
                     if (freshExams != null) exams = freshExams
                     holidayDates = holidays
@@ -1369,9 +1382,9 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             withContext(Dispatchers.Main.immediate) {
                 if (hasCachedCourses) {
                     showingStaleData = true
-                    send(ScheduleEvent.Message("网络异常，显示缓存数据"))
+                    send(ScheduleEvent.Message(ScheduleStrings.current.msgNetworkCachedShort))
                 } else {
-                    errorMessage = "所选学期暂无缓存课表，${FriendlyError.of(e, "加载课表")}"
+                    errorMessage = ScheduleStrings.current.errTermNoCachePrefix(FriendlyError.of(e, ScheduleStrings.current.actionLoadSchedule))
                 }
             }
         }
@@ -1419,7 +1432,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                eventChannel.send(ScheduleEvent.Message(FriendlyError.of(e, "保存日程")))
+                eventChannel.send(ScheduleEvent.Message(FriendlyError.of(e, ScheduleStrings.current.actionSaveCustom)))
                 return@launch
             }
             if (updatedConflicts != null) {
@@ -1434,13 +1447,14 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             if (first.id == 0L) addScheduleDraft = CustomCourseDraft()
             customCourses = host.customCourses.getByTerm(accountId, selectedTermCode)
             host.onScheduleSynced()
+            val strings = ScheduleStrings.current
             val verb = when {
-                courses.size > 1 -> "已添加 ${courses.size} 段日程"
-                first.id == 0L -> "已添加日程"
-                else -> "已更新日程"
+                courses.size > 1 -> strings.msgAddedMultiSlots(courses.size.toString())
+                first.id == 0L -> strings.msgAddedCustom
+                else -> strings.msgUpdatedCustom
             }
             eventChannel.send(ScheduleEvent.Message(
-                if (replacing.isEmpty()) verb else "$verb，并替换了「${replacing.joinToString("、") { it.courseName }}」"
+                if (replacing.isEmpty()) verb else strings.msgReplacedSuffix(verb, replacing.joinToString(strings.weeksListSep) { it.courseName })
             ))
         }
     }
@@ -1457,7 +1471,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             val weeks = editableWeeks()
             val week = start?.let { TermWeeks.weekOf(it, date) }
             if (start == null || term.isEmpty() || week == null || week !in 1..weeks) {
-                eventChannel.send(ScheduleEvent.Message("这一天不在当前学期里，没法加进日程"))
+                eventChannel.send(ScheduleEvent.Message(ScheduleStrings.current.msgDayNotInTerm))
                 return@launch
             }
             val account = accountId
@@ -1482,7 +1496,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             customCourses = host.customCourses.getByTerm(account, term)
             host.onScheduleSynced()
             eventChannel.send(ScheduleEvent.Message(
-                if (items.size == 1) "已把「${items[0].title}」加进日程" else "已把 ${items.size} 项安排加进日程"
+                if (items.size == 1) ScheduleStrings.current.msgAddedPlanSingle(items[0].title) else ScheduleStrings.current.msgAddedPlanMulti(items.size.toString())
             ))
         }
     }
@@ -1492,7 +1506,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             host.customCourses.delete(entity)
             customCourses = host.customCourses.getByTerm(accountId, selectedTermCode)
             host.onScheduleSynced()
-            eventChannel.send(ScheduleEvent.Message("已删除「${entity.courseName}」"))
+            eventChannel.send(ScheduleEvent.Message(ScheduleStrings.current.msgDeletedCustom(entity.courseName)))
         }
     }
 
@@ -1502,6 +1516,20 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         /** 系统日历显示多少天：今天 + 「接下来」的 7 天。 */
         const val SYSTEM_CALENDAR_DAYS = 8
     }
+}
+
+/** 课表之外的日程：系统日历，加上场馆订好的场地。场馆的读本机存着的订单，读不到不影响系统日历。 */
+internal suspend fun ScheduleHost.outsideEvents(from: Instant, to: Instant): List<SystemCalendarEvent> {
+    val account = login.accountId.ifEmpty { null } ?: return systemCalendarEvents(from, to)
+    val venues = try {
+        VenueOrderCache.readForReminder(SavedPages(cache(account)), account)?.value.orEmpty()
+            .bookings().filter { it.end > from && it.begin < to }.map { it.toCalendarEvent() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
+    }
+    return if (venues.isEmpty()) systemCalendarEvents(from, to) else (systemCalendarEvents(from, to) + venues).sortedBy { it.begin }
 }
 
 /** 判断「同一条日程」：不看主键和创建时刻。 */

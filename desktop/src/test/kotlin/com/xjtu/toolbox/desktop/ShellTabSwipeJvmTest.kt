@@ -17,8 +17,14 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.main.BarTab
+import com.xjtu.toolbox.main.isDemoTabAvailable
+import com.xjtu.toolbox.main.mobileShellTabs
+import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.shell.ShellNavState
+import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.shell.ShellTabHost
+import com.xjtu.toolbox.shell.ShellTabs
 import io.github.dzhz.ui.page.LocalPageVisible
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
@@ -51,6 +57,31 @@ class ShellTabSwipeJvmTest {
         swipe(300f, 230f, steps = 40)
         assertEquals(0, at)
         assertEquals(true, seen[tabs.tabs[0].id])
+    }
+
+    @Test
+    fun `演示账号横滑到场馆只拒绝一次，首页恢复可见且还能滑动`() {
+        val bar = BarTab.barOf(listOf("HOME", AppRoute.Venue.id, "COURSES", "PROFILE"))
+        val checked = mutableListOf<String>()
+        var demo = true
+        scene(mobileShellTabs(bar), canSelect = { tab ->
+            checked += tab.id
+            !demo || isDemoTabAvailable(bar.first { it.id == tab.id })
+        }) {
+            swipe(300f, 230f, steps = 40)
+            assertEquals(emptyList(), checked)
+
+            swipe(360f, 40f)
+            assertEquals(listOf(AppRoute.Venue.id), checked)
+            assertEquals(0, at)
+            assertEquals(true, seen["HOME"])
+
+            demo = false
+            swipe(360f, 40f)
+            assertEquals(listOf(AppRoute.Venue.id, AppRoute.Venue.id), checked)
+            assertEquals(1, at)
+            assertEquals(true, seen[AppRoute.Venue.id])
+        }
     }
 
     @Test
@@ -96,12 +127,16 @@ class ShellTabSwipeJvmTest {
         }
     }
 
-    private fun scene(test: Rig.() -> Unit) {
+    private fun scene(
+        tabs: ShellTabs = this.tabs,
+        canSelect: (ShellTab) -> Boolean = { true },
+        test: Rig.() -> Unit,
+    ) {
         val clock = StandardTestDispatcher()
         val scene = ImageComposeScene(400, 800, Density(1f), coroutineContext = clock) {
             XJTUToolBoxTheme {
                 ShellTabHost(
-                    ShellNavState(tabs, { tabs.tabs[at].target }, { at = tabs.indexOf(it.id) }),
+                    ShellNavState(tabs, { tabs.tabs[at].target }, { at = tabs.indexOf(it.id) }, canSelect = canSelect),
                 ) { page ->
                     val id = page.tab!!.id
                     seen[id] = LocalPageVisible.current.value

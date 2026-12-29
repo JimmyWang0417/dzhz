@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.LocalAuthExpiry
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import io.github.dzhz.ui.controls.AppDatePickerDialog
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
@@ -79,6 +80,7 @@ fun IclassfaceScreen(
 ) {
     val authExpiry = LocalAuthExpiry.current
     val scope = rememberCoroutineScope()
+    val strings = CampusStrings.current
 
     var selectedDate by remember { mutableStateOf(todayOnCampus()) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -103,7 +105,7 @@ fun IclassfaceScreen(
                 if (e is SessionExpiredFailure) {
                     authExpiry.onAuthExpired(AppRoute.Iclassface, onBack)
                 } else {
-                    error = com.xjtu.toolbox.error.FriendlyError.of(e, "查询")
+                    error = com.xjtu.toolbox.error.FriendlyError.of(e, strings.actionQuery)
                     // 同一天刷新失败：列表留着，说一声没刷新成
                     if (records.isNotEmpty()) com.xjtu.toolbox.platform.showBriefMessage(error.orEmpty())
                 }
@@ -129,14 +131,14 @@ fun IclassfaceScreen(
     val glass = rememberPageGlass()
 
     PageScaffold(
-        title = "快速考勤流水",
+        title = strings.iclassfaceTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
         val today = todayOnCampus()
         AppDatePickerDialog(
             show = showDatePicker,
-            title = "选择日期",
+            title = strings.iclassfacePickDateTitle,
             date = selectedDate,
             minDate = today.minus(3, DateTimeUnit.YEAR),
             maxDate = today,
@@ -184,7 +186,7 @@ fun IclassfaceScreen(
                 if (shownRecords.isEmpty()) {
                     item(key = "checkin_empty") {
                         EmptyState(
-                            title = if (isToday) "今天还没有考勤记录" else "当天没有考勤记录",
+                            title = if (isToday) strings.iclassfaceEmptyToday else strings.iclassfaceEmptyOther,
                         )
                     }
                 } else {
@@ -214,6 +216,7 @@ private fun DateSwitchRow(
     onDateChange: (LocalDate) -> Unit,
     onPickDate: () -> Unit,
 ) {
+    val strings = CampusStrings.current
     val today = remember { todayOnCampus() }
     val recent = remember(today) { (13 downTo 0).map { today.minus(it, DateTimeUnit.DAY) } }
     val days = if (date in recent) recent else listOf(date) + recent
@@ -223,13 +226,13 @@ private fun DateSwitchRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             DayStrip(
-                days.map { StripDay(if (it == today) "今天" else weekdayZh(it.dayOfWeek.isoDayNumber), "${it.dayOfMonth}", if (it.dayOfMonth == 1 || it == date) "${it.monthNumber}月" else "") },
+                days.map { StripDay(if (it == today) strings.dayToday else weekdayZh(it.dayOfWeek.isoDayNumber), "${it.dayOfMonth}", if (it.dayOfMonth == 1 || it == date) "${it.monthNumber}月" else "") }, // l10n-ignore
                 days.indexOf(date), { if (days[it] != date) onDateChange(days[it]) }, Modifier.weight(1f), today = days.indexOf(today),
             )
             AppIconButton(onClick = onPickDate) {
                 Icon(
                     Icons.Default.CalendarMonth,
-                    contentDescription = "选择更早的日期",
+                    contentDescription = strings.iclassfacePickEarlierDesc,
                     tint = DzhzTheme.colors.accent,
                 )
             }
@@ -238,9 +241,12 @@ private fun DateSwitchRow(
 }
 
 @Composable
-private fun StatusHero(isToday: Boolean, latestTime: String) = SolidCard(Modifier.fillMaxWidth()) {
-    ListRow(
-        if (isToday) "今天已考勤" else "当天已考勤", note = "最近一次 $latestTime",
-        leading = { IconTile(Icons.Default.CheckCircle, SemanticColors.current.success.foreground) },
-    )
+private fun StatusHero(isToday: Boolean, latestTime: String) {
+    val strings = CampusStrings.current
+    SolidCard(Modifier.fillMaxWidth()) {
+        ListRow(
+            if (isToday) strings.iclassfaceCheckedToday else strings.iclassfaceCheckedOther, note = strings.iclassfaceLatestTime(latestTime),
+            leading = { IconTile(Icons.Default.CheckCircle, SemanticColors.current.success.foreground) },
+        )
+    }
 }

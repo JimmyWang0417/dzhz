@@ -1,12 +1,13 @@
 package com.xjtu.toolbox.sports
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.fitness.FitnessWire
 import com.xjtu.toolbox.fitness.SportsRunWeb
 
 const val RUN_LEASE_LIMIT_MS = 3 * 60 * 60 * 1000L
-const val RUN_INTERRUPTED = "后台定位已中断，请核对学校页面中的轨迹和里程"
-const val RUN_BACKGROUND_ACTIVE = "已启动后台任务，锁屏或切换应用仍可能中断定位"
-const val RUN_BACKGROUND_UNAVAILABLE = "后台定位未开启或已停止，锁屏或切换应用可能中断记录"
+val RUN_INTERRUPTED: String get() = SharedDataStrings.current.sportsRunInterrupted
+val RUN_BACKGROUND_ACTIVE: String get() = SharedDataStrings.current.sportsRunBackgroundActive
+val RUN_BACKGROUND_UNAVAILABLE: String get() = SharedDataStrings.current.sportsRunBackgroundUnavailable
 
 // 仅读取两个标量字段；绝不把位置、URL、页面正文或账号传给原生代码。
 private val runPath = FitnessWire.H5_HOME_URL.removePrefix(SportsRunWeb.ORIGIN).substringBefore("#")

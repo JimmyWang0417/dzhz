@@ -1,6 +1,12 @@
 package com.xjtu.toolbox.bus
 
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.campus.l10n.CampusStrings
+import com.xjtu.toolbox.campus.l10n.CampusStringsTable
+import com.xjtu.toolbox.emptyroom.SeatReminderRequest
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -36,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,9 +73,16 @@ private val TWO_PANE_MIN_WIDTH = 600.dp
 private val SIDE_PANE_WIDTH = 300.dp
 private val CARD_SHAPE = RoundedCornerShape(18.dp)
 
-/** 校车查询：今明后三天的时刻表。时间打头，一眼看到下一班和余量；字都放在卡片里，换日期时整表重新入场。 */
+/**
+ * 校车查询：今明后三天的时刻表。时间打头，一眼看到下一班和余量；字都放在卡片里，换日期时整表重新入场。
+ * [requestReminder] 向系统要通知权限，发不了通知的端不传；[cardPin] 见 [BusCardPin]。
+ */
 @Composable
-fun BusScreen(source: BusSource, onBack: () -> Unit) {
+fun BusScreen(source: BusSource, onBack: () -> Unit, requestReminder: SeatReminderRequest? = null, cardPin: BusCardPin? = null) {
+    val account = AccountContext.activeAccountId
+    val remind = remember(account, requestReminder) {
+        if (account.isNullOrBlank() || requestReminder == null) null else BusRemindUi(account, requestReminder)
+    }
     val vm: BusViewModel = viewModel { BusViewModel(source, pages = com.xjtu.toolbox.cache.savedPages(source)) }
     val listState = rememberLazyStaggeredGridState()
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
@@ -97,19 +111,23 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
     val upcoming = shown - departed.toSet()
     val nextKey = if (isToday) upcoming.firstOrNull()?.let(::runKey) else null
     val groups = upcoming.groupBy { BusRules.periodOf(it.time) }.toList()
+    val strings = CampusStrings.current
     val toggle = { key: String -> expanded = if (expanded == key) null else key }
-    com.xjtu.toolbox.ui.components.ReportToPidai("校车查询", hint = "要我帮你快速筛选车次吗？") {
+    com.xjtu.toolbox.ui.components.ReportToPidai(strings.busTitle, hint = strings.busPidaiHint) {
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            filter("日期", if (isToday) "今天（现在 $nowHhmm）" else vm.date)
-            filter("线路", vm.category)
-            filter("搜索", vm.query)
-            section(if (isToday) "还没发车" else "班次", upcoming) { r -> "${r.time}｜${r.lineName}｜${r.from} → ${r.to}｜" + if (r.seats == 0) "余座还没查到" else "余座 ${r.seats - r.usedSeats}/${r.seats}" }
-            if (departed.isNotEmpty()) note("今天已发车 ${departed.size} 班")
+            filter(strings.busPidaiFilterDate, if (isToday) strings.busPidaiTodayNow(nowHhmm) else vm.date)
+            filter(strings.busPidaiFilterLine, vm.category)
+            filter(strings.busPidaiFilterSearch, vm.query)
+            section(if (isToday) strings.busPidaiSectionUpcoming else strings.busPidaiSectionRuns, upcoming) { r ->
+                val seats = if (r.seats == 0) strings.busPidaiSeatsUnknown else strings.busPidaiSeatsLeft(r.seats - r.usedSeats, r.seats)
+                strings.busPidaiRunLine(r.time, r.lineName, r.from, r.to, seats)
+            }
+            if (departed.isNotEmpty()) note(strings.busPidaiDepartedNote(departed.size))
         }
     }
 
     PageScaffold(
-        title = "校车查询",
+        title = strings.busTitle,
         subtitle = com.xjtu.toolbox.cache.savedSubtitle(vm.savedAt, updating = vm.isLoading),
         onBack = onBack,
         scrollBehavior = scrollBehavior,
@@ -122,7 +140,7 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                         Modifier.width(SIDE_PANE_WIDTH).fillMaxHeight().verticalScroll(rememberScrollState())
                             .padding(start = 16.dp, end = 8.dp, top = 8.dp + page.top, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) { BusFilters(vm, today, shown.size, narrowSearch = true) }
+                    ) { BusFilters(vm, today, cardPin, narrowSearch = true) }
                 }
                 DropRefresh(
                     refreshing = vm.isLoading && vm.runs != null,
@@ -142,25 +160,25 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                         if (!twoPane) {
                             fullLineItem(key = "filters") {
                                 Column(Modifier.enterOnce(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    BusFilters(vm, today, shown.size, narrowSearch = false)
+                                    BusFilters(vm, today, cardPin, narrowSearch = false)
                                 }
                             }
                         }
                         when {
                             vm.runs == null && vm.error == null -> fullLineItem(key = "loading") {
-                                SkeletonList(Modifier.fillMaxWidth().height(480.dp), rows = 6, rowHeight = 72.dp, slowMessage = "正在查班次…")
+                                SkeletonList(Modifier.fillMaxWidth().height(480.dp), rows = 6, rowHeight = 72.dp, slowMessage = strings.busLoadingSlow)
                             }
                             vm.error != null && vm.runs.isNullOrEmpty() -> fullLineItem(key = "error") {
                                 ErrorState(
-                                    message = FriendlyError.of(vm.error!!, "加载校车"),
+                                    message = FriendlyError.of(vm.error!!, strings.busActionLoad),
                                     onRetry = vm::load,
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
                                 )
                             }
                             shown.isEmpty() -> fullLineItem(key = "empty") {
                                 EmptyState(
-                                    title = if (vm.runs.isNullOrEmpty()) "这天没有校车" else "没有匹配的班次",
-                                    subtitle = if (vm.runs.isNullOrEmpty()) "换一天看看" else "换个站点或线路试试",
+                                    title = if (vm.runs.isNullOrEmpty()) strings.busEmptyNoBusTitle else strings.busEmptyNoMatchTitle,
+                                    subtitle = if (vm.runs.isNullOrEmpty()) strings.busEmptyNoBusSubtitle else strings.busEmptyNoMatchSubtitle,
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
                                 )
                             }
@@ -169,13 +187,13 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                                 items(groups.size, key = { "${vm.date}_${vm.category}_${groups[it].first}" }) { index ->
                                     val (period, runs) = groups[index]
                                     Box(Modifier.enterOnce()) {
-                                        RunGroup(period, runs, nextKey, expanded, toggle)
+                                        RunGroup(period, runs, nextKey, expanded, vm.date, remind, toggle)
                                     }
                                 }
                                 if (departed.isNotEmpty()) {
                                     fullLineItem(key = "departed_${vm.date}") {
                                         Box(Modifier.enterOnce()) {
-                                            DepartedGroup(departed, showDeparted, { showDeparted = !showDeparted }, expanded, toggle)
+                                            DepartedGroup(departed, showDeparted, { showDeparted = !showDeparted }, expanded, vm.date, toggle)
                                         }
                                     }
                                 }
@@ -192,25 +210,33 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
 private fun runKey(run: BusRun) = "${run.time}_${run.lineName}_${run.plate}"
 
 @Composable
-private fun BusFilters(vm: BusViewModel, today: LocalDate, count: Int, narrowSearch: Boolean) {
-    val cs = DzhzTheme.colors
+private fun BusFilters(vm: BusViewModel, today: LocalDate, cardPin: BusCardPin?, narrowSearch: Boolean) {
+    val strings = CampusStrings.current
+    val common = CommonStrings.current
     SearchField(
         query = vm.query,
         onQueryChange = { vm.query = it },
-        label = if (narrowSearch) "搜线路或站点" else "搜线路或站点，如：创新港到思源",
+        label = if (narrowSearch) strings.busSearchLabelNarrow else strings.busSearchLabelWide,
         modifier = Modifier.fillMaxWidth(),
     )
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
             AppSegmentedTabs(
-                tabs = vm.dates.map { dayLabel(it, today) },
+                tabs = vm.dates.map { dayLabel(it, today, strings) },
                 selectedTabIndex = vm.dates.indexOf(vm.date).coerceAtLeast(0),
                 onTabSelected = { vm.selectDate(vm.dates[it]) },
                 embedded = true,
             )
             if (vm.categories.size > 1) AppChipTabRow(
-                listOf("") + vm.categories, vm.category.orEmpty(), { vm.category = it.ifEmpty { null } }, label = { it.removeSuffix("班车").ifEmpty { "全部" } },
+                listOf("") + vm.categories, vm.category.orEmpty(), { vm.category = it.ifEmpty { null } }, label = { it.removeSuffix("班车").ifEmpty { common.all } }, // l10n-ignore
                 modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            val current = BusCardFilter(vm.query.trim(), vm.category)
+            // 搜不到车的筛选不给放，免得卡片一直空着
+            if (cardPin != null && cardPin.filter != current && (current.isEmpty || vm.shown.isNotEmpty())) TextLink(
+                if (current.isEmpty) strings.busPinAll else strings.busPinFiltered(current.label),
+                onClick = { cardPin.pin(current) },
+                modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp),
             )
             NoticeBar(BusRules.BOARDING_TIP, Modifier.padding(horizontal = 12.dp).padding(top = 6.dp), tone = NoticeTone.Info)
         }
@@ -219,53 +245,75 @@ private fun BusFilters(vm: BusViewModel, today: LocalDate, count: Int, narrowSea
 
 /** 一个时段一张卡，标题在卡片里，一行一班。 */
 @Composable
-private fun RunGroup(period: String, runs: List<BusRun>, nextKey: String?, expanded: String?, onToggle: (String) -> Unit) {
+private fun RunGroup(
+    period: String, runs: List<BusRun>, nextKey: String?, expanded: String?, date: LocalDate, remind: BusRemindUi?, onToggle: (String) -> Unit,
+) {
     val cs = DzhzTheme.colors
+    val strings = CampusStrings.current
+    val localizedPeriod = when (period) {
+        "上午" -> strings.busPeriodMorning // l10n-ignore
+        "下午" -> strings.busPeriodAfternoon // l10n-ignore
+        "晚上" -> strings.busPeriodEvening // l10n-ignore
+        else -> period
+    }
     SolidCard(Modifier.fillMaxWidth()) {
         // 不套 animateContentSize：行内展开自己会长高，外层再追一层动画，下面的卡就会慢半拍才挪
         Column {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(period, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.muted, modifier = Modifier.weight(1f))
-                Text("${runs.size} 班", style = DzhzTheme.type.note, color = cs.muted)
+                Text(localizedPeriod, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.muted, modifier = Modifier.weight(1f))
+                Text(strings.busRunCount(runs.size), style = DzhzTheme.type.note, color = cs.muted)
             }
-            Rows(runs, nextKey, expanded, departed = false, onToggle)
+            Rows(runs, nextKey, expanded, departed = false, date, remind, onToggle)
         }
     }
 }
 
 @Composable
-private fun Rows(runs: List<BusRun>, nextKey: String?, expanded: String?, departed: Boolean, onToggle: (String) -> Unit) {
-    val cs = DzhzTheme.colors
+private fun Rows(
+    runs: List<BusRun>, nextKey: String?, expanded: String?, departed: Boolean, date: LocalDate, remind: BusRemindUi?, onToggle: (String) -> Unit,
+) {
+    val strings = CampusStrings.current
     runs.forEachIndexed { i, run ->
         val key = runKey(run)
-        RunRow(run, isNext = key == nextKey, departed = departed, isExpanded = expanded == key) { onToggle(key) }
+        RunRow(run, isNext = key == nextKey, departed = departed, isExpanded = expanded == key, footer = {
+            val on = remind?.stateOf(date, run)
+            if (on != null) TextLink(
+                if (on) strings.busRemindCancel else strings.busRemindAhead(BusReminders.AHEAD_MINUTES),
+                onClick = { remind.set(date, run, !on) },
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }) { onToggle(key) }
     }
 }
 
 /** 今天已发车的收在一张卡里，默认折叠。 */
 @Composable
-private fun DepartedGroup(runs: List<BusRun>, open: Boolean, onToggleOpen: () -> Unit, expanded: String?, onToggle: (String) -> Unit) {
+private fun DepartedGroup(
+    runs: List<BusRun>, open: Boolean, onToggleOpen: () -> Unit, expanded: String?, date: LocalDate, onToggle: (String) -> Unit,
+) {
+    val strings = CampusStrings.current
     SolidCard(Modifier.fillMaxWidth()) {
-        ExpandRow("今天已发车 ${runs.size} 班", open, onToggleOpen) { Column { Rows(runs, null, expanded, departed = true, onToggle) } }
+        ExpandRow(strings.busDepartedGroup(runs.size), open, onToggleOpen) { Column { Rows(runs, null, expanded, departed = true, date, remind = null, onToggle) } }
     }
 }
 
 @Composable
-private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: Boolean, onClick: () -> Unit) {
+private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: Boolean, footer: @Composable () -> Unit, onClick: () -> Unit) {
     val cs = DzhzTheme.colors
+    val strings = CampusStrings.current
     val faded = if (departed) cs.muted else cs.ink
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(60.dp)) {
                 Text(run.time, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold, color = if (isNext) cs.accent else faded)
-                if (isNext) Text("下一班", style = DzhzTheme.type.note, color = cs.accent)
+                if (isNext) Text(strings.busNextRun, style = DzhzTheme.type.note, color = cs.accent)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(BusRules.shortLineName(run.lineName), style = DzhzTheme.type.body, fontWeight = FontWeight.Medium, color = faded, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (BusRules.isDirect(run)) {
                         Spacer(Modifier.width(6.dp))
-                        Text("直达", style = DzhzTheme.type.note, color = cs.muted)
+                        Text(strings.busDirect, style = DzhzTheme.type.note, color = cs.muted)
                     }
                 }
                 Text(
@@ -283,11 +331,12 @@ private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: 
             Column(Modifier.padding(start = 60.dp, top = 12.dp)) {
                 StationLine(run.stops.map { Station(it.name, it.time.orEmpty(), it.remark) })
                 Text(
-                    listOfNotNull(run.plate.takeIf { it.isNotEmpty() }, "共 ${run.seats} 座").joinToString(" · "),
+                    listOfNotNull(run.plate.takeIf { it.isNotEmpty() }, strings.busTotalSeats(run.seats)).joinToString(" · "),
                     style = DzhzTheme.type.note,
                     color = cs.muted,
                     modifier = Modifier.padding(top = 6.dp),
                 )
+                footer()
             }
         }
     }
@@ -297,6 +346,7 @@ private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: 
 @Composable
 private fun SeatBadge(run: BusRun, departed: Boolean) {
     val cs = DzhzTheme.colors
+    val strings = CampusStrings.current
     val color = when {
         departed -> cs.muted
         run.isFull || run.isTight -> cs.danger
@@ -304,13 +354,13 @@ private fun SeatBadge(run: BusRun, departed: Boolean) {
     }
     Column(horizontalAlignment = Alignment.End) {
         when {
-            departed -> Text("已发车", style = DzhzTheme.type.note, color = color)
+            departed -> Text(strings.busDeparted, style = DzhzTheme.type.note, color = color)
             // 上次存的班次，座位数还没查到：不显示旧的
             run.seats == 0 -> {
                 Text("—", style = DzhzTheme.type.body, color = cs.muted)
-                Text("余座", style = DzhzTheme.type.note, color = cs.muted)
+                Text(strings.busSeatsLeftLabel, style = DzhzTheme.type.note, color = cs.muted)
             }
-            run.isFull -> Text("已满", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold, color = color)
+            run.isFull -> Text(strings.busFull, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold, color = color)
             else -> {
                 RollingNumberText(
                     value = run.seatsLeft.toDouble(),
@@ -319,17 +369,17 @@ private fun SeatBadge(run: BusRun, departed: Boolean) {
                     fontWeight = FontWeight.SemiBold,
                     color = color,
                 )
-                Text(if (run.isTight) "快满了" else "余座", style = DzhzTheme.type.note, color = if (run.isTight) cs.danger else cs.muted)
+                Text(if (run.isTight) strings.busTight else strings.busSeatsLeftLabel, style = DzhzTheme.type.note, color = if (run.isTight) cs.danger else cs.muted)
             }
         }
     }
 }
 
-private fun dayLabel(date: LocalDate, today: LocalDate): String {
+private fun dayLabel(date: LocalDate, today: LocalDate, strings: CampusStringsTable): String {
     val name = when ((date.toEpochDays() - today.toEpochDays()).toInt()) {
-        0 -> "今天"
-        1 -> "明天"
-        else -> "后天"
+        0 -> strings.dayToday
+        1 -> strings.dayTomorrow
+        else -> strings.dayDayAfterTomorrow
     }
     return "$name ${date.month.ordinal + 1}/${date.day}"
 }

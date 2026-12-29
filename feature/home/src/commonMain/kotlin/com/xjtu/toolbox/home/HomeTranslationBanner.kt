@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.L10nTbdMarkers
 import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.l10n.TranslationStatus
@@ -71,7 +72,10 @@ internal fun HomeTranslationBanner(
             Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
                 Text(strings.translationBannerTitle, color = scheme.accent, fontSize = TextSizes.Body, fontWeight = FontWeight.SemiBold)
                 Text(strings.translationBannerPrompt, color = scheme.muted, fontSize = TextSizes.Small)
-                if (hasTbd) Text(strings.translationBannerTbdNote, color = scheme.muted, fontSize = TextSizes.Small)
+                if (hasTbd) {
+                    val sample = "${L10nTbdMarkers.START}${strings.translationBannerTbdSample}${L10nTbdMarkers.END}"
+                    Text(strings.translationBannerTbdNote(sample), color = scheme.muted, fontSize = TextSizes.Small)
+                }
             }
             AppIconButton(onClick = {
                 dismissedNow = true

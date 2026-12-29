@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -44,6 +45,7 @@ internal fun SchoolCalendarImageCard(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = ScheduleStrings.current
     SolidCard(
         modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         onClick = onOpen.takeIf { loaded != null },
@@ -53,7 +55,7 @@ internal fun SchoolCalendarImageCard(
             Column(Modifier.weight(1f)) {
                 Text(image.label, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold)
                 Text(
-                    if (loaded != null) "教务处发布" else "教务处发布 · 正在加载原图…",
+                    if (loaded != null) strings.schoolCalPublishedBy else strings.schoolCalLoadingImage,
                     style = DzhzTheme.type.note,
                     color = DzhzTheme.colors.muted,
                 )
@@ -102,6 +104,7 @@ internal fun SchoolCalendarImageViewer(
     open: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
+    val strings = ScheduleStrings.current
     var saving by remember { mutableStateOf(false) }
 
     PictureViewer(
@@ -114,15 +117,15 @@ internal fun SchoolCalendarImageViewer(
             scope.launch {
                 try {
                     when (save(loaded.image, loaded.bytes)) {
-                        CalendarImageSaveResult.Saved -> showBriefMessage("已保存到下载管理")
-                        CalendarImageSaveResult.SavedWithoutRecord -> showBriefMessage("文件已保存，下载记录写入失败")
-                        CalendarImageSaveResult.Failed -> showFailure("保存失败")
+                        CalendarImageSaveResult.Saved -> showBriefMessage(strings.schoolCalSavedDownloads)
+                        CalendarImageSaveResult.SavedWithoutRecord -> showBriefMessage(strings.schoolCalSavedNoRecord)
+                        CalendarImageSaveResult.Failed -> showFailure(strings.schoolCalSaveFailed)
                         CalendarImageSaveResult.Cancelled -> Unit
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    showFailure("保存失败")
+                    showFailure(strings.schoolCalSaveFailed)
                 } finally {
                     saving = false
                 }

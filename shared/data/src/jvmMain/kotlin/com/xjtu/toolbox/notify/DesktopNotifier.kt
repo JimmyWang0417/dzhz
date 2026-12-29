@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notify
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 /**
  * 一条桌面系统通知。[launch] 是点击后交给本应用的 `xjtu://` 深链（只在系统支持点击回调的端生效），
  * 不是白名单里的链接一律丢掉，不进通知。
@@ -7,7 +8,7 @@ package com.xjtu.toolbox.notify
 data class DesktopNotice(val title: String, val text: String, val launch: String? = null) {
     /** 过了长度上限与控制字符清理的副本：各端实现只看这个。 */
     fun sanitized(): DesktopNotice = DesktopNotice(
-        title = clean(title).take(MAX_TITLE).ifBlank { "岱宗盒子" },
+        title = clean(title).take(MAX_TITLE).ifBlank { SharedDataStrings.current.platformAppName },
         text = clean(text).take(MAX_TEXT),
         launch = launch?.takeIf { it.startsWith("xjtu://") && it.length <= MAX_LAUNCH && it.none { c -> c.code < 0x21 || c == '"' || c == '<' || c == '>' } },
     )

@@ -8,6 +8,7 @@ import com.xjtu.toolbox.agent.AgentFileSessions
 import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentImageLoader
 import com.xjtu.toolbox.agent.AgentMemory
+import com.xjtu.toolbox.agent.AgentNowFacts
 import com.xjtu.toolbox.agent.AgentSessionPersistence
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.agent.AgentTransport
@@ -33,12 +34,14 @@ import com.xjtu.toolbox.campusmap.CampusMapAgentTools
 import com.xjtu.toolbox.degree.DegreeAgentTools
 import com.xjtu.toolbox.demo.DemoBusSource
 import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.emptyroom.StudySeatStore
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
 import io.github.dzhz.ui.platform.decodeImage
 import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.TermAgenda
 import com.xjtu.toolbox.venue.VenueAgentTools
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -54,6 +57,7 @@ import kotlinx.datetime.LocalDateTime
 import kotlin.concurrent.Volatile
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 小岱在 iOS 上的宿主：模型直连用户配置的服务商，校园数据用当前这份会话静默取。跟着账号重建。 */
 internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
@@ -70,6 +74,17 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
 
     override fun termWeek(): Int? =
         if (workspace.demo != null) null else runCatching { ScheduleCache.currentWeek(workspace.cache) }.getOrNull()
+
+    override val knowsNow: Boolean get() = true
+
+    override suspend fun nowFacts(now: LocalDateTime): String? {
+        workspace.demo?.let { return AgentNowFacts.ofDemo(now, it) }
+        val schedule = workspace.schedule
+        val agenda = TermAgenda.load(
+            workspace.cache, schedule.customCourses, accountId, schedule.holidays.peekCached(workspace.cache), rememberCourseNames = false,
+        )
+        return AgentNowFacts.of(now, agenda, IosLibraryStatus(accountId).fact, StudySeatStore.current(accountId, now))
+    }
 
     override fun personaPrompt(): String = if (workspace.demo == null) PidaiAppearanceHost.persona() else ""
 
@@ -96,7 +111,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
     override fun saveConfig(config: AgentConfig) {
         if (this.config == null) loadConfig()
         if (this.config == null) {
-            showFailure("暂时无法访问钥匙串，设置未保存")
+            showFailure(IosStrings.current.commonKeychainUnavailableUnsaved)
             return
         }
         workspace.publishIfCurrent {
@@ -104,7 +119,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
                 vault.save(config.copy(keyConfigured = false, searchKeyConfigured = false))
                 this.config = config
             } catch (_: Exception) {
-                showBriefMessage("设置未保存，请解锁手机后重试")
+                showBriefMessage(IosStrings.current.commonSettingsUnsavedUnlock)
             }
         }
     }
@@ -132,7 +147,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
         if (!active) return
         val done = CompletableDeferred<Unit>()
         answering = done
-        workspace.scope.launch { withIosBackgroundTime("小岱回答") { done.await() } }
+        workspace.scope.launch { withIosBackgroundTime(IosStrings.current.agentBgAnswer) { done.await() } }
     }
 
     // ── 工具 ──
@@ -227,7 +242,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
         if (workspace.demo != null || fileId <= 0) return null
         return try {
             saveIosMaterial(workspace, fileId)
-            "已保存到下载管理"
+            IosStrings.current.commonSavedToDownloads
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {

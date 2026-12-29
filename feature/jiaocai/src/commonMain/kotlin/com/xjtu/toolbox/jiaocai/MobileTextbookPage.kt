@@ -3,6 +3,7 @@ package com.xjtu.toolbox.jiaocai
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStrings
 import com.xjtu.toolbox.jiaocai1.*
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -27,9 +28,11 @@ fun MobileTextbookReader(
     annotationStore: Jiaocai1AnnotationStore? = null,
     penPalette: Jiaocai1PenPalette? = null,
     onAskAgent: Jiaocai1AskAgent? = null,
-    askAgentLabel: String = "问小岱",
+    askAgentLabel: String = "",
     withLibrary: @Composable (@Composable (Jiaocai1Source?) -> Unit) -> Unit,
 ) {
+    val strings = JiaocaiStrings.current
+    val resolvedAskAgentLabel = askAgentLabel.ifBlank { strings.askAgentDefault }
     val local = isLocalPdfSsno(route.ssno)
     val reader: @Composable (Jiaocai1Source?) -> Unit = { library ->
         // 阅读器的 ViewModel 在 onCleared 释放页缓存和渲染器，书架另持有自己的实例。
@@ -38,7 +41,7 @@ fun MobileTextbookReader(
             source = source, shelfStore = shelf, ssno = route.ssno, fallbackTitle = route.title,
             onBack = onBack, onOpenPageTools = if (local) localPageTools else null,
             annotationStore = annotationStore, penPalette = penPalette,
-            onAskAgent = onAskAgent, askAgentLabel = askAgentLabel,
+            onAskAgent = onAskAgent, askAgentLabel = resolvedAskAgentLabel,
         )
     }
     if (local) reader(null) else withLibrary(reader)
@@ -88,13 +91,14 @@ suspend fun importShelfPdf(
     notify: (String) -> Unit = { showBriefMessage(it) },
     load: suspend () -> Jiaocai1ShelfRecord?,
 ) {
+    val strings = JiaocaiStrings.current
     val message = try {
         val record = load() ?: return
-        "已将「${record.title}」加入书架"
+        strings.importPdfAdded(record.title)
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (failure: Exception) {
-        errorMessage(failure) ?: "导入 PDF 失败"
+        errorMessage(failure) ?: strings.importPdfFailed
     }
     currentCoroutineContext().ensureActive()
     notify(message)

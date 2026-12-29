@@ -11,7 +11,7 @@ pinned_checkout() {
     git -C "$path" diff --exit-code HEAD
 }
 prepare_ui() {
-    pinned_checkout compose-dzhz-ui 5ae04b84d1011186891d92e0295ae03582ae79d2 harmony/.deps/dzhz-ui
+    pinned_checkout compose-dzhz-ui c152a011c3e01a987bfbf4762cd06b206f947bf9 harmony/.deps/dzhz-ui
 }
 
 prepare_colors() {

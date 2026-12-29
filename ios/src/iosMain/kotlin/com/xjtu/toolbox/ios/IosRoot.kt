@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import platform.UIKit.UIUserInterfaceStyle
 import com.xjtu.toolbox.main.BriefMessageHost
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** iOS 的设置偏好存储（进程一份）。 */
 internal val iosSettings: SettingsStore by lazy { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) }
@@ -137,8 +138,8 @@ private fun IosAccountRoot(
         }
         state.unavailable -> IosPageBox {
             ErrorState(
-                title = "读不到已保存的账号",
-                message = "请解锁手机后重试",
+                title = IosStrings.current.commonKeychainReadAccountFailed,
+                message = IosStrings.current.commonKeychainUnlockRetry,
                 onRetry = { scope.launch { accounts.restore() } },
                 modifier = Modifier.fillMaxSize(),
             )

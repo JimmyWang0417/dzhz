@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.venue
 
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.SlideTrack
@@ -76,8 +77,9 @@ private fun SliderCaptchaPanel(
     val bgBitmap = remember(backgroundImageBase64) { decodeBase64Image(backgroundImageBase64) }
     val sliderBitmap = remember(sliderImageBase64) { decodeBase64Image(sliderImageBase64) }
 
+    val strings = CampusStrings.current
     if (bgBitmap == null || sliderBitmap == null) {
-        Text("验证码加载失败", color = DzhzTheme.colors.danger)
+        Text(strings.venueCaptchaLoadFailed, color = DzhzTheme.colors.danger)
         return
     }
 
@@ -89,7 +91,7 @@ private fun SliderCaptchaPanel(
     val slW = sliderOriginalWidth.takeIf { it > 0 } ?: sliderBitmap.width
     val slH = sliderOriginalHeight.takeIf { it > 0 } ?: sliderBitmap.height
     if (bgW <= 0 || bgH <= 0) {
-        Text("验证码尺寸异常", color = DzhzTheme.colors.danger)
+        Text(strings.venueCaptchaSizeInvalid, color = DzhzTheme.colors.danger)
         return
     }
 
@@ -125,13 +127,13 @@ private fun SliderCaptchaPanel(
         ) {
             Image(
                 bitmap = bgBitmap,
-                contentDescription = "验证码背景",
+                contentDescription = strings.venueCaptchaBgDesc,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.FillBounds,
             )
             Image(
                 bitmap = sliderBitmap,
-                contentDescription = "滑块",
+                contentDescription = strings.venueCaptchaSliderDesc,
                 modifier = Modifier
                     .size(sliderDisplayWidthDp, displayHeightDp)
                     .offset { IntOffset(offsetX.roundToInt(), 0) },
@@ -143,7 +145,7 @@ private fun SliderCaptchaPanel(
 
         // 滑动条：拖动距离 → 260 坐标系里的 x 事件（记成三端同协议的 track）
         SlideTrack(
-        offset = { offsetX }, hint = "向右拖动滑块完成验证",
+        offset = { offsetX }, hint = strings.venueCaptchaDragHint,
         onStart = {
                                 isDragging = true
                                 dragStartTime = nowMillis()

@@ -189,7 +189,7 @@ internal object AttendanceWidgetSync {
                         .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 5, java.util.concurrent.TimeUnit.MINUTES)
                         .build(),
                 )
-            }.onFailure { Log.w(TAG, "排不上自查任务", it) }
+            }.onFailure { Log.w(TAG, "排不上自查任务", it) } // l10n-ignore
         }
     }
 
@@ -298,7 +298,7 @@ internal class AttendanceCheck(private val context: Context, private val request
         val streams = runCatching { AttendanceApi(site).getStreams(day, day) }
             .onFailure {
                 if (it is CancellationException) throw it
-                Log.d(TAG, "刷卡流水拉取失败：${it.message}")
+                Log.d(TAG, "刷卡流水拉取失败：${it.message}") // l10n-ignore
             }
             .getOrNull() ?: return obsoleteResult()
 
@@ -403,7 +403,7 @@ internal class AttendanceCheck(private val context: Context, private val request
             }
         }.onFailure {
             if (it is CancellationException) throw it
-            Log.d(TAG, "补今天考勤结果失败：${it.message}")
+            Log.d(TAG, "补今天考勤结果失败：${it.message}") // l10n-ignore
         }
     }
 }

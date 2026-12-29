@@ -125,7 +125,7 @@ class PluginTimerReceiver : BroadcastReceiver() {
             try {
                 PluginManager.get(app).refreshTimers()
             } catch (e: Exception) {
-                Log.w("PluginTimer", "恢复插件排程失败", e)
+                Log.w("PluginTimer", "恢复插件排程失败", e) // l10n-ignore
             } finally {
                 result.finish()
             }

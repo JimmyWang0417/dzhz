@@ -20,6 +20,7 @@ import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
+import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 外壳交给每一页的东西。 */
 @Stable
@@ -50,7 +51,7 @@ internal fun IosSiteGate(
 ) {
     val session = context.session
     if (session == null) {
-        IosPageBox { ErrorState(message = "请先登录后使用${type.label}", onRetry = null, modifier = Modifier.fillMaxSize()) }
+        IosPageBox { ErrorState(message = IosStrings.current.pageCtxLoginRequired(type.label), onRetry = null, modifier = Modifier.fillMaxSize()) }
         return
     }
     var attempt by remember(session, type) { mutableIntStateOf(0) }
@@ -67,13 +68,13 @@ internal fun IosSiteGate(
         ready -> content(session)
         failed != null -> IosPageBox {
             ErrorState(
-                title = "${type.label}登录失败",
+                title = IosStrings.current.pageCtxLoginFailed(type.label),
                 message = failed.error.orEmpty(),
                 onRetry = { attempt++ },
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        else -> IosPageBox { LoadingState("正在登录${type.label}…", Modifier.fillMaxSize()) }
+        else -> IosPageBox { LoadingState(IosStrings.current.pageCtxLoggingIn(type.label), Modifier.fillMaxSize()) }
     }
 }
 

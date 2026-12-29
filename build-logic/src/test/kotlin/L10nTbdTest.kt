@@ -17,14 +17,17 @@ class L10nTbdTest {
     }
 
     @Test
-    fun detectsAndCompilesInlineMarkers() {
+    fun detectsAndCompilesInlineAndTrailingMarkers() {
+        val s = L10nTbd.RANGE_START
+        val e = L10nTbd.RANGE_END
+
         assertTrue(L10nTbd.hasInlineTbd("Hold [?Xiaodai?] to speak"))
         assertTrue(L10nTbd.isTbd("Hold [?Xiaodai?] to speak"))
-        assertEquals("Hold Xiaodai (?) to speak", L10nTbd.compile("Hold [?Xiaodai?] to speak"))
+        assertEquals("Hold ${s}Xiaodai${e} to speak", L10nTbd.compile("Hold [?Xiaodai?] to speak"))
 
         val multi = "Switch between [?Classic Xiaodai?] and [?Dafeiyu?]."
         assertTrue(L10nTbd.isTbd(multi))
-        assertEquals("Switch between Classic Xiaodai (?) and Dafeiyu (?).", L10nTbd.compile(multi))
+        assertEquals("Switch between ${s}Classic Xiaodai${e} and ${s}Dafeiyu${e}.", L10nTbd.compile(multi))
 
         // 空白或空内容不视为待定标记，保持原样，且不应跨段吞掉后续标记
         assertFalse(L10nTbd.isTbd("[??]"))
@@ -34,10 +37,15 @@ class L10nTbdTest {
         assertEquals("[?   ?]", L10nTbd.compile("[?   ?]"))
         assertEquals("[??] [??]", L10nTbd.compile("[??] [??]"))
         assertTrue(L10nTbd.isTbd("[??] [?X?]"))
-        assertEquals("[??] X (?)", L10nTbd.compile("[??] [?X?]"))
+        assertEquals("[??] ${s}X${e}", L10nTbd.compile("[??] [?X?]"))
 
-        // 传统尾标保持原样
-        assertEquals("Daizong Box(?)", L10nTbd.compile("Daizong Box(?)"))
+        // 传统整句尾标也统一编译为不可见区间，并去除尾部空白与 (?)
+        assertEquals("${s}Daizong Box${e}", L10nTbd.compile("Daizong Box(?)"))
+        assertEquals("${s}Xiaodai${e}", L10nTbd.compile("Xiaodai (?)  "))
+        // 仅有 (?) 且无主体时保持原样
+        assertEquals("(?)", L10nTbd.compile("(?)"))
+        // 同时出现行内标记与尾标时不嵌套、不残留 (?)
+        assertEquals("Hold ${s}Xiaodai${e}", L10nTbd.compile("Hold [?Xiaodai?] (?)"))
     }
 
     @Test
@@ -50,7 +58,7 @@ class L10nTbdTest {
     }
 
     @Test
-    fun generatedTableExposesTbdCountsAndCompilesInlineMarkers() {
+    fun generatedTableExposesTbdCountsAndEscapesInvisibleMarkers() {
         fun entry(key: String, zh: String, en: String?) = L10nEntry(
             key = key,
             identifier = L10nCodegen.toKotlinIdentifier(key),
@@ -71,7 +79,7 @@ class L10nTbdTest {
         assertTrue("override fun tbdCount(language: ResolvedLanguage): Int" in code)
         assertTrue("ResolvedLanguage.ZH_CN -> 0" in code)
         assertTrue("ResolvedLanguage.EN -> 2" in code)
-        assertTrue("\"Daizong Box(?)\"" in code)
-        assertTrue("\"Hold Xiaodai (?) to speak\"" in code)
+        assertTrue("\"\\u2063Daizong Box\\u2064\"" in code)
+        assertTrue("\"Hold \\u2063Xiaodai\\u2064 to speak\"" in code)
     }
 }

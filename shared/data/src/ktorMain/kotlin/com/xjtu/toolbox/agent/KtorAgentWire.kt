@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import io.ktor.client.HttpClient
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -11,24 +12,24 @@ import kotlinx.io.readByteArray
 import kotlinx.serialization.json.*
 
 private fun AgentConfig.endpoint(suffix: String): String {
-    if (provider == AgentConfig.PROVIDER_CUSTOM) require(baseUrl.isNotBlank()) { "请填写自定义服务地址" }
+    if (provider == AgentConfig.PROVIDER_CUSTOM) require(baseUrl.isNotBlank()) { SharedDataStrings.current.agentCustomUrlRequired }
     val base = effectiveBaseUrl.trim().trimEnd('/').removeSuffix("/chat/completions").removeSuffix("/responses")
     require(base.startsWith("https://") && base.none { it.isWhitespace() || it in "@?#\\" }) {
-        "请填写 HTTPS 服务地址，不要附带密钥、参数或片段"
+        SharedDataStrings.current.agentHttpsUrlRequired
     }
     val parsed = Url(base)
-    require(parsed.protocol == URLProtocol.HTTPS && parsed.host.isNotBlank()) { "服务地址无效" }
-    require(apiKey.isNotBlank() && apiKey.none { it.isISOControl() }) { "请核对 API Key" }
-    if (provider == AgentConfig.PROVIDER_CUSTOM) require(model.isNotBlank() || suffix == "models") { "请先填写模型名称" }
+    require(parsed.protocol == URLProtocol.HTTPS && parsed.host.isNotBlank()) { SharedDataStrings.current.agentInvalidServerUrl }
+    require(apiKey.isNotBlank() && apiKey.none { it.isISOControl() }) { SharedDataStrings.current.commonPleaseCheckApiKey }
+    if (provider == AgentConfig.PROVIDER_CUSTOM) require(model.isNotBlank() || suffix == "models") { SharedDataStrings.current.agentModelNameRequired }
     return "$base/$suffix"
 }
 
 private fun HttpResponse.requireSuccess() {
     if (!status.isSuccess()) error(when (status.value) {
-        401, 403 -> "服务拒绝访问，请核对 API Key 与模型权限"
-        429 -> "请求过于频繁或服务额度不足"
-        in 300..399 -> "服务返回重定向，请直接填写最终 HTTPS 地址"
-        else -> "模型服务返回 HTTP ${status.value}，请检查地址和模型名称"
+        401, 403 -> SharedDataStrings.current.agentAccessDenied
+        429 -> SharedDataStrings.current.agentRateLimited
+        in 300..399 -> SharedDataStrings.current.agentRedirectNotAllowed
+        else -> SharedDataStrings.current.agentModelHttpError(status.value)
     })
 }
 
@@ -69,7 +70,7 @@ internal class KtorAgentWire(
     override val allowAutomaticContinuation = false
 
     private fun requireCurrent() {
-        if (!current()) throw CancellationException("账号已切换")
+        if (!current()) throw CancellationException(SharedDataStrings.current.commonAccountSwitched)
     }
 
     suspend fun models(config: AgentConfig): List<String> {
@@ -81,7 +82,7 @@ internal class KtorAgentWire(
             response.requireSuccess()
             val limit = 8L * 1024 * 1024
             val bytes = response.bodyAsChannel().readRemaining(limit + 1).readByteArray()
-            check(bytes.size <= limit) { "模型列表过长" }
+            check(bytes.size <= limit) { SharedDataStrings.current.agentModelListTooLarge }
             requireCurrent()
             parseAgentModels(bytes.decodeToString())
         }
@@ -107,7 +108,7 @@ internal class KtorAgentWire(
         }.execute { response ->
             requireCurrent()
             if (response.status.value == 400 && config.effectiveApiFormat == AgentConfig.API_RESPONSES) {
-                error("模型服务拒绝请求，请检查接口格式或尝试关闭思考后重新发送")
+                error(SharedDataStrings.current.agentModelRejectedRequest)
             }
             response.requireSuccess()
             val channel = response.bodyAsChannel()
@@ -118,12 +119,12 @@ internal class KtorAgentWire(
                     requireCurrent()
                     channel.readLineStrict(1_048_576L)?.also {
                         remaining -= it.length + 1
-                        check(remaining >= 0) { "单次回复过长" }
+                        check(remaining >= 0) { SharedDataStrings.current.agentReplyTooLarge }
                     }
                 },
                 onDelta = { fragment ->
                     visible += fragment.length
-                    check(visible <= 4_000_000) { "单次回复过长" }
+                    check(visible <= 4_000_000) { SharedDataStrings.current.agentReplyTooLarge }
                     withContext(callbacks) { requireCurrent(); onDelta(fragment) }
                 },
                 onReasoningDelta = { fragment ->
@@ -133,18 +134,18 @@ internal class KtorAgentWire(
             val result = try {
                 reader.read(config.effectiveApiFormat)
             } catch (_: AgentStreamReader.ProviderFailure) {
-                error("模型服务中断，请核对模型和接口设置")
+                error(SharedDataStrings.current.agentModelStreamAborted)
             }
             requireCurrent()
             // 兼容接口可能以 stop 结束真实函数调用；绝不暴露截断、拒答或中断流中的半成品调用。
             if (result.finishReason == "tool_calls" ||
                 (result.finishReason == "stop" && result.toolCalls.isNotEmpty())) {
                 check((result.finishReason == "tool_calls" || config.effectiveApiFormat == AgentConfig.API_CHAT) &&
-                    result.hasDeclaredCalls(declared)) { "该请求需要未启用的工具或工具调用格式无效" }
+                    result.hasDeclaredCalls(declared)) { SharedDataStrings.current.agentToolCallInvalid }
                 requireCurrent()
                 return@execute result
             }
-            if (result.content.isEmpty() && result.finishReason == "stop") error("没有收到正文，请检查模型和接口格式")
+            if (result.content.isEmpty() && result.finishReason == "stop") error(SharedDataStrings.current.agentEmptyBodyStop)
             // 原生内容块只在工具调用、或服务端搜索没跑完（pause_turn）要接着跑时保留：缺了它，续上的那次等于重头搜。
             AgentStreamResult(
                 result.content, result.reasoningContent, emptyList(), result.finishReason, result.totalTokens,

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
+import com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.safeDocumentName
 import kotlinx.coroutines.CancellationException
@@ -66,14 +68,15 @@ object ScheduleExport {
         courses: List<CourseItem>,
         startOfTerm: LocalDate,
         termName: String,
-        holidayDates: Set<LocalDate> = emptySet()
+        holidayDates: Set<LocalDate> = emptySet(),
+        strings: ScheduleStringsTable = ScheduleStrings.current,
     ): String {
         val sb = StringBuilder()
         sb.appendLine("BEGIN:VCALENDAR")
         sb.appendLine("VERSION:2.0")
         sb.appendLine("PRODID:-//XJTUToolBox//Schedule//CN")
         sb.appendLine("CALSCALE:GREGORIAN")
-        sb.appendLine("X-WR-CALNAME:${escapeIcs(termName)} 日程")
+        sb.appendLine("X-WR-CALNAME:${escapeIcs(strings.icsCalName(termName))}")
         sb.appendLine("X-WR-TIMEZONE:Asia/Shanghai")
 
         // 嵌入时区定义

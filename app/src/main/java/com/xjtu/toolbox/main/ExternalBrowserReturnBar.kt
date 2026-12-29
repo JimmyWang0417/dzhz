@@ -15,6 +15,7 @@ import com.xjtu.toolbox.browser.launchExternalBrowser
 import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.page.BottomDock
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 外部浏览器登录重定向回弹触发熔断后的底部回跳提示条（#1275 方案 A）。
@@ -58,9 +59,9 @@ internal fun ExternalBrowserReturnBarHost(window: Any? = LocalWindowInfo.current
     val displaySerial = ExternalBrowserReturnBar.serial
     val context = LocalContext.current
     val labelText = if (item.host.isNotBlank()) {
-        "继续在 ${item.browserLabel} 打开 ${item.host}"
+        AppStrings.current.mainBrowserReturnHost(item.browserLabel, item.host)
     } else {
-        "继续在 ${item.browserLabel} 打开"
+        AppStrings.current.mainBrowserReturn(item.browserLabel)
     }
     BottomActionPillBar(
         displayKey = displaySerial,
@@ -74,7 +75,7 @@ internal fun ExternalBrowserReturnBarHost(window: Any? = LocalWindowInfo.current
         onAction = {
             ExternalBrowserReturnBar.clear()
             if (!launchExternalBrowser(context, item.url, item.component, recordLease = false, newTask = true)) {
-                showBriefMessage("没有可用的浏览器")
+                showBriefMessage(AppStrings.current.mainNoBrowser)
             }
         },
         onDismissed = {
@@ -83,4 +84,4 @@ internal fun ExternalBrowserReturnBarHost(window: Any? = LocalWindowInfo.current
     )
 }
 
-internal const val RETURN_BAR_CLOSE_DESC = "关闭回跳提示"
+internal val RETURN_BAR_CLOSE_DESC: String get() = AppStrings.current.mainReturnBarCloseDesc

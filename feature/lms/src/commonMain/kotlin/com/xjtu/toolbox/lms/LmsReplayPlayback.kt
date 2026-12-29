@@ -56,7 +56,7 @@ internal object LmsReplayPlayback {
 
     fun single(title: String, video: LmsReplayVideo, headers: Map<String, String>): VideoPlayRequest? {
         val stream = video.stream() ?: return null
-        val isInstructor = video.readableLabel == "教师画面"
+        val isInstructor = video.readableLabel == "教师画面" // l10n-ignore
         return VideoPlayRequest(
             title = "$title - ${video.readableLabel}",
             instructorUrl = stream.url.takeIf { isInstructor },
@@ -72,9 +72,9 @@ internal object LmsReplayPlayback {
 
     fun dual(title: String, videos: List<LmsReplayVideo>, headers: Map<String, String>): VideoPlayRequest? {
         val playable = videos.mapNotNull { video -> video.stream()?.let { video.readableLabel to it } }
-        val instructor = playable.firstOrNull { it.first == "教师画面" }?.second ?: return null
+        val instructor = playable.firstOrNull { it.first == "教师画面" }?.second ?: return null // l10n-ignore
         val alternatives = playable.filter { it.second.url != instructor.url }
-        val encoder = (alternatives.firstOrNull { it.first == "电脑屏幕" } ?: alternatives.firstOrNull())?.second
+        val encoder = (alternatives.firstOrNull { it.first == "电脑屏幕" } ?: alternatives.firstOrNull())?.second // l10n-ignore
             ?: return null
         return VideoPlayRequest(
             title = title,

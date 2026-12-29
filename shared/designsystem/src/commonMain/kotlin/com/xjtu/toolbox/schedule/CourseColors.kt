@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.AppColorPicker
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.hsvComponents
@@ -120,10 +121,11 @@ fun rememberCourseColors(names: List<String>): Map<String, Color> {
 @Composable
 fun CourseColorDialog(courseName: String, current: Color, agenda: Boolean = false, onDismiss: () -> Unit) {
     val owner = remember { CourseColorOwner.current() }
+    val strings = CommonStrings.current
     CourseColorPickerDialog(
-        title = if (agenda) "日程颜色" else "课程颜色",
+        title = if (agenda) strings.courseColorDialogTitleAgenda else strings.courseColorDialogTitleCourse,
         // 按名称存，同名日程一起换
-        summary = if (agenda) "课表里所有「$courseName」一起换" else "课表和思源学堂里的「$courseName」一起换",
+        summary = if (agenda) strings.courseColorDialogSummaryAgenda(courseName) else strings.courseColorDialogSummaryCourse(courseName),
         initial = current,
         onDismiss = onDismiss,
         onConfirm = { picked ->
@@ -147,6 +149,7 @@ fun CourseColorPickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (Color?) -> Unit,
 ) {
+    val strings = CommonStrings.current
     var color by remember { mutableStateOf(initial) }
     var hex by remember { mutableStateOf(CourseColors.toHex(initial)) }
     RoundDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {
@@ -165,20 +168,20 @@ fun CourseColorPickerDialog(
                     hex = text
                     CourseColors.parseHex(text)?.let { color = it }
                 },
-                label = "Hex 色值（#RRGGBB）",
+                label = strings.hexColorLabel,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(16.dp))
             Row {
                 PillButton(
-                    text = "恢复默认",
+                    text = strings.restoreDefault,
                     onClick = { onConfirm(null) },
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(12.dp))
                 PillButton(
-                    text = "确定",
+                    text = strings.ok,
                     onClick = { onConfirm(color) },
                     enabled = CourseColors.parseHex(hex) != null,
                     modifier = Modifier.weight(1f),
