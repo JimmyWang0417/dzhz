@@ -38,8 +38,15 @@ internal class CardForegroundRefresh {
         val afterPayment = paymentPending
         val wait = cardRefreshDelay(now, lastAttempt, afterPayment) ?: return
         delay(wait)
+        val previous = lastAttempt
         lastAttempt = now + wait
-        refresh(afterPayment)
+        try {
+            refresh(afterPayment)
+        } catch (e: CancellationException) {
+            // 窗口暂停或路由切换会中断尚未完成的请求，恢复前台时仍可重试。
+            lastAttempt = previous
+            throw e
+        }
         paymentPending = false
     }
 }

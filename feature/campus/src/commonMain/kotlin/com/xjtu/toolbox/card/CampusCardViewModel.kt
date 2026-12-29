@@ -264,8 +264,10 @@ internal class CampusCardViewModel(
                     show(list, ShownRange(kind, start, end, now()))
                     if (!isCurrent || switched()) return@restart
                     transactionsError = null
-                    // 卡信息失败时，cardInfo 仍是旧余额；不能把它当作本次结果写进缓存。
-                    info.getOrNull()?.let { card -> source.persist(card, list, start, end, accountId) }
+                    // 失败时页面上的旧余额可能已落后于磁盘，只把新流水交给存储层。
+                    val card = info.getOrNull()
+                    if (card == null) source.persistTransactions(list, start, end, accountId)
+                    else source.persist(card, list, start, end, accountId)
                 }
                 if (!isCurrent || switched()) return@restart
                 if (info.isSuccess) {

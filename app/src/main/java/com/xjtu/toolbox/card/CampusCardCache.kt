@@ -90,9 +90,11 @@ object CampusCardCache {
         return runCatching { AppJson.decodeFromString<CampusCardSnapshot>(raw) }.getOrNull()
     }
 
+    /** 只更新流水时，在同一把锁内取最新卡面并写回，避免覆盖其他窗口刚保存的快照。 */
+    @Synchronized
     fun save(
         context: Context,
-        cardInfo: CardInfo,
+        cardInfo: CardInfo?,
         transactions: List<Transaction>,
         // kotlinx-datetime 的日期（端口与屏都用它）；这里只 `toString()` 存成 `yyyy-MM-dd`，
         // 与 java.time 的 `LocalDate.toString()` 同一格式 ⇒ 老数据照样能读。
@@ -100,14 +102,13 @@ object CampusCardCache {
         rangeEnd: LocalDate,
         accountId: String? = AccountContext.activeAccountId,
     ) {
-        val snapshot = CampusCardSnapshot(
-            cardInfo = cardInfo,
-            transactions = transactions,
-            rangeStart = rangeStart.toString(),
-            rangeEnd = rangeEnd.toString(),
-            savedAt = System.currentTimeMillis(),
-            transactionsComplete = true,
-        )
+        val base = if (cardInfo != null) {
+            CampusCardSnapshot(cardInfo, savedAt = System.currentTimeMillis())
+        } else {
+            // 无卡面时仅保留已独立写入的消费统计，不能凭空创建零余额。
+            load(context, accountId) ?: return
+        }
+        val snapshot = base.withTransactions(transactions, rangeStart, rangeEnd)
         context.getSharedPreferences(prefsName(accountId), Context.MODE_PRIVATE)
             .edit()
             .putString(KEY, AppJson.encodeToString(snapshot))
@@ -115,6 +116,7 @@ object CampusCardCache {
     }
 
     /** 删除指定账号（默认当前账号）的校园卡缓存。删除账号时传被删的那个。 */
+    @Synchronized
     fun clear(context: Context, accountId: String? = AccountContext.activeAccountId) {
         context.getSharedPreferences(prefsName(accountId), Context.MODE_PRIVATE).edit().clear().apply()
     }

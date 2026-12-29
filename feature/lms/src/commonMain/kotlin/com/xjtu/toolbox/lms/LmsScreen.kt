@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -163,7 +164,10 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
 
     private val account = AccountContext.activeAccountId
     private val epoch = AccountContext.switchEpoch
-    private val detailRequests = mutableMapOf<Int, Any>()
+    private class DetailRequest(val fromSubmission: Boolean) {
+        val result = CompletableDeferred<LmsActivity?>()
+    }
+    private val detailRequests = mutableMapOf<Int, DetailRequest>()
     private val submissionWrites = Mutex()
     var openedSubmission: Int? = null
 
@@ -180,9 +184,35 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
         fromSubmission: Boolean,
         onSubmitted: suspend (Int, Int) -> Unit,
     ): LmsActivity? {
-        val token = Any()
         val id = activity.id
+        // 重进详情只等宿主的复查。页面再次退出时，取消等待不会连带取消复查。
+        while (!fromSubmission) {
+            val pending = detailRequests[id]?.takeIf { it.fromSubmission } ?: break
+            val result = pending.result.await()
+            if (!ownsAccount()) return null
+            if (result != null) return result
+            // 复查失败或已被下一次提交取代，重新检查后才允许发普通请求。
+        }
+        val token = DetailRequest(fromSubmission)
         detailRequests[id] = token
+        var result: LmsActivity? = null
+        try {
+            result = fetchHomework(source, activity, token, onSubmitted)
+            return result
+        } finally {
+            if (detailRequests[id] === token) detailRequests.remove(id)
+            token.result.complete(result)
+        }
+    }
+
+    private suspend fun fetchHomework(
+        source: LmsSource,
+        activity: LmsActivity,
+        token: DetailRequest,
+        onSubmitted: suspend (Int, Int) -> Unit,
+    ): LmsActivity? {
+        val id = activity.id
+        val fromSubmission = token.fromSubmission
         suspend fun current(): Boolean {
             currentCoroutineContext().ensureActive()
             return ownsAccount() && detailRequests[id] === token

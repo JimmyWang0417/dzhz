@@ -27,9 +27,23 @@ private class CampusCardCacheStore(private val context: Context) : CampusCardSto
         from: LocalDate,
         to: LocalDate,
         accountId: String?,
+    ) = saveTransactions(card, transactions, from, to, accountId)
+
+    override suspend fun persistTransactions(
+        transactions: List<Transaction>,
+        from: LocalDate,
+        to: LocalDate,
+        accountId: String?,
+    ) = saveTransactions(null, transactions, from, to, accountId)
+
+    private fun saveTransactions(
+        card: CardInfo?,
+        transactions: List<Transaction>,
+        from: LocalDate,
+        to: LocalDate,
+        accountId: String?,
     ) {
-        // 选的是不含今天的历史范围（上月、上学期）时，这段流水算不出「今日消费」和近 30 天日均，
-        // 也不该盖掉磁盘上那份最新快照：只更新余额（#1027）
+        // 历史区间不能覆盖近期流水，也不能用来计算今日消费或近 30 天日均（#1027）。
         if (!coversCurrentCardPeriod(to)) return
         val prefs = CampusCardCache.cardPrefs(context, accountId)
         prefs.edit()

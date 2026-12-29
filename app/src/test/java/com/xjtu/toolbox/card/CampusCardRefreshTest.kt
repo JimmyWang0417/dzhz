@@ -5,6 +5,9 @@ import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.withSessionGuard
 import com.xjtu.toolbox.dev.DemoOptions
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -31,6 +34,41 @@ class CampusCardRefreshTest {
         val other = CardForegroundRefresh()
         other.tryRefresh(168_001L) { requests.add(it) }
         assertEquals(listOf(false, true, false, false), requests)
+    }
+
+    @Test
+    fun cancelledRefreshCanRetryOnResumeButOrdinaryFailureStillThrottles() = runTest {
+        val gate = CardForegroundRefresh()
+        val started = CompletableDeferred<Unit>()
+        val paused = launch {
+            gate.tryRefresh(100_000L) {
+                started.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        started.await()
+        paused.cancelAndJoin()
+
+        val failed = runCatching { gate.tryRefresh(101_000L) { throw java.io.IOException() } }
+        assertTrue(failed.exceptionOrNull() is java.io.IOException)
+        val attempts = mutableListOf<Long>()
+        for (at in listOf(102_000L, 160_999L, 161_000L)) {
+            gate.tryRefresh(at) { attempts.add(at) }
+        }
+        assertEquals(listOf(161_000L), attempts)
+    }
+
+    @Test
+    fun cancelledPaymentRefreshKeepsPendingPaymentWithoutAnotherDelay() = runTest {
+        val gate = CardForegroundRefresh()
+        gate.tryRefresh(100_000L) {}
+        gate.paymentOpened()
+        val cancelled = runCatching { gate.tryRefresh(106_000L) { throw CancellationException() } }
+        assertTrue(cancelled.exceptionOrNull() is CancellationException)
+        assertTrue(gate.paymentPending)
+        gate.tryRefresh(107_000L) { assertTrue(it) }
+        assertEquals(false, gate.paymentPending)
+        assertEquals(0L, testScheduler.currentTime)
     }
 
     @Test

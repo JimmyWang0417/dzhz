@@ -22,6 +22,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import kotlinx.coroutines.flow.first
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,7 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.createSavedStateHandle
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.xjtu.toolbox.account.AccountManager
 import com.xjtu.toolbox.account.AccountManagerScreen
@@ -624,7 +625,8 @@ private class PageEnv(
                     initialBulletinId = route.bulletinId,
                     initialMessages = route.messages,
                     cacheStore = deps.lmsCache(accountId, epoch),
-                    homeworkScope = LocalLifecycleOwner.current.lifecycleScope,
+                    // 导航条目退出时会销毁自己的 LifecycleOwner，提交复查要能继续到宿主 Activity 结束。
+                    homeworkScope = (LocalActivity.current as? LifecycleOwner)?.lifecycleScope,
                     onHomeworkSubmitted = { course, activity ->
                         withContext(Dispatchers.IO) {
                             if (accountId.isNotEmpty() && accountId == com.xjtu.toolbox.account.AccountContext.activeAccountId &&

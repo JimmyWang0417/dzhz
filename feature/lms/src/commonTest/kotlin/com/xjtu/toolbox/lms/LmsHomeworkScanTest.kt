@@ -2,6 +2,7 @@ package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.account.AccountContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlin.test.assertFailsWith
@@ -82,6 +83,39 @@ class LmsHomeworkScanTest {
         assertTrue(cache.pendingOf(10).isEmpty())
         assertEquals(listOf(10 to 1), published)
         assertEquals("submitted", cache.details[1]?.submissionList?.list?.single()?.status)
+    }
+
+    @Test
+    fun reenteringAndLeavingDetailCannotCancelTheHostsSubmissionCheck() = runTest {
+        val item = homework(1, 10)
+        val cache = LmsPageCache(null)
+        val response = CompletableDeferred<Unit>()
+        var requests = 0
+        val source = object : LmsSource by FakeSource(null) {
+            override suspend fun activityDetail(activityId: Int, brief: LmsActivity?): LmsActivity {
+                requests++
+                response.await()
+                return item.copy(userSubmitCount = 1)
+            }
+            override val supportsSubmissionList = true
+            override suspend fun completedHomework(courseId: Int) = setOf(item.id)
+        }
+        val published = mutableListOf<Pair<Int, Int>>()
+        fun refresh(fromSubmission: Boolean) = async(start = CoroutineStart.UNDISPATCHED) {
+            cache.refreshHomework(source, item, fromSubmission) { course, id -> published += course to id }
+        }
+
+        val host = refresh(true)
+        refresh(false).cancel()
+        val reentered = refresh(false)
+        response.complete(Unit)
+
+        assertEquals(host.await(), reentered.await())
+        assertEquals(1, requests)
+        assertEquals(listOf(10 to 1), published)
+        assertEquals(true, cache.submitted(item))
+        refresh(false).await()
+        assertEquals(2, requests)
     }
 
     @Test

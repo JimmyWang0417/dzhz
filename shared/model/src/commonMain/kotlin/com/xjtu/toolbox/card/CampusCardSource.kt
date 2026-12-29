@@ -45,6 +45,14 @@ interface CampusCardSource {
         to: LocalDate,
         accountId: String? = AccountContext.activeAccountId,
     )
+
+    /** 余额请求失败时只更新流水及其统计。没有本地存储的端无需处理。 */
+    suspend fun persistTransactions(
+        transactions: List<Transaction>,
+        from: LocalDate,
+        to: LocalDate,
+        accountId: String? = AccountContext.activeAccountId,
+    ) = Unit
 }
 
 /** 按服务端总数拉全部分页。 */

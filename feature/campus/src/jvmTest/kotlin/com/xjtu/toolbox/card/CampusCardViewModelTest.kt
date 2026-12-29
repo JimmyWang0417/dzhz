@@ -89,12 +89,15 @@ class CampusCardViewModelTest {
         val vm = CampusCardViewModel(source, SavedStateHandle(), onBalanceChanged = { changes++ })
         vm.awaitIdle()
         source.failCard = true
+        source.amount = -9.5
         vm.load()
         vm.awaitIdle()
 
         assertEquals(88.5, vm.cardInfo?.balance)
         assertEquals(1, source.persistedCards)
         assertEquals(1, source.persistedSnapshots)
+        assertEquals(-9.5, source.transactionsOnly?.single()?.amount)
+        assertEquals(vm.range, source.transactionsRange)
         assertEquals(1, changes)
     }
 
@@ -129,6 +132,7 @@ class CampusCardViewModelTest {
             assertNull(vm.cardInfo)
             assertEquals(0, source.persistedCards)
             assertEquals(0, source.persistedSnapshots)
+            assertNull(source.transactionsOnly)
         } finally {
             AccountContext.switchEpoch = initial
         }
@@ -154,6 +158,9 @@ class CampusCardViewModelTest {
         @Volatile var failCard = false
         @Volatile var persistedCards = 0
         @Volatile var persistedSnapshots = 0
+        @Volatile var transactionsOnly: List<Transaction>? = null
+        @Volatile var transactionsRange: Pair<LocalDate, LocalDate>? = null
+        @Volatile var amount = -12.0
         @Volatile var balance = 88.5
         var waitForCard: CompletableDeferred<Unit>? = null
 
@@ -166,7 +173,7 @@ class CampusCardViewModelTest {
         override suspend fun transactions(from: LocalDate, to: LocalDate, page: Int, pageSize: Int): Pair<Int, List<Transaction>> {
             if (failTransactions) throw java.io.IOException("流水服务超时（假）")
             val day = todayOnCampus()
-            return 1 to listOf(Transaction(time = "$day 12:00:00", merchant = "一食堂（假）", amount = -12.0, type = "消费"))
+            return 1 to listOf(Transaction(time = "$day 12:00:00", merchant = "一食堂（假）", amount = amount, type = "消费"))
         }
 
         override suspend fun snapshot(from: LocalDate, to: LocalDate, accountId: String?): CampusCardSnapshot? = null
@@ -177,6 +184,16 @@ class CampusCardViewModelTest {
 
         override suspend fun persist(card: CardInfo, transactions: List<Transaction>, from: LocalDate, to: LocalDate, accountId: String?) {
             persistedSnapshots++
+        }
+
+        override suspend fun persistTransactions(
+            transactions: List<Transaction>,
+            from: LocalDate,
+            to: LocalDate,
+            accountId: String?,
+        ) {
+            transactionsOnly = transactions
+            transactionsRange = Pair(from, to)
         }
     }
 }
