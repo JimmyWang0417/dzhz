@@ -46,6 +46,10 @@ class AppLmsSource private constructor(
         override suspend fun rollcalls(courseId: Int) = withClassroom { it.rollcalls(courseId) }
         override suspend fun ongoingInteractions(courseId: Int) = withClassroom { it.ongoingInteractions(courseId) }
         override suspend fun classroomQuizzes(courseId: Int) = withClassroom { it.classroomQuizzes(courseId) }
+        override suspend fun classroomQuizDetail(courseId: Int, activityId: Int) =
+            withClassroom { it.classroomQuizDetail(courseId, activityId) }
+        override suspend fun classroomQuizResult(courseId: Int, activityId: Int) =
+            withClassroom { it.classroomQuizResult(courseId, activityId) }
         override suspend fun interactionSubmission(activityId: Int) = withClassroom { it.interactionSubmission(activityId) }
         override val submitNumberRollcall: suspend (LmsNumberRollcall, String) -> LmsRollcallResult =
             { target, code -> withClassroom { it.answerNumberRollcall(target, code) } }

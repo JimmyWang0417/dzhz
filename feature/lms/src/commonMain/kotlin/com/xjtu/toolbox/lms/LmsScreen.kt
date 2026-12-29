@@ -405,6 +405,8 @@ fun LmsScreen(
     videoPlayer: VideoPlayerHost? = null,
     initialBulletinId: Int? = null,
     initialMessages: Boolean = false,
+    /** 课程内的校方教学组件。只接收课堂模块构造的任务，不能用通用链接代替。 */
+    classroomPlayer: (@Composable (LmsClassroomTask, () -> Unit) -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
 
@@ -535,7 +537,23 @@ fun LmsScreen(
     }
     BackHandler(enabled = currentPage is LmsPage.VideoPlayer) { goBack() }
 
-    // 视频播放器独立渲染（全屏，不参与 AnimatedContent）
+    // 教学组件与视频播放器一样占用当前课程这一屏。返回时恢复原面板并重新读取个人进度。
+    var task by remember(source) { mutableStateOf<LmsClassroomTask?>(null) }
+    val onOpenTask: ((LmsClassroomTask) -> Unit)? = if (classroomPlayer == null) null else { next ->
+        if (task == null) task = next
+    }
+    val opened = task
+    if (opened != null && classroomPlayer != null) {
+        val close: () -> Unit = { task = null }
+        BackHandler(enabled = true) { close() }
+        io.github.dzhz.ui.glass.PageScaffold(title = opened.title, onBack = close) { frame ->
+            Box(Modifier.fillMaxSize().padding(top = frame.top).imePadding()) {
+                classroomPlayer(opened, close)
+            }
+        }
+        return
+    }
+
     // 视频播放器独立渲染（全屏，不参与 AnimatedContent）；没有播放器槽位时给一句如实说明
     val videoPage = currentPage as? LmsPage.VideoPlayer
     if (videoPage != null) {
@@ -616,6 +634,7 @@ fun LmsScreen(
                 onBack = { goBack() },
                 onActivitySelected = { currentPage = LmsPage.ActivityDetail(page.course, it) },
                 onOpenUrl = onOpenUrl,
+                onOpenTask = onOpenTask,
                 onBulletinSelected = { openBulletin(it, page.course) },
                 onAskAgent = onAskAgent,
             )
@@ -633,6 +652,7 @@ fun LmsScreen(
                 onOpenActivity = { currentPage = LmsPage.ActivityDetail(page.course, it) },
                 onAskAgent = onAskAgent,
                 onOpenUrl = onOpenUrl,
+                onOpenTask = onOpenTask,
                 files = files,
                 onPlayVideo = { request ->
                     currentPage = LmsPage.VideoPlayer(

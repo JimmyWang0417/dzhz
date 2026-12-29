@@ -199,6 +199,10 @@ private class IosLmsSource(
         override suspend fun rollcalls(courseId: Int) = io { classroomApi.rollcalls(courseId) }
         override suspend fun ongoingInteractions(courseId: Int) = io { classroomApi.ongoingInteractions(courseId) }
         override suspend fun classroomQuizzes(courseId: Int) = io { classroomApi.classroomQuizzes(courseId) }
+        override suspend fun classroomQuizDetail(courseId: Int, activityId: Int) =
+            io { classroomApi.classroomQuizDetail(courseId, activityId) }
+        override suspend fun classroomQuizResult(courseId: Int, activityId: Int) =
+            io { classroomApi.classroomQuizResult(courseId, activityId) }
         override suspend fun interactionSubmission(activityId: Int) = io { classroomApi.interactionSubmission(activityId) }
         override suspend fun interactions(courseId: Int) = io { classroomApi.interactions(courseId) }
     }

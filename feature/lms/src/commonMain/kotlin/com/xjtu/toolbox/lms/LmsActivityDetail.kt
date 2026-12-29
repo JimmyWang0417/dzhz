@@ -94,6 +94,7 @@ internal fun ActivityDetailPage(
      * 没接浏览器那一层的端传 null，那个按钮就不出现。
      */
     onOpenUrl: ((String) -> Unit)? = null,
+    onOpenTask: ((LmsClassroomTask) -> Unit)? = null,
     /**
      * 已下载文件的登记表（与「我的-下载管理」同一份）。附件卡据此判断「这份资料是不是已经下过了」：
      * 下过且文件相同就**不再重复下载，点一下直接打开**（走的正是这一端下载管理里那同一条打开路径）。
@@ -114,7 +115,7 @@ internal fun ActivityDetailPage(
     val listState = rememberRetainedLazyListState("lms_detail_${activity.id}")
     var errorMsg by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    var openExtra by remember { mutableStateOf<LmsExtra?>(null) }
+    var openExtra by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<LmsExtra?>(null) }
 
     // 讨论区帖子列表
     val categoryId = (detail?.topicCategoryId ?: activity.topicCategoryId)
@@ -291,10 +292,10 @@ internal fun ActivityDetailPage(
                 else -> Unit
             }
             val url = learningActivityUrl(current)
-            if (url != null && onOpenUrl != null) {
-                ExtraAction("在学堂打开本活动", Modifier.fillMaxWidth()) {
-                    openExtra = null
-                    onOpenUrl(url)
+            if (url != null && onOpenTask != null) {
+                val title = if (extra == LmsExtra.UNPLAYED) "继续学习" else "课件小测"
+                ExtraAction(if (extra == LmsExtra.UNPLAYED) title else "查看课件与小测", Modifier.fillMaxWidth()) {
+                    onOpenTask(LmsClassroomTask(title, url))
                 }
             }
         }
@@ -350,7 +351,7 @@ internal fun ActivityDetailPage(
 
                         if (d.type == LmsActivityType.INTERACTION || d.type == LmsActivityType.CLASSROOM) {
                             item(key = "interaction") {
-                                LmsInteractionSubmissionView(d, source.classroom, onOpenUrl)
+                                LmsInteractionSubmissionView(d, source.classroom, onOpenTask)
                             }
                         }
 

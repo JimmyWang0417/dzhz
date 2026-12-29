@@ -33,7 +33,9 @@ internal class LmsClassroomApi(
             throw switched
         } catch (_: Exception) {
             val active = parseRollcallOngoing(get(LmsPath.ROLLCALL_STATUS.path(courseId)))
-            if (active) listOf(LmsClassroomItem("有进行中的签到，请在学堂查看")) else emptyList()
+            if (active) listOf(
+                LmsClassroomItem("有进行中的签到", action = LmsClassroomAction("rollcall_history", courseId)),
+            ) else emptyList()
         }
     }
 
@@ -51,6 +53,18 @@ internal class LmsClassroomApi(
             val row = it as? JsonObject ?: malformedClassroom()
             parseClassroomRow(row, courseId, rollcalls = false, classroomQuiz = true)
         }
+    }
+
+    override suspend fun classroomQuizDetail(courseId: Int, activityId: Int): LmsClassroomQuizDetail {
+        require(courseId > 0 && activityId > 0)
+        return parseClassroomQuizDetail(get(LmsPath.CLASSROOM_QUIZ_DETAIL.path(activityId)), courseId, activityId)
+    }
+
+    override suspend fun classroomQuizResult(courseId: Int, activityId: Int): LmsClassroomQuizResult? {
+        require(courseId > 0 && activityId > 0)
+        val uid = student()
+        val value = get(LmsPath.CLASSROOM_QUIZ_RESULT.path(activityId))
+        return parseClassroomQuizResult(value, courseId, activityId, uid)
     }
 
     override suspend fun interactionSubmission(activityId: Int) = readInteractionSubmission(activityId, get)
@@ -194,7 +208,7 @@ private fun interactionLabel(type: String?): String? = when (type) {
     "race_answer" -> "抢答"
     "select_student" -> "随机选人"
     "select_group" -> "随机选组"
-    "classroom" -> "随堂测试"
+    "classroom", "classroom_exam" -> "随堂测试"
     "vote" -> "投票"
     "danmu" -> "弹幕"
     "feedback" -> "教学反馈"

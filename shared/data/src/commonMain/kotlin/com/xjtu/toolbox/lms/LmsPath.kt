@@ -14,6 +14,8 @@ internal enum class LmsPath(private val template: String, val write: Boolean = f
     STUDENT_ROLLCALLS("api/course/{id}/student/{id}/rollcalls"),
     ONGOING_INTERACTIONS("api/courses/interaction/on-going"),
     CLASSROOM_QUIZZES("api/courses/{id}/classroom-list"),
+    CLASSROOM_QUIZ_DETAIL("api/classroom-exams/{id}"),
+    CLASSROOM_QUIZ_RESULT("api/classroom/{id}/result"),
     COURSE_INTERACTIONS("api/courses/{id}/interactions"),
     INTERACTION_SUBMISSION("api/interaction-activities/{id}/submission"),
     STUDENT_STATS("api/stat/students/{id}/courses/{id}"),

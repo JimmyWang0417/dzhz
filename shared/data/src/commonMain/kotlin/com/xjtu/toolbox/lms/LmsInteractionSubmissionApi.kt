@@ -33,6 +33,7 @@ internal suspend fun readInteractionSubmission(
         score = row["score"].safeDoubleOrNull()?.takeIf { it.isFinite() },
         recordedAt = row.text("updated_at") ?: row.text("created_at"),
         answeredCount = selected?.size,
+        answeredSubjectIds = selected?.keys?.toSet(),
         subjectCount = subjects?.size?.takeIf { it > 0 && it >= (selected?.size ?: 0) },
         answers = subjects.orEmpty().mapIndexedNotNull { index, item ->
             val question = item as? JsonObject ?: return@mapIndexedNotNull null
@@ -42,6 +43,31 @@ internal suspend fun readInteractionSubmission(
         },
     )
 }
+
+internal fun parseInteractionMaterial(activity: JsonObject): LmsInteractionMaterial? {
+    val attributes = activity["interaction_activity_attributes"] as? JsonObject ?: return null
+    val video = attributes["video_quiz"] as? JsonObject ?: return null
+    val times = video["subjects_timestamp"] as? JsonObject
+    return LmsInteractionMaterial(
+        subjectCount = video["num_of_subjects"].safeIntOrNull()?.takeIf { it >= 0 },
+        repeatAnswer = (attributes["repeat_answer"] as? JsonPrimitive)?.booleanOrNull,
+        requiresCorrectAnswer = when (attributes.text("answer_limit")) {
+            "answer_correctly_to_continue" -> true
+            "unlimited" -> false
+            else -> null
+        },
+        groups = times?.entries.orEmpty().mapNotNull { (time, value) ->
+            // 学堂播放器用 HHmmss 作为题组键，不能按视频秒数解析。
+            if (!videoTimestamp.matches(time)) return@mapNotNull null
+            val ids = value as? JsonArray ?: return@mapNotNull null
+            val subjects = ids.map { it.safeIntOrNull()?.takeIf { id -> id > 0 } ?: return@mapNotNull null }
+            if (subjects.isEmpty()) return@mapNotNull null
+            LmsInteractionGroup(time.chunked(2).joinToString(":"), subjects.distinct())
+        }.sortedBy { it.timestamp },
+    )
+}
+
+private val videoTimestamp = Regex("[0-9]{2}[0-5][0-9][0-5][0-9]")
 
 // 空选项数组表示该题未作答。识别不了选择记录时，仍展示状态，但不推断答了几题。
 private fun JsonObject.selections(): Map<Int, Set<Int>>? {

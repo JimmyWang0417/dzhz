@@ -92,6 +92,7 @@ internal fun ActivityListPage(
     onActivitySelected: (LmsActivity) -> Unit,
     onBulletinSelected: (LmsBulletin) -> Unit,
     onOpenUrl: ((String) -> Unit)? = null,
+    onOpenTask: ((LmsClassroomTask) -> Unit)? = null,
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
@@ -115,7 +116,7 @@ internal fun ActivityListPage(
     var selecting by remember { mutableStateOf(false) }
     val picked = remember { mutableStateListOf<Int>() }
     var showBatchDialog by remember { mutableStateOf(false) }
-    var openExtra by remember { mutableStateOf<LmsExtra?>(null) }
+    var openExtra by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<LmsExtra?>(null) }
     val batchState by LmsBatchDownload.state.collectAsStateWithLifecycle()
     BackHandler(enabled = selecting) { selecting = false; picked.clear() }
 
@@ -277,8 +278,10 @@ internal fun ActivityListPage(
         val openUrl: ((String) -> Unit)? = onOpenUrl?.let { open -> { url -> openExtra = null; open(url) } }
         LmsExtraSheet(openExtra, onDismiss = { openExtra = null }) { extra ->
             when (extra) {
-                LmsExtra.ATTENDANCE -> LmsClassroomSection(source, course.id, openUrl, cache.rollcallOutcomes)
-                LmsExtra.INTERACTION -> LmsClassroomSection(source, course.id, openUrl)
+                LmsExtra.ATTENDANCE -> LmsClassroomSection(source, course.id, onOpenTask, cache.rollcallOutcomes)
+                LmsExtra.INTERACTION -> LmsClassroomSection(source, course.id, onOpenTask) {
+                    openExtra = LmsExtra.ATTENDANCE
+                }
                 LmsExtra.STUDY_STATS -> LmsStudyStatsSection(source, course.id)
                 LmsExtra.AI_ASSISTANT -> LmsAiAssistantSection(source, course.id, openUrl)
                 LmsExtra.KNOWLEDGE -> LmsKnowledgeSection(source, course.id, openUrl)

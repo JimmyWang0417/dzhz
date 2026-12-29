@@ -34,6 +34,7 @@ internal class LmsActivityReader(
         val summary = extractActivityBrief(row)
         val detail = summary.copy(
             description = lmsActivityBody(data),
+            interactionMaterial = if (summary.type == LmsActivityType.INTERACTION) parseInteractionMaterial(row) else null,
             topicCategoryId = summary.topicCategoryId ?: data?.get("category_id").safeIntOrNull(),
             uploads = row["uploads"].safeArray().mapNotNull { item ->
                 try {

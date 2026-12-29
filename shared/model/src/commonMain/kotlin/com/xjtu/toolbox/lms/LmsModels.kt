@@ -244,7 +244,10 @@ data class LmsActivity(
     val liveReplayVideos: List<LmsReplayVideo> = emptyList(),
     val externalLiveId: Int? = null,
     val viewLive: Boolean = false,
-    val viewRecord: Boolean = false
+    val viewRecord: Boolean = false,
+
+    /** 仅活动详情读取，题组时间点不落盘。 */
+    @Transient val interactionMaterial: LmsInteractionMaterial? = null,
 )
 
 sealed class LmsDownloadResult {

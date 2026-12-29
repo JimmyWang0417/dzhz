@@ -600,6 +600,9 @@ private class PageEnv(
                     showFirstUseHint = !hintPrefs.getBoolean("lms_hint_shown", false),
                     onFirstUseHintRead = { hintPrefs.edit().putBoolean("lms_hint_shown", true).apply() },
                     videoPlayer = AndroidVideoPlayerHost,
+                    classroomPlayer = { task, close ->
+                        SchoolWebPage(AppRoute.Browser(task.url), loginState, null, router, close, classroom = true)
+                    },
                     onAskAgent = { sendToPidai(it, router::open) },
                     // 「去提交作业」：只开官方 h5 提交页，提交本身在学堂网页里做。走 App 内置浏览器，
                     // 它会先把 App 的登录态 cookie（含统一认证的 TGC）注进 WebView，UA 也与 OkHttp
@@ -1170,7 +1173,7 @@ private fun sendToPidai(forward: com.xjtu.toolbox.agent.AgentForward, open: (App
 
 /** 内置浏览器打开学校的网页：该带哪份登录态、走不走 WebVPN 都在这里定。 */
 @Composable
-private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, demo: DemoScheduleHost?, router: AppRouter, back: () -> Unit) {
+private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, demo: DemoScheduleHost?, router: AppRouter, back: () -> Unit, classroom: Boolean = false) {
     val host = remember(browser.url) { runCatching { Uri.parse(browser.url).host?.lowercase() }.getOrNull() }
     val destinationHost = remember(browser.then) { runCatching { Uri.parse(browser.then).host?.lowercase() }.getOrNull() }
     // #1056 安全：自动登录（cookie/TGC 注入）只给学校域名白名单与场馆 IP。
@@ -1203,9 +1206,12 @@ private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, 
     // 校外打开图书馆 / 考勤的链接时网关会话过期了照样落到网关登录页。目标站点此刻在网关后端（viaGateway，
     // 取自同一份 site 快照）时改补网关会话（ensureWebVpnLogin：探活 / 续票 / 必要时重登，顺带覆盖网关背后
     // 那份统一认证登录态）；直连目标仍走 ensureYwtbWebSso（同一 NORMAL backend 的 TGC 各站点共用）。
-    val prepareWebSso: (suspend () -> Boolean)? = remember(browser.url, manager, demo, viaGateway, schoolEntry) {
+    val prepareWebSso: (suspend () -> Boolean)? = remember(browser.url, manager, demo, viaGateway, schoolEntry, classroom) {
         val m = manager
-        if (demo != null || m == null || !(isXjtuLinksNavigation(browser.url) || schoolEntry)) {
+        if (classroom && m != null && demo == null) {
+            val prepare: suspend () -> Boolean = { m.ensureLmsWebSso(); true }
+            prepare
+        } else if (demo != null || m == null || !(isXjtuLinksNavigation(browser.url) || schoolEntry)) {
             null
         } else {
             val prepare: suspend () -> Boolean = {
@@ -1233,6 +1239,9 @@ private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, 
         },
         prepareWebSso = prepareWebSso,
         webSsoOnDemand = deferred,
+        classroom = classroom,
+        allowedOrigins = if (classroom) listOf("https://xjtu.edu.cn") else emptyList(),
+        allowSubdomains = classroom,
         onAskAgent = { sendToPidai(it, router::open) },
         onBack = back,
     )

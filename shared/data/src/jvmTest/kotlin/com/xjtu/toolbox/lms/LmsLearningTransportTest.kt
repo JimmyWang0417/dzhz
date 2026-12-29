@@ -22,6 +22,8 @@ class LmsLearningTransportTest {
             "/api/courses/interaction/on-going" to """[{"course_id":13,"title":"其他课程"}]""",
             "/api/interaction-activities/42/submission" to """{"status":"finished","score":5}""",
             "/api/courses/12/classroom-list" to """{"classrooms":[{"course_id":12,"id":8,"title":"检测"}]}""",
+            "/api/classroom-exams/8" to """{"course_id":12,"id":8,"title":"检测","status":"finish"}""",
+            "/api/classroom/8/result" to """{"examinee_id":72,"score":0}""",
             "/api/courses/12/interactions" to """[{"title":"投票"}]""",
             "/api/stat/students/72/courses/12" to """{"student_count":50}""",
             "/api/course/12/my-completeness" to "0.8",
@@ -45,6 +47,8 @@ class LmsLearningTransportTest {
         assertTrue(source.classroom.ongoingInteractions(12).isEmpty())
         assertEquals("投票", source.classroom.interactions(12).single().title)
         assertEquals(LmsClassroomAction("classroom", 8), source.classroom.classroomQuizzes(12).single().action)
+        assertEquals("已结束", source.classroom.classroomQuizDetail(12, 8).status)
+        assertEquals(0.0, source.classroom.classroomQuizResult(12, 8)?.score)
         assertEquals(5.0, source.classroom.interactionSubmission(42)?.score)
         assertEquals(50, source.studyStats.studentStats(12).studentCount)
         assertEquals("0.8", source.studyStats.myCompleteness(12))
