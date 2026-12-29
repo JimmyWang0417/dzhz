@@ -107,8 +107,10 @@ internal fun ActivityDetailPage(
     // 本端能不能把附件落下来（见 `LmsSource.supportsDownload` 的 KDoc）：serve 形态的附件只有
     // 元数据（serve 契约不投影三个地址）⇒ 附件卡只展示名字与大小，不画预览/下载那两个入口。
     val uploadSource = if (source.supportsImagePreview || source.supportsDownload) source else null
-    val detail = cache.details[activity.id]
-    var isLoading by remember { mutableStateOf(cache.details[activity.id] == null) }
+    // 随堂测试使用独立的编号，直接展示列表信息，不读写同号普通活动的详情缓存。
+    val isClassroom = activity.type == LmsActivityType.CLASSROOM
+    val detail = if (isClassroom) activity else cache.details[activity.id]
+    var isLoading by remember { mutableStateOf(detail == null) }
     val listState = rememberRetainedLazyListState("lms_detail_${activity.id}")
     var errorMsg by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -218,6 +220,7 @@ internal fun ActivityDetailPage(
     // 进页面：没缓存就正常加载，有缓存就后台刷新；从别的页面（如学堂网页）回到这里时也刷新一次
     val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     LaunchedEffect(Unit) {
+        if (isClassroom) return@LaunchedEffect
         var wasVisible = false
         androidx.compose.runtime.snapshotFlow { pageVisible.value }.collect { visible ->
             if (visible && !wasVisible) loadDetail(quiet = cache.details[activity.id] != null)
@@ -287,6 +290,13 @@ internal fun ActivityDetailPage(
                 LmsExtra.UNPLAYED -> LmsUnplayedSegments(source, current)
                 else -> Unit
             }
+            val url = learningActivityUrl(current)
+            if (url != null && onOpenUrl != null) {
+                ExtraAction("在学堂打开本活动", Modifier.fillMaxWidth()) {
+                    openExtra = null
+                    onOpenUrl(url)
+                }
+            }
         }
         Box(Modifier.fillMaxSize()) {
             when {
@@ -335,6 +345,12 @@ internal fun ActivityDetailPage(
                                         modifier = Modifier.padding(16.dp)
                                     )
                                 }
+                            }
+                        }
+
+                        if (d.type == LmsActivityType.INTERACTION || d.type == LmsActivityType.CLASSROOM) {
+                            item(key = "interaction") {
+                                LmsInteractionSubmissionView(d, source.classroom, onOpenUrl)
                             }
                         }
 

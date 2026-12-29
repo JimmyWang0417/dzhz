@@ -1,11 +1,14 @@
 package com.xjtu.toolbox.lms
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Text
-import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.*
 import kotlinx.coroutines.CancellationException
 
 @Composable
@@ -16,17 +19,25 @@ internal fun LmsStudyStatsSection(source: LmsSource, courseId: Int) {
         LearningRecordCard {
             StatsResult("个人统计", { stats.studentStats(courseId) }) { record ->
                 StatsLine("个人完成度", record.completeness)
-                StatsLine("作业比例", record.homeworkRatio)
-                StatsLine("考试比例", record.examRatio)
-                StatsLine("课程平均", record.courseAverage)
+                StatsLine("平均完成度", record.courseAverage)
                 StatsLine("班级人数", record.studentCount?.toString())
+                val student = record.student
+                val course = record.course
+                if (student != LmsStudyRatios() || course != LmsStudyRatios()) {
+                    ComparisonRow("指标", "本人", "课程平均", header = true)
+                    ComparisonRow("到课", student.attendance, course.attendance)
+                    ComparisonRow("作业", student.homework, course.homework)
+                    ComparisonRow("讨论", student.forum, course.forum)
+                    ComparisonRow("互动", student.interaction, course.interaction)
+                    ComparisonRow("测试", student.exam, course.exam)
+                }
             }
             StatsResult("课程完成度", { stats.myCompleteness(courseId) }) { value ->
-                StatsLine("课程页显示的个人完成度", value)
+                StatsLine("课程页进度", value)
             }
         }
         Text(
-            "数值和单位按学堂原样显示，— 表示未提供。",
+            "— 表示学堂未提供该项数据。",
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted,
         )
@@ -34,7 +45,24 @@ internal fun LmsStudyStatsSection(source: LmsSource, courseId: Int) {
 }
 
 @Composable
-private fun StatsLine(name: String, value: String?) = FieldRow(name, value ?: "—")
+private fun StatsLine(name: String, value: String?) = FieldRow(name, value ?: "—", Modifier.padding(vertical = 4.dp))
+
+@Composable
+private fun ComparisonRow(label: String, mine: String?, average: String?, header: Boolean = false) {
+    val colors = DzhzTheme.colors
+    val style = if (header) DzhzTheme.type.note else DzhzTheme.type.small
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, Modifier.weight(1f), color = colors.muted, style = style)
+        Text(
+            mine ?: "—", Modifier.weight(1f), textAlign = TextAlign.End, style = style,
+            color = if (header || mine == null) colors.muted else colors.accent,
+        )
+        Text(
+            average ?: "—", Modifier.weight(1f), textAlign = TextAlign.End, style = style,
+            color = if (header || average == null) colors.muted else colors.ink,
+        )
+    }
+}
 
 /** 两个接口分开加载、重试，任一失败仍然可以查看另一项。 */
 @Composable

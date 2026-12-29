@@ -10,6 +10,7 @@ import com.xjtu.toolbox.lms.LmsAttachment
 import com.xjtu.toolbox.lms.LmsDownloadBody
 import com.xjtu.toolbox.lms.LmsLogin
 import com.xjtu.toolbox.lms.LmsMessageApi
+import com.xjtu.toolbox.lms.LmsPath
 import com.xjtu.toolbox.lms.LmsSavedAttachment
 import com.xjtu.toolbox.lms.readLmsAttachment
 import com.xjtu.toolbox.lms.readLmsMedia
@@ -144,6 +145,14 @@ internal suspend fun CampusSession.requestLms(url: String, body: String?, intera
     require(url.startsWith(LmsLogin.BASE_URL + "/") && casAtSite(url, LmsLogin.HOST))
     val request = CasRequest(url, LmsLogin.API_HEADERS, json = body)
     requestSite(LoginType.LMS, request, interactive).casText()
+}
+
+/** 数字签到只允许显式操作，禁止重定向和会话过期后的重放。 */
+internal suspend fun CampusSession.putRollcallAnswer(id: Int, body: String): Pair<Int, String> {
+    require(id > 0 && !accessGuardActive())
+    val url = "${LmsLogin.BASE_URL}/${LmsPath.ANSWER_NUMBER_ROLLCALL.path(id)}"
+    val request = CasRequest(url, LmsLogin.API_HEADERS, json = body)
+    return sessionApi(LoginType.LMS, interactive = true, read = false, request = request, method = HttpMethod.Put)
 }
 
 /** 读取思源学堂附件字节，跳往签名媒体域时切换至匿名禁跳转客户端。 */

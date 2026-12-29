@@ -11,6 +11,7 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.casSha256
 import com.xjtu.toolbox.auth.lmsAttachment
 import com.xjtu.toolbox.auth.markLmsRead
+import com.xjtu.toolbox.auth.putRollcallAnswer
 import com.xjtu.toolbox.auth.requestLms
 import com.xjtu.toolbox.auth.saveLmsAttachment
 import com.xjtu.toolbox.jiaocai.JiaocaiSource
@@ -32,6 +33,7 @@ import com.xjtu.toolbox.lms.LmsDownloadResult
 import com.xjtu.toolbox.lms.LmsIndexProfile
 import com.xjtu.toolbox.lms.LmsLearningRecordsApi
 import com.xjtu.toolbox.lms.LmsMessageApi
+import com.xjtu.toolbox.lms.LmsNumberRollcall
 import com.xjtu.toolbox.lms.LmsOverview
 import com.xjtu.toolbox.lms.LmsReplayApi
 import com.xjtu.toolbox.lms.LmsReplayRequest
@@ -192,11 +194,17 @@ private class IosLmsSource(
     override suspend fun activityDetail(activityId: Int, brief: LmsActivity?) = io { activities.detail(activityId, brief) }
     override suspend fun userSubmitCount(activityId: Int) = io { activities.submitCount(activityId) }
 
-    private val classroomApi = LmsClassroomApi({ value(it) }, { profileId() })
+    private val classroomApi = LmsClassroomApi(::value, ::profileId, { id, body ->
+        session.call { it.putRollcallAnswer(id, body) }
+    })
     override val classroom: LmsClassroomSource = object : LmsClassroomSource {
-        override suspend fun rollcallOngoing(courseId: Int) = io { classroomApi.rollcallOngoing(courseId) }
+        override suspend fun currentRollcalls(courseId: Int) = io { classroomApi.currentRollcalls(courseId) }
         override suspend fun rollcalls(courseId: Int) = io { classroomApi.rollcalls(courseId) }
         override suspend fun ongoingInteractions(courseId: Int) = io { classroomApi.ongoingInteractions(courseId) }
+        override suspend fun classroomQuizzes(courseId: Int) = io { classroomApi.classroomQuizzes(courseId) }
+        override suspend fun interactionSubmission(activityId: Int) = io { classroomApi.interactionSubmission(activityId) }
+        override suspend fun answerNumberRollcall(target: LmsNumberRollcall, code: String) =
+            io { classroomApi.answerNumberRollcall(target, code) }
         override suspend fun interactions(courseId: Int) = io { classroomApi.interactions(courseId) }
     }
 

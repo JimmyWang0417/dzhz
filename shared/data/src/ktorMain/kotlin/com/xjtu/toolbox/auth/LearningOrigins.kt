@@ -58,6 +58,7 @@ internal class LearningOrigins(private val type: LoginType, private val vpn: Web
         val path = url.encodedPath
         return when {
             url == session || url.encodedPathAndQuery == "/$LMS_MY_COURSES_PATH" -> true
+            LmsPath.ANSWER_NUMBER_ROLLCALL.matches(path) -> path == url.encodedPathAndQuery
             LmsPath.READ_ORG.matches(path) -> path == url.encodedPathAndQuery
             LmsPath.READ_COURSE.matches(path) -> hasPositiveOrgId(url)
             LmsPath.READ_NOTIFICATIONS.matches(path) -> hasValidNotificationTypes(url)

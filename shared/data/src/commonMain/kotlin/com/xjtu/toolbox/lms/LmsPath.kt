@@ -1,21 +1,27 @@
 package com.xjtu.toolbox.lms
 
 /** 同一套数字路径槽位同时用于构造业务请求与收紧网关白名单。 */
-internal enum class LmsPath(private val template: String, val receipt: Boolean = false) {
+internal enum class LmsPath(private val template: String, val write: Boolean = false) {
     ACTIVITIES("api/courses/{id}/activities"),
     EXAMS("api/courses/{id}/exams"),
     COURSEWARES("api/course/{id}/coursewares"),
     HOMEWORKS("api/courses/{id}/homework-activities"),
     LIVE("api/courses/{id}/live-activities"),
     ROLLCALL_STATUS("api/course/{id}/rollcall/is-ongoing"),
+    CURRENT_ROLLCALLS("api/course/{id}/student-onprogress-rollcalls"),
+    ROLLCALL_DETAIL("api/rollcall/{id}"),
+    ANSWER_NUMBER_ROLLCALL("api/rollcall/{id}/answer_number_rollcall", write = true),
     STUDENT_ROLLCALLS("api/course/{id}/student/{id}/rollcalls"),
     ONGOING_INTERACTIONS("api/courses/interaction/on-going"),
+    CLASSROOM_QUIZZES("api/courses/{id}/classroom-list"),
     COURSE_INTERACTIONS("api/courses/{id}/interactions"),
+    INTERACTION_SUBMISSION("api/interaction-activities/{id}/submission"),
     STUDENT_STATS("api/stat/students/{id}/courses/{id}"),
     MY_COMPLETENESS("api/course/{id}/my-completeness"),
     RECENT_COURSES("api/user/recently-visited-courses"),
     COURSEWARE_QUIZZES("api/courseware-quiz/activity/{id}/quizzes"),
     VIDEO_QUIZZES("api/courseware-quiz/online-video/{id}/quizzes"),
+    QUIZ_SUBJECTS("api/courseware-quiz/quiz/{id}/subjects"),
     QUIZ_SUBMISSION("api/courseware-quiz/quiz/{id}/my-submission"),
     VIDEO_QUIZ_SUBMISSION("api/courseware-quiz/online-video/quiz/{id}/my-submission"),
     UNPLAYED_SEGMENTS("api/online-videos/{id}/unplayed-segments"),
@@ -39,9 +45,9 @@ internal enum class LmsPath(private val template: String, val receipt: Boolean =
     ORG_BULLETIN_DETAIL("api/org-bulletin/bulletins/{id}"),
     NOTIFICATIONS("ntf/users/{id}/notifications"),
     UNREAD("ntf/users/{id}/notifications/unread-count"),
-    READ_NOTIFICATIONS("ntf/users/{id}/notifications/read", receipt = true),
-    READ_ORG("api/org-bulletin/bulletins/{id}/read", receipt = true),
-    READ_COURSE("api/bulletins/{id}/read", receipt = true);
+    READ_NOTIFICATIONS("ntf/users/{id}/notifications/read", write = true),
+    READ_ORG("api/org-bulletin/bulletins/{id}/read", write = true),
+    READ_COURSE("api/bulletins/{id}/read", write = true);
 
     fun path(id: Int = 0, owner: Int? = null): String {
         val path = template.replaceFirst("{id}", id.toString())
@@ -62,6 +68,6 @@ internal enum class LmsPath(private val template: String, val receipt: Boolean =
             "/$ORG_BULLETINS", "/$COURSE_BULLETINS",
         )
 
-        fun isReadPath(path: String) = path in fixedReads || entries.any { !it.receipt && it.matches(path) }
+        fun isReadPath(path: String) = path in fixedReads || entries.any { !it.write && it.matches(path) }
     }
 }

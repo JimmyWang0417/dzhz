@@ -2,6 +2,7 @@ package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.util.AppJson
 import kotlin.test.Test
+import kotlinx.coroutines.runBlocking
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -27,6 +28,57 @@ class LmsClassroomTest {
         assertFailsWith<IllegalStateException> {
             parseClassroomItems(json("""[{"title":"未知课程"}]"""), 7, global = true)
         }
+    }
+
+    @Test fun groupsAreScopedBeforeReadingVisibleNotices() {
+        val data = json("""{"interactions":[
+            {"course_id":8,"items":[{"type":"vote"}]},
+            {"course_id":7,"items":[
+                {"course_id":7,"type":"vote","id":"message","payload":{"id":42,"name":"选题","start_time":"09:15"}},
+                {"course_id":7,"type":"feedback","hidden":true},
+                {"course_id":9,"type":"classroom"},
+                {"type":"race_answer"}
+            ]}
+        ]}""")
+        assertEquals(listOf(LmsClassroomItem("选题", "09:15", action = LmsClassroomAction("vote", 42)), LmsClassroomItem("抢答")),
+            parseClassroomItems(data, 7, global = true))
+        val vote = json("""{"interactions":[{"type":"vote","data":{"topic":"主题"},"status":"finish"}]}""")
+        assertEquals(LmsClassroomItem("主题", status = "已结束"), parseClassroomItems(vote, 7).single())
+    }
+
+    @Test fun numberRollcallLinkUsesTheActiveNoticePayloadOnly() {
+        val notices = json("""{"interactions":[
+            {"type":"number_rollcall","id":99,"payload":{"id":5},"course_id":7},
+            {"type":"number_rollcall","id":98,"status":"finished","payload":{"id":4},"course_id":7}
+        ]}""")
+        assertEquals(listOf(LmsClassroomAction("number_rollcall", 5), null),
+            parseClassroomItems(notices, 7, global = true).map { it.action })
+        val history = json("""[{"type":"number_rollcall","id":3}]""")
+        assertEquals(null, parseClassroomItems(history, 7).single().action)
+    }
+
+    @Test fun studentHistoryUsesPersonalStatusAndNeverOffersSubmission() {
+        val history = json("""{"rollcalls":[
+            {"rollcall_time":"09:00","source":"number","status":"on_call_fine"},
+            {"status":"on_call_arrive_late_leave_early"},
+            {"status":"on_sick_leave"},
+            {"rollcall_id":2,"rollcall_status":"in_progress","is_number":true,"status":"absent"},
+            {"rollcall_status":"finished","status":"absent"}
+        ]}""")
+        val items = parseClassroomItems(history, 7, rollcalls = true)
+        assertEquals(listOf("已到", "迟到、早退", "请假", "待签到", "缺勤"), items.map { it.status })
+        assertEquals("09:00", items.first().time)
+        assertTrue(items.all { it.numberRollcall == null })
+    }
+
+    @Test fun currentStudentRouteFallsBackToFlagWithoutInventingARollcall() = runBlocking {
+        val paths = mutableListOf<String>()
+        val api = LmsClassroomApi({
+            paths += it
+            if (it.endsWith("is-ongoing")) json("true") else error("旧版")
+        }, { 8 }, { _, _ -> error("不应写入") })
+        assertEquals(null, api.currentRollcalls(7).single().numberRollcall)
+        assertEquals(listOf("api/course/7/student-onprogress-rollcalls", "api/course/7/rollcall/is-ongoing"), paths)
     }
 
     @Test fun malformedResponseIsNotEmptyHistory() {

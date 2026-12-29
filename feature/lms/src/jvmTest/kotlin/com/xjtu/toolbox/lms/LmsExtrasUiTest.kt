@@ -39,9 +39,9 @@ class LmsExtrasUiTest {
         assertTrue(source.requests.isEmpty(), "没打开功能就请求了 ${source.requests}")
 
         val expected = listOf(
-            Triple("课堂签到", listOf("暂无进行中的签到", "第三周点名 · 已签到"), setOf("rollcallOngoing", "rollcalls")),
-            Triple("课堂互动", listOf("随堂投票"), setOf("ongoingInteractions", "interactions")),
-            Triple("学习统计", listOf("个人完成度", "82%"), setOf("studentStats", "myCompleteness")),
+            Triple("课堂签到", listOf("暂无进行中的签到", "第三周点名 · 已签到"), setOf("currentRollcalls", "rollcalls")),
+            Triple("课堂互动", listOf("随堂投票"), setOf("ongoingInteractions", "interactions", "classroomQuizzes")),
+            Triple("学习统计", listOf("个人完成度", "82%", "90%", "78%"), setOf("studentStats", "myCompleteness")),
             Triple("AI 助手", listOf("智能问答、章节摘要", "本课助手可以回答课程问题"), setOf("aiCapabilities", "assistant")),
             Triple("知识图谱", listOf("向量空间"), setOf("nodes")),
             Triple("我的错题本", listOf("第 2 题"), setOf("corrections")),
@@ -150,6 +150,27 @@ class LmsExtrasUiTest {
         click("我的提交")
         assertShown("得分 5.0")
         assertHidden("未看片段")
+        click("在学堂打开本活动")
+        assertEquals(listOf("$LMS_H5_BASE_URL/course/1/online-video/12/info"), openedUrls)
+    }
+
+    @Test
+    fun materialQuizMatchesTheAttachmentAndRetriesOnlyTheSubmission() = screen(initialCourseId = 1, initialActivityId = 13) {
+        assertTrue(source.requests.isEmpty())
+        openExtra("课件小测")
+        assertShown("例题.pdf")
+        assertShown("3 题 · 已提交 2 次")
+        assertShown("1 题 · 未提交")
+        assertEquals(listOf("coursewareQuizzes"), source.requests)
+        source.failing += "quizSubmission"
+        click("我的提交")
+        assertShown("加载失败")
+        source.failing.clear()
+        click("重试")
+        assertShown("得分 5.0")
+        assertEquals(listOf("coursewareQuizzes", "quizSubmission", "quizSubmission"), source.requests)
+        click("在学堂打开本活动")
+        assertEquals(listOf("$LMS_H5_BASE_URL/course/1/material/13/info"), openedUrls)
     }
 
     @Test
@@ -162,6 +183,59 @@ class LmsExtrasUiTest {
             assertShown("第一章课件")
             assertHidden("更多功能")
         }
+    }
+
+    @Test
+    fun numberRollcallRequiresFourDigitsAndExplicitConfirmation() = screen(initialCourseId = 1) {
+        source.pending = listOf(LmsClassroomItem("数字签到", status = "待签到", numberRollcall = LmsNumberRollcall(1, 9, 7)))
+        openExtra("课堂签到")
+        assertShown("数字签到 · 待签到")
+        assertFalse(canClick("确认签到"))
+        enterCode("123")
+        assertFalse(canClick("确认签到"))
+        enterCode("0123")
+        assertTrue(canClick("确认签到"))
+        assertFalse("answer" in source.requests)
+        screenshot("number-rollcall")
+        click("确认签到", repeatCount = 2)
+        assertEquals(1, source.requests.count { it == "answer" })
+        assertShown("签到成功")
+        assertHidden("确认签到")
+        assertEquals(2, source.requests.count { it == "rollcalls" })
+    }
+
+    @Test
+    fun pendingRollcallInHistoryIsAvailableOnceEvenWithOverlappingResults() = screen(initialCourseId = 1) {
+        source.history = listOf(LmsClassroomItem("数字签到", status = "待签到", numberRollcall = LmsNumberRollcall(1, 9, 7)))
+        openExtra("课堂签到")
+        assertShown("确认签到")
+        assertHidden("暂无进行中的签到")
+        source.pending = source.history
+        click("刷新")
+        enterCode("1234") // 输入驱动要求页面只有一个输入框
+        assertFalse("answer" in source.requests)
+        back()
+        assertFalse("answer" in source.requests)
+    }
+
+    @Test
+    fun classroomExamDoesNotOpenTheVideoWithTheSameId() = screen(initialCourseId = 1) {
+        openExtra("课堂互动")
+        assertShown("课堂练习")
+        click("在学堂打开")
+        assertEquals(listOf("$LMS_H5_BASE_URL/course/1/quiz/12/info"), openedUrls)
+    }
+
+    @Test
+    fun interactionSubmissionLoadsOnlyOnDemand() = screen(initialCourseId = 1, initialActivityId = 14) {
+        assertShown("在学堂作答")
+        assertFalse("interactionSubmission" in source.requests)
+        click("我的作答")
+        assertShown("已完成")
+        assertShown("得分 5.0")
+        screenshot("interaction")
+        click("在学堂作答")
+        assertEquals(listOf("$LMS_H5_BASE_URL/course/1/interactive-material/14/info"), openedUrls)
     }
 
     // ── 驱动 ──
@@ -226,10 +300,16 @@ class LmsExtrasUiTest {
                 it.config.getOrNull(SemanticsProperties.Disabled) == null
         }
 
-        fun click(label: String) {
+        fun enterCode(code: String) {
+            val setText = nodes().mapNotNull { it.config.getOrNull(SemanticsActions.SetText)?.action }.single()
+            assertTrue(setText(androidx.compose.ui.text.AnnotatedString(code)))
+            settle()
+        }
+
+        fun click(label: String, repeatCount: Int = 1) {
             val action = nodes().filter { label in subtreeLabels(it) }
                 .mapNotNull { it.config.getOrNull(SemanticsActions.OnClick)?.action }.lastOrNull()
-            assertTrue(assertNotNull(action, "找不到可点击的「$label」").invoke())
+            repeat(repeatCount) { assertTrue(assertNotNull(action, "找不到可点击的「$label」").invoke()) }
             settle()
         }
 
@@ -277,8 +357,11 @@ class LmsExtrasUiTest {
             reply(name, if (name in empty) emptyList() else values.toList())
 
         private val activities = listOf(
+            LmsActivity(14, 1, LmsActivityType.INTERACTION, title = "互动教材", createdAt = "2026-09-01T00:00:00Z"),
             LmsActivity(11, 1, LmsActivityType.MATERIAL, title = "第一章课件", createdAt = "2026-10-01T00:00:00Z"),
             LmsActivity(12, 1, LmsActivityType.ONLINE_VIDEO, title = "第一章视频", createdAt = "2026-10-02T00:00:00Z"),
+            LmsActivity(13, 1, LmsActivityType.MATERIAL, title = "第二章课件", createdAt = "2026-10-03T00:00:00Z",
+                uploads = listOf(LmsUpload(id = 7, referenceId = 22, name = "例题.pdf"))),
         )
         override suspend fun myCourses() = listOf(LmsCourseSummary(id = 1, name = "线性代数"), LmsCourseSummary(id = 2, name = "军事理论"))
         override suspend fun courseActivities(courseId: Int) = activities.filter { it.courseId == courseId }
@@ -287,14 +370,29 @@ class LmsExtrasUiTest {
         override suspend fun unreadNotificationCount() = 3
         override suspend fun todos() = emptyList<LmsTodo>()
 
+        var history = emptyList<LmsClassroomItem>()
+        var pending = emptyList<LmsClassroomItem>()
         override val classroom = if (!extras) null else object : LmsClassroomSource {
-            override suspend fun rollcallOngoing(courseId: Int) = reply("rollcallOngoing", false)
-            override suspend fun rollcalls(courseId: Int) = replyList("rollcalls", LmsClassroomItem("第三周点名", status = "已签到"))
+            override suspend fun currentRollcalls(courseId: Int) = reply("currentRollcalls", pending)
+            override suspend fun classroomQuizzes(courseId: Int) =
+                replyList("classroomQuizzes", LmsClassroomItem("课堂练习", action = LmsClassroomAction("classroom", 12)))
+            override suspend fun interactionSubmission(activityId: Int) =
+                reply("interactionSubmission", LmsInteractionSubmission(finished = true, score = 5.0))
+            override suspend fun answerNumberRollcall(target: LmsNumberRollcall, code: String): LmsRollcallResult {
+                assertEquals(pending.single().numberRollcall, target)
+                assertEquals("0123", code)
+                pending = emptyList()
+                return reply("answer", LmsRollcallResult.SUCCESS)
+            }
+            override suspend fun rollcalls(courseId: Int) = replyList("rollcalls", LmsClassroomItem("第三周点名", status = "已签到")) + history
             override suspend fun ongoingInteractions(courseId: Int) = replyList<LmsClassroomItem>("ongoingInteractions")
             override suspend fun interactions(courseId: Int) = replyList("interactions", LmsClassroomItem("随堂投票"))
         }
         override val studyStats = if (!extras) null else object : LmsStudyStatsSource {
-            override suspend fun studentStats(courseId: Int) = reply("studentStats", LmsStudyStats(completeness = "82%", studentCount = 96))
+            override suspend fun studentStats(courseId: Int) = reply("studentStats", LmsStudyStats(
+                completeness = "82%", studentCount = 96,
+                student = LmsStudyRatios(homework = "90%"), course = LmsStudyRatios(homework = "78%"),
+            ))
             override suspend fun myCompleteness(courseId: Int) = reply("myCompleteness", "80%")
         }
         override val courseTools = if (!extras) null else object : LmsCourseTools {
@@ -308,9 +406,19 @@ class LmsExtrasUiTest {
         }
         override val supportsLearningRecords = extras
         override suspend fun recentCourses() = replyList("recentCourses", LmsCourseSummary(id = 3, name = "往年课程"))
-        override suspend fun coursewareQuizzes(activityId: Int, onlineVideo: Boolean) =
-            replyList("coursewareQuizzes", LmsCoursewareQuiz(1, "", timeSeconds = 30))
-        override suspend fun quizSubmission(quizId: Int, onlineVideo: Boolean) = reply("quizSubmission", LmsQuizSubmission(score = 5.0))
+        override suspend fun coursewareQuizzes(activityId: Int, onlineVideo: Boolean): List<LmsCoursewareQuiz> {
+            assertFalse(onlineVideo)
+            return if (activityId == 13) replyList(
+                "coursewareQuizzes",
+                LmsCoursewareQuiz(1, "", uploadReferenceId = 22, subjectCount = 3, submittedTimes = 2, hasSubmission = true),
+                LmsCoursewareQuiz(2, "巩固", subjectCount = 1, hasSubmission = false),
+            ) else replyList("coursewareQuizzes", LmsCoursewareQuiz(1, "", timeSeconds = 30))
+        }
+        override suspend fun quizSubmission(quizId: Int, onlineVideo: Boolean): LmsQuizSubmission {
+            assertFalse(onlineVideo)
+            assertEquals(1, quizId)
+            return reply("quizSubmission", LmsQuizSubmission(score = 5.0))
+        }
         override suspend fun unplayedSegments(activityId: Int) = replyList("unplayedSegments", LmsUnplayedSegment(65, 130))
 
         override suspend fun userSubmitCount(activityId: Int) = 0

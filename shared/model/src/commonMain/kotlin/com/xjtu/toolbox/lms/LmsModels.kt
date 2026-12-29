@@ -135,6 +135,10 @@ enum class LmsActivityType(val value: String) {
     ONLINE_VIDEO("online_video"),
     /** 测试（网页上叫「测试」，类型值 exam）。答题只能在网页做，这里只列出和跳转 */
     EXAM("exam"),
+    /** 视频中穿插题目的互动教材。 */
+    INTERACTION("interaction"),
+    /** 随堂测试，和互动教材使用不同的详情及作答接口。 */
+    CLASSROOM("classroom"),
     UNKNOWN("unknown");
 
     companion object {
@@ -557,8 +561,9 @@ fun lmsCategoriesByType(activities: List<LmsActivity>): List<LmsCategory> {
             LmsActivityType.FORUM -> LmsCategoryKeys.FORUM
             LmsActivityType.QUESTIONNAIRE -> LmsCategoryKeys.QUESTIONNAIRE
             LmsActivityType.LECTURE_LIVE -> LmsCategoryKeys.LIVE
-            LmsActivityType.LESSON, LmsActivityType.MATERIAL, LmsActivityType.ONLINE_VIDEO, LmsActivityType.PAGE -> LmsCategoryKeys.COURSEWARE
-            LmsActivityType.UNKNOWN -> LmsCategoryKeys.OTHER
+            LmsActivityType.LESSON, LmsActivityType.MATERIAL, LmsActivityType.ONLINE_VIDEO,
+            LmsActivityType.PAGE, LmsActivityType.INTERACTION -> LmsCategoryKeys.COURSEWARE
+            LmsActivityType.CLASSROOM, LmsActivityType.UNKNOWN -> LmsCategoryKeys.OTHER
         }
     }
     return LmsCategoryKeys.ORDER.mapNotNull { key -> byKey[key]?.let { LmsCategory(key, it.map(LmsActivity::id)) } }

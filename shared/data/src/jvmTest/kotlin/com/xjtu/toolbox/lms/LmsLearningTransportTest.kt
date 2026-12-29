@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.FakeCampusProxy
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.network.PersistentCookieJar
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -17,8 +18,10 @@ class LmsLearningTransportTest {
             "/user/index" to "<html></html>",
             "/api/profile" to """{"id":72}""",
             "/api/course/12/student/72/rollcalls" to """[{"status":"present"}]""",
-            "/api/course/12/rollcall/is-ongoing" to "true",
+            "/api/course/12/student-onprogress-rollcalls" to """{"rollcalls":[]}""",
             "/api/courses/interaction/on-going" to """[{"course_id":13,"title":"其他课程"}]""",
+            "/api/interaction-activities/42/submission" to """{"status":"finished","score":5}""",
+            "/api/courses/12/classroom-list" to """{"classrooms":[{"course_id":12,"id":8,"title":"检测"}]}""",
             "/api/courses/12/interactions" to """[{"title":"投票"}]""",
             "/api/stat/students/72/courses/12" to """{"student_count":50}""",
             "/api/course/12/my-completeness" to "0.8",
@@ -38,9 +41,11 @@ class LmsLearningTransportTest {
         )
         val source = sourceWithReplies(replies)
         assertEquals("已到", source.classroom.rollcalls(12).single().status)
-        assertTrue(source.classroom.rollcallOngoing(12))
+        assertTrue(source.classroom.currentRollcalls(12).isEmpty())
         assertTrue(source.classroom.ongoingInteractions(12).isEmpty())
         assertEquals("投票", source.classroom.interactions(12).single().title)
+        assertEquals(LmsClassroomAction("classroom", 8), source.classroom.classroomQuizzes(12).single().action)
+        assertEquals(5.0, source.classroom.interactionSubmission(42)?.score)
         assertEquals(50, source.studyStats.studentStats(12).studentCount)
         assertEquals("0.8", source.studyStats.myCompleteness(12))
         assertEquals(12, source.recentCourses().single().id)
@@ -85,23 +90,68 @@ class LmsLearningTransportTest {
         }
     }
 
-    private fun sourceWithReplies(replies: MutableMap<String, String>): AppLmsSource {
+    @Test fun switchingAccountsDropsCachedProfileAndStopsAnOldWrite() = runBlocking<Unit> {
+        val replies = mutableMapOf(
+            "/user/index" to "<html></html>",
+            "/api/profile" to """{"id":72}""",
+            "/api/course/12/student/72/rollcalls" to "[]",
+        )
+        val source = sourceWithReplies(replies)
+        source.classroom.rollcalls(12)
+        val stale = LmsApi(testSite { fail("切号后不应发送旧请求") })
+        val epoch = AccountContext.switchEpoch
+        try {
+            AccountContext.advanceSwitchEpoch()
+            assertFailsWith<AccountSwitchedException> { stale.putRollcallAnswer(31, "{}") }
+            replies["/user/index"] = "<html></html>"
+            replies["/api/profile"] = """{"id":73}"""
+            replies["/api/course/12/student/73/rollcalls"] = "[]"
+            source.classroom.rollcalls(12)
+            assertTrue(replies.isEmpty())
+        } finally {
+            AccountContext.switchEpoch = epoch
+        }
+    }
+
+    @Test fun numberAnswerUsesOneShotPutAndDoesNotFollowRedirects() = runBlocking {
+        var sent = 0
+        val api = LmsApi(testSite { chain ->
+            val request = chain.request()
+            sent++
+            assertEquals("PUT", request.method)
+            assertEquals("${LmsLogin.BASE_URL}/api/rollcall/31/answer_number_rollcall", request.url.toString())
+            val body = assertNotNull(request.body)
+            assertTrue(body.isOneShot())
+            assertEquals("application/json", body.contentType().toString().substringBefore(';'))
+            val json = okio.Buffer().also(body::writeTo).readUtf8()
+            assertEquals("""{"numberCode":"0123","deviceId":"fixture"}""", json)
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(307).message("Redirect")
+                .header("Location", "${LmsLogin.BASE_URL}/user/index").body("".toResponseBody()).build()
+        })
+        val result = sendRollcallAnswer(31, "0123", "fixture", api::putRollcallAnswer)
+        assertEquals(LmsRollcallResult.UNKNOWN, result)
+        assertEquals(1, sent)
+    }
+
+    private fun sourceWithReplies(replies: MutableMap<String, String>) = AppLmsSource(testSite { chain ->
+        val request = chain.request()
+        assertEquals("GET", request.method)
+        assertEquals(LmsLogin.BASE_URL + request.url.encodedPath, request.url.toString())
+        val body = replies.remove(request.url.encodedPath) ?: fail("重复或意外请求 ${request.url}")
+        Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+            .header("Content-Type", "application/json").body(body.toResponseBody()).build()
+    })
+
+    private fun testSite(interceptor: Interceptor): SiteSession {
         FakeCampusProxy.installFakeUpstreams()
         val site = object : SiteSession("lms-test", "思源", mustUseWebVpn = false) {
             override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
         }
         site.bind(SessionBackend(
             AccessMode.NORMAL, PersistentCookieJar("lms-test-${UUID.randomUUID()}"),
-            SiteSnapshots(MemoryStore()), webVpnInterceptor = Interceptor { chain ->
-                val request = chain.request()
-                assertEquals("GET", request.method)
-                assertEquals(LmsLogin.BASE_URL + request.url.encodedPath, request.url.toString())
-                val body = replies.remove(request.url.encodedPath) ?: fail("重复或意外请求 ${request.url}")
-                Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-                    .header("Content-Type", "application/json").body(body.toResponseBody()).build()
-            },
+            SiteSnapshots(MemoryStore()), webVpnInterceptor = interceptor,
         ))
-        return AppLmsSource(site)
+        return site
     }
 
     private class MemoryStore : KeyValueStore {

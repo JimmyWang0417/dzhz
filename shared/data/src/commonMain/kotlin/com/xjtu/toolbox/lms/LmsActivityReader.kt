@@ -27,6 +27,8 @@ internal class LmsActivityReader(
         if (brief?.type == LmsActivityType.EXAM) {
             return brief.copy(description = "测试需要在思源学堂网页端作答，这里只显示时间安排。")
         }
+        // 随堂测试的编号属于 classroom-exams，请求同号 activities 可能拿到另一项活动。
+        if (brief?.type == LmsActivityType.CLASSROOM) return brief
         val row = activity(id)
         val data = row.obj("data")
         val summary = extractActivityBrief(row)

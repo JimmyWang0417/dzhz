@@ -5,13 +5,21 @@ interface LmsStudyStatsSource {
     suspend fun myCompleteness(courseId: Int): String
 }
 
-/** 学堂可能直接给出数字，也可能带百分号。保留原始单位，未返回的项目留空。 */
+/** 学堂的个人统计和课程平均使用相同的五项指标，缺失值与 0% 分开。 */
+data class LmsStudyRatios(
+    val attendance: String? = null,
+    val homework: String? = null,
+    val forum: String? = null,
+    val interaction: String? = null,
+    val exam: String? = null,
+)
+
 data class LmsStudyStats(
     val completeness: String? = null,
-    val homeworkRatio: String? = null,
-    val examRatio: String? = null,
     val courseAverage: String? = null,
     val studentCount: Int? = null,
+    val student: LmsStudyRatios = LmsStudyRatios(),
+    val course: LmsStudyRatios = LmsStudyRatios(),
 )
 
 class UnknownStudyStats : IllegalStateException("无法识别学堂统计数据")
