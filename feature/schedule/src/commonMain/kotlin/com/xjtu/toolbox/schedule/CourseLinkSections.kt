@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.School
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +33,7 @@ import com.xjtu.toolbox.ui.components.GapNote
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.datetime.LocalDate
+import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
@@ -119,12 +121,20 @@ fun CourseLinkSections(
         lmsCourse = if (ScheduleCapability.LMS_LINK in host.honored) host.courseLinks?.lmsCourseFor(course) else null
     }
 
+    val links = host.courseLinks
+    val replaySession = occurrence?.takeIf { it.date <= todayOnCampus() && !course.isUserCreated && !course.isExam }
+        ?.let { LessonSession(course, it.date) }
+    var replay by remember(links, replaySession) { mutableStateOf<LessonReplayLink?>(null) }
+    LaunchedEffect(links, replaySession) {
+        replay = replaySession?.let { links?.lessonReplayFor(it) }
+    }
+
     val hasBook = mine.isNotEmpty()
     // 教材没取到时要说一声，所以它也算"这一区有东西"。
     val bookProblem = textbooksProblem?.takeIf { !hasBook }
     // 地图上找得到这栋楼才给入口
     val building = remember(course.location) { course.location.takeIf { it.isNotBlank() }?.let { CampusMaps.find(it)?.second } }
-    if (!hasBook && bookProblem == null && record == null && lmsCourse == null && attendanceGap == null && building == null) return
+    if (!hasBook && bookProblem == null && record == null && lmsCourse == null && attendanceGap == null && building == null && replay?.activityId == null) return
 
     // 自成一列、行距统一 6dp。以前这些行和「间隔 + 分割线 + 间隔」直接散在外层 Column 里，
     // 外层每项之间又有 10dp，叠出一条莫名的分割线和大段空白。
@@ -145,6 +155,18 @@ fun CourseLinkSections(
             subtitle = null,
             onClick = null,
         )
+    }
+
+    replay?.let { link ->
+        link.activityId?.let { activityId ->
+            LinkRow(
+                icon = Icons.Default.PlayCircleOutline,
+                tint = DzhzTheme.colors.accent,
+                title = strings.lmsLessonReplay,
+                subtitle = null,
+                onClick = { onNavigate(AppRoute.Lms(link.courseId, activityId)) },
+            )
+        }
     }
 
     // ── 教材 ──

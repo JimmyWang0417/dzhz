@@ -101,7 +101,9 @@ interface IosLmsStorage {
 fun iosReplayTaskKey(activityId: Int, video: LmsReplayVideo): String? = lmsReplayTaskKey(activityId, video)
 
 /** 思源学堂。[storage] 为 null 时只能看，不能存文件。 */
-fun IosCampusSession.lms(storage: IosLmsStorage? = null): LmsSource = IosLmsSource(this, storage)
+fun IosCampusSession.lms(storage: IosLmsStorage? = null): LmsSource = IosLmsSource(this, storage, interactive = true)
+
+internal fun IosCampusSession.silentLms(): LmsSource = IosLmsSource(this, null, interactive = false)
 
 /** 回放下载：每次开始前按任务键重新取签名地址。[ownsPath] 返回 false 就停。 */
 fun IosCampusSession.replayDownloads(ownsPath: (String) -> Boolean): DownloadEngine {
@@ -146,13 +148,14 @@ private fun textbookDisk(accountId: String) = Jiaocai1PageDisk(
 private class IosLmsSource(
     private val session: IosCampusSession,
     private val storage: IosLmsStorage?,
+    private val interactive: Boolean,
 ) : LmsSource {
     /** 会话绑定一个账号，学堂的用户编号不会变，取到一次就留着。 */
     @Volatile
     private var userId: Int? = null
 
     private suspend fun raw(path: String, body: String? = null): String =
-        session.call { it.requestLms("$LMS_SITE_URL/$path", body, interactive = true) }
+        session.call { it.requestLms("$LMS_SITE_URL/$path", body, interactive = interactive) }
 
     private suspend fun json(path: String, body: String? = null): JsonObject =
         parseLmsResponse(raw(path, body), expired = { throw expired() }, invalid = { error(it) })
@@ -176,6 +179,9 @@ private class IosLmsSource(
         io { catalog.activities(courseId) ?: error(SharedDataStrings.current.commonCourseActivityBadResponse) }
     override suspend fun courseOutline(courseId: Int): LmsCourseOutline = io { catalog.outline(courseId) }
     override suspend fun currentUserId(): Int? = io { profileId() }
+
+    override suspend fun lessonMetadata(brief: LmsActivity): LmsActivity =
+        io { activities.lessonMetadata(brief) }
 
     /** 播放页要学堂登录态；录播服务是另一个站，用它自己的凭证，不带学堂的 Cookie。 */
     private val replays = LmsReplayApi { request ->

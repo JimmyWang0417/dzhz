@@ -36,6 +36,8 @@ interface LmsSource {
     /** 活动详情（`GET /api/activities/{id}`）。 */
     suspend fun activityDetail(activityId: Int, brief: LmsActivity? = null): LmsActivity
 
+    suspend fun lessonMetadata(brief: LmsActivity): LmsActivity = activityDetail(brief.id, brief)
+
     /** 点开尚未翻到的公告通知才查详情。全校公告的 courseId 为 0。查询不标已读。 */
     suspend fun bulletinDetail(id: Int, courseId: Int): LmsBulletin? = null
 

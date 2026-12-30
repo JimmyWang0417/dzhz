@@ -14,6 +14,7 @@ import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.util.safeStringOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import com.xjtu.toolbox.util.obj
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -184,6 +185,8 @@ internal fun extractActivityBrief(obj: JsonObject): LmsActivity {
         isClosed = obj.get("is_closed").safeBoolean(),
         topicCategoryId = obj.get("topic_category_id")?.safeInt() ?: obj.get("category_id")?.safeInt(),
         topicCount = obj.get("topic_count")?.safeInt() ?: obj.get("forum_count")?.safeInt() ?: 0,
+        lessonStart = obj.obj("data")?.get("lesson_start").safeStringOrNull(),
+        lessonEnd = obj.obj("data")?.get("lesson_end").safeStringOrNull(),
     )
 }
 

@@ -4,6 +4,7 @@ import com.xjtu.toolbox.attendance.AttendanceRecordStore as Store
 import com.xjtu.toolbox.attendance.AttendanceSource
 import com.xjtu.toolbox.attendance.AttendanceWaterRecord
 import com.xjtu.toolbox.attendance.TermInfo
+import com.xjtu.toolbox.lms.LmsActivity
 import com.xjtu.toolbox.lms.LmsCourseSummary
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
@@ -36,14 +37,27 @@ internal class CourseLinkCache(
         null
     }
 
-    suspend fun lms(course: CourseItem, fetch: suspend () -> List<LmsCourseSummary>?) = lmsLock.withLock {
+    private suspend fun lmsCourses(fetch: suspend () -> List<LmsCourseSummary>?) = lmsLock.withLock {
         optional {
-            val all = courses ?: fetch()?.also { rows ->
+            courses ?: fetch()?.also { rows ->
                 currentCoroutineContext().ensureActive()
                 publishIfCurrent { courses = rows }
-            } ?: return@optional null
-            lmsCourseMatched(all, course)
+            }
         }
+    }
+
+    suspend fun lms(course: CourseItem, fetch: suspend () -> List<LmsCourseSummary>?) =
+        lmsCourses(fetch)?.let { lmsCourseMatched(it, course) }
+
+    suspend fun replay(
+        session: LessonSession,
+        fetch: suspend () -> List<LmsCourseSummary>?,
+        activities: suspend (Int) -> List<LmsActivity>,
+        metadata: suspend (LmsActivity) -> LmsActivity,
+        hasReplay: suspend (LmsActivity) -> Boolean,
+    ): LessonReplayLink? = optional {
+        val all = lmsCourses(fetch) ?: return@optional null
+        resolveLessonReplay(session, all, activities, metadata, hasReplay)
     }
 
     suspend fun attendance(

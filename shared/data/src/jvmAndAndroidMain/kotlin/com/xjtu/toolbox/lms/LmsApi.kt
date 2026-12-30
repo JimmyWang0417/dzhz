@@ -125,6 +125,8 @@ class LmsApi(private val site: SiteSession) {
     suspend fun getActivityDetail(activityId: Int, brief: LmsActivity? = null): LmsActivity =
         activities.detail(activityId, brief)
 
+    internal suspend fun getLessonMetadata(brief: LmsActivity): LmsActivity = activities.lessonMetadata(brief)
+
     private val activities = LmsActivityReader(
         read = { path -> requireJson(authenticatedRequest("$baseUrl/$path").get().build()) },
         currentUser = { getUserInfo().id },

@@ -1250,7 +1250,10 @@ private fun DesktopAttendancePage(
             source = remember(site) { AppAttendanceSource(site) },
             onBack = back,
             onOpenIclassface = { onNavigate(DesktopTarget.App(AppRoute.Iclassface)) },
-            // FileDialog 是**阻塞**的，不在 UI 线程上弹（主线程那侧会卡住整张画面）
+            replayLinks = remember(auth.sessionManager, auth.loginAccountType) {
+                com.xjtu.toolbox.schedule.DataCourseLinkAccess(auth.sessionManager, auth.loginAccountType)
+            },
+            onNavigate = { onNavigate(DesktopTarget.App(it)) },
         )
     }
 

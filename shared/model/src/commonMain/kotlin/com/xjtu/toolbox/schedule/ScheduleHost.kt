@@ -228,6 +228,7 @@ interface CourseLinkAccess {
 
     /** 这门课在思源学堂对应哪门；按课程号配不上就按课程名精确配，都不中返回 null。 */
     suspend fun lmsCourseFor(course: CourseItem): LmsCourseSummary?
+    suspend fun lessonReplayFor(session: LessonSession): LessonReplayLink? = null
 }
 
 /** 一学期的考勤流水按课表格子建的索引。共享层的 [SlotAttendanceMarks] 直接实现它（wasm 也能编）。 */

@@ -14,12 +14,13 @@ import kotlinx.serialization.json.JsonObject
 internal suspend fun withLmsActivityMedia(
     detail: LmsActivity,
     row: JsonObject,
+    includeReplayVideos: Boolean = true,
     loadReplays: suspend (String, Int) -> List<LmsReplayVideo>,
 ): LmsActivity {
     val data = row.obj("data")
     val external = data?.obj("external_live_detail")
     return when (detail.type) {
-        LmsActivityType.LESSON -> fillLessonMedia(detail, row, data, external, loadReplays)
+        LmsActivityType.LESSON -> fillLessonMedia(detail, row, data, external, loadReplays, includeReplayVideos)
         LmsActivityType.LECTURE_LIVE -> fillLectureLiveMedia(detail, external, loadReplays)
         else -> detail
     }
@@ -31,12 +32,13 @@ private suspend fun fillLessonMedia(
     data: JsonObject?,
     external: JsonObject?,
     loadReplays: suspend (String, Int) -> List<LmsReplayVideo>,
+    includeReplayVideos: Boolean,
 ): LmsActivity {
     val properties = row.obj("lesson_resource")?.obj("properties")
     val replayCode = row["replay_code"].nonEmptyText()
         ?: properties?.get("replay_code").nonEmptyText()
         ?: external?.get("replay_id").nonEmptyText()
-    val videos = loadLmsReplays(replayCode, detail.id, loadReplays)
+    val videos = if (includeReplayVideos) loadLmsReplays(replayCode, detail.id, loadReplays) else emptyList()
     return detail.copy(
         replayCode = replayCode,
         lessonStart = data?.get("lesson_start").safeStringOrNull(),

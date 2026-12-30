@@ -19,6 +19,7 @@ import com.xjtu.toolbox.calendar.SchoolCalendarImageSlot
 import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.campus.IosCampusSession
 import com.xjtu.toolbox.campus.attendanceRecords
+import com.xjtu.toolbox.campus.courseLinks
 import com.xjtu.toolbox.campus.degreeProgress
 import com.xjtu.toolbox.campus.faceCheckins
 import com.xjtu.toolbox.campus.fitnessScores
@@ -230,6 +231,8 @@ internal fun IosAttendancePage(context: IosPageContext) {
             onBack = context.back,
             onOpenIclassface = openCheckins,
             onOpenFaceCheckIn = faceCheckInLauncher(session.accountType) { context.open(AppRoute.FaceCheckIn) },
+            replayLinks = remember(session) { session.courseLinks() },
+            onNavigate = { context.open(it) },
         )
     }
 }

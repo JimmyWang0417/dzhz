@@ -327,6 +327,7 @@
   "ics_preview_title": "{count, plural, one {Import # event} other {Import # events}}",
   "lms_subtitle_default": "Activities, assignments & courseware",
   "lms_title": "Siyuan Learning Space",
+  "lms_lesson_replay": "Replay this class",
   "loading_schedule_cd": "Loading schedule",
   "menu_auto_dnd": "Auto DND in Class & Library",
   "menu_calendar_io": "System Calendar & Import/Export",

@@ -398,6 +398,10 @@ private class PageEnv(
                     onBack = back,
                     onOpenIclassface = { router.open(AppRoute.Iclassface) },
                     onOpenFaceCheckIn = faceCheckInLauncher(loginState.accountType) { router.open(AppRoute.FaceCheckIn) },
+                    replayLinks = remember(loginState.sessionManager, loginState.accountId, loginState.accountType) {
+                        com.xjtu.toolbox.schedule.DataCourseLinkAccess(loginState.sessionManager, loginState.accountType)
+                    },
+                    onNavigate = { router.open(it) },
                     savedState = { createSavedStateHandle() },
                 )
             }

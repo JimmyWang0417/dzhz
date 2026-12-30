@@ -24,6 +24,13 @@ internal class LmsActivityReader(
     /** 从没交过的作业可能没有这个字段或为 null，都是 0 次。 */
     suspend fun submitCount(id: Int): Int = activity(id)["user_submit_count"].safeInt()
 
+    suspend fun lessonMetadata(brief: LmsActivity): LmsActivity {
+        val row = activity(brief.id)
+        val summary = extractActivityBrief(row)
+        if (summary.type != LmsActivityType.LESSON) return summary
+        return withLmsActivityMedia(summary, row, includeReplayVideos = false, loadReplays = replays).mergeBrief(brief)
+    }
+
     suspend fun detail(id: Int, brief: LmsActivity?): LmsActivity {
         if (brief?.type == LmsActivityType.EXAM) {
             return brief.copy(description = "测试需要在思源学堂网页端作答，这里只显示时间安排。")
@@ -46,7 +53,7 @@ internal class LmsActivityReader(
             },
         )
         if (detail.type != LmsActivityType.HOMEWORK) {
-            return withLmsActivityMedia(detail, row, replays).mergeBrief(brief)
+            return withLmsActivityMedia(detail, row, loadReplays = replays).mergeBrief(brief)
         }
         val homework = detail.copy(
             groupId = row["group_id"].safeIntOrNull(),
