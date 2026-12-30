@@ -234,6 +234,30 @@ class DiscussionsViewModelTest {
             runCurrent()
             assertEquals(1, viewModel.state.value.items.single().reactions.count(LIKE))
             assertTrue(viewModel.state.value.items.single().reactions.mine(LIKE))
+            assertTrue(viewModel.state.value.message.orEmpty().contains("react failed"), "没成功要说明原因")
+        } finally {
+            viewModel.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    /** 锁定的帖子不能再赞，自己赞过的仍能撤回。 */
+    @Test
+    fun ownLikeCanBeWithdrawnWhereReactingIsNotAllowed() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = RenamingCategoryRepository()
+        val plain = repository.create("repo", "category", "没赞过", "正文").getOrThrow()
+        val liked = repository.create("repo", "category", "赞过", "正文").getOrThrow()
+            .copy(reactions = listOf(GithubReaction(LIKE, 2, mine = true)))
+        repository.listed = listOf(plain, liked)
+        val viewModel = DiscussionsViewModel("fixture", "community", repository)
+        try {
+            runCurrent()
+            viewModel.toggleLike(plain.id)
+            viewModel.toggleLike(liked.id)
+            runCurrent()
+            assertEquals(listOf(Triple(liked.id, LIKE, false)), repository.reactCalls)
+            assertEquals(1, viewModel.state.value.items.last().reactions.count(LIKE))
         } finally {
             viewModel.viewModelScope.cancel()
             Dispatchers.resetMain()

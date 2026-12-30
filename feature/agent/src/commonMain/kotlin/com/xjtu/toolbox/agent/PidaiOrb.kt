@@ -178,7 +178,7 @@ fun PidaiOrb(
                 stance = motion.stance,
                 aim = { motion.aim },
                 gait = { motion.gait },
-                outline = DzhzTheme.colors.page,
+                eyeFill = DzhzTheme.colors.page,
                 voicePhase = phase,
                 voiceLevel = { voice?.level ?: 0f },
                 onHoldStart = if (voice == null) null else {

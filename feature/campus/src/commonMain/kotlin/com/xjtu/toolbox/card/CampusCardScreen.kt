@@ -860,7 +860,6 @@ private fun AnalyticsTab(
     if (showReport && mealReport != null && mealReportExport != null) {
         MealReportDialog(mealReport, mealReportExport) { showReport = false }
     }
-    val foodSpend = categorySpending["餐饮"] ?: 0.0 // l10n-ignore
     val meals = mealTimeStats.values.sumOf { it.count }
     val totalSpend = monthlyStats.sumOf { it.totalSpend }
     val strings = CampusStrings.current
@@ -888,7 +887,7 @@ private fun AnalyticsTab(
             }
             // 主食构成排在顶层类别之前：食堂党的钱 95% 以上都在「餐饮」那一块里
             if (foodBreakdown.isNotEmpty()) {
-                item { Box(Modifier.enterOnce()) { FoodBreakdownCard(foodBreakdown, meals, foodSpend) } }
+                item { Box(Modifier.enterOnce()) { FoodBreakdownCard(foodBreakdown, meals) } }
             }
             // 某一类独占九成时这张卡只剩一根满条，主食构成已经说完了，不再单独占一屏
             val catTotal = categorySpending.values.sum()
@@ -1021,7 +1020,7 @@ private fun CategoryCard(categories: Map<String, Double>) {
  * 这张把餐饮内部拆开（面食 / 米饭 / 自选 / 汤粥 / 小吃 / 饺包 / 饮品），才看得出口味。
  */
 @Composable
-private fun FoodBreakdownCard(breakdown: Map<String, Double>, mealCount: Int, foodSpend: Double) {
+private fun FoodBreakdownCard(breakdown: Map<String, Double>, mealCount: Int) {
     if (breakdown.isEmpty()) return
     val total = breakdown.values.sum()
     if (total <= 0) return
@@ -1029,24 +1028,24 @@ private fun FoodBreakdownCard(breakdown: Map<String, Double>, mealCount: Int, fo
     val strings = CampusStrings.current
     val foodColors = listOf("面食", "米饭", "自选", "汤粥", "小吃", "饺包", "饮品").zip(campusCardPalette()).toMap() // l10n-ignore
 
-    val trackColor = DzhzTheme.colors.muted.copy(alpha = 0.12f)
+    val otherColor = DzhzTheme.colors.muted.copy(alpha = 0.4f)
 
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
-            AnalyticsHeader(Icons.Default.Restaurant, strings.cardFoodTitle, "¥" + money0(if (foodSpend > 0) foodSpend else total))
+            AnalyticsHeader(Icons.Default.Restaurant, strings.cardFoodTitle, "¥" + money0(total))
             Spacer(Modifier.height(18.dp))
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 var picked by remember(breakdown) { mutableIntStateOf(-1) }
                 var looked by remember(breakdown) { mutableIntStateOf(-1) }
                 val mealsText = strings.cardFoodMeals(mealCount)
                 RingChart(
-                    entries.map { (name, amount) -> RingPart(amount.toFloat(), foodColors[name] ?: trackColor, foodLabel(name, strings)) },
+                    entries.map { (name, amount) -> RingPart(amount.toFloat(), foodColors[name] ?: otherColor, foodLabel(name, strings)) },
                     description = strings.cardFoodDesc(mealsText, entries.joinToString("，") { (name, amount) -> "${foodLabel(name, strings)} " + percent0(amount / total * 100) }), // l10n-ignore
                     title = mealsText, format = { "¥" + money0(it.toDouble()) }, size = 168.dp,
                     picked = picked, onPick = { picked = it }, onLook = { looked = it },
                 )
                 Legend(
-                    entries.map { (name, amount) -> LegendItem(foodLabel(name, strings), foodColors[name] ?: trackColor, "¥" + money0(amount) + " · " + percent0(amount / total * 100)) },
+                    entries.map { (name, amount) -> LegendItem(foodLabel(name, strings), foodColors[name] ?: otherColor, "¥" + money0(amount) + " · " + percent0(amount / total * 100)) },
                     picked = if (looked >= 0) looked else picked, onPick = { picked = if (picked == it) -1 else it },
                 )
             }
@@ -1260,6 +1259,7 @@ private fun foodLabel(food: String, strings: CampusStringsTable): String = when 
     "汤粥" -> strings.cardFoodSoup // l10n-ignore
     "小吃" -> strings.cardFoodSnack // l10n-ignore
     "饺包" -> strings.cardFoodDumpling // l10n-ignore
+    "其他" -> strings.cardCatOther // l10n-ignore
     "饮品" -> strings.cardFoodDrink // l10n-ignore
     else -> food
 }

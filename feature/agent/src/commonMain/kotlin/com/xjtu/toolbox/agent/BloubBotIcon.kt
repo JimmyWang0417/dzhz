@@ -78,10 +78,10 @@ fun BloubBotIcon(
     /** 踱步走了几步，见 [PidaiMotion.gait]；null = 按时间原地踏步。 */
     gait: (() -> Float)? = null,
     /**
-     * 经典小岱的描边与眼睛底色。直接站在页面上（身后没有圆盘）时给纸色：身体和页面分得开，
-     * 眼睛也不会透出后面的文字。null = 不描边，眼睛是真的洞。
+     * 经典小岱的眼睛底色。直接站在页面上（身后没有圆盘）时给纸色，眼睛不会透出后面的文字。
+     * null = 眼睛是真的洞。
      */
-    outline: Color? = null,
+    eyeFill: Color? = null,
 ) {
     // 骨骼角色：准备好之前、加载失败后、以及缩略图都用它的静态图；这一端画不了就画经典小岱
     val rig = (cast as? RigCast)?.let { PidaiRigHost.renderers[it.id] }
@@ -116,7 +116,7 @@ fun BloubBotIcon(
         }
         return
     }
-    BuiltinPidaiIcon(beat, ink, modifier, cast.takeIf { it !is RigCast }, shape, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim, gait, outline)
+    BuiltinPidaiIcon(beat, ink, modifier, cast.takeIf { it !is RigCast }, shape, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim, gait, eyeFill)
 }
 
 /** 内置角色：经典屁岱或 [CastIcon]。参数含义同 [BloubBotIcon]。 */
@@ -135,7 +135,7 @@ private fun BuiltinPidaiIcon(
     voiceLevel: () -> Float,
     aim: () -> Offset?,
     gait: (() -> Float)?,
-    outline: Color?,
+    eyeFill: Color?,
 ) {
     if (cast != null) {
         CastIcon(cast, beat, modifier, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim, gait)
@@ -200,7 +200,7 @@ private fun BuiltinPidaiIcon(
 
     // 直接站在页面上的那只要和另一只同一帧换手（#952），第一帧就得有画面，不能先画占位的素球
     var frame by remember {
-        mutableStateOf(if (outline == null) null else engine.apply { setShape(shape, -BotEngine.SHAPE_MORPH) }.sample(0.0))
+        mutableStateOf(if (eyeFill == null) null else engine.apply { setShape(shape, -BotEngine.SHAPE_MORPH) }.sample(0.0))
     }
 
     if (frozenAt != null) {
@@ -261,12 +261,12 @@ private fun BuiltinPidaiIcon(
             translate(size.width / 2f, size.height / 2f)
             scale(unitPx, unitPx, pivot = Offset.Zero)
         }) {
-            drawFrame(f, ink, outline)
+            drawFrame(f, ink, eyeFill)
         }
     }
 }
 
-private fun DrawScope.drawFrame(f: BotFrame, ink: Color, outline: Color?) {
+private fun DrawScope.drawFrame(f: BotFrame, ink: Color, eyeFill: Color?) {
     fun drawDots() {
         for (d in f.dots) {
             // depth < 0：在身体前面，纯墨色；depth ∈ [0,1]：在身体后面，挖空以后
@@ -301,9 +301,6 @@ private fun DrawScope.drawFrame(f: BotFrame, ink: Color, outline: Color?) {
     // 彩带后半段：画在身体之前，被身体遮住
     drawArcs()
 
-    // 描边先画，里面那半圈随后被挖掉，只剩身体外面一圈
-    if (outline != null) drawPath(f.bodyPath, outline, alpha = f.bodyAlpha.toFloat(), style = Stroke(width = OUTLINE_WIDTH))
-
     // 挖空身体轮廓：先把身后的粒子、彩带清掉，腾出一块干净区域，
     // 免得它们透过之后的 alpha 混合渗出到身体边缘。
     drawPath(f.bodyPath, Color.Black, alpha = f.bodyAlpha.toFloat(), blendMode = BlendMode.Clear)
@@ -318,7 +315,7 @@ private fun DrawScope.drawFrame(f: BotFrame, ink: Color, outline: Color?) {
         )
         // 眼洞与通知点凹槽：真的挖穿，不再拿背景色回填
         for (eye in f.eyes) {
-            if (outline != null) drawPath(eye.path, outline, alpha = eye.alpha.toFloat())
+            if (eyeFill != null) drawPath(eye.path, eyeFill, alpha = eye.alpha.toFloat())
             else drawPath(eye.path, Color.Black, alpha = eye.alpha.toFloat(), blendMode = BlendMode.Clear)
         }
         f.notif?.let { n ->
@@ -344,9 +341,6 @@ private fun DrawScope.drawFrame(f: BotFrame, ink: Color, outline: Color?) {
     // 彩带前半段：最后画，压在身体上
     drawArcs()
 }
-
-/** 描边线宽（引擎单位，球半径 = 100），露在身体外面的是一半。 */
-private const val OUTLINE_WIDTH = 14f
 
 /** 一次瞟眼的方向：横 [dx] 或纵 [dy] 取 ±1（负为左 / 上）；[serial] 变了才算新的一次。 */
 @androidx.compose.runtime.Immutable

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import androidx.compose.ui.Modifier
 import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -53,12 +54,12 @@ private suspend fun evaluate(source: ProactiveSource) {
 
 /** 设置里的「主动提醒」三选一。[summary] 写这一端每一档实际管什么；选了之后调 [onPicked]。 */
 @Composable
-fun ProactiveLevelPicker(summary: (ProactiveLevel) -> String, onPicked: () -> Unit = {}) {
+fun ProactiveLevelPicker(summary: (ProactiveLevel) -> String, onPicked: () -> Unit = {}, modifier: Modifier = Modifier) {
     val current = ProactiveRules.proactiveLevel
     LaunchedEffect(Unit) { ProactiveRules.loadProactiveLevel() }
     // 三选一，不给用户填分钟数——普通人不会去算冷却时长该设多少。
     val levels = listOf(ProactiveLevel.OFF to "关", ProactiveLevel.LOW to "少", ProactiveLevel.STANDARD to "标准")
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         AppSlider(levels.map { it.second }, levels.indexOfFirst { it.first == current }, { ProactiveRules.setProactiveLevel(levels[it].first); onPicked() }, title = "主动提醒")
         Text(summary(current), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
     }

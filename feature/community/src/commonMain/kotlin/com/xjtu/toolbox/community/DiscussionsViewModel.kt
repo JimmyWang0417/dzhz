@@ -52,6 +52,8 @@ data class DiscussionsUiState(
     /** 刚发布失败时 GitHub 给的原因（例如该分类只有维护者能发帖）。 */
     val submitMessage: String? = null,
     val submitMessageText: UiText? = null,
+    /** 列表上点赞没成功的说明，界面提示后清掉。 */
+    val message: String? = null,
     val composing: Boolean = false,
     val created: GithubDiscussion? = null
 ) {
@@ -126,8 +128,7 @@ class DiscussionsViewModel(
     private var loadJob: Job? = null
     private var categoriesJob: Job? = null
     private var createJob: Job? = null
-    /** 正在提交点赞请求的帖子 ID，避免连点造成并发翻转。 */
-    private val reactingIds = mutableSetOf<String>()
+    private val reactions = ReactionSender(viewModelScope, repository::react)
 
     init { load(); loadCategories() }
 
@@ -261,35 +262,23 @@ class DiscussionsViewModel(
         }
     }
 
-    /** 列表页直接点赞 / 取消赞：先本地乐观更新，请求失败再回滚。 */
+    /** 列表页直接点赞 / 取消赞；不能回应的帖子，自己赞过的仍能撤回。 */
     fun toggleLike(discussionId: String) {
-        if (discussionId in reactingIds) return
         val target = mutable.value.items.firstOrNull { it.id == discussionId } ?: return
-        if (!target.canReact) return
-        val add = !target.reactions.mine(LIKE)
-        val previous = target.reactions
-        val optimistic = previous.toggled(LIKE)
-        reactingIds += discussionId
-        mutable.update { state ->
-            state.copy(items = state.items.map { item ->
-                if (item.id == discussionId) item.copy(reactions = optimistic) else item
-            })
-        }
-        viewModelScope.launch {
-            try {
-                val result = repository.react(discussionId, LIKE, add)
-                if (result.isFailure) {
-                    mutable.update { state ->
-                        state.copy(items = state.items.map { item ->
-                            if (item.id == discussionId) item.copy(reactions = previous) else item
-                        })
-                    }
+        if (!target.canReact && !target.reactions.mine(LIKE)) return
+        reactions.toggle(
+            discussionId, LIKE,
+            read = { mutable.value.items.firstOrNull { it.id == discussionId }?.reactions },
+            write = { changed ->
+                mutable.update { state ->
+                    state.copy(items = state.items.map { if (it.id == discussionId) it.copy(reactions = changed) else it })
                 }
-            } finally {
-                reactingIds -= discussionId
-            }
-        }
+            },
+            onFailure = { error -> mutable.update { it.copy(message = failureText(CommunityStrings.current.actionReact, error)) } },
+        )
     }
+
+    fun consumeMessage() { mutable.update { it.copy(message = null) } }
 
     fun loadCategories() {
         if (categoriesJob?.isActive == true) return

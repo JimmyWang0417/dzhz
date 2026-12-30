@@ -127,8 +127,8 @@ fun PidaiNavButton(
     aim: () -> Offset? = { null },
     /** 踱步走了几步，见 [PidaiMotion.gait]。 */
     gait: (() -> Float)? = null,
-    /** 经典小岱的描边色，见 [BloubBotIcon]；null = 不描边。 */
-    outline: Color? = null,
+    /** 经典小岱的眼睛底色，见 [BloubBotIcon]。 */
+    eyeFill: Color? = null,
     /** 语音输入此刻在哪一步：录音中画倾听、转写中画转写，压过其余一切节拍。 */
     voicePhase: VoicePhase = VoicePhase.IDLE,
     voiceLevel: () -> Float = { 0f },
@@ -368,7 +368,7 @@ fun PidaiNavButton(
                     voiceLevel = voiceLevel,
                     aim = aim,
                     gait = gait,
-                    outline = outline,
+                    eyeFill = eyeFill,
                     modifier = Modifier.size(diameter),
                 )
             }

@@ -93,7 +93,7 @@ fun CommentItem(
                 Byline(
                     comment.author ?: strings.deletedUser, meta = meta,
                     tags = {
-                        if (op != null && comment.author == op) CommunityTag(strings.opTag)
+                        if (op != null && comment.author == op) AuthorTag()
                         if (comment.authorIsAdmin) AdminTag()
                         if (comment.isAnswer) CommunityTag(strings.acceptedAnswerTag, COMMUNITY_GREEN)
                     },

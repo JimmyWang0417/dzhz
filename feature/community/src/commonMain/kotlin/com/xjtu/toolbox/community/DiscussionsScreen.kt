@@ -510,6 +510,7 @@ internal fun extractDiscussionImages(markdown: String): List<String> {
 }
 
 /** GitHub 的「已解答」绿、「已关闭」紫、置顶橙。 */
+val COMMUNITY_RED = Color(0xFFE5484D)
 val COMMUNITY_GREEN = Color(0xFF2DA44E)
 val COMMUNITY_PURPLE = Color(0xFF8250DF)
 val COMMUNITY_ORANGE = Color(0xFFBC4C00)

@@ -63,45 +63,27 @@ class DiscussionDetailViewModel(
         viewModelScope.launch { repo.call().fold(onSuccess = { reloadAll() }, onFailure = { fail(action, it) }) }
     }
 
-    /*
-     * 回应、投票先改界面再发请求。失败时只撤回自己改的那一个字段，而且只在它还是自己改成的样子时撤：
-     * 这期间整帖或楼层刷新过，界面上已是服务端的真实状态（这次没生效），不能拿点击前的快照盖回去。
-     */
+    private val reactions = ReactionSender(viewModelScope, repo::react)
 
-    /** 还没回来的回应（对象 id 与表情）：连点时加和撤两个请求会乱序到达，界面和 GitHub 就对不上了。 */
-    private val reacting = mutableSetOf<Pair<String, String>>()
-
-    fun reactDiscussion(content: String) {
-        val key = discussion.id to content
-        if (!reacting.add(key)) return
-        val before = discussion.reactions
-        val optimistic = before.toggled(content)
-        discussion = discussion.copy(reactions = optimistic)
-        viewModelScope.launch {
-            repo.react(discussion.id, content, !before.mine(content)).onFailure {
-                if (discussion.reactions == optimistic) discussion = discussion.copy(reactions = before)
-                fail(CommunityStringsTable::actionReact, it)
-            }
-            reacting -= key
-        }
-    }
+    fun reactDiscussion(content: String) = reactions.toggle(
+        discussion.id, content,
+        read = { discussion.reactions },
+        write = { discussion = discussion.copy(reactions = it) },
+        onFailure = { fail(CommunityStringsTable::actionReact, it) },
+    )
 
     /** 楼层和楼中楼都走这里：按 id 找到界面上那一条，两边一起改。 */
-    fun reactComment(comment: GithubDiscussionComment, content: String) {
-        val key = comment.id to content
-        if (!reacting.add(key)) return
-        val before = comment.reactions
-        val optimistic = before.toggled(content)
-        patchComment((findComment(comment.id) ?: comment).copy(reactions = optimistic))
-        viewModelScope.launch {
-            repo.react(comment.id, content, !before.mine(content)).onFailure {
-                findComment(comment.id)?.takeIf { it.reactions == optimistic }?.let { patchComment(it.copy(reactions = before)) }
-                fail(CommunityStringsTable::actionReact, it)
-            }
-            reacting -= key
-        }
-    }
+    fun reactComment(comment: GithubDiscussionComment, content: String) = reactions.toggle(
+        comment.id, content,
+        read = { findComment(comment.id)?.reactions },
+        write = { changed -> findComment(comment.id)?.let { patchComment(it.copy(reactions = changed)) } },
+        onFailure = { fail(CommunityStringsTable::actionReact, it) },
+    )
 
+    /**
+     * 投票先改界面再发请求。失败时只在它还是自己改成的样子时撤回：
+     * 这期间整帖刷新过，界面上已是服务端的真实状态，不能拿点击前的快照盖回去。
+     */
     fun vote(option: GithubPollOption) {
         val before = discussion.poll ?: return
         val optimistic = before.votedFor(option.id)

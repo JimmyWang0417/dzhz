@@ -136,12 +136,14 @@ object CampusCardAnalysis {
         if (activeDays < 7) return emptyList()
         val strings = CampusStrings.current
         val tags = mutableListOf<Pair<String, String>>()
-        val foodTotal = food.values.sum()
+        // 认不出的那部分说明不了口味，不参与
+        val known = food - FOOD_OTHER
+        val foodTotal = known.values.sum()
         if (foodTotal > 0) {
-            val (top, amount) = food.maxBy { it.value }
+            val (top, amount) = known.maxBy { it.value }
             when {
                 amount / foodTotal >= 0.3 -> foodPersonaOf(top, strings)?.let(tags::add)
-                food.values.count { it / foodTotal >= 0.08 } >= 4 -> tags += "🍽️" to strings.cardPersonaOmnivore
+                known.values.count { it / foodTotal >= 0.08 } >= 4 -> tags += "🍽️" to strings.cardPersonaOmnivore
             }
         }
         val breakfastRate = (meals["早餐"]?.count ?: 0).toDouble() / activeDays // l10n-ignore
@@ -247,22 +249,24 @@ private val FOOD_SUB_RULES: List<Pair<String, Array<String>>> = listOf(
     ),
 )
 
-/** 这笔餐饮属于哪类主食。 */
+private const val FOOD_OTHER = "其他" // l10n-ignore
+
+/** 这笔餐饮属于哪类主食，认不出时为 null。 */
 fun foodSubCategory(tx: Transaction): String? {
     if (classifyMerchant(tx.displayMerchant, tx.description, tx.time) != "餐饮") return null // l10n-ignore
     val m = tx.displayMerchant.lowercase()
     return FOOD_SUB_RULES.firstOrNull { (_, keys) -> keys.any { m.contains(it) } }?.first
 }
 
-/** 餐饮支出按主食分类汇总，金额降序。 */
+/** 餐饮支出按主食分类汇总，金额降序。认不出是哪类的归到最后的「其他」，各类加起来就是餐饮总额。 */
 fun breakdownFood(transactions: List<Transaction>): Map<String, Double> {
     val out = mutableMapOf<String, Double>()
     for (tx in transactions) {
-        if (tx.amount >= 0) continue
-        val sub = foodSubCategory(tx) ?: continue
+        if (tx.amount >= 0 || categoryOf(tx) != "餐饮") continue // l10n-ignore
+        val sub = foodSubCategory(tx) ?: FOOD_OTHER
         out[sub] = (out[sub] ?: 0.0) + (-tx.amount)
     }
-    return out.toList().sortedByDescending { it.second }.toMap()
+    return out.toList().sortedWith(compareBy<Pair<String, Double>>({ it.first == FOOD_OTHER }, { -it.second })).toMap()
 }
 
 /** 按月汇总。 */

@@ -109,6 +109,7 @@ private fun CommunityForum(
     LaunchedEffect(state.created) {
         state.created?.let { open = it; vm.consumeCreated() }
     }
+    state.message?.let { text -> LaunchedEffect(text) { showFailure(text); vm.consumeMessage() } }
     // 直达某帖：拉到详情就进；取不到就留在列表并说一声
     LaunchedEffect(discussionNumber) {
         val number = discussionNumber ?: return@LaunchedEffect

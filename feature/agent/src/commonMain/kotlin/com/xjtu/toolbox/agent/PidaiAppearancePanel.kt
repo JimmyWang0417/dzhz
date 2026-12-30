@@ -52,7 +52,7 @@ fun PidaiAppearancePanel(
     modifier: Modifier = Modifier,
     /** 这一端拼不拼得进角色提示词；拼不进就不给改。 */
     persona: Boolean = true,
-    /** 同一张卡片底下接着放的端上设置（安卓：主动提醒）。 */
+    /** 同一张卡片底下接着放的端上设置（安卓：主动提醒）。通栏放，左右边距由它自己留。 */
     footer: @Composable () -> Unit = {},
 ) {
     val characterId = PidaiAppearanceHost.characterId

@@ -291,13 +291,17 @@ fun CommunityAvatar(url: String?, login: String?, size: Dp, modifier: Modifier =
     },
 )
 
-/** 小标签。分类、身份不给颜色；已采纳、已锁定这类状态才给 [color]。 */
+/** 小标签。分类不给颜色；身份（管理员、楼主）和已采纳、已锁定这类状态给 [color]。 */
 @Composable
 fun CommunityTag(text: String, color: Color = Color.Unspecified) = Tag(text, color = color)
 
 /** 仓库主人和协作者发的内容带这个标签。 */
 @Composable
-fun AdminTag() = CommunityTag(CommunityStrings.current.adminTag)
+fun AdminTag() = CommunityTag(CommunityStrings.current.adminTag, COMMUNITY_RED)
+
+/** 发这篇帖子的人。 */
+@Composable
+fun AuthorTag() = CommunityTag(CommunityStrings.current.opTag, DzhzTheme.colors.accent)
 
 /** 标题右侧尾随的灰色编号，方便引用。 */
 @Composable

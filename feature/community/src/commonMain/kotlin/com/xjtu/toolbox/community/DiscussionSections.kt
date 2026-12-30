@@ -29,7 +29,6 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -62,20 +61,6 @@ internal fun DiscussionSection.localizedTitle(strings: CommunityStringsTable): S
 /** 已知写死的分区列表（不含仅在出现未知分类时才显示的 OTHER），用于分类尚未加载时第一帧直接展示。 */
 internal val DEFAULT_DISCUSSION_SECTIONS: List<DiscussionSection> =
     DiscussionSection.entries.filter { it != DiscussionSection.OTHER }
-
-/** 按分类 ID 反查所属分区，用于列表分类标签的语义配色。 */
-internal fun sectionForCategory(categoryId: String): DiscussionSection =
-    DiscussionSection.entries.firstOrNull { categoryId in it.categoryIds } ?: DiscussionSection.OTHER
-
-/** 各分区的低饱和语义色；未知分区返回 null，由调用方回退到主题主色。 */
-internal fun categoryAccentColor(categoryId: String): Color? = when (sectionForCategory(categoryId)) {
-    DiscussionSection.CHAT -> Color(0xFF0284C7)
-    DiscussionSection.ANNOUNCEMENTS -> Color(0xFFD97706)
-    DiscussionSection.FEEDBACK -> Color(0xFF7C3AED)
-    DiscussionSection.DEVELOPMENT -> Color(0xFF4F46E5)
-    DiscussionSection.PLUGINS -> Color(0xFF059669)
-    DiscussionSection.OTHER -> null
-}
 
 internal fun discussionSections(categories: List<GithubDiscussionCategory>): Map<DiscussionSection, List<GithubDiscussionCategory>> {
     val byId = categories.associateBy { it.id }

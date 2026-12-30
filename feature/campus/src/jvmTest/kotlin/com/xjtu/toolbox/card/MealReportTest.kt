@@ -45,4 +45,13 @@ class MealReportTest {
     fun `没吃过饭返回 null`() {
         assertNull(MealReport.build(listOf(tx("2026-03-03 15:00:00", "超市", -30.0)), isMeal))
     }
+
+    /** 商户名看不出卖什么的也是吃饭花的钱，归「其他」排在最后；漏掉它，各类加起来就比餐饮总额少。 */
+    @Test
+    fun `主食构成加起来等于餐饮总额`() {
+        val all = sample + tx("2026-03-04 12:00:00", "康桥苑一楼档口", -80.0)
+        val food = breakdownFood(all)
+        assertEquals(categorizeSpending(all).getValue("餐饮"), food.values.sum(), 0.001)
+        assertEquals("其他" to 80.0, food.entries.last().toPair())
+    }
 }
