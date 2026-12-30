@@ -1,8 +1,5 @@
 package com.xjtu.toolbox.game.hop
 
-import androidx.compose.ui.geometry.Size
-import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -11,112 +8,86 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class HopProjectionTest {
-    private val phone = Size(360f, 800f)
+    private fun afterFirstJump(seed: Int, score: Int): HopGame {
+        val game = HopGame(Random(seed))
+        game.score = score
+        val first = game.aimTarget
+        game.press(1)
+        game.update(hypot(first.x, first.z) / JUMP_SPEED)
+        game.release()
+        game.update(FLIGHT_TIME)
+        assertTrue(game.current === first)
+        return game
+    }
 
-    private fun assertVisible(pad: Pad, iso: Iso, size: Size, description: String) {
-        // 方台最外侧是对角顶点，圆台最外侧是与该对角线同向的圆周点。
+    // 原镜头在竖屏最窄，横向恰好容纳 5 个世界单位。只检查可落脚台面。
+    private fun assertVisible(pad: Pad, camera: Iso, context: String) {
         val edge = pad.half * if (pad.round) sqrt(0.5f) else 1f
-        val left = iso.p(pad.x - edge, pad.z + edge, 0f).x
-        val right = iso.p(pad.x + edge, pad.z - edge, 0f).x
-        val shadowRight = iso.p(pad.x + 0.08f + 1.05f * edge, pad.z - 0.22f - 1.05f * edge, 0f).x
-        val handleRight = if (pad.round && pad.style == 2) {
-            val center = iso.p(pad.x, pad.z, 0f).x
-            center + (right - center) * 1.02f + 0.125f * iso.scale
-        } else right
-        val furthest = maxOf(right, shadowRight, handleRight)
-        assertTrue(left > 0f && furthest < size.width, "$description: [$left, $furthest] outside $size")
+        val left = camera.p(pad.x - edge, pad.z + edge, 0f).x
+        val right = camera.p(pad.x + edge, pad.z - edge, 0f).x
+        assertTrue(left >= -0.00001f && right <= 5.00001f, "$context: [$left, $right]")
     }
 
-    @Test
-    fun generatedForksFitEvenAtMaximumDifficulty() {
-        var forks = 0
-        for (seed in 0..255) {
-            val game = HopGame(Random(seed))
-            game.score = 120
-            val first = game.aimTarget
-            game.press(1)
-            game.update(hypot(first.x, first.z) / JUMP_SPEED)
-            game.release()
-            game.update(FLIGHT_TIME)
-            if (game.targets.size < 2) continue
-            forks++
-            for (size in listOf(phone, Size(320f, 480f), Size(800f, 360f))) {
-                val iso = game.projection(size)
-                assertVisible(game.current, iso, size, "seed=$seed")
-                for (pad in game.targets) assertVisible(pad, iso, size, "seed=$seed")
-            }
-        }
-        assertTrue(forks > 0)
-    }
+    private fun camera(x: Float, z: Float) = Iso(2.5f - (x - z) * COS30, 0f, 1f)
+
+    private fun HopGame.distanceTo(pad: Pad) = hypot(pad.baseX - current.x, pad.baseZ - current.z)
 
     @Test
-    fun movingPadRemainsVisibleWhileCameraCatchesUp() {
-        val game = HopGame(Random(1))
-        for (axis in 0..1) {
-            val moving = Pad(if (axis == 0) 3.05f else 0f, if (axis == 1) 3.05f else 0f, 0.39f, false, PadKind.MOVING, axis, 0)
-            game.targets = listOf(moving)
-            val iso = game.projection(phone, Iso(180f, 496f, 72f), dt = 1f / 60)
-            // 不依赖镜头追上移动台，两端极限位置都要可见。
-            for (side in listOf(-1, 1)) {
-                moving.phase = side * PI.toFloat() / 2
-                assertVisible(moving, iso, phone, "axis=$axis side=$side")
-                assertVisible(game.current, iso, phone, "axis=$axis")
-            }
-        }
-    }
-
-    @Test
-    fun consecutiveJumpsKeepTheLandingPointContinuousAndAllTargetsVisible() {
-        val dt = 1f / 60
-        for (axis in 0..1) {
-            fun pad(distance: Float, cup: Boolean = false) = Pad(
-                if (axis == 0) distance else 0f, if (axis == 1) distance else 0f,
-                0.5f, cup, PadKind.NORMAL, axis, if (cup) 2 else 0,
-            )
-            val game = HopGame(Random(1))
-            game.targets = listOf(pad(2f))
-            var iso = game.projection(phone)
-            repeat(2) { jump ->
-                val launch = game.current
-                val landing = game.targets.single()
-                val next = pad(4f + 2f * jump, cup = jump == 1)
-                game.press(1)
-                game.update(2f / JUMP_SPEED)
-                game.release()
-                repeat(160) { frame ->
-                    val previous = iso
-                    game.update(dt)
-                    if (game.current === landing && game.targets.singleOrNull() !== next) game.targets = listOf(next)
-                    iso = game.projection(phone, previous, dt)
-                    val context = "axis=$axis jump=$jump frame=$frame"
-                    // 除落脚点外也检查起跳点（第一跳是投影原点），防止用突然缩放抵消平移。
-                    for (point in listOf(launch, landing)) {
-                        val before = previous.p(point.x, point.z, 0f)
-                        val after = iso.p(point.x, point.z, 0f)
-                        val d = (after - before).getDistance()
-                        assertTrue(d < 16f, "$context: $before → $after")
-                    }
-                    assertTrue(abs(iso.scale - previous.scale) < 4f, "$context: ${previous.scale} → ${iso.scale}")
-                    assertTrue(iso.scale >= 0.70f * phone.width / 5f, "excessive zoom: $context")
-                    assertVisible(game.current, iso, phone, context)
-                    game.targets.forEach { assertVisible(it, iso, phone, context) }
+    fun generatedPadsFitTheFixedViewAndRemainReachable() {
+        for (score in listOf(0, 6, 60, 120)) {
+            var forks = 0
+            for (seed in 0..255) {
+                val game = afterFirstJump(seed, score)
+                val context = "score=$score seed=$seed"
+                val iso = camera(game.focusX, game.focusZ)
+                assertVisible(game.current, iso, context)
+                if (game.targets.size == 2) {
+                    forks++
+                    assertEquals(setOf(0, 1), game.targets.map { it.axis }.toSet())
+                    assertEquals(1, game.targets.count { it.bonus == FORK_BONUS })
                 }
-                assertTrue(game.current === landing)
-                assertTrue(abs(iso.scale - game.projection(phone).scale) < 0.01f)
+                for (pad in game.targets) {
+                    assertVisible(pad, iso, context)
+                    val distance = game.distanceTo(pad)
+                    assertTrue(distance >= game.current.half + pad.half + 0.25f - 0.00001f, context)
+                    assertTrue(distance + game.current.half <= JUMP_SPEED * MAX_CHARGE + 0.00001f, context)
+                }
             }
+            if (score == 120) assertEquals(72, forks)
         }
     }
 
     @Test
-    fun ordinaryLandingRetainsOriginalFraming() {
-        val game = HopGame(Random(1))
-        game.targets = listOf(Pad(2f, 0f, 0.5f, false, PadKind.NORMAL, 0, 0))
-        for (size in listOf(phone, Size(800f, 360f))) {
-            val iso = game.projection(size)
-            assertEquals(minOf(size.width, size.height * 0.6f) / 5f, iso.scale)
-            val focus = iso.p(game.focusX, game.focusZ, 0f)
-            assertEquals(size.width / 2, focus.x, 0.001f)
-            assertEquals(size.height * 0.62f, focus.y, 0.001f)
+    fun alreadyVisibleForkDistancesStayUnchanged() {
+        // 原生成器在这两组种子下的距离。第一组两边均可见，第二组仅左边越界。
+        val both = afterFirstJump(seed = 2, score = 120)
+        assertEquals(2.8269806f, both.distanceTo(both.targets.single { it.axis == 0 }), 0.00001f)
+        assertEquals(1.5376587f, both.distanceTo(both.targets.single { it.axis == 1 }), 0.00001f)
+        val one = afterFirstJump(seed = 18, score = 120)
+        assertEquals(1.5713599f, one.distanceTo(one.targets.single { it.axis == 0 }), 0.00001f)
+    }
+
+    @Test
+    fun movingPadsStayVisibleThroughAFullCycleWithCameraLag() {
+        val axes = mutableSetOf<Int>()
+        for (seed in 0..255) {
+            val game = afterFirstJump(seed, 120)
+            val pad = game.targets.singleOrNull()?.takeIf { it.moving } ?: continue
+            axes += pad.axis
+            var x = game.focusX
+            var z = game.focusZ
+            val dt = 1f / 60
+            // 与 HopScreen 的平移一致。四秒覆盖完整往返，镜头不会瞬间跟到台面中心。
+            repeat(240) { frame ->
+                game.update(dt)
+                x += (game.focusX - x) * (dt * 5f)
+                z += (game.focusZ - z) * (dt * 5f)
+                val iso = camera(x, z)
+                val context = "seed=$seed frame=$frame"
+                assertVisible(game.current, iso, context)
+                assertVisible(pad, iso, context)
+            }
         }
+        assertEquals(setOf(0, 1), axes)
     }
 }

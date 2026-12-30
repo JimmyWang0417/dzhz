@@ -31,79 +31,14 @@ import kotlin.random.Random
 const val COS30 = 0.8660254f
 const val SIN30 = 0.5f
 /** 世界里半径 r 的圆投到屏幕上是横 r·√2·cos30、竖 r·√2·sin30 的椭圆。 */
-private const val ELLIPSE_X = 1.2247449f
+internal const val ELLIPSE_X = 1.2247449f
 private const val ELLIPSE_Y = 0.70710677f
+
+/** 竖屏视野宽度，横屏只会更宽。 */
+internal const val VIEW_UNITS = 5f
 
 class Iso(private val ox: Float, private val oy: Float, val scale: Float) {
     fun p(x: Float, z: Float, y: Float) = Offset(ox + (x - z) * COS30 * scale, oy - (x + z) * SIN30 * scale - y * scale)
-}
-
-/** 竖屏默认视野宽度（世界单位）。 */
-private const val VIEW_UNITS = 5f
-private val Size.defaultScale get() = minOf(width, height * 0.6f) / VIEW_UNITS
-
-/** 远景只跟随镜头平移，不随起跳的缩放来回摆动。 */
-internal fun Iso.landmarkShift(size: Size): Float =
-    if (scale > 0f) (p(0f, 0f, 0f).x - size.width / 2) * size.defaultScale / scale * 0.05f / COS30 else 0f
-
-private const val SHADOW_X = 0.08f
-private const val SHADOW_Z = -0.22f
-private const val SHADOW_SCALE = 1.05f
-
-// 移动台以轨道中点和完整摆幅取景；落稳后以实际停住的位置取景。
-private val Pad.centerX get() = (if (moving) baseX - baseZ else x - z) * COS30
-private val Pad.radiusX get() = half * (if (round) ELLIPSE_X else 2f * COS30)
-private val Pad.travelX get() = if (moving) MOVE_AMPLITUDE * COS30 else 0f
-private val Pad.leftEdge get() = centerX - travelX - radiusX
-// 阴影右移 0.30 × cos30 并放大 5%，也包住杯把（1.02 倍半径 + 0.125，含描边）。
-private val Pad.rightEdge get() = centerX + travelX + radiusX * SHADOW_SCALE + (SHADOW_X - SHADOW_Z) * COS30
-
-/** 投影到画面内的脚下台与全部下一跳目标（#1441）。 */
-internal fun HopGame.projection(size: Size, previous: Iso? = null, dt: Float = 0f): Iso {
-    var left = current.leftEdge
-    var right = current.rightEdge
-    for (pad in targets) {
-        left = minOf(left, pad.leftEdge)
-        right = maxOf(right, pad.rightEdge)
-    }
-    // 落地才会生成下一组台子。飞行中逐渐为落脚点两侧腾出视野，避免新目标出现时单帧缩放。
-    // 随难度为常见间距预留空间，开局无需每跳都拉到最远。落地后仍以实际台面边界为准。
-    if (phase == HopPhase.FLYING && targets.isNotEmpty()) {
-        val landing = aimTarget
-        val difficulty = (score / 120f).coerceIn(0f, 1f)
-        val reach = 3f + 1.2f * difficulty + landing.travelX
-        val t = smoothstep(flightProgress)
-        left += minOf(0f, landing.centerX - reach - left) * t
-        right += maxOf(0f, landing.centerX + reach - right) * t
-    }
-    val margin = size.width * 0.04f
-    val maxScale = minOf(size.defaultScale, (size.width - 2 * margin) / (right - left))
-    val anchorX = (current.x - current.z) * COS30
-    val anchorY = (current.x + current.z) * SIN30
-    val toLeft = anchorX - left
-    val toRight = right - anchorX
-    val minX = margin + toLeft * maxScale
-    val maxX = maxOf(minX, size.width - margin - toRight * maxScale)
-    val fx = focusX
-    val fz = focusZ
-    val targetX = (size.width / 2 + (anchorX - (fx - fz) * COS30) * maxScale).coerceIn(minX, maxX)
-    val targetY = size.height * 0.62f + ((fx + fz) * SIN30 - anchorY) * maxScale
-
-    // 换台时以落脚点上一帧的位置为起点，避免按新目标硬移镜头。平移途中若空间不足，
-    // 只把视野临时拉远，随后随镜头回到常规比例。传送出口可能在旧画面之外，直接重新取景。
-    val old = previous?.p(current.x, current.z, 0f)
-    if (old == null || old.x <= margin || old.x >= size.width - margin) {
-        return Iso(targetX - anchorX * maxScale, targetY + anchorY * maxScale, maxScale)
-    }
-    val k = (dt * 5f).coerceIn(0f, 1f)
-    val x = old.x + (targetX - old.x) * k
-    val y = old.y + (targetY - old.y) * k
-    val scale = minOf(
-        previous.scale + (maxScale - previous.scale) * k,
-        (x - margin) / toLeft,
-        (size.width - margin - x) / toRight,
-    )
-    return Iso(x - anchorX * scale, y + anchorY * scale, scale)
 }
 
 private fun Color.shade(f: Float) = Color((red * f).coerceIn(0f, 1f), (green * f).coerceIn(0f, 1f), (blue * f).coerceIn(0f, 1f), alpha)
@@ -230,16 +165,16 @@ private fun lookOf(pad: Pad): Look = when {
 fun DrawScope.drawPadShadow(pad: Pad, iso: Iso) {
     val alpha = 0.13f * (1f - pad.fade)
     if (alpha <= 0f) return
-    val sx = pad.x + SHADOW_X
-    val sz = pad.z + SHADOW_Z
+    val sx = pad.x + 0.08f
+    val sz = pad.z - 0.22f
     val y = -PAD_HEIGHT
     if (pad.round) {
         val c = iso.p(sx, sz, y)
-        val rx = pad.half * ELLIPSE_X * iso.scale * SHADOW_SCALE
-        val ry = pad.half * ELLIPSE_Y * iso.scale * SHADOW_SCALE
+        val rx = pad.half * ELLIPSE_X * iso.scale * 1.05f
+        val ry = pad.half * ELLIPSE_Y * iso.scale * 1.05f
         drawOval(Color.Black, Offset(c.x - rx, c.y - ry), Size(rx * 2, ry * 2), alpha = alpha)
     } else {
-        val h = pad.half * SHADOW_SCALE
+        val h = pad.half * 1.05f
         quad(iso.p(sx - h, sz - h, y), iso.p(sx + h, sz - h, y), iso.p(sx + h, sz + h, y), iso.p(sx - h, sz + h, y), Color.Black, alpha)
     }
     if (pad.kind == PadKind.MOVING && pad.moving) {

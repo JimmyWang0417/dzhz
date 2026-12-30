@@ -493,9 +493,10 @@ class HopGame(private val random: Random = Random.Default) {
         // 站在台子最后沿也要够得着下一块的中心
         val reach = JUMP_SPEED * MAX_CHARGE - from.half
         fun half() = random.nextFloat() * (0.14f - 0.04f * d) + 0.48f - 0.18f * d
+        fun minGap(h: Float) = from.half + h + 0.25f
         fun gap(h: Float): Float {
             val far = 1.3f + random.nextFloat() * (0.9f + 0.9f * d)
-            return max(from.half + h + 0.25f, if (rushed) min(far, RUSHED_GAP) else far)
+            return max(minGap(h), if (rushed) min(far, RUSHED_GAP) else far)
         }
         fun at(axis: Int, dist: Float) = if (axis == 0) from.x + dist to from.z else from.x to from.z + dist
         // 同形状的连续两块别撞同一个造型
@@ -510,14 +511,35 @@ class HopGame(private val random: Random = Random.Default) {
         val plain = from.kind == PadKind.TRAMPOLINE
         if (!plain && !rushed && score >= 8 && targets.size < 2 && random.nextFloat() < 0.18f) {
             val riskyAxis = random.nextInt(2)
-            return (0..1).map { axis ->
+            class Branch(val axis: Int) {
                 val risky = axis == riskyAxis
                 val h = if (risky) half() * 0.6f else half()
-                val dist = if (risky) min(gap(h) + 0.5f, reach) else gap(h)
-                val (x, z) = at(axis, dist)
+                var dist = if (risky) min(gap(h) + 0.5f, reach) else gap(h)
                 val round = if (risky) true else random.nextBoolean()
-                Pad(x, z, h, round, PadKind.NORMAL, axis, style(round), if (risky) FORK_BONUS else 0)
+                val look = style(round)
+
+                fun fit(other: Branch) {
+                    // 镜头对准脚下和两台平均位置的中点，本台离画面中心 (3a + b) × cos30 / 4。
+                    val radius = h * if (round) ELLIPSE_X else 2f * COS30
+                    val limit = (VIEW_UNITS / 2 - radius) * 4 / COS30
+                    val allowed = (limit - other.dist) / 3
+                    if (dist <= allowed) return
+                    dist = max(minGap(h), allowed)
+                    // 已经贴近脚下台时，剩余的越界量才由另一侧让出。
+                    if (dist > allowed) other.dist = limit - 3 * dist
+                }
+
+                fun pad(): Pad {
+                    val (x, z) = at(axis, dist)
+                    return Pad(x, z, h, round, PadKind.NORMAL, axis, look, if (risky) FORK_BONUS else 0)
+                }
             }
+            val branches = listOf(Branch(0), Branch(1))
+            val normal = branches[1 - riskyAxis]
+            val risky = branches[riskyAxis]
+            normal.fit(risky)
+            risky.fit(normal)
+            return branches.map { it.pad() }
         }
         val kind = when {
             plain || score < 5 -> PadKind.NORMAL
