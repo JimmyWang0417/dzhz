@@ -51,6 +51,7 @@ class TextureRiveRenderer extends Renderer {
   private readonly stateMachine: StateMachineInstance
   private readonly viewModel: ViewModel
   private readonly vmInstance: ViewModelInstance
+  private closed: boolean = false
   private released: boolean = false
 
   constructor(
@@ -70,7 +71,7 @@ class TextureRiveRenderer extends Renderer {
   }
 
   draw(): void {
-    if (this.released) return
+    if (this.closed) return
     try {
       this.artboard.drawFit(this.cppPointer, Fit.CONTAIN, Alignment.CENTER, 1.0, this.file.cppPointer)
     } catch (_) {
@@ -79,7 +80,7 @@ class TextureRiveRenderer extends Renderer {
   }
 
   advance(elapsed: number): void {
-    if (this.released) return
+    if (this.closed) return
     try {
       const keepRunning = this.stateMachine.advance(elapsed)
       if (!keepRunning) this.stop()
@@ -89,26 +90,41 @@ class TextureRiveRenderer extends Renderer {
   }
 
   setNumber(name: string, value: number): void {
-    if (this.released || !Number.isFinite(value)) return
+    if (this.closed || !Number.isFinite(value)) return
     try {
       this.vmInstance.getNumberProperty(name).value = value
     } catch (_) {}
   }
 
   fireTrigger(name: string): void {
-    if (this.released) return
+    if (this.closed) return
     try {
       this.vmInstance.getTriggerProperty(name).trigger()
     } catch (_) {}
   }
 
-  protected disposeDependencies(): void {
-    this.releaseResources()
+  close(): void {
+    if (this.closed) return
+    this.closed = true
+    const started = this.everStarted
+    if (this.hasCppObject) {
+      try { this.cppMarkDisposing() } catch (_) {}
+      // In @ohos/rive 1.0.4 destroySurface(), also called by delete(), queues
+      // SetSurface(empty) and can rebuild EGL on a window that was just released.
+      // Drop make()'s single reference and let the worker tear EGL down first.
+      this.isAttached = false
+      try { this.stop() } catch (_) {}
+      this.release()
+    }
+    // Only a renderer that started has a worker disposal callback.
+    if (!started) this.disposeDependencies()
   }
 
-  releaseResources(): void {
+  protected disposeDependencies(): void {
     if (this.released) return
+    this.closed = true
     this.released = true
+    try { super.disposeDependencies() } catch (_) {}
     try { this.stateMachine.release() } catch (_) {}
     try { this.vmInstance.release() } catch (_) {}
     try { this.viewModel.release() } catch (_) {}
@@ -170,14 +186,7 @@ class RiveLane {
   private teardownRenderer(): void {
     const renderer = this.renderer
     this.renderer = undefined
-    if (!renderer) return
-    const started = renderer.everStarted
-    try { renderer.cppMarkDisposing() } catch (_) {}
-    try { renderer.destroySurface() } catch (_) {}
-    try { renderer.delete() } catch (_) {}
-    if (!started) {
-      renderer.releaseResources()
-    }
+    renderer?.close()
   }
 
   private async loadAndBind(
@@ -251,10 +260,8 @@ class RiveLane {
     } catch (_) {
       this.loading = false
       if (renderer) {
-        try { renderer.cppMarkDisposing() } catch (_) {}
-        try { renderer.destroySurface() } catch (_) {}
-        try { renderer.delete() } catch (_) {}
-        if (!renderer.everStarted) renderer.releaseResources()
+        if (this.renderer === renderer) this.renderer = undefined
+        renderer.close()
       } else {
         try { stateMachine?.release() } catch (_) {}
         try { vmInstance?.release() } catch (_) {}

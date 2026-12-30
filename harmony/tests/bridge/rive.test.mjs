@@ -15,6 +15,7 @@ const script = new Script(stripTypeScriptTypes(source) + '\n({ RiveSurfaces, reg
 function harness(options = {}) {
   const events = []
   const calls = []
+  const renderers = []
   let initCalls = 0
   let registered = null
 
@@ -121,27 +122,48 @@ function harness(options = {}) {
       this.uiContext = uiContext
       this.type = type
       this.everStarted = false
+      this.isAttached = false
+      this.isPlaying = false
+      this.hasCppObject = false
+      renderers.push(this)
       calls.push('renderer:new')
     }
-    make() { calls.push('renderer:make') }
-    setSurface(id) { calls.push(`renderer:setSurface:${id}`) }
+    make() {
+      calls.push('renderer:make')
+      if (options.makeThrows) throw new Error('failed to allocate')
+      this.hasCppObject = true
+    }
+    setSurface(id) {
+      calls.push(`renderer:setSurface:${id}`)
+      this.isAttached = true
+      if (options.surfaceThrows) throw new Error('failed to attach')
+      this.start()
+    }
     start() {
       this.everStarted = true
+      this.isPlaying = true
       calls.push('renderer:start')
     }
-    stop() { calls.push('renderer:stop') }
+    stop() { this.isPlaying = false; calls.push('renderer:stop') }
     cppMarkDisposing() { calls.push('renderer:cppMarkDisposing') }
     destroySurface() { calls.push('renderer:destroySurface') }
-    delete() {
-      calls.push('renderer:delete')
-      if (this.everStarted && typeof this.disposeDependencies === 'function') {
-        this.disposeDependencies()
-      }
+    delete() { calls.push('renderer:delete') }
+    disposeDependencies() { calls.push('renderer:sharedSurfaceReleased') }
+    release() {
+      assert.equal(this.hasCppObject, true)
+      assert.equal(this.isAttached, false)
+      assert.equal(this.isPlaying, false)
+      this.hasCppObject = false
+      calls.push('renderer:release')
+      if (this.everStarted) Promise.resolve().then(() => this.disposeDependencies())
     }
   }
 
   const ctx = createContext({
-    native: { receive: (token, event, value) => events.push({ token, event, value }) },
+    native: { receive: (token, event, value) => {
+      if (options.readyThrows && event === 80) throw new Error('host disconnected')
+      events.push({ token, event, value })
+    } },
     initializeRive: () => {
       initCalls++
       if (options.initThrows) throw new Error('init failed')
@@ -173,10 +195,15 @@ function harness(options = {}) {
     }),
   }
   const mod = script.runInContext(ctx)
-  return { mod, events, calls, uiContext, getInitCalls: () => initCalls, getRegistered: () => registered }
+  return { mod, events, calls, renderers, uiContext, getInitCalls: () => initCalls, getRegistered: () => registered }
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve))
+const releaseRenderer = ['renderer:cppMarkDisposing', 'renderer:stop', 'renderer:release']
+const releaseDependencies = [
+  'renderer:sharedSurfaceReleased', 'release:FakeStateMachine', 'release:FakeViewModelInstance',
+  'release:FakeViewModel', 'release:FakeArtboard', 'release:FakeFile',
+]
 
 test('RiveSurface.ets stays domain-agnostic and uses only top-level @ohos/rive imports', () => {
   assert.doesNotMatch(raw, /Pidai|whale|kitten|cat\.riv/i)
@@ -184,7 +211,7 @@ test('RiveSurface.ets stays domain-agnostic and uses only top-level @ohos/rive i
   assert.deepEqual(riveImports, ['@ohos/rive'])
 })
 
-test('RiveSurfaces initializes lazily, emits schema on signal 80, dispatches inputs, and tears down in R6 order', async () => {
+test('disposal after playback defers dependency release to the worker and ignores late frames', async () => {
   const h = harness()
   const surfaces = new h.mod.RiveSurfaces()
   h.mod.registerRiveSurface(surfaces)
@@ -220,11 +247,16 @@ test('RiveSurfaces initializes lazily, emits schema on signal 80, dispatches inp
 
   h.calls.length = 0
   surfaces.command('riveDispose', '-7')
-  const mark = h.calls.indexOf('renderer:cppMarkDisposing')
-  const destroy = h.calls.indexOf('renderer:destroySurface')
-  const del = h.calls.indexOf('renderer:delete')
-  const releaseFile = h.calls.indexOf('release:FakeFile')
-  assert.ok(mark >= 0 && mark < destroy && destroy < del && del < releaseFile, h.calls.join(', '))
+  h.renderers[0].draw()
+  h.renderers[0].advance(0.016)
+  h.renderers[0].setNumber('beat', 2)
+  h.renderers[0].fireTrigger('poke')
+  surfaces.command('riveDispose', '-7')
+  surfaces.destroy()
+  assert.deepEqual(h.calls, releaseRenderer)
+  await flush()
+  h.renderers[0].disposeDependencies()
+  assert.deepEqual(h.calls, [...releaseRenderer, ...releaseDependencies])
 })
 
 test('local Rive imports release the loader constructor reference even on failure', async () => {
@@ -248,18 +280,56 @@ test('RiveSurfaces rejects traversal or invalid asset paths and reports signal 8
   assert.equal(h.getInitCalls(), 0)
 })
 
-test('RiveSurfaces releases synchronously when teardown happens before start()', async () => {
-  const h = harness()
+test('a failed make or surface attachment releases dependencies once without waiting for a worker', async () => {
+  for (const options of [{ makeThrows: true }, { surfaceThrows: true }]) {
+    const h = harness(options)
+    const surfaces = new h.mod.RiveSurfaces()
+    surfaces.attach(-3, 'surf-3', 'rive/sample.riv', 'SampleModel', h.uiContext)
+    await flush()
+    assert.deepEqual(h.events, [{ token: -3, event: 81, value: '' }])
+    surfaces.detach(-3, 'surf-3')
+    surfaces.destroy()
+    assert.deepEqual(h.calls.slice(h.calls.indexOf('renderer:make')), [
+      'renderer:make',
+      ...(options.makeThrows ? [] : ['renderer:setSurface:surf-3', ...releaseRenderer]),
+      ...releaseDependencies,
+    ])
+  }
+})
+
+test('a failure after start drops the lane reference before further commands or teardown', async () => {
+  const h = harness({ readyThrows: true })
   const surfaces = new h.mod.RiveSurfaces()
-  surfaces.visibility(false)
   surfaces.attach(-3, 'surf-3', 'rive/sample.riv', 'SampleModel', h.uiContext)
   await flush()
-  await flush()
-  assert.equal(h.events[0].event, 80)
+  assert.deepEqual(h.events, [{ token: -3, event: 81, value: '' }])
+  assert.deepEqual(h.calls.slice(h.calls.indexOf('renderer:cppMarkDisposing')), [...releaseRenderer, ...releaseDependencies])
   h.calls.length = 0
-  surfaces.detach(-3, 'surf-3')
-  assert.ok(h.calls.indexOf('renderer:cppMarkDisposing') >= 0)
-  assert.ok(h.calls.indexOf('release:FakeFile') > h.calls.indexOf('renderer:delete'))
+  surfaces.command('riveNumber', '-3', '{"beat":1}')
+  surfaces.visibility(false)
+  surfaces.destroy()
+  await flush()
+  assert.deepEqual(h.calls, [])
+})
+
+test('detaching and recreating a surface does not release the replacement', async () => {
+  const h = harness()
+  const surfaces = new h.mod.RiveSurfaces()
+  surfaces.attach(-3, 'old', 'rive/sample.riv', 'SampleModel', h.uiContext)
+  await flush()
+  h.calls.length = 0
+  surfaces.detach(-3, 'old')
+  assert.deepEqual(h.calls, releaseRenderer)
+  surfaces.attach(-3, 'new', 'rive/sample.riv', 'SampleModel', h.uiContext)
+  await flush()
+  surfaces.detach(-3, 'old')
+  assert.equal(h.renderers[1].isPlaying, true)
+  assert.equal(h.calls.filter(c => c === 'release:FakeFile').length, 1)
+  h.calls.length = 0
+  surfaces.destroy()
+  assert.deepEqual(h.calls, releaseRenderer)
+  await flush()
+  assert.deepEqual(h.calls, [...releaseRenderer, ...releaseDependencies])
 })
 
 test('RiveSurfaces emits signal 81 when init or asset load fails', async () => {
