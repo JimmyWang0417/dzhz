@@ -95,11 +95,15 @@ fun DiscussionDetailScreen(
     onChanged: (GithubDiscussion) -> Unit,
     onDeleted: () -> Unit,
     onBack: () -> Unit,
+    forum: DiscussionsViewModel? = null,
+    viewer: GithubViewer? = null,
 ) {
     val uriHandler = LocalUriHandler.current
     // 系统分享面板（Android = ACTION_SEND，见 platform/Share.kt）；这里不再需要 Context
     val share = rememberShareLink()
-    val vm: DiscussionDetailViewModel = viewModel(key = "discussion-${initial.id}") { DiscussionDetailViewModel(initial, repo) }
+    val vm: DiscussionDetailViewModel = viewModel(key = "discussion-$viewer-${initial.id}") {
+        DiscussionDetailViewModel(initial, repo, forum)
+    }
     val discussion = vm.discussion
     val loader = vm.loader
     val comments by loader.state.collectAsStateWithLifecycle()

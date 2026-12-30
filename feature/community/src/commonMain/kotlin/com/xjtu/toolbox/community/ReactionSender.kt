@@ -1,63 +1,131 @@
 package com.xjtu.toolbox.community
 
+import androidx.compose.runtime.mutableStateMapOf
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
-/**
- * 点回应：先改界面再发请求，连点时界面跟着每一下变。
- *
- * 同一个表情同时只有一个请求在路上：加和撤一起发会乱序到达，界面和 GitHub 就对不上了。
- * 等它回来，如果又点过，按最后那一下再发一次。
- */
+/** 同一账号的列表与详情共用。所有入口都在主线程按对象、表情分别提交；离开页面不取消已经点下的操作。 */
 internal class ReactionSender(
+    private val repo: GithubDiscussionsRepository,
     private val scope: CoroutineScope,
-    private val send: suspend (id: String, content: String, add: Boolean) -> Result<Unit>,
+    private val time: TimeSource = TimeSource.Monotonic,
+    private val publish: (String, List<GithubReaction>) -> Unit,
 ) {
-    /** 还在路上的（对象 id 与表情），值是最后一次点击要的结果。 */
-    private val wanted = mutableMapOf<Pair<String, String>, Boolean>()
-    /** 自己最后一次改成的样子；界面上的和它不同，说明期间刷新过。 */
-    private val written = mutableMapOf<Pair<String, String>, GithubReaction?>()
-
-    /**
-     * @param read 界面上现在的回应，对象已经不在时给 null
-     * @param write 换成新的回应
-     */
-    fun toggle(
-        id: String,
-        content: String,
-        read: () -> List<GithubReaction>?,
-        write: (List<GithubReaction>) -> Unit,
-        onFailure: (Throwable) -> Unit,
+    private class Change(
+        val mine: Boolean,
+        val onFailure: (Throwable) -> Unit = {},
     ) {
-        val shown = read() ?: return
-        val before = shown.mine(content)
-        val key = id to content
-        val sending = key in wanted
-        wanted[key] = !before
-        val changed = shown.toggled(content)
-        written[key] = changed.of(content)
-        write(changed)
-        if (sending) return
-        scope.launch {
-            var saved = before
-            var next = !before
-            var error: Throwable?
-            while (true) {
-                error = send(id, content, next).exceptionOrNull()
-                if (error == null) saved = next
-                // 没成功也可能是 GitHub 记下了、只是回应没收到：期间点过撤回就照样发出去
-                val now = wanted.getValue(key)
-                if (now == next) break
-                next = now
+        /** 请求真正发出时的序号，早于它的读取不能证明它生效。 */
+        var started = 0L
+        var confirmed: TimeMark? = null
+        var seenOnServer = false
+    }
+    private class Row(var lastRead: Long = 0) {
+        /** 界面上显示的，连点时是最后一次。 */
+        val changes = mutableMapOf<String, Change>()
+        /** 在路上的请求，连点时和 [changes] 里的不是同一个。 */
+        val sending = mutableMapOf<String, Change>()
+    }
+
+    private val rows = mutableMapOf<String, Row>()
+    private val visible = mutableStateMapOf<String, List<GithubReaction>>()
+    private var sequence = 0L
+
+    fun beginRead() = ++sequence
+
+    fun current(id: String, fallback: List<GithubReaction>) = visible[id] ?: fallback
+
+    /** 详情可能已经退出，仍要把晚到的回应同步给列表。 */
+    fun receive(id: String, remote: List<GithubReaction>, read: Long): List<GithubReaction> {
+        val before = visible[id]
+        val result = reconcile(id, remote, read)
+        if (before != null && result != before) publish(id, result)
+        return result
+    }
+
+    /** 列表与评论加载器自行发布整页，避免逐行回写，或把刷新误记为评论编辑。 */
+    fun reconcile(id: String, remote: List<GithubReaction>, read: Long): List<GithubReaction> {
+        val row = rows[id] ?: return remote
+        if (read < row.lastRead) return current(id, remote)
+        row.lastRead = read
+        for ((content, request) in row.sending) {
+            request.seenOnServer = remote.mine(content) == request.mine && read > request.started
+        }
+        var result = remote
+        val iterator = row.changes.iterator()
+        while (iterator.hasNext()) {
+            val (content, change) = iterator.next()
+            val confirmed = change.confirmed
+            val matches = remote.mine(content) == change.mine
+            // GitHub 写后立即查询可能仍返回旧值。读到一致值就放手，跨设备变更也不会被永久遮住。
+            if (confirmed != null && (matches || confirmed.elapsedNow() >= 15.seconds)) {
+                iterator.remove()
+            } else if (!matches) {
+                result = result.toggled(content)
             }
-            val last = wanted.remove(key)
-            val mark = written.remove(key)
-            // 只把这一个表情对齐到服务端的样子，别的内容不动。没成功而期间刷新过，刷新到的就是服务端的样子，不再改
-            read()?.takeIf { it.mine(content) != saved && (error == null || it.of(content) == mark) }?.let { write(it.toggled(content)) }
-            // 又点回了原样，没成功也不用说
-            if (error != null && last != saved) onFailure(error)
+        }
+        visible[id] = result
+        return result
+    }
+
+    fun track(id: String, initial: List<GithubReaction>) {
+        rows.getOrPut(id) { Row() }
+        if (id !in visible) visible[id] = initial
+    }
+
+    fun toggle(id: String, content: String, initial: List<GithubReaction>, onFailure: (Throwable) -> Unit = {}) {
+        track(id, initial)
+        val row = rows.getValue(id)
+        val previous = row.changes[content]
+        val next = current(id, initial).toggled(content)
+        val change = Change(next.mine(content), onFailure)
+        row.changes[content] = change
+        visible[id] = next
+        publish(id, next)
+        // 同一表情只发一个请求，连点时先更新界面，等当前请求结束再提交最后的选择。
+        if (previous != null && previous.confirmed == null) return
+        scope.launch { withContext(NonCancellable) { submit(id, content, row, change, previous) } }
+    }
+
+    /** @param previous 上一次已经提交成功、还在保护期里的结果 */
+    private suspend fun submit(id: String, content: String, row: Row, first: Change, previous: Change?) {
+        var saved = !first.mine
+        var protection = previous
+        var request = first
+        while (true) {
+            request.started = ++sequence
+            row.sending[content] = request
+            val error = repo.react(id, content, request.mine).exceptionOrNull()
+            row.sending.remove(content)
+            // 提交结束前发出的读请求不能覆盖已确认的操作或回滚。
+            row.lastRead = ++sequence
+            val wanted = row.changes.getValue(content)
+            if (error == null || request.confirmedByRead(error)) {
+                saved = request.mine
+                protection = Change(saved).also { it.confirmed = time.markNow() }
+            }
+            // 即使请求失败，GitHub 也可能已收到操作，仍需发出后续撤回。
+            if (wanted.mine != request.mine) {
+                request = wanted
+                continue
+            }
+            if (protection == null) row.changes.remove(content) else row.changes[content] = protection
+            if (wanted.mine != saved) {
+                val reverted = visible.getValue(id).toggled(content)
+                visible[id] = reverted
+                publish(id, reverted)
+                wanted.onFailure(checkNotNull(error))
+            }
+            return
         }
     }
-}
 
-private fun List<GithubReaction>.of(content: String) = firstOrNull { it.content == content }
+    // GitHub 明确拒绝的必须回滚并提示；其余是传输中断，不知道写入没有，采信之后的读取。
+    private fun Change.confirmedByRead(error: Throwable): Boolean = seenOnServer &&
+        error !is GithubApiException && error !is GithubDiscussionException && error !is GithubSignedOutException
+}

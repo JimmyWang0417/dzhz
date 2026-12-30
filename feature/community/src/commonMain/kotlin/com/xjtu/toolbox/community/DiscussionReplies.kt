@@ -41,6 +41,12 @@ class FloorReplies(
         preview = preview.map { if (it.id == comment.id) comment else it }
     }
 
+    /** 预览和完整列表是两次读取的结果，展开、收起看到的回应要一致。 */
+    fun syncReactions(latest: Map<String, List<GithubReaction>>) {
+        loader.syncReactions(latest)
+        preview = preview.withReactions(latest)
+    }
+
     /** 删掉其中一条；这一楼没有它时返回 false。 */
     fun deleted(id: String): Boolean {
         if (loader.state.value.items.none { it.id == id } && preview.none { it.id == id }) return false

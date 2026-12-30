@@ -7,7 +7,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import com.xjtu.toolbox.platform.keyValueStoreRootOverride
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.nio.file.Files
+import java.io.File
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
@@ -160,6 +165,108 @@ class DiscussionLayoutJvmTest {
             SingletonImageLoader.setUnsafe(previous)
             loader.shutdown()
             Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun openingCardBeforeLikeCompletesKeepsTheSameCount() = SwingUtilities.invokeAndWait {
+        val post = GithubDiscussion(
+            "fixture", 42, "图书馆周末开放时间", "周末去图书馆，记得提前预约座位。", "", "Demo",
+            GithubDiscussionCategory(DiscussionSection.CHAT.categoryIds.first(), "校园闲聊", false),
+            0, false, canReact = true, reactions = listOf(GithubReaction(LIKE, 6, false)),
+        )
+        val pending = CompletableDeferred<Result<Unit>>()
+        val session = object : GithubSession {
+            override val login = MutableStateFlow<String?>("Demo")
+            override suspend fun signIn(accessToken: GithubDeviceAccessToken) = error("offline")
+            override fun signOut() = error("offline")
+            override suspend fun get(path: String) = error("offline")
+            override val repository = object : GithubDiscussionsRepository by GraphQlGithubDiscussionsRepository(
+                token = { null }, transport = GithubHttpTransport { _, _, _ -> error("offline") },
+            ) {
+                override suspend fun categories(owner: String, name: String) = Result.success(listOf(post.category))
+                override suspend fun list(owner: String, name: String, cursor: String?, query: DiscussionQuery) =
+                    Result.success(GithubDiscussionPage("repo", listOf(post), null))
+                override suspend fun detail(owner: String, name: String, number: Int) = Result.success(post)
+                override suspend fun comments(id: String, cursor: String?) =
+                    Result.success(GithubDiscussionComments(emptyList(), null))
+                override suspend fun react(subjectId: String, content: String, add: Boolean) = pending.await()
+            }
+        }
+        val auth = object : GithubDeviceAuthRepository {
+            override val isConfigured = false
+            override suspend fun start() = error("offline")
+            override suspend fun poll(deviceCode: String) = error("offline")
+        }
+        val owner = object : LifecycleOwner, ViewModelStoreOwner, NavigationEventDispatcherOwner {
+            override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+            override val viewModelStore = ViewModelStore()
+            override val navigationEventDispatcher = NavigationEventDispatcher()
+        }
+        val clock = StandardTestDispatcher()
+        val previousRoot = keyValueStoreRootOverride
+        val root = Files.createTempDirectory("community-like").toFile()
+        keyValueStoreRootOverride = root
+        Dispatchers.setMain(clock)
+        try {
+            val scene = ImageComposeScene(390, 780, Density(1f), coroutineContext = clock) {
+                CompositionLocalProvider(
+                    LocalLifecycleOwner provides owner,
+                    LocalViewModelStoreOwner provides owner,
+                    LocalNavigationEventDispatcherOwner provides owner,
+                ) {
+                    XJTUToolBoxTheme(darkModeOverride = "light", inputProfile = InputProfile.Touch) {
+                        CommunityScreen(session, auth, {})
+                    }
+                }
+            }
+            try {
+                fun render(name: String) {
+                    repeat(50) {
+                        clock.scheduler.advanceTimeBy(16)
+                        scene.render(clock.scheduler.currentTime * 1_000_000).close()
+                        clock.scheduler.runCurrent()
+                    }
+                    val file = File("build/reports/layout/community-$name.png")
+                    file.parentFile.mkdirs()
+                    scene.render(clock.scheduler.currentTime * 1_000_000).use {
+                        file.writeBytes(assertNotNull(it.encodeToData()).bytes)
+                    }
+                }
+                fun nodes() = scene.semanticsOwners.flatMap { it.rootSemanticsNode.descendants() }
+                fun SemanticsNode.hasText(value: String) = descendants().any { node ->
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == value }
+                }
+                fun click(text: String) {
+                    val node = nodes().last { it.hasText(text) && it.config.getOrNull(SemanticsActions.OnClick) != null }
+                    assertTrue(assertNotNull(node.config[SemanticsActions.OnClick].action).invoke())
+                }
+                render("before")
+                click("6")
+                render("liked")
+                assertTrue(nodes().any { it.hasText("7") })
+                click(post.title)
+                render("detail")
+                assertTrue(nodes().any { "加表情" in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() })
+                assertTrue(nodes().any { it.hasText("7") })
+                pending.complete(Result.success(Unit))
+                render("confirmed")
+                fun likeButtons(count: String) = nodes().count {
+                    it.config.getOrNull(SemanticsProperties.StateDescription) != null &&
+                        it.config.getOrNull(SemanticsActions.OnClick) != null && it.hasText(count)
+                }
+                kotlin.test.assertEquals(2, likeButtons("7"), "主帖和底栏都应显示已点赞")
+                click("7")
+                render("unliked")
+                kotlin.test.assertEquals(2, likeButtons("6"), "底栏取消后主帖也应恢复")
+            } finally {
+                scene.close()
+            }
+        } finally {
+            owner.viewModelStore.clear()
+            Dispatchers.resetMain()
+            keyValueStoreRootOverride = previousRoot
+            root.deleteRecursively()
         }
     }
 

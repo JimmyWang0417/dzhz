@@ -45,10 +45,12 @@ private fun CommunityContent(
     onBack: () -> Unit,
     discussionNumber: Int?,
 ) {
-    val login by session.login.collectAsStateWithLifecycle()
+    val viewers = session.viewer
+    val viewer = if (viewers != null) viewers.collectAsStateWithLifecycle().value
+        else session.login.collectAsStateWithLifecycle().value?.let { GithubViewer(it) }
     val strings = CommunityStrings.current
     // 登录 / 退出时两套界面淡入淡出地换
-    Crossfade(targetState = login, animationSpec = tween(300), label = "communityLogin") { signedIn ->
+    Crossfade(targetState = viewer, animationSpec = tween(300), label = "communityLogin") { signedIn ->
         if (signedIn == null) {
             GithubLoginScreen(
                 account = session,
@@ -80,12 +82,13 @@ private fun pageKey(page: ForumPage): String =
 @Composable
 private fun CommunityForum(
     session: GithubSession,
-    signedIn: String,
+    viewer: GithubViewer,
     onBack: () -> Unit,
     discussionNumber: Int?,
 ) {
-    val repo = session.repository
-    val vm: DiscussionsViewModel = viewModel(key = "community-$signedIn") {
+    val signedIn = viewer.login
+    val repo = remember(session, viewer) { session.repositoryFor(viewer) }
+    val vm: DiscussionsViewModel = viewModel(key = "community-$viewer") {
         // miuix-nav 的页面没有 SavedStateRegistryOwner，不能 createSavedStateHandle()（会直接崩），草稿只放内存
         DiscussionsViewModel(
             owner = CommunityRepo.OWNER,
@@ -176,6 +179,8 @@ private fun CommunityForum(
                     Box(Modifier.fillMaxSize().sharedPage(PostShared.card(shown.discussion.id), 16.dp)) {
                         DiscussionDetailScreen(
                             initial = shown.discussion,
+                            forum = vm,
+                            viewer = viewer,
                             repo = repo,
                             onChanged = vm::replace,
                             onDeleted = { vm.remove(shown.discussion.id); closeDetail() },
@@ -219,7 +224,7 @@ private fun CommunityForum(
         val strings = CommunityStrings.current
         val common = CommonStrings.current
         RoundDialog(show = true, title = strings.signOutGithubTitle, summary = "@$signedIn", onDismissRequest = { accountDialog = false }) {
-            DialogButtons(strings.signOutGithubAction, { accountDialog = false; session.signOut() }, cancel = common.cancel, onCancel = { accountDialog = false }, danger = true)
+            DialogButtons(strings.signOutGithubAction, { accountDialog = false; session.signOutIfCurrent(viewer) }, cancel = common.cancel, onCancel = { accountDialog = false }, danger = true)
         }
     }
 }

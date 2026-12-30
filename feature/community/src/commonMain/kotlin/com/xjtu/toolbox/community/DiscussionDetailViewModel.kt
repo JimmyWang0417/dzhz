@@ -23,16 +23,29 @@ import com.xjtu.toolbox.platform.classifyNetworkFailure
 class DiscussionDetailViewModel(
     initial: GithubDiscussion,
     private val repo: GithubDiscussionsRepository,
+    forum: DiscussionsViewModel? = null,
 ) : ViewModel() {
-    var discussion by mutableStateOf(initial); private set
-    val loader = DiscussionCommentsLoader(viewModelScope) { cursor -> repo.comments(initial.id, cursor) }
+    private val postReactions = forum?.reactions ?: ReactionSender(repo, viewModelScope) { _, _ -> }
+    private var post by mutableStateOf(initial)
+    var discussion: GithubDiscussion
+        get() = post.copy(reactions = postReactions.current(post.id, post.reactions))
+        private set(value) { post = value }
+
+    private val commentReactions = ReactionSender(repo, viewModelScope) { id, reactions ->
+        findComment(id)?.let { patchComment(it.copy(reactions = reactions)) }
+    }
+    val loader = DiscussionCommentsLoader(viewModelScope) { cursor ->
+        readComments { repo.comments(initial.id, cursor) }
+    }
     /** 最近一次失败的说明，界面显示几秒后清掉。 */
     var message by mutableStateOf<String?>(null)
     /** 各楼的楼中楼。放在这里而不是楼层的组合里：楼层滚出屏幕会被回收，展开状态和进行中的请求不能跟着没 */
     private val floorReplies = mutableMapOf<String, FloorReplies>()
 
     fun replies(comment: GithubDiscussionComment): FloorReplies = floorReplies.getOrPut(comment.id) {
-        FloorReplies(viewModelScope, comment.previewReplies) { cursor -> repo.replies(comment.id, cursor) }
+        FloorReplies(viewModelScope, comment.previewReplies) { cursor ->
+            readComments { repo.replies(comment.id, cursor) }
+        }
     }
     /** 刚发了新楼：拉完以后滚到最后一楼。 */
     var scrollToEnd by mutableStateOf(false)
@@ -40,7 +53,28 @@ class DiscussionDetailViewModel(
     val deleted = deletedChannel.receiveAsFlow()
     private var loadedAt = 0L
 
-    init { reloadAll() }
+    /** 整帖以哪一次读取为准，比它早发出的结果晚到了也不用。 */
+    private var latestDetailRead = 0L
+
+    init {
+        postReactions.track(initial.id, initial.reactions)
+        reloadAll()
+    }
+
+    private suspend fun readComments(
+        load: suspend () -> Result<GithubDiscussionComments>,
+    ): Result<GithubDiscussionComments> {
+        val read = commentReactions.beginRead()
+        fun GithubDiscussionComment.reconciled() = copy(reactions = commentReactions.reconcile(id, reactions, read))
+        return load().map { page ->
+            val items = page.items.map { floor ->
+                floor.reconciled().copy(previewReplies = floor.previewReplies.map { it.reconciled() })
+            }
+            val latest = (items + items.flatMap { it.previewReplies }).associate { it.id to it.reactions }
+            floorReplies.values.forEach { it.syncReactions(latest) }
+            page.copy(items = items)
+        }
+    }
 
     /** 重新打开同一个帖子：隔了一阵子才重拉。 */
     fun onShown() {
@@ -51,7 +85,13 @@ class DiscussionDetailViewModel(
         loadedAt = Clock.System.now().toEpochMilliseconds()
         loader.fetch(true)
         viewModelScope.launch {
-            repo.detail(CommunityRepo.OWNER, CommunityRepo.NAME, discussion.number).onSuccess { discussion = it.keepPinned() }
+            val read = postReactions.beginRead()
+            latestDetailRead = read
+            repo.detail(CommunityRepo.OWNER, CommunityRepo.NAME, discussion.number).onSuccess {
+                if (read != latestDetailRead) return@onSuccess
+                postReactions.receive(it.id, it.reactions, read)
+                discussion = it.keepPinned()
+            }
         }
     }
 
@@ -63,22 +103,18 @@ class DiscussionDetailViewModel(
         viewModelScope.launch { repo.call().fold(onSuccess = { reloadAll() }, onFailure = { fail(action, it) }) }
     }
 
-    private val reactions = ReactionSender(viewModelScope, repo::react)
+    fun reactDiscussion(content: String) {
+        postReactions.toggle(discussion.id, content, discussion.reactions) {
+            fail(CommunityStringsTable::actionReact, it)
+        }
+    }
 
-    fun reactDiscussion(content: String) = reactions.toggle(
-        discussion.id, content,
-        read = { discussion.reactions },
-        write = { discussion = discussion.copy(reactions = it) },
-        onFailure = { fail(CommunityStringsTable::actionReact, it) },
-    )
-
-    /** 楼层和楼中楼都走这里：按 id 找到界面上那一条，两边一起改。 */
-    fun reactComment(comment: GithubDiscussionComment, content: String) = reactions.toggle(
-        comment.id, content,
-        read = { findComment(comment.id)?.reactions },
-        write = { changed -> findComment(comment.id)?.let { patchComment(it.copy(reactions = changed)) } },
-        onFailure = { fail(CommunityStringsTable::actionReact, it) },
-    )
+    fun reactComment(comment: GithubDiscussionComment, content: String) {
+        val current = findComment(comment.id) ?: return
+        commentReactions.toggle(current.id, content, current.reactions) {
+            fail(CommunityStringsTable::actionReact, it)
+        }
+    }
 
     /**
      * 投票先改界面再发请求。失败时只在它还是自己改成的样子时撤回：
@@ -122,14 +158,14 @@ class DiscussionDetailViewModel(
 
     fun minimize(comment: GithubDiscussionComment, classifier: String) = viewModelScope.launch {
         repo.minimize(comment.id, classifier).fold(
-            onSuccess = { patchComment(comment.copy(minimizedReason = classifier, canMinimize = false, canUnminimize = true)) },
+            onSuccess = { patchComment((findComment(comment.id) ?: comment).copy(minimizedReason = classifier, canMinimize = false, canUnminimize = true)) },
             onFailure = { fail(CommunityStringsTable::actionMinimize, it) },
         )
     }
 
     fun unminimize(comment: GithubDiscussionComment) = viewModelScope.launch {
         repo.unminimize(comment.id).fold(
-            onSuccess = { patchComment(comment.copy(minimizedReason = null, canMinimize = true, canUnminimize = false)) },
+            onSuccess = { patchComment((findComment(comment.id) ?: comment).copy(minimizedReason = null, canMinimize = true, canUnminimize = false)) },
             onFailure = { fail(CommunityStringsTable::actionUnminimize, it) },
         )
     }
@@ -194,8 +230,21 @@ class DiscussionDetailViewModel(
             // 展开这一楼并重拉，新回复立刻能看到
             replies(target.comment).expand()
         }
-        is EditorTarget.EditComment -> repo.editComment(target.comment.id, body).map { patchComment(it) }
-        EditorTarget.EditDiscussion -> repo.edit(discussion.id, title.orEmpty(), body).map { discussion = it.keepPinned() }
+        is EditorTarget.EditComment -> {
+            val read = commentReactions.beginRead()
+            repo.editComment(target.comment.id, body).map {
+                patchComment(it.copy(reactions = commentReactions.reconcile(it.id, it.reactions, read)))
+            }
+        }
+        EditorTarget.EditDiscussion -> {
+            val read = postReactions.beginRead()
+            repo.edit(discussion.id, title.orEmpty(), body).map {
+                postReactions.receive(it.id, it.reactions, read)
+                // 还没回来的刷新可能是编辑之前的内容
+                latestDetailRead = read
+                discussion = it.keepPinned()
+            }
+        }
     }
 
     /** 单帖接口不带置顶（GitHub 的 Discussion 没有这个字段，只有仓库级 pinnedDiscussions），沿用列表里的。 */

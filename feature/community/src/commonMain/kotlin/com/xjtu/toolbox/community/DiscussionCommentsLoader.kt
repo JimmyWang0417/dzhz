@@ -18,6 +18,9 @@ data class DiscussionCommentsState(
     val failed: Boolean = false
 )
 
+internal fun List<GithubDiscussionComment>.withReactions(latest: Map<String, List<GithubReaction>>) =
+    map { comment -> latest[comment.id]?.let { comment.copy(reactions = it) } ?: comment }
+
 /** Main-thread owner of a comment connection, including mutations during an in-flight read. */
 class DiscussionCommentsLoader(
     private val scope: CoroutineScope,
@@ -33,6 +36,11 @@ class DiscussionCommentsLoader(
     fun edited(comment: GithubDiscussionComment) {
         edits[comment.id] = ++revision to comment
         mutable.update { it.copy(items = it.items.map { old -> if (old.id == comment.id) comment else old }) }
+    }
+
+    /** 别处读到了其中几条更新的回应。这不是改动，不影响正在进行的读取。 */
+    fun syncReactions(latest: Map<String, List<GithubReaction>>) {
+        mutable.update { it.copy(items = it.items.withReactions(latest)) }
     }
 
     fun deleted(id: String) {

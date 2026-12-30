@@ -128,7 +128,11 @@ class DiscussionsViewModel(
     private var loadJob: Job? = null
     private var categoriesJob: Job? = null
     private var createJob: Job? = null
-    private val reactions = ReactionSender(viewModelScope, repository::react)
+    internal val reactions = ReactionSender(repository, viewModelScope) { id, updated ->
+        mutable.update { state ->
+            state.copy(items = state.items.map { if (it.id == id) it.copy(reactions = updated) else it })
+        }
+    }
 
     init { load(); loadCategories() }
 
@@ -197,12 +201,18 @@ class DiscussionsViewModel(
         val cursor = if (more) current.nextCursor else null
         mutable.update { it.copy(loading = true, loadError = false) }
         loadJob = viewModelScope.launch {
+            val read = reactions.beginRead()
             val result = repository.list(owner, name, cursor, current.listQuery())
             if (!isActive) return@launch
             result.fold(onSuccess = { page ->
+                // 翻页可能重复返回置顶帖，列表保留原条目时也不要用重复项更新详情。
+                val existing = if (more) mutable.value.items.mapTo(mutableSetOf()) { it.id } else emptySet()
+                val posts = page.items.filterNot { it.id in existing }.distinctBy { it.id }.map {
+                    it.copy(reactions = reactions.reconcile(it.id, it.reactions, read))
+                }
                 mutable.update { it.copy(loading = false, loaded = true, repositoryId = page.repositoryId,
                     viewerPermission = page.viewerPermission ?: it.viewerPermission,
-                    items = (if (more) it.items + page.items else page.items).distinctBy(GithubDiscussion::id),
+                    items = if (more) it.items + posts else posts,
                     nextCursor = page.nextCursor?.takeUnless { next -> next == cursor }) }
             }, onFailure = { mutable.update { it.copy(loading = false, loadError = true) } })
         }
@@ -257,7 +267,10 @@ class DiscussionsViewModel(
         // 详情接口不提供置顶状态，由列表接口决定帖子所在的分组。
         mutable.update { state ->
             state.copy(items = state.items.map { item ->
-                if (item.id == discussion.id) discussion.copy(pinned = item.pinned) else item
+                if (item.id == discussion.id) discussion.copy(
+                    pinned = item.pinned,
+                    reactions = reactions.current(item.id, discussion.reactions),
+                ) else item
             })
         }
     }
@@ -266,16 +279,10 @@ class DiscussionsViewModel(
     fun toggleLike(discussionId: String) {
         val target = mutable.value.items.firstOrNull { it.id == discussionId } ?: return
         if (!target.canReact && !target.reactions.mine(LIKE)) return
-        reactions.toggle(
-            discussionId, LIKE,
-            read = { mutable.value.items.firstOrNull { it.id == discussionId }?.reactions },
-            write = { changed ->
-                mutable.update { state ->
-                    state.copy(items = state.items.map { if (it.id == discussionId) it.copy(reactions = changed) else it })
-                }
-            },
-            onFailure = { error -> mutable.update { it.copy(message = failureText(CommunityStrings.current.actionReact, error)) } },
-        )
+        reactions.toggle(target.id, LIKE, target.reactions) {
+            val message = failureText(CommunityStrings.current.actionReact, it)
+            mutable.update { state -> state.copy(message = message) }
+        }
     }
 
     fun consumeMessage() { mutable.update { it.copy(message = null) } }
