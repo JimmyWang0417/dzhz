@@ -15,16 +15,21 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.minus
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** 单账号会话内的课程关联缓存；思源学堂与考勤互不阻塞。 */
 internal class CourseLinkCache(
     private val accountId: String?,
     private val current: () -> Boolean,
+    private val clock: TimeSource = TimeSource.Monotonic,
     private val publishIfCurrent: (() -> Unit) -> Unit = { publish -> if (current()) publish() },
 ) {
     private val lmsLock = Mutex()
     private val attendanceLock = Mutex()
     private var courses: List<LmsCourseSummary>? = null
+    private var nextReplayRefresh: TimeMark? = null
     private var marks: Pair<Pair<Boolean, String>, SlotAttendanceMarks>? = null
 
     private suspend fun <T> optional(read: suspend () -> T?): T? = try {
@@ -37,17 +42,17 @@ internal class CourseLinkCache(
         null
     }
 
-    private suspend fun lmsCourses(fetch: suspend () -> List<LmsCourseSummary>?) = lmsLock.withLock {
-        optional {
-            courses ?: fetch()?.also { rows ->
-                currentCoroutineContext().ensureActive()
-                publishIfCurrent { courses = rows }
-            }
-        }
+    // 持有 lmsLock 时调用。空响应不覆盖已有课程，也不让一次空结果影响整个登录会话。
+    private suspend fun loadCourses(fetch: suspend () -> List<LmsCourseSummary>?) = optional {
+        val rows = fetch()?.takeIf { it.isNotEmpty() }
+        currentCoroutineContext().ensureActive()
+        if (rows != null) publishIfCurrent { courses = rows }
+        rows
     }
 
-    suspend fun lms(course: CourseItem, fetch: suspend () -> List<LmsCourseSummary>?) =
-        lmsCourses(fetch)?.let { lmsCourseMatched(it, course) }
+    suspend fun lms(course: CourseItem, fetch: suspend () -> List<LmsCourseSummary>?) = optional {
+        lmsLock.withLock { courses ?: loadCourses(fetch) }?.let { lmsCourseMatched(it, course) }
+    }
 
     suspend fun replay(
         session: LessonSession,
@@ -56,8 +61,27 @@ internal class CourseLinkCache(
         metadata: suspend (LmsActivity) -> LmsActivity,
         hasReplay: suspend (LmsActivity) -> Boolean,
     ): LessonReplayLink? = optional {
-        val all = lmsCourses(fetch) ?: return@optional null
-        resolveLessonReplay(session, all, activities, metadata, hasReplay)
+        suspend fun resolve(rows: List<LmsCourseSummary>) = resolveLessonReplay(
+            session, rows,
+            activities = { check(current()); activities(it) },
+            metadata = { check(current()); metadata(it) },
+            hasReplay = { check(current()); hasReplay(it) },
+        )
+
+        // 查活动和回放时不占课程列表锁。只要找到了课程（即使没有录像）就不再拉列表。
+        val cached = lmsLock.withLock { courses }
+        if (cached != null) resolve(cached)?.let { return@optional it }
+        val latest = lmsLock.withLock {
+            if (!current()) return@withLock null
+            if (courses !== cached) return@withLock courses
+            if (nextReplayRefresh?.hasNotPassedNow() == true) return@withLock null
+            val rows = loadCourses(fetch)
+            // 同一份全量列表的缺课重试按账号限频。首次空响应允许下次重新加载。
+            if (courses != null) publishIfCurrent { nextReplayRefresh = clock.markNow() + 1.minutes }
+            rows
+        } ?: return@optional null
+        // 同一份目录不必再检查一遍所有候选班级的课次。
+        if (latest == cached) null else resolve(latest)
     }
 
     suspend fun attendance(
