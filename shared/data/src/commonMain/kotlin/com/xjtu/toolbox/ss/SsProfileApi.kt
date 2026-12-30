@@ -91,7 +91,9 @@ class SsProfileApi(private val site: SsProfileSite) {
         val page = site.profileCall(CasRequest(INDEX)).casUse {
             val html = it.casText()
             if (XJTULogin.isSafetyVerifyPage(html)) throw SafetyVerifyRequiredException(it, html)
-            if (it.code !in 200..299 || !casAtSite(it.casUrl.toString(), HOST)) throw IOException("学工系统登录没有完成")
+            if (it.code !in 200..299) throw IOException("学工系统返回 HTTP ${it.code}")
+            if (XJTULogin.isCasLoginUrl(it.casUrl)) throw AuthExpiredException()
+            if (!casAtSite(it.casUrl.toString(), HOST)) throw IOException("学工系统登录没有完成")
             html
         }
         val appId = Regex("""APPID\s*:\s*["'](\d+)["']""").find(page)?.groupValues?.get(1)

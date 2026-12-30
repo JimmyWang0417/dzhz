@@ -37,6 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AppLoginState
+import com.xjtu.toolbox.auth.AuthExpiredException
+import com.xjtu.toolbox.auth.MfaRequiredException
+import com.xjtu.toolbox.auth.SafetyVerifyRequiredException
 import com.xjtu.toolbox.demo.DemoStudent
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.hello.HelloProfileStore
@@ -87,7 +90,7 @@ fun StudentInfoScreen(
     }
     val p = profile?.takeIf { it.hasContent() }
     val ss = rememberStudentInfo(accountId, persist = demo == null) {
-        if (demo == null) StudentInfoSource.fetch(loginState) else StudentInfoSource.demo(demo)
+        if (demo == null) StudentInfoSource.load(loginState) else StudentInfoSource.demo(demo)
     }
     // hello 已经展示的值：学工档案里值相同的那条不再重复
     val shown = remember(p) { p?.shownValues().orEmpty() }
@@ -435,12 +438,12 @@ private class StudentInfoState(
                     doc = fresh
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { save(fresh) }
                 } else if (doc == null) {
-                    error = AppStrings.current.profileStudentInfoUnavailableAuth
+                    error = AppStrings.current.profileStudentInfoUnavailable
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (doc == null) error = e.message?.take(80) ?: AppStrings.current.profileFetchFailed
+                if (doc == null) error = studentInfoError(e)
             } finally {
                 loading = false
             }
@@ -450,12 +453,19 @@ private class StudentInfoState(
     /** 验证通过：现取一次再展开（每次查看都现取），倒计时从头开始。 */
     fun reveal() {
         scope.launch {
-            val fresh = runCatching { fetch() }.getOrNull()
-            if (fresh != null) {
-                doc = fresh
-                revealedAt = android.os.SystemClock.elapsedRealtime()
-            } else {
-                error = AppStrings.current.profileStudentInfoUnavailable
+            error = null
+            try {
+                val fresh = fetch()
+                if (fresh != null) {
+                    doc = fresh
+                    revealedAt = android.os.SystemClock.elapsedRealtime()
+                } else {
+                    error = AppStrings.current.profileStudentInfoUnavailable
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = studentInfoError(e)
             }
         }
     }
@@ -463,6 +473,12 @@ private class StudentInfoState(
     fun hide() {
         revealedAt = null
     }
+}
+
+private fun studentInfoError(error: Exception): String = when (error) {
+    is MfaRequiredException, is SafetyVerifyRequiredException -> AppStrings.current.profileStudentInfoVerificationRequired
+    is AuthExpiredException -> AppStrings.current.profileStudentInfoUnavailableAuth
+    else -> AppStrings.current.profileStudentInfoUnavailable
 }
 
 @Composable

@@ -2,6 +2,7 @@
 package com.xjtu.toolbox.profile
 
 import com.xjtu.toolbox.auth.AppLoginState
+import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.ss.SsProfileApi
@@ -46,25 +47,19 @@ internal object StudentInfoSource {
     }
 
 
-    /** 未登录统一认证或学工系统不可用时返回 null；学校拒绝的栏目按缺省跳过。 */
-    suspend fun fetch(loginState: AppLoginState): StudentInfoDoc? {
-        val manager = loginState.sessionManager ?: return null
-        val loaded = try {
-            // 用户展开卡片才算主动看资料；撞上短信验证时静默退出，不发短信不弹窗
-            val site = manager.ensureSite(LoginType.SS, userInitiated = true, silent = true)
-            SsProfileApi(site).load(SsProfileApi.Part.entries)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            return null
-        }
-        val parts = SsProfileApi.Part.entries.mapNotNull { part ->
-            val restricted = part != SsProfileApi.Part.BASE
-            val rows = loaded[part].orEmpty().map { row ->
-                row.map { StudentInfoField(it.caption, it.code, it.value, if (restricted) StudentFieldLevel.SENSITIVE else StudentInfoPrivacy.levelOf(it.caption)) }
-            }
-            rows.takeIf { it.isNotEmpty() }?.let { StudentInfoPart(part.title, it, restricted) }
-        }
-        return parts.takeIf { it.isNotEmpty() }?.let(::StudentInfoDoc)
+    /** 保留登录失败的类型供档案页提示。遇到短信认证时仍静默退出。 */
+    suspend fun load(loginState: AppLoginState): StudentInfoDoc? {
+        val manager = loginState.sessionManager ?: throw AuthExpiredException()
+        val site = manager.ensureSite(LoginType.SS, userInitiated = true, silent = true)
+        return studentInfoDoc(SsProfileApi(site).load(SsProfileApi.Part.entries))
+    }
+
+    /** 小岱仅需要知道资料是否可用。 */
+    suspend fun fetch(loginState: AppLoginState): StudentInfoDoc? = try {
+        load(loginState)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 }
