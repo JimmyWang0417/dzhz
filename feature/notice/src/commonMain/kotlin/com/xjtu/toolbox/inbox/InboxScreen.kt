@@ -777,8 +777,10 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
     }
     // 学校不少消息的标题就是系统名，和来源重复，这时直接拿正文当标题
     val titleIsSource = item.title == item.source && body.isNotBlank()
+    val today = todayOnCampus()
+    val title = if (titleIsSource) body else remember(item, today) { item.listTitle(today) }
     MessageRow(
-        title = if (titleIsSource) body else item.title,
+        title = title,
         source = item.source,
         time = e.timeText ?: timeLabel(item, strings),
         icon = categoryIcon(item.category),
@@ -799,7 +801,7 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
         joinBelow = joinBelow,
         done = e.done,
         urgent = urgent,
-        // 拿正文顶替标题的那种，和弹窗标题不是同一句话，不飞
+        // 拿正文顶替标题的那种，和弹窗标题不是同一句话，不飞。短标题照样飞，会展开成全文
         anchor = anchor.takeUnless { titleIsSource },
         onLongClick = if (e.menu == null) null else preview::open,
     )
