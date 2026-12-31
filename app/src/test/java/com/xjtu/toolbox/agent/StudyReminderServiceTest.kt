@@ -1,12 +1,16 @@
 package com.xjtu.toolbox.agent
 
-import android.app.Application
 import android.app.Service
 import android.content.Intent
+import android.os.Looper
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.Lifecycle
+import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.testing.ComposeTestApplication
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -16,7 +20,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
+@Config(sdk = [35], application = ComposeTestApplication::class)
 class StudyReminderServiceTest {
     @Test fun legacyTargetStringsAreReadableAndDetachedFromSubsequentSync() {
         val app = RuntimeEnvironment.getApplication()
@@ -40,6 +44,24 @@ class StudyReminderServiceTest {
         assertNull(request.confirmedStudyTargets(emptySet()))
         assertNull(Intent().confirmedStudyTargets(stored))
         assertEquals(setOf("a", "b"), active)
+    }
+
+    @Test fun turningPidaiOffStopsTheService() {
+        val settings = SettingsStore()
+        val controller = Robolectric.buildService(StudyReminderService::class.java).create()
+        val service = shadowOf(controller.get())
+        try {
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(service.isStoppedBySelf)
+
+            settings.agentEnabled = false
+            Snapshot.sendApplyNotifications()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(service.isStoppedBySelf)
+        } finally {
+            settings.agentEnabled = true
+            controller.destroy()
+        }
     }
 
     @Test fun missingAccessNeverStartsForegroundOrRestarts() {

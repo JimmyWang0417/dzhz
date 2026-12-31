@@ -24,6 +24,7 @@ import android.view.WindowManager.LayoutParams
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -38,12 +39,14 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.notification.AppNotificationChannels
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import com.xjtu.toolbox.util.RequestCodes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -64,6 +67,12 @@ class StudyReminderService : Service(), SavedStateRegistryOwner {
         super.onCreate()
         registry.performRestore(null)
         lifecycle.currentState = Lifecycle.State.RESUMED
+        // 关闭小岱后设置里的停止入口也没了，督学跟着一起停
+        lifecycleScope.launch {
+            val settings = SettingsStore()
+            snapshotFlow { settings.agentEnabled }.first { !it }
+            stopSelf()
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
