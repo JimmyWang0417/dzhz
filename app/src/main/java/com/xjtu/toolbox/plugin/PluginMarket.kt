@@ -55,16 +55,37 @@ internal object PluginMarket {
     }
 
     private const val MAX_DOWNLOAD_BYTES = MAX_PACKAGE_BYTES + 8L * 1024 * 1024
-    private val SHA256_HEX = Regex("[0-9a-f]{64}")
+
+    internal fun androidHostEnvironment(
+        hostVersionCode: Int = com.xjtu.toolbox.BuildConfig.VERSION_CODE,
+    ): PluginHostEnvironment = PluginHostEnvironment(
+        platform = "android",
+        supportedRuntimes = setOf("dex", "web", "web-ui"),
+        hostVersionCode = hostVersionCode,
+        supportedCapabilities = emptySet(),
+    )
+
+    internal fun resolveDownloadArtifact(
+        entry: MarketEntry,
+        env: PluginHostEnvironment = androidHostEnvironment(),
+    ): MarketArtifact = when (val selection = MarketArtifactSelector.select(entry, env)) {
+        is ArtifactSelectionResult.Selected -> selection.artifact
+        is ArtifactSelectionResult.Incompatible -> when (selection.reasonCode) {
+            "missing_sha256" -> throw IllegalArgumentException(AppStrings.current.pluginMarketMissingSha256)
+            else -> throw IOException(selection.message)
+        }
+    }
 
     /** 下载插件包并核对整包 sha256；主地址失败依次试镜像。返回临时文件，交给 [PluginManager.inspectFile]。 */
     suspend fun download(context: Context, entry: MarketEntry): File = withContext(Dispatchers.IO) {
-        require(entry.sha256.matches(SHA256_HEX)) { AppStrings.current.pluginMarketMissingSha256 }
+        val target = resolveDownloadArtifact(entry)
+        val urls = (listOf(target.download) + target.mirrors).filter { PluginRepoUrlParser.isSafePublicHttpsUrl(it) }
+        if (urls.isEmpty()) throw IOException(AppStrings.current.pluginMarketDownloadFailed)
         var last: Exception? = null
-        for (url in listOf(entry.download) + entry.mirrors) {
+        for (url in urls) {
             currentCoroutineContext().ensureActive()
             try {
-                return@withContext downloadCandidate(context, url, entry.sha256)
+                return@withContext downloadCandidate(context, url, target.sha256)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
