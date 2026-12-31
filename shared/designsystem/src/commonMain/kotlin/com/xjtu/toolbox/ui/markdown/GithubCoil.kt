@@ -20,9 +20,13 @@ internal val githubPictures: MarkdownPictures = object : MarkdownPictures {
     override val inlineImages = Coil3ImageTransformerImpl
 
     @Composable
-    override fun hasPreview(url: String): Boolean {
+    override fun previewSize(url: String): Size? {
         val context = LocalPlatformContext.current
-        return remember(url) { SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(markdownThumbCacheKey(url))) != null }
+        return remember(url) {
+            SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(markdownThumbCacheKey(url)))?.image
+                ?.takeIf { it.width > 0 && it.height > 0 }
+                ?.let { Size(it.width.toFloat(), it.height.toFloat()) }
+        }
     }
 
     @Composable

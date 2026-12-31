@@ -30,9 +30,9 @@ internal interface MarkdownPictures {
 
     val inlineImages: ImageTransformer
 
-    /** 列表里的缩略图是不是已经在内存里，能一上来就垫着。 */
+    /** 列表里的缩略图已经在内存里时它的大小，能一上来就垫着；没有返回 null。 */
     @Composable
-    fun hasPreview(url: String): Boolean = false
+    fun previewSize(url: String): Size? = null
 
     /** [width] 为 null 时请求原图供缩放查看器使用。 */
     @Composable
@@ -52,7 +52,7 @@ internal class ByteMarkdownPictures(
     override val inlineImages: ImageTransformer get() = this
 
     @Composable
-    override fun hasPreview(url: String) = remember(url) { cache[url] != null }
+    override fun previewSize(url: String) = remember(url) { cache[url]?.let { Size(it.width.toFloat(), it.height.toFloat()) } }
 
     internal suspend fun read(url: String, width: Int?): ImageBitmap? {
         if (!supports(url)) return null

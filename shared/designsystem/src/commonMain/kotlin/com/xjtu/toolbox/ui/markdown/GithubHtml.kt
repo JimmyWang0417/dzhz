@@ -4,7 +4,7 @@ internal fun htmlAttr(attrs: String, name: String): String? =
     Regex("""\b$name\s*=\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE).find(attrs)?.groupValues?.get(1)
 
 private val HTML_COMMENT = Regex("""<!--.*?-->""")
-private val HTML_IMG = Regex("""<img\b([^>]*?)/?>""", RegexOption.IGNORE_CASE)
+internal val HTML_IMG = Regex("""<img\b([^>]*?)/?>""", RegexOption.IGNORE_CASE)
 private val HTML_LINK = Regex("""<a\b([^>]*)>(.*?)</a\s*>""", RegexOption.IGNORE_CASE)
 private val HTML_HEADING_START = Regex("""^((?:\s*>)*\s*)<h([1-6])\b[^>]*>""", RegexOption.IGNORE_CASE)
 private val HTML_HR_LINE = Regex("""^((?:\s*>)*\s*)<hr\b[^>]*>\s*$""", RegexOption.IGNORE_CASE)

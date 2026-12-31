@@ -1,57 +1,37 @@
 package com.xjtu.toolbox.ui.markdown
 
 import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.media.PictureState
-import io.github.dzhz.ui.media.PictureBox
 import io.github.dzhz.ui.lists.ExpandRow
 import androidx.compose.ui.semantics.onClick
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.surface.AppInsetColor
-import io.github.dzhz.ui.overlay.rememberElementAnchor
-import io.github.dzhz.ui.overlay.elementAnchor
-import io.github.dzhz.ui.overlay.ElementAnchor
-import io.github.dzhz.ui.media.PictureViewer
 import io.github.dzhz.ui.lists.QuoteBlock
 import androidx.compose.ui.semantics.semantics
-import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.markdown.CodeBlock
 import io.github.dzhz.ui.markdown.MarkdownText
 import io.github.dzhz.ui.markdown.MathBlock
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
@@ -67,11 +47,13 @@ import com.mikepenz.markdown.compose.elements.MarkdownBlockQuote
 import com.mikepenz.markdown.model.DefaultMarkdownColors
 import com.mikepenz.markdown.model.DefaultMarkdownTypography
 import com.mikepenz.markdown.model.markdownAlertColors
+import com.mikepenz.markdown.model.markdownAnimations
 import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.xjtu.toolbox.community.CommunityRepo
 import com.xjtu.toolbox.community.GithubRefKind
 import com.xjtu.toolbox.ui.l10n.CommonStrings
+import org.intellij.markdown.MarkdownTokenTypes
 
 /**
  * GitHub 风格 Markdown（GFM）渲染：社区帖子、公告、投票、反馈回复、更新说明共用。
@@ -123,15 +105,30 @@ fun GithubMarkdown(
         table = text,
         alertTitle = text.copy(fontWeight = FontWeight.Bold),
     )
-    // 段内单个换行按硬换行显示，与 GitHub 评论一致（#214）；代码块不经此路径
-    val annotator = remember { markdownAnnotator(config = markdownAnnotatorConfig(eolAsNewLine = true)) }
+    // 段内单个换行按硬换行显示，与 GitHub 评论一致（#214）；代码块不经此路径。
+    // 大图由 PostPictures 一开始就单独画，不让库加载完再换成整块
+    val annotator = remember { markdownAnnotator(config = markdownAnnotatorConfig(eolAsNewLine = true, inlineImageAsBlock = false)) }
     val refs = LocalIssueRefs.current
     val refNumbers = remember(markdown) { issueNumbersIn(markdown) }
     LaunchedEffect(refs, refNumbers) { refs?.request(refNumbers) }
     val knownRefs = refs?.kinds?.filterKeys { it in refNumbers }.orEmpty()
     // 引用垫一层浅底圆角，和正文分得开；内容仍是标准的「> 」引用，只是这边画得像卡片
     val quoteBackground = colors.ink.copy(alpha = 0.05f)
+    // 库默认给文字块加高度动画：外层按新高度排版，里面还在慢慢收，按钮就压到正文上（#1397）
+    val stillText = markdownAnimations(animateTextSize = { this })
+    val declared = remember(markdown) { declaredPictureSizes(markdown) }
+    val inlinePictures = remember(declared) { InlinePictures(declared) }
     val components = markdownComponents(
+        paragraph = { model -> PictureParagraph(model, declared) },
+        heading1 = { model -> PictureHeading(model, declared, model.typography.h1) },
+        heading2 = { model -> PictureHeading(model, declared, model.typography.h2) },
+        heading3 = { model -> PictureHeading(model, declared, model.typography.h3) },
+        heading4 = { model -> PictureHeading(model, declared, model.typography.h4) },
+        heading5 = { model -> PictureHeading(model, declared, model.typography.h5) },
+        heading6 = { model -> PictureHeading(model, declared, model.typography.h6) },
+        setextHeading1 = { model -> PictureHeading(model, declared, model.typography.h1, MarkdownTokenTypes.SETEXT_CONTENT) },
+        setextHeading2 = { model -> PictureHeading(model, declared, model.typography.h2, MarkdownTokenTypes.SETEXT_CONTENT) },
+        table = { model -> PictureTable(model, declared) },
         blockQuote = { model ->
             Box(Modifier.padding(vertical = 2.dp).fillMaxWidth().clip(ContinuousRoundedShape(Corners.Menu)).background(quoteBackground)) {
                 MarkdownBlockQuote(model.content, model.node, model.typography.quote)
@@ -148,8 +145,8 @@ fun GithubMarkdown(
         // 所以首帧当场解析（GitHub 正文上限 64 KB，解析比随后的排版还便宜），之后的更新留着旧结果直到新结果出来
         Markdown(
             linked, markdownColors, typography, textModifier,
-            components = components, imageTransformer = githubPictures.inlineImages, annotator = annotator,
-            retainState = true, immediate = true,
+            components = components, imageTransformer = inlinePictures, annotator = annotator,
+            animations = stillText, retainState = true, immediate = true,
         )
     }
     // 独占一行的图片拆出来自己画（渲染库把图片当行内元素，尺寸一变整段重排）；`<details>` 拆成可折叠的卡片
@@ -452,111 +449,6 @@ private fun HighlightedCodeFence(model: MarkdownComponentModel, background: Colo
     val parsed = remember(slice) { parseFenceSlice(slice) }
     val (info, code) = parsed ?: ("" to slice)
     CodeBlock(code, Modifier.padding(vertical = 4.dp), info, background, style = model.typography.code)
-}
-
-private enum class ImageStatus { LOADING, FAILED, READY }
-
-/**
- * 正文里的一张图：知道比例就一次占好位，不知道先占一块，加载完平滑变到真实比例。
- * 加载中是一块呼吸的底色；失败了（GitHub 图床在国内常连不上，桌面和 Web 端也没配网络取图）点一下重试，
- * 或者去浏览器里打开；加载好了点开全屏缩放。
- */
-@Composable
-private fun PostImage(image: PostPart.Image) {
-    var ratio by remember(image.url) { mutableStateOf(knownAspectRatio(image.width, image.height)) }
-    val supported = remember(image.url) { githubPictures.supports(image.url) }
-    var status by remember(image.url) {
-        mutableStateOf(if (supported) ImageStatus.LOADING else ImageStatus.FAILED)
-    }
-    // 换个 attempt 就重建图片组件重新请求；失败的请求 Coil 不缓存
-    var attempt by remember(image.url) { mutableStateOf(0) }
-    var viewing by remember { mutableStateOf(false) }
-    // 按屏宽解码、高不限（#384）：不给尺寸时 Coil 按首帧那块 180dp 高的占位去缩图，
-    // 盒子按真实比例撑开后显示的还是那张小图，于是发糊
-    val decodeWidth = LocalWindowInfo.current.containerSize.width.coerceAtLeast(1)
-    // 列表里的缩略图已在内存里：大图到之前先用它垫着，就不再从底色变清
-    val preview = githubPictures.hasPreview(image.url)
-    var placeholder by remember(image.url) { mutableStateOf(preview) }
-    val extra = LocalMarkdownImageModifier.current?.invoke(image.url) ?: Modifier
-    // 点开时从这张图长到满屏，关掉缩回来
-    val anchor = rememberElementAnchor()
-    Box(
-        Modifier
-            .elementAnchor(anchor)
-            .postImageFrame(image.width, ratio, extra)
-            .clickable(enabled = supported && status != ImageStatus.LOADING) {
-                if (status == ImageStatus.FAILED) { status = ImageStatus.LOADING; attempt++ } else viewing = true
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (status == ImageStatus.FAILED) PostImageFailed(supported, image.url)
-        else key(attempt) {
-            PictureBox(
-                if (status == ImageStatus.READY || placeholder) PictureState.Ready else PictureState.Loading,
-                Modifier.fillMaxSize(), corner = 12.dp,
-            ) {
-                githubPictures.Render(
-                    image.url, image.alt.ifBlank { null }, Modifier.fillMaxSize(), decodeWidth,
-                    onLoading = { placeholder = it },
-                    onError = { status = ImageStatus.FAILED },
-                    onReady = { size ->
-                        status = ImageStatus.READY
-                        if (ratio == null && size.width > 0f && size.height > 0f) ratio = size.width / size.height
-                    },
-                )
-            }
-        }
-    }
-    if (supported) ImageViewer(viewing, image.url, image.alt, decodeWidth, ratio, anchor, onDismiss = { viewing = false })
-}
-
-private fun knownAspectRatio(width: Int?, height: Int?): Float? {
-    val w = width?.takeIf { it > 0 } ?: return null
-    val h = height?.takeIf { it > 0 } ?: return null
-    return w.toFloat() / h
-}
-
-@Composable
-private fun Modifier.postImageFrame(width: Int?, ratio: Float?, extra: Modifier): Modifier {
-    val maxWidth = if (width != null && width > 0) Modifier.widthIn(max = width.dp) else Modifier
-    val sized = ratio?.let { Modifier.aspectRatio(it.coerceIn(0.25f, 4f)) } ?: Modifier.height(180.dp)
-    return this
-        .then(maxWidth)
-        .fillMaxWidth()
-        .animateContentSize()
-        .then(sized)
-        .then(extra)
-        .clip(RoundedCornerShape(12.dp))
-        .background(DzhzTheme.colors.ink.copy(alpha = 0.05f))
-}
-
-@Composable
-private fun PostImageFailed(supported: Boolean, url: String) {
-    val summary = DzhzTheme.colors.muted
-    val uriHandler = LocalUriHandler.current
-    val strings = CommonStrings.current
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = summary)
-        Text(
-            if (supported) strings.markdownImageLoadFailed else strings.markdownImageSourceUnsupported,
-            style = DzhzTheme.type.note, color = summary,
-        )
-        TextLink(strings.markdownOpenInBrowser, { runCatching { uriHandler.openUri(url) } })
-    }
-}
-
-/** 正文图片全屏查看：从图上长出来，双指缩放、双击放大，没放大时单击、下拉或点关闭都收回去。 */
-@Composable
-private fun ImageViewer(
-    open: Boolean, url: String, alt: String, thumbWidth: Int, ratio: Float?, anchor: ElementAnchor, onDismiss: () -> Unit,
-) {
-    val strings = CommonStrings.current
-    PictureViewer(open, onDismiss, description = alt.ifBlank { strings.markdownImageAlt }, anchor = { anchor }, ratio = { ratio }) { _, zoom ->
-        // 原图到之前先用正文里那张垫着，放大的过程不会是一片黑
-        var ready by remember(url) { mutableStateOf(false) }
-        if (!ready) githubPictures.Render(url, null, zoom, thumbWidth)
-        githubPictures.Render(url, null, zoom, width = null, onReady = { ready = true })
-    }
 }
 
 private val MENTION = Regex("""(^|[\s(（，。、：；！？])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))(?![A-Za-z0-9-])""")
