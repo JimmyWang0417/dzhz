@@ -22,6 +22,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import javax.swing.SwingUtilities
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -51,7 +52,8 @@ class ChatLevelsTest {
     }
 
     /** 从小岱主页点进对话，返回先回主页，对话还在；再返回才离开。 */
-    @Test fun backGoesToTheHomeOfPidaiFirst() {
+    // 在界面线程上跑：Compose 的延迟布局回调也在这条线程上，放在测试线程会同时改同一份布局数据，偶发失败
+    @Test fun backGoesToTheHomeOfPidaiFirst() = SwingUtilities.invokeAndWait {
         var left = 0
         val dispatcher = NavigationEventDispatcher(onBackCompletedFallback = { left++ })
         val owner = object : NavigationEventDispatcherOwner { override val navigationEventDispatcher = dispatcher }

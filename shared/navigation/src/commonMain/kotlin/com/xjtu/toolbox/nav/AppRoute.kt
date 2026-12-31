@@ -333,7 +333,7 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
     AppRoute.Feedback, AppRoute.Community, AppRoute.Faculty, AppRoute.Accounts,
     AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.SchoolLinks, AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge,
     AppRoute.GameBlocks, AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi, AppRoute.Match,
-    AppRoute.Tips,
+    AppRoute.Tips, AppRoute.Plugins,
 ).associateBy { it.id }
 
 /**
@@ -373,7 +373,6 @@ fun appRouteOf(id: String): AppRoute? {
         }
         path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty(), external = param("external") == "1")
         path == "campus_map" -> AppRoute.CampusMap(param("place").orEmpty())
-        path == "plugins" -> AppRoute.Plugins
         path.startsWith("plugin-web/") -> path.removePrefix("plugin-web/")
             .takeIf { it.isNotBlank() }
             ?.let(AppRoute::PluginWeb)

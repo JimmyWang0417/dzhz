@@ -34,6 +34,21 @@
 
 屏幕圆角由各端读出来，以像素传给 `MobileNavHost` 和 `MobileMainScreen`；读不到传 0。
 
+## 加一个页面
+
+页面、ViewModel 和取数写在公共层，再到下面几处登记：
+
+| 端 | 位置 | 做什么 |
+|---|---|---|
+| 公共 | `shared/navigation/.../nav/AppRoute.kt` | 声明路由；不带参数的加进 `simpleRoutes`，带参数的在 `appRouteOf` 里解析 |
+| 公共 | `shared/navigation/.../home/AppServices.kt`、`feature/home/.../HomeIcons.kt` | 要在首页和搜索里出现的，写名称、分类和图标 |
+| 安卓 | `app/.../nav/AppNavHost.kt` 的 `appPageEntries` | `page<路由>`，接数据 |
+| iOS | `ios/.../IosPages.kt`、`IosShell.kt` | `page<路由>()`，在 `IosPage` 加分支，并加进 `IOS_OPENABLE_ROUTE_IDS`；暂时做不了的写 `unsupported<路由>()` |
+| 桌面 | `desktop/.../ToolboxDesktopApp.kt` | 在 `DesktopPage` 那几组 `when` 里加分支，并加进 `DESKTOP_SUPPORTED_ROUTES`；暂时做不了的写 `NotPortedScreen` |
+| 网页 | `web/.../ToolboxWebApp.kt`、`WebSupport.kt` | 在 `AppPage` 那几组 `when` 里加分支，并加进 `openableRouteTypes`；暂时做不了的在 `WebSupport` 文件头写明原因 |
+
+漏登记由测试拦下：安卓、iOS 是 `RouteRegistrationGuardTest`，桌面是 `DesktopRouteCoverageJvmTest`，网页是 `WebRouteCoverageTest`。`AppServices`、图标和桌面的 `DESKTOP_SUPPORTED_ROUTES` 没有测试，要自己看；最后一项漏了，桌面首页不显示入口。
+
 ## 约定
 
 - 关掉侧滑返回的页面只在 `MobileNavHost.kt` 的 `noSwipeBack` 里写一份。
