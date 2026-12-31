@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -240,10 +241,41 @@ private fun macNotificationHint(strings: com.xjtu.toolbox.desktop.l10n.DesktopSt
         ""
     }
 
-/** 「更新」组：装好的 Windows 版下载校验后直接升级，其余打开发布页。 */
+/** 「更新」组：macOS 安装包走 Sparkle，Windows 装好的版本下载校验后直接升级，其余打开发布页。 */
 @Composable
 private fun DesktopUpdateSection() {
     val strings = DesktopStrings.current
+    if (SparkleBridge.isActive) {
+        var autoCheck by remember { mutableStateOf(true) }
+        // 读取完成前先禁用开关，且读取期间用户若已切换则不覆盖其选择
+        var autoCheckLoaded by remember { mutableStateOf(false) }
+        var autoCheckTouched by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            val current = withContext(Dispatchers.IO) { SparkleBridge.automaticallyChecksForUpdates() }
+            if (!autoCheckTouched) autoCheck = current
+            autoCheckLoaded = true
+        }
+        SmallTitle(strings.settingsUpdateTitle)
+        SettingsCard {
+            ArrowPreference(
+                title = strings.settingsCheckUpdates,
+                summary = strings.settingsCurrentVersion(DesktopBuildConfig.VERSION_NAME),
+                onClick = { SparkleBridge.checkForUpdates() },
+            )
+            SwitchPreference(
+                title = strings.settingsSparkleAutoCheck,
+                summary = strings.settingsSparkleAutoCheckSummary,
+                checked = autoCheck,
+                enabled = autoCheckLoaded,
+                onCheckedChange = {
+                    autoCheckTouched = true
+                    autoCheck = it
+                    SparkleBridge.setAutomaticallyChecksForUpdates(it)
+                },
+            )
+        }
+        return
+    }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<DesktopUpdate.CheckResult?>(null) }

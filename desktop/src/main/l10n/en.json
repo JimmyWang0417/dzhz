@@ -136,6 +136,8 @@
   "settings_reminder_mac_hint": "\nOn macOS, reminders are delivered via Script Editor. Allow it in System Settings → Notifications, or macOS will silently drop them.",
   "action_download_update": "download update",
   "settings_update_title": "Updates",
+  "settings_sparkle_auto_check": "Automatically check for updates",
+  "settings_sparkle_auto_check_summary": "Check for new versions in the background and notify when available (Ed25519 signature verified)",
   "settings_update_to_version": "Update to v{version}",
   "settings_check_updates": "Check for updates",
   "settings_checking_updates": "Checking…",

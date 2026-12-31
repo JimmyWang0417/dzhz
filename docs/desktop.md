@@ -58,11 +58,11 @@ endlocal
 - 文件名与包名是 ASCII 的 `xjtu-dzhz`；菜单栏里的名字（`dockName`）与访达里的显示名（`CFBundleDisplayName`）是「岱宗盒子」。
 - `xjtu://` 协议写在 `Info.plist` 的 `CFBundleURLTypes`（由 `infoPlist.extraKeysRawXml` 给出）。
 - 只出 arm64：jpackage 不能交叉构建，CI 用 Apple Silicon 的 `macos-latest`。
-- **没有签名与公证**：签名与公证需要 Apple Developer 账号，暂不做，`macOS { }` 块里留了位置（`signing { }` / `notarization { }`）。未签名、未公证的包会被 Gatekeeper 拦：从浏览器下载的 `.dmg` 里拖出的应用首次打开要在访达里**右键 → 打开**（新版系统在「系统设置 → 隐私与安全性」里点「仍要打开」）；提示「已损坏」时可执行 `xattr -dr com.apple.quarantine /Applications/xjtu-dzhz.app`。
+- **ad-hoc 签名、未公证**：签名与公证需要 Apple Developer 账号，暂不做（`macOS { }` 块里留了 `signing { }` / `notarization { }` 位置）。打包时 `embedSparkle` 把 `Sparkle.framework`、编译出的 JNI 桥 `libdzhzsparkle.dylib`（`desktop/src/main/native/sparkle_bridge.m`，最低 macOS 12.0）放进 `Contents/Frameworks/`，写入 `SUFeedURL`、`SUPublicEDKey` 与自动检查默认值，移除非沙盒包不用的 `XPCServices`，再从内到外做 ad-hoc 重签（外层保留 JVM 需要的 JIT entitlements），并把 `.jpackage.xml` 标为已签名以免 jpackage 覆盖。未公证的包会被 Gatekeeper 拦：从浏览器下载的 `.dmg` 里拖出的应用首次打开要在访达里**右键 → 打开**（新版系统在「系统设置 → 隐私与安全性」里点「仍要打开」）；提示「已损坏」时可执行 `xattr -dr com.apple.quarantine /Applications/xjtu-dzhz.app`。
 
 ## CI
 
-`.github/workflows/desktop-linux.yml`、`desktop-windows.yml` 与 `desktop-macos.yml`：PR 改到打包配置、图标或版本目录时出包验证；正式版发布时由 `build.yml` 以 `workflow_call` 调用，把安装包补进同一个 Release。Windows 那条还会跑 `:shared:data` 的平台测试，真 DPAPI 用例只在那里执行；macOS 那条同样跑平台测试（`XJTU_KEYCHAIN_LIVE=1`，真钥匙串用例只在那里执行）并在 macOS 上再跑一遍 `:desktop:test`（桌面代码改动也会触发它），并把 `.dmg` 挂载后核对 bundle id、协议、版本、图标与架构，再起一次启动器（`--quit`）确认内嵌运行时能跑。
+`.github/workflows/desktop-linux.yml`、`desktop-windows.yml` 与 `desktop-macos.yml`：PR 改到打包配置、图标或版本目录时出包验证；正式版发布时由 `build.yml` 以 `workflow_call` 调用，把安装包补进同一个 Release。Windows 那条还会跑 `:shared:data` 的平台测试，真 DPAPI 用例只在那里执行；macOS 那条同样跑平台测试（`XJTU_KEYCHAIN_LIVE=1`，真钥匙串用例只在那里执行）并在 macOS 上再跑一遍 `:desktop:test`（桌面代码改动也会触发它），并把 `.dmg` 挂载后核对 bundle id、协议、版本、图标与架构，核对 Sparkle 框架与 `codesign --verify --deep --strict`，再起一次启动器（`--quit`）确认内嵌运行时能跑。正式发版时还会用仓库 secret `SPARKLE_ED_PRIVATE_KEY`（Ed25519 私钥 base64 seed，经 stdin 传给 `generate_appcast`）对 `.dmg` 签名生成 `appcast.xml`，与 `.dmg` 一起传到同一个 GitHub Release，供客户端从 `https://github.com/xjtu-dzhz/dzhz/releases/latest/download/appcast.xml` 读取。
 
 ## 凭据存储
 
@@ -89,7 +89,9 @@ macOS 同样用 AES-256-GCM，主密钥存进登录钥匙串（通用密码条�
 
 ## 更新
 
-`DesktopUpdate` 从 GitHub 发布列表里找带本平台安装包的最新正式版。装好的 Windows 版下载到缓存目录，按发布页给的 SHA-256 校验后以 `/update` 拉起安装程序；没有校验值、免安装版、Linux（`.deb`）和 macOS（`.dmg`，未签名）打开发布页，不自动安装。
+- macOS：打包嵌入 `Sparkle.framework` 的安装包走 Sparkle（`SparkleBridge` + JNI 桥，主界面启动时 `startUpdater`）。更新包必须带匹配 `SUPublicEDKey` 的 Ed25519 签名（`passedDSACheck`），通过后 Sparkle 清除解压包的隔离属性、替换应用并重新打开，之后不再触发 Gatekeeper 隔离拦截；设置页「更新」组提供「检查更新」与「自动检查更新」开关（默认开启，周期 24 小时）。退出替换前由 JVM shutdown hook 调一次 `autoSync.flushOnShutdown()` 补刷同步。开发运行（`./gradlew :desktop:run`，没有嵌入 Sparkle）自动回退到下面的通用检查。本地构建可用 `SPARKLE_ED_PRIVATE_KEY` / `SPARKLE_ED_PUBLIC_KEY` 或 `SPARKLE_FEED_URL` 覆盖密钥与更新源（未设置时由 JDK 21 内置 Ed25519 在内存推导并按 `0600` 权限保存开发密钥到 `~/.config/xjtu-dzhz/sparkle-dev-ed25519.key`，不依赖系统 `openssl`；注意使用默认开发公钥的本地包仍指向正式更新源，无法通过 CI 私钥签名的正式更新校验，如需自测自动更新需显式配置正式公钥，或将 `SPARKLE_FEED_URL` 指向由开发私钥签名的测试更新源），离线测试可用 `SPARKLE_LOCAL_DIR` 指定已解压的 Sparkle 目录。`embedSparkle` 只挂在 `packageReleaseDmg` 上；正式发版必须由 CI 传入非空 `SPARKLE_ED_PRIVATE_KEY` 推导 `SUPublicEDKey`（与 `appcast.xml` 签名同源），`startUpdater` 失败或非实例所有者实例不启动 Sparkle 并回退通用检查。
+- 通用检查（`DesktopUpdate`）：从 GitHub 发布列表里找带本平台安装包的最新正式版。装好的 Windows 版下载到缓存目录，按发布页给的 SHA-256 校验后以 `/update` 拉起安装程序；没有校验值、免安装版、Linux（`.deb`）以及开发模式 macOS 打开发布页，不自动安装。
+- 存量版本升级：Sparkle 与 `SUPublicEDKey` 从接入后的版本才开始内置，更早的 macOS 版本仍需手动下载安装一次新版 `.dmg`。
 
 ## 提醒
 

@@ -1,3 +1,10 @@
+import java.math.BigInteger
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.interfaces.EdECPrivateKey
+import java.util.Base64
+import java.nio.file.attribute.PosixFilePermissions
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
@@ -10,6 +17,7 @@ import java.util.zip.ZipOutputStream
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
 import org.jetbrains.compose.desktop.application.tasks.AbstractProguardTask
+import org.gradle.api.tasks.Exec
 
 // :desktop —— 桌面端（Linux / Windows / macOS），Compose Desktop 原生窗口；离屏渲染证据在 test 源集（依赖 `:testkit`，不能进交付物）。
 /**
@@ -167,6 +175,7 @@ compose.desktop {
                 // ⚠️ 发版后不可更改：它决定 `xjtu://` 协议的登记、偏好设置与系统通知的归属，也是 `~/Library` 下数据与缓存目录的名字
                 // （`JvmAppDirs.MAC_BUNDLE_ID`，`JvmAppDirsJvmTest` 核对两边一致）。口径与 Android 的 applicationId 相同。
                 bundleID = "com.xjtu.toolbox"
+                minimumSystemVersion = "12.0"
                 // 菜单栏里的应用名（jpackage `--mac-package-name`，上限 16 个字符）；文件名仍是 ASCII 的 xjtu-dzhz，
                 // 访达里看到的中文名由下面的 CFBundleDisplayName 给出。
                 dockName = "岱宗盒子"
@@ -434,6 +443,228 @@ abstract class RecompressDmg : DefaultTask() {
                     tmpDmg.delete()
                 }
             }
+    }
+}
+
+/**
+ * macOS Sparkle 接入：下载并校验 Sparkle 发行包 → 嵌入 Sparkle.framework、编译 JNI 桥 →
+ * 写入 SUFeedURL / SUPublicEDKey → 从内到外 ad-hoc 重签（保留主程序 JIT entitlements）→
+ * 标记 `.jpackage.xml` 已签名，避免 jpackage 打 DMG 时二次覆盖签名。
+ */
+abstract class EmbedSparkle : DefaultTask() {
+    @get:Internal abstract val appBundleDir: DirectoryProperty
+    @get:Internal abstract val workDir: DirectoryProperty
+    @get:Input abstract val feedUrl: Property<String>
+    @get:InputFile
+    @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+    abstract val bridgeSource: RegularFileProperty
+    @get:Inject abstract val exec: ExecOperations
+
+    @TaskAction
+    fun run() {
+        val localDir = System.getenv("SPARKLE_LOCAL_DIR")?.takeIf { it.isNotBlank() }?.let(::File)
+        if (localDir != null && File(localDir, "Sparkle.framework").isDirectory) {
+            embedFramework(localDir)
+            return
+        }
+        val work = workDir.get().asFile.apply { mkdirs() }
+        val tarball = File(work, "Sparkle-2.11.1.tar.xz")
+        val expectedSha = "d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98"
+        if (!tarball.isFile || sha256(tarball) != expectedSha) {
+            tarball.delete()
+            exec.exec {
+                commandLine("curl", "-fL", "--retry", "3", "-o", tarball.absolutePath,
+                    "https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/Sparkle-2.11.1.tar.xz")
+            }
+        }
+        check(sha256(tarball) == expectedSha) { "Sparkle 压缩包 SHA-256 不匹配" }
+
+        val extracted = File(work, "extracted").apply { mkdirs() }
+        val fwSrc = File(extracted, "Sparkle.framework")
+        if (!File(fwSrc, "Versions/B/Sparkle").isFile || !File(extracted, "bin/generate_appcast").isFile) {
+            exec.exec { commandLine("tar", "-xf", tarball.absolutePath, "-C", extracted.absolutePath, "./Sparkle.framework", "./bin") }
+        }
+
+        embedFramework(extracted)
+    }
+
+    private fun embedFramework(extracted: File) {
+        val fwSrc = File(extracted, "Sparkle.framework")
+        val app = File(appBundleDir.get().asFile, "xjtu-dzhz.app")
+        check(app.isDirectory) { "找不到 app bundle：${app.absolutePath}" }
+        val contents = File(app, "Contents")
+        val frameworks = File(contents, "Frameworks").apply { mkdirs() }
+        val fwDst = File(frameworks, "Sparkle.framework")
+        if (fwDst.exists()) exec.exec { commandLine("rm", "-rf", fwDst.absolutePath) }
+        exec.exec { commandLine("ditto", fwSrc.absolutePath, fwDst.absolutePath) }
+
+        // 非沙盒包默认不走 XPC 安装服务（走 Autoupdate + Updater.app），移除 XPCServices 及其根符号链接
+        exec.exec { commandLine("rm", "-rf", File(fwDst, "Versions/B/XPCServices").absolutePath) }
+        val xpcLink = File(fwDst, "XPCServices")
+        Files.deleteIfExists(xpcLink.toPath())
+
+        // 编译 JNI 桥（arm64，最低 macOS 12.0，@rpath 指向同目录的 Sparkle.framework）
+        val javaHome = System.getProperty("java.home")
+        val dylib = File(frameworks, "libdzhzsparkle.dylib")
+        exec.exec {
+            commandLine(
+                "clang", "-dynamiclib", "-arch", "arm64", "-mmacosx-version-min=12.0", "-fobjc-arc",
+                "-I$javaHome/include", "-I$javaHome/include/darwin",
+                "-F${frameworks.absolutePath}", "-framework", "Sparkle", "-framework", "Foundation", "-framework", "AppKit",
+                "-Wl,-rpath,@loader_path", "-install_name", "@rpath/libdzhzsparkle.dylib",
+                "-o", dylib.absolutePath, bridgeSource.get().asFile.absolutePath,
+            )
+        }
+
+        // SUPublicEDKey：CI 正式发版用 SPARKLE_ED_PRIVATE_KEY 推导（保证与 appcast 签名同源）；
+        // 本地开发未配置时生成并复用 ~/.config/xjtu-dzhz/sparkle-dev-ed25519.key。
+        val pubKeyB64 = resolveSparklePublicKey()
+        val plist = File(contents, "Info.plist").absolutePath
+        setPlist(exec, plist, "SUFeedURL", "-string", feedUrl.get())
+        setPlist(exec, plist, "SUPublicEDKey", "-string", pubKeyB64)
+        setPlist(exec, plist, "SUEnableAutomaticChecks", "-bool", "true")
+        setPlist(exec, plist, "SUScheduledCheckInterval", "-integer", "86400")
+
+        // 从内到外 ad-hoc 重签（主 bundle 保留 JIT 所需 entitlements，不用 --deep 覆盖内层）
+        // 告诉 jpackage 这个 app-image 已经签好，打 DMG 时直接沿用（否则它会用无 entitlements 的 codesign 重签一遍）
+        val jpackageXml = File(contents, "app/.jpackage.xml")
+        if (jpackageXml.isFile) {
+            jpackageXml.writeText(jpackageXml.readText().replace("<signed>false</signed>", "<signed>true</signed>"))
+        }
+
+        val entOut = ByteArrayOutputStream()
+        exec.exec {
+            isIgnoreExitValue = true
+            commandLine("codesign", "-d", "--entitlements", ":-", app.absolutePath)
+            standardOutput = entOut
+            errorOutput = ByteArrayOutputStream()
+        }
+        val entFile = File(temporaryDir, "app-entitlements.plist").apply {
+            writeBytes(entOut.toByteArray())
+        }
+        val signTargets = listOf(
+            File(fwDst, "Versions/B/Updater.app").absolutePath,
+            File(fwDst, "Versions/B/Autoupdate").absolutePath,
+            fwDst.absolutePath,
+            dylib.absolutePath,
+        )
+        for (target in signTargets) {
+            exec.exec { commandLine("codesign", "--force", "--sign", "-", target) }
+        }
+        exec.exec {
+            val args = mutableListOf("codesign", "--force", "--sign", "-")
+            if (entFile.length() > 0) args.addAll(listOf("--entitlements", entFile.absolutePath))
+            args.add(app.absolutePath)
+            commandLine(args)
+        }
+        exec.exec { commandLine("codesign", "--verify", "--deep", "--strict", app.absolutePath) }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(1024 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun setPlist(exec: ExecOperations, plist: String, key: String, typeFlag: String, value: String) {
+        exec.exec { isIgnoreExitValue = true; commandLine("plutil", "-remove", key, plist); errorOutput = ByteArrayOutputStream() }
+        exec.exec { commandLine("plutil", "-insert", key, typeFlag, value, plist) }
+    }
+
+    private fun resolveSparklePublicKey(): String {
+        val envPub = System.getenv("SPARKLE_ED_PUBLIC_KEY")?.filter { !it.isWhitespace() }
+        if (!envPub.isNullOrEmpty()) {
+            val decoded = runCatching { Base64.getDecoder().decode(envPub) }
+                .getOrElse { throw GradleException("SPARKLE_ED_PUBLIC_KEY 不是合法的 Base64", it) }
+            check(decoded.size == 32) { "SPARKLE_ED_PUBLIC_KEY 解码后应为 32 字节 Ed25519 公钥，实际 ${decoded.size}" }
+            return envPub
+        }
+        val envPriv = System.getenv("SPARKLE_ED_PRIVATE_KEY")?.filter { !it.isWhitespace() }
+        val keyFile = File(System.getProperty("user.home"), ".config/xjtu-dzhz/sparkle-dev-ed25519.key")
+        val seedB64: String = if (!envPriv.isNullOrEmpty()) {
+            envPriv
+        } else {
+            if (!keyFile.isFile) {
+                keyFile.parentFile.mkdirs()
+                // 直接用 JDK 21 内置 Ed25519 生成，不依赖系统 openssl（macOS 自带 LibreSSL 不支持 Ed25519）
+                val kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+                val generatedSeed = (kp.private as EdECPrivateKey).bytes.orElseThrow()
+                check(generatedSeed.size == 32) { "JDK Ed25519 seed 长度异常：${generatedSeed.size}" }
+                writeOwnerOnlyText(keyFile, Base64.getEncoder().encodeToString(generatedSeed))
+            }
+            keyFile.readText().trim()
+        }
+        val seed = runCatching { Base64.getDecoder().decode(seedB64) }
+            .getOrElse { throw GradleException("SPARKLE_ED_PRIVATE_KEY 不是合法的 Base64", it) }
+        check(seed.size == 32) { "SPARKLE_ED_PRIVATE_KEY 解码后应为 32 字节 seed，实际 ${seed.size}" }
+        // 全程在内存按 RFC 8032 推导 Ed25519 公钥：不落临时私钥文件，也不依赖外部 openssl
+        return Base64.getEncoder().encodeToString(ed25519PublicKeyFromSeed(seed))
+    }
+
+    private fun writeOwnerOnlyText(file: File, content: String) {
+        val path = file.toPath()
+        Files.deleteIfExists(path)
+        runCatching {
+            Files.createFile(path, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+        }.onFailure {
+            if (!Files.exists(path)) Files.createFile(path)
+        }
+        file.writeText(content)
+    }
+
+    private fun ed25519PublicKeyFromSeed(seed: ByteArray): ByteArray {
+        val p = BigInteger.ONE.shiftLeft(255).subtract(BigInteger.valueOf(19))
+        val d = BigInteger.valueOf(-121665).multiply(BigInteger.valueOf(121666).modInverse(p)).mod(p)
+        val bx = BigInteger("15112221349535400772501151409588531511454012693041857206046113283949847762202")
+        val by = BigInteger.valueOf(4).multiply(BigInteger.valueOf(5).modInverse(p)).mod(p)
+        fun add(p1: Pair<BigInteger, BigInteger>, p2: Pair<BigInteger, BigInteger>): Pair<BigInteger, BigInteger> {
+            val (x1, y1) = p1
+            val (x2, y2) = p2
+            val dxy = d.multiply(x1).mod(p).multiply(x2).mod(p).multiply(y1).mod(p).multiply(y2).mod(p)
+            val x3 = x1.multiply(y2).add(x2.multiply(y1)).mod(p).multiply(BigInteger.ONE.add(dxy).modInverse(p)).mod(p)
+            val y3 = y1.multiply(y2).add(x1.multiply(x2)).mod(p).multiply(BigInteger.ONE.subtract(dxy).mod(p).modInverse(p)).mod(p)
+            return x3 to y3
+        }
+        val h = MessageDigest.getInstance("SHA-512").digest(seed)
+        h[0] = (h[0].toInt() and 248).toByte()
+        h[31] = ((h[31].toInt() and 127) or 64).toByte()
+        val scalar = BigInteger(1, ByteArray(32) { h[31 - it] })
+        var acc = BigInteger.ZERO to BigInteger.ONE
+        var base = bx to by
+        for (bit in 0 until 256) {
+            if (scalar.testBit(bit)) acc = add(acc, base)
+            base = add(base, base)
+        }
+        val yBytes = acc.second.toByteArray()
+        val out = ByteArray(32) { i ->
+            val idx = yBytes.size - 1 - i
+            if (idx >= 0) yBytes[idx] else 0
+        }
+        if (acc.first.testBit(0)) out[31] = (out[31].toInt() or 0x80).toByte()
+        return out
+    }
+}
+
+if (isMacHost) {
+    val embedSparkle = tasks.register<EmbedSparkle>("embedSparkle") {
+        appBundleDir.set(layout.buildDirectory.dir("compose/binaries/main-release/app"))
+        workDir.set(layout.buildDirectory.dir("sparkle"))
+        feedUrl.set(System.getenv("SPARKLE_FEED_URL")?.takeIf { it.isNotBlank() }
+            ?: "https://github.com/xjtu-dzhz/dzhz/releases/latest/download/appcast.xml")
+        bridgeSource.set(file("src/main/native/sparkle_bridge.m"))
+        dependsOn("createReleaseDistributable")
+        outputs.upToDateWhen { false }
+    }
+    // embedSparkle 只处理 main-release 目录，绝不能挂到非 release 的 packageDmg（两者共享输出会相互污染）
+    tasks.matching { it.name == "packageReleaseDmg" }.configureEach {
+        dependsOn(embedSparkle)
     }
 }
 

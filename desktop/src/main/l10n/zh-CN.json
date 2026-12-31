@@ -136,6 +136,8 @@
   "settings_reminder_mac_hint": "\nmacOS 上的提醒由系统的「脚本编辑器」代发，请在「系统设置 → 通知」里允许它，否则提醒会被系统静默丢掉。",
   "action_download_update": "下载更新",
   "settings_update_title": "更新",
+  "settings_sparkle_auto_check": "自动检查更新",
+  "settings_sparkle_auto_check_summary": "后台定期检查新版本，发现更新时提示安装（Ed25519 签名校验）",
   "settings_update_to_version": "更新到 v{version}",
   "settings_check_updates": "检查更新",
   "settings_checking_updates": "正在检查…",

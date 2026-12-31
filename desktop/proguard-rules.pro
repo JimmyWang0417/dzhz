@@ -102,3 +102,6 @@
 -keepclassmembers class * extends androidx.lifecycle.ViewModel {
     <init>(...);
 }
+
+# ── Sparkle JNI 桥 ────────────────────────────────────────────────────────
+-keep class com.xjtu.toolbox.desktop.SparkleBridge { *; }
