@@ -1,21 +1,21 @@
 package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.cardSource
 import com.xjtu.toolbox.ui.skin.AppSkins
 import io.github.dzhz.ui.board.CardFace
 import io.github.dzhz.ui.board.CardLine
 import io.github.dzhz.ui.board.CardTone
+import io.github.dzhz.ui.nav.ZoomOrigin
 
 /** 一个功能入口换成卡片板上的卡面。 */
-internal fun HomeServiceRow.toFace(): CardFace {
+internal fun HomeServiceRow.toFace(openCard: (ZoomOrigin) -> Unit): CardFace {
     // 「课程 · 截止时间」：放不下时截课程名，截止时间总要看全
     val cut = if (key in TITLED_TILES) statDetail.orEmpty().lastIndexOf(" · ") else -1
     return CardFace(
         key = key, icon = icon, title = title, subtitle = subtitle,
         colors = homeCardColors(key, color),
         onClick = onClick,
-        onOpenFrom = onSeamlessClick?.let { open -> { zoom -> zoom.cardSource()?.let(open) ?: onClick() } },
+        onOpenFrom = openCard,
         stat = stat,
         statDetail = if (cut > 0) statDetail?.substring(0, cut) else statDetail,
         statDetailEnd = if (cut > 0) statDetail?.substring(cut) else null,

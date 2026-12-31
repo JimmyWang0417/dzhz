@@ -182,7 +182,7 @@ private fun rememberCardFaces(host: HomeHost, catalog: List<AppService>, honored
 }
 
 /** 每个功能入口的卡面数据（状态、明细、配色、点击）；读宿主的状态与速览，放在 derivedStateOf 里算。 */
-private fun buildFaces(
+internal fun buildFaces(
     host: HomeHost,
     catalog: List<AppService>,
     colorByKey: Map<String, Color>,
@@ -204,12 +204,13 @@ private fun buildFaces(
                 stat?.value ?: glance?.let { g -> g.number?.let { yuanText(it.toFloat()) } ?: g.value }
             } else null
             val shown = value?.let { HomeStat(it, stat?.detail ?: glance?.caption) }
-            id to serviceRow(service, colorByKey[id], clicks.getValue(id)).copy(
+            val click = clicks.getValue(id)
+            id to serviceRow(service, colorByKey[id], click).copy(
                 stat = shown?.value,
                 statDetail = shown?.detail,
                 onLink = host::onOpenLink,
                 tone = glance?.tone ?: HomeTone.NORMAL,
                 lines = if (withStats) HomeCards.linesOf(id, stats) else emptyList(),
-            ).toFace()
+            ).toFace(click.openCard)
         }
 }

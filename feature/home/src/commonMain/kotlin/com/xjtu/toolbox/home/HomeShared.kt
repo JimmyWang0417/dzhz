@@ -23,6 +23,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.SeamlessCardSource
+import com.xjtu.toolbox.nav.cardSource
+import io.github.dzhz.ui.nav.ZoomOrigin
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.surface.appCardShadow
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
@@ -47,6 +49,9 @@ internal class TileClicks(
     /** 一镜到底：把「从这一块出发」的矩形交给宿主，ROM 支持 SharedViewKit 时走系统转场，不支持就落回 [open]。 */
     val openFrom: (SeamlessCardSource) -> Unit,
 ) {
+    // CardFace 按值比较回调。跟入口一起创建转换闭包，避免刷新一张卡时让所有卡面失效。
+    val openCard: (ZoomOrigin) -> Unit = { zoom -> zoom.cardSource()?.let(openFrom) ?: open() }
+
     companion object {
         fun of(host: HomeHost, service: AppService): TileClicks = TileClicks(
             open = { host.onRoute(service.route) },
