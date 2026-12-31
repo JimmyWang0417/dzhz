@@ -4,7 +4,7 @@
 
 <h1><img src="docs/icon.png" alt=""  style="height: 1em"/> 岱宗盒子 </h1>
 
-<b style="margin-bottom: 2rem;">[下载](https://github.com/xjtu-dzhz/dzhz/releases/latest) | [反馈](https://github.com/xjtu-dzhz/dzhz/discussions/new/choose) | [插件开发](docs/plugins.md) | [加入我们](https://github.com/xjtu-dzhz/dzhz/discussions/new?category=join-us)</b>
+<b style="margin-bottom: 2rem;">[下载](https://github.com/xjtu-dzhz/dzhz/releases/latest) | [反馈](https://github.com/xjtu-dzhz/dzhz/discussions/new/choose) | [插件开发](docs/plugins.md) | [加入我们](https://github.com/xjtu-dzhz/dzhz/discussions/new?category=join-us) | [爱发电](https://ifdian.net/a/dzhz-ui)</b>
 
 [![GitHub License](https://img.shields.io/github/license/xjtu-dzhz/dzhz)](LICENSE)
 [![GitHub Issues](https://img.shields.io/github/issues/xjtu-dzhz/dzhz)](https://github.com/xjtu-dzhz/dzhz/issues)
