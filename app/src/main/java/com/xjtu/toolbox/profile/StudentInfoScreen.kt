@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.AuthExpiredException
+import com.xjtu.toolbox.auth.MfaCancelledException
 import com.xjtu.toolbox.auth.MfaRequiredException
 import com.xjtu.toolbox.auth.SafetyVerifyRequiredException
 import com.xjtu.toolbox.demo.DemoStudent
@@ -89,8 +90,8 @@ fun StudentInfoScreen(
         if (demo == null && accountId.isNotBlank()) HelloProfileStore.ensure(ctx, accountManager)?.let { profile = it }
     }
     val p = profile?.takeIf { it.hasContent() }
-    val ss = rememberStudentInfo(accountId, persist = demo == null) {
-        if (demo == null) StudentInfoSource.load(loginState) else StudentInfoSource.demo(demo)
+    val ss = rememberStudentInfo(accountId, persist = demo == null) { interactive ->
+        if (demo == null) StudentInfoSource.load(loginState, interactive) else StudentInfoSource.demo(demo)
     }
     // hello 已经展示的值：学工档案里值相同的那条不再重复
     val shown = remember(p) { p?.shownValues().orEmpty() }
@@ -127,21 +128,18 @@ fun StudentInfoScreen(
                 IdentityCard(p, Modifier.enterOnce())
                 if (p.hasMentor()) MentorCard(p, Modifier.enterOnce())
             }
-            when {
-                sections != null -> {
-                    if (sections.public.isNotEmpty()) {
-                        InfoCard(AppStrings.current.profileEnrollmentSection, Modifier.enterOnce()) { FieldGrid(sections.public, copyable = true) }
-                    }
-                    if (sections.personal.isNotEmpty()) {
-                        InfoCard(AppStrings.current.profileContactSection, Modifier.enterOnce()) { sections.personal.forEach { MaskedLine(it) } }
-                    }
-                    if (sections.hasSensitive) SensitiveCard(sections, ss, Modifier.enterOnce())
+            if (sections != null) {
+                if (sections.public.isNotEmpty()) {
+                    InfoCard(AppStrings.current.profileEnrollmentSection, Modifier.enterOnce()) { FieldGrid(sections.public, copyable = true) }
                 }
-                ss.loading -> InfoCard(null) { LoadingState(AppStrings.current.profileLoadingStudentInfo, compact = true) }
-                ss.error != null -> InfoCard(null) {
-                    ErrorState(ss.error.orEmpty(), onRetry = ss::load, compact = true)
+                if (sections.personal.isNotEmpty()) {
+                    InfoCard(AppStrings.current.profileContactSection, Modifier.enterOnce()) { sections.personal.forEach { MaskedLine(it) } }
                 }
             }
+            // 没有敏感信息说明整份还没取到（可能只有存下的公开资料），在这里说明进度或失败原因；取到以后由那张卡自己提示
+            if (sections?.hasSensitive == true) SensitiveCard(sections, ss, Modifier.enterOnce())
+            else if (ss.loading) InfoCard(null) { LoadingState(AppStrings.current.profileLoadingStudentInfo, compact = true) }
+            else ss.error?.let { InfoCard(null) { ErrorState(it, onRetry = { ss.load(interactive = true) }, compact = true) } }
         }
     }
 }
@@ -417,7 +415,8 @@ private const val REVEAL_SECONDS = 60
 @Stable
 private class StudentInfoState(
     private val scope: kotlinx.coroutines.CoroutineScope,
-    private val fetch: suspend () -> StudentInfoDoc?,
+    /** 参数为 true 时允许弹出短信验证。 */
+    private val fetch: suspend (interactive: Boolean) -> StudentInfoDoc?,
     /** 现取成功后存公开级；演示账号不存。 */
     private val save: (StudentInfoDoc) -> Unit,
     cached: StudentInfoDoc?,
@@ -428,22 +427,23 @@ private class StudentInfoState(
     /** 敏感项展开的时刻；null = 锁着。 */
     var revealedAt by mutableStateOf<Long?>(null)
 
-    fun load() {
+    /** 打开页面时静默取；[interactive] 用于用户点的重试，需要短信验证时弹出来。 */
+    fun load(interactive: Boolean = false) {
         loading = true
         error = null
         scope.launch {
             try {
-                val fresh = fetch()
+                val fresh = fetch(interactive)
                 if (fresh != null) {
                     doc = fresh
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { save(fresh) }
-                } else if (doc == null) {
+                } else {
                     error = AppStrings.current.profileStudentInfoUnavailable
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (doc == null) error = studentInfoError(e)
+                error = studentInfoError(e)
             } finally {
                 loading = false
             }
@@ -455,7 +455,7 @@ private class StudentInfoState(
         scope.launch {
             error = null
             try {
-                val fresh = fetch()
+                val fresh = fetch(true)
                 if (fresh != null) {
                     doc = fresh
                     revealedAt = android.os.SystemClock.elapsedRealtime()
@@ -476,13 +476,13 @@ private class StudentInfoState(
 }
 
 private fun studentInfoError(error: Exception): String = when (error) {
-    is MfaRequiredException, is SafetyVerifyRequiredException -> AppStrings.current.profileStudentInfoVerificationRequired
+    is MfaRequiredException, is MfaCancelledException, is SafetyVerifyRequiredException -> AppStrings.current.profileStudentInfoVerificationRequired
     is AuthExpiredException -> AppStrings.current.profileStudentInfoUnavailableAuth
     else -> AppStrings.current.profileStudentInfoUnavailable
 }
 
 @Composable
-private fun rememberStudentInfo(accountId: String, persist: Boolean, fetch: suspend () -> StudentInfoDoc?): StudentInfoState {
+private fun rememberStudentInfo(accountId: String, persist: Boolean, fetch: suspend (interactive: Boolean) -> StudentInfoDoc?): StudentInfoState {
     val ctx = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val state = remember(accountId) {

@@ -394,6 +394,8 @@ internal suspend fun CampusSession.helloPortrait(expectedUrl: String): ByteArray
 
 /** 读取学工系统个人资料文档。 */
 internal suspend fun CampusSession.studentInfo() = inSession {
+    // 学工应用退回统一认证时在这里补登一次，之后再取登录好的会话
+    requestSite(LoginType.SS, CasRequest(SsProfileApi.INDEX), interactive = false).casText()
     val site = ensure(LoginType.SS, interactive = false)
     studentInfoDoc(SsProfileApi(KtorSsProfileSite(site.client)).load(SsProfileApi.Part.entries))
 }

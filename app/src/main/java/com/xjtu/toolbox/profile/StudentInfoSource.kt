@@ -3,8 +3,6 @@ package com.xjtu.toolbox.profile
 
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.AuthExpiredException
-import com.xjtu.toolbox.auth.LoginType
-import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.ss.SsProfileApi
 
 /**
@@ -46,17 +44,13 @@ internal object StudentInfoSource {
         return StudentInfoDoc(listOf(StudentInfoPart("基本信息", listOf(fields), false)))
     }
 
-
-    /** 保留登录失败的类型供档案页提示。遇到短信认证时仍静默退出。 */
-    suspend fun load(loginState: AppLoginState): StudentInfoDoc? {
-        val manager = loginState.sessionManager ?: throw AuthExpiredException()
-        val site = manager.ensureSite(LoginType.SS, userInitiated = true, silent = true)
-        return studentInfoDoc(SsProfileApi(site).load(SsProfileApi.Part.entries))
-    }
+    /** 保留登录失败的类型供档案页提示，见 [loadStudentInfo]。 */
+    suspend fun load(loginState: AppLoginState, interactive: Boolean): StudentInfoDoc? =
+        (loginState.sessionManager ?: throw AuthExpiredException()).loadStudentInfo(interactive)
 
     /** 小岱仅需要知道资料是否可用。 */
     suspend fun fetch(loginState: AppLoginState): StudentInfoDoc? = try {
-        load(loginState)
+        load(loginState, interactive = false)
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (_: Exception) {
