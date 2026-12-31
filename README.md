@@ -44,6 +44,49 @@
 > [!NOTE]
 > macOS 版暂无 Intel（x86_64）构建，且未做 Apple 开发者签名与公证。请把 `xjtu-dzhz.app` 拖入「应用程序」（`/Applications`）后，首次在访达中右键选择「打开」（或在「系统设置 → 隐私与安全性」中点「仍要打开」）；若提示「已损坏」，在终端执行 `xattr -dr com.apple.quarantine /Applications/xjtu-dzhz.app` 后再打开。macOS 端在「设置 → 更新」检查到新版后会出现「更新到 v…」一行，需再点击该行打开发布页，然后手动下载新 `.dmg` 覆盖安装（不会自动安装），详见 [`docs/desktop.md`](docs/desktop.md#macos-安装包)。
 
+<details>
+<summary>🔐 验证官方签名</summary>
+
+请只从官网 [dzhz.top](https://dzhz.top)、本仓库的 Releases 或应用内更新获取安装包，不要安装群聊里转发的。来源不确定时，按下面的方法核对签名；对不上就不要安装，也不要在里面登录。
+
+#### 官方包名
+
+- **正式版 / 测试版（Beta）**：`com.xjtu.toolbox`
+- **开发版（独立应用「岱宗盒子 Dev」）**：`com.xjtu.toolbox.dev`
+- 说明：PR 测试包（`com.xjtu.toolbox.pr`）使用仓库公开的测试签名 `app/pr-test.keystore`，**不属于官方正式签名**。
+
+#### 官方签名证书指纹
+
+| 项目 | 值 |
+|---|---|
+| 签名方案 | APK Signature Scheme v3（RSA 2048-bit） |
+| 证书 DN | `CN=XJTUApp, OU=Dev, O=Personal, L=Xian, ST=Shaanxi, C=CN` |
+| 证书 SHA-256（冒号大写） | `FF:17:8F:0A:0B:B0:B1:29:95:0E:BF:21:74:3F:E7:99:02:97:20:04:22:D2:D1:75:3C:A3:F8:B3:9F:53:2A:8D` |
+| 证书 SHA-256（连续小写） | `ff178f0a0bb0b129950ebf21743fe7990297200422d2d1753ca3f8b39f532a8d` |
+| 证书 SHA-1 | `02:89:17:8A:2A:D4:EE:7B:E8:D1:8D:85:C0:8D:AC:69:82:BA:55:05` |
+
+#### 手机端验证
+
+- **AppVerifier**：选择已安装应用或下载的 APK 文件，核对包名与签名证书 SHA-256 / SHA-1 指纹与上表完全一致。
+- **MT 管理器**：点击下载的 APK（或通过「安装包提取」定位已安装应用）查看「APK 信息 / 签名」，核对证书 SHA-256、SHA-1 与 DN。
+
+#### 电脑端验证
+
+使用 Android SDK `build-tools` 中的 `apksigner` 校验 APK 签名并打印证书：
+
+```bash
+apksigner verify --print-certs app-release.apk
+```
+
+核对输出中的 `certificate DN`、`certificate SHA-256 digest` 与 `certificate SHA-1 digest` 是否与上表一致（十六进制指纹对比时忽略大小写与冒号分隔即可）。6.7.0 起，正式版的 GitHub Release 另附包含所有平台安装包校验和的 `SHA256SUMS.txt`，以及 GitHub 构建溯源证明（Artifact Attestations，可使用 `gh attestation verify` 校验）。
+
+#### ⚠️ 区分「签名证书 SHA-256」与「安装包文件 SHA-256」
+
+- **APK 签名证书 SHA-256 固定不变**：只要官方未更换签名密钥，所有版本的官方正式版、Beta 与 Dev 安装包都使用同一个证书 SHA-256（`ff178f0a...`），用于确认安装包由官方私钥签发、未被篡改或二次打包。
+- **安装包文件 SHA-256 每个版本都不同**：用于校验单个下载文件的完整性，6.7.0 起的正式版请与对应 GitHub Release 中的 `SHA256SUMS.txt` 核对，不要把文件哈希与证书哈希混为一谈。
+
+</details>
+
 > [!NOTE]
 > 想要在Windows上体验更原生的服务，以及 PyQt + fluent-widgets 风格？快试试 [XJTUToolBox](https://github.com/yan-xiaoo/XJTUToolBox)。岱宗盒子的很多抓取逻辑就是从那里借鉴而来，访问各个系统不卡顿！
 >

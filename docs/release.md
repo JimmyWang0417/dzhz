@@ -66,6 +66,12 @@ R2 是默认渠道：正式版（`main`）或预览版的 R2 发布失败时，`
 | `R2_BUCKET` | 桶名，当前为 `dzhz-releases` |
 | `R2_PUBLIC_BASE` | 可选，自定义下载基址，默认 `https://dl.dzhz.top` |
 
+## 签名与发布校验
+
+- **共用官方签名证书**：`com.xjtu.toolbox`（正式版 / 测试版）与 `com.xjtu.toolbox.dev`（独立 Dev 应用）共用同一套官方签名证书（APK Signature Scheme v3，RSA 2048-bit，SHA-256：`ff178f0a0bb0b129950ebf21743fe7990297200422d2d1753ca3f8b39f532a8d` / `FF:17:8F:0A:0B:B0:B1:29:95:0E:BF:21:74:3F:E7:99:02:97:20:04:22:D2:D1:75:3C:A3:F8:B3:9F:53:2A:8D`）。
+- **CI 签名校验**：每次签名构建（`main` 正式版、`beta` 测试版与 `dev` 开发版）都会运行 `apksigner verify --print-certs` 核对证书指纹，不是官方证书就不发布。指纹只写在 README，不放进发布说明：App 的更新弹窗会原样显示发布说明。
+- **正式版校验和与构建溯源**：6.7.0 起，`main` 分支正式版发布完成各平台产物上传后，会生成并上传覆盖所有 Release 资产（`.apk`、`.exe`、`.deb`、`.dmg`、`.tar.gz` 等）的 `SHA256SUMS.txt`，并通过 `actions/attest-build-provenance` 为所有发布产物生成 GitHub Artifact Attestations。
+
 ## PR 测试包
 
 `PR Gate` 给每个 PR 打一个独立应用「岱宗盒子 PR」，和正式版、测试版、Dev 应用同时装着，数据和登录各自独立。草稿 PR 要贴 `ci/apk` 标签、再推送一次才出包。
