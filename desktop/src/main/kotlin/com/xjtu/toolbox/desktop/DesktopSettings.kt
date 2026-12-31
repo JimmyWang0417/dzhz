@@ -42,6 +42,7 @@ import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.schedule.ScheduleSource
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.bundledChangelog
+import com.xjtu.toolbox.settings.DataPrivacySections
 import com.xjtu.toolbox.settings.ScheduleSourceOption
 import com.xjtu.toolbox.settings.LmsReminderFilterPreference
 import com.xjtu.toolbox.settings.SettingsColors
@@ -385,46 +386,49 @@ internal fun DesktopDataPrivacySection(
         importNote = null
     }
 
-    SmallTitle(strings.settingsDataPrivacyTitle)
-    SettingsCard {
-        ArrowPreference(
-            title = strings.settingsExportArchiveTitle,
-            summary = strings.settingsExportArchiveSummary,
-            startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
-            onClick = {
-                if (busy) return@ArrowPreference
-                busy = true
-                status = strings.settingsExporting
-                scope.launch {
-                    status = withContext(Dispatchers.IO) {
-                        runCatching { DesktopArchiveHost.exportToDataRoot() }.fold(
-                            onSuccess = {
-                                val tooBig = ArchiveIo.tooBigToImport(it.entries, it.contentBytes)
-                                strings.exportedToPath(it.zip.absolutePath) + if (tooBig) ArchiveIo.TOO_BIG_NOTE else ""
-                            },
-                            onFailure = { strings.settingsExportFailed(it.message ?: it::class.simpleName.orEmpty()) },
-                        )
+    DataPrivacySections(
+        localData = {
+            ArrowPreference(
+                title = strings.settingsExportArchiveTitle,
+                summary = strings.settingsExportArchiveSummary,
+                startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
+                onClick = {
+                    if (busy) return@ArrowPreference
+                    busy = true
+                    status = strings.settingsExporting
+                    scope.launch {
+                        status = withContext(Dispatchers.IO) {
+                            runCatching { DesktopArchiveHost.exportToDataRoot() }.fold(
+                                onSuccess = {
+                                    val tooBig = ArchiveIo.tooBigToImport(it.entries, it.contentBytes)
+                                    strings.exportedToPath(it.zip.absolutePath) + if (tooBig) ArchiveIo.TOO_BIG_NOTE else ""
+                                },
+                                onFailure = { strings.settingsExportFailed(it.message ?: it::class.simpleName.orEmpty()) },
+                            )
+                        }
+                        busy = false
                     }
-                    busy = false
-                }
-            },
-        )
-        ArrowPreference(
-            title = strings.settingsImportArchiveTitle,
-            summary = strings.settingsImportArchiveSummary,
-            startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
-            onClick = startImport,
-        )
-        com.xjtu.toolbox.archive.remote.WebDavBackupPreference(remoteHost, scope, onRestored = onRestored)
-        status?.let {
-            Text(
-                it,
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                },
             )
-        }
-    }
+            ArrowPreference(
+                title = strings.settingsImportArchiveTitle,
+                summary = strings.settingsImportArchiveSummary,
+                startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
+                onClick = startImport,
+            )
+            status?.let {
+                Text(
+                    it,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        },
+        cloudBackup = {
+            com.xjtu.toolbox.archive.remote.WebDavBackupPreference(remoteHost, scope, onRestored = onRestored)
+        },
+    )
 
     if (importDialog) {
         val merge = (pendingMerge?.plan as? DesktopArchivePlanOutcome.Planned)

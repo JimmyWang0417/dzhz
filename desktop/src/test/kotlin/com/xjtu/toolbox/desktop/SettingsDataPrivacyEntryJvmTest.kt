@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import androidx.compose.foundation.layout.Column
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,6 +23,7 @@ import com.xjtu.toolbox.platform.dataRootOverride
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.wipeSecureStore
 import com.xjtu.toolbox.settings.ChangelogEntry
+import com.xjtu.toolbox.settings.DataPrivacySections
 import com.xjtu.toolbox.settings.ScheduleSourceOption
 import com.xjtu.toolbox.settings.SettingsHost
 import com.xjtu.toolbox.settings.SettingsRow
@@ -130,6 +132,37 @@ class SettingsDataPrivacyEntryJvmTest {
             }
         } finally {
             onEdt { scene.close() }
+        }
+    }
+
+    @Test
+    fun `桌面端分开本地存档与云端备份且不显示空分组`() = withTempStore {
+        runScene(frames = 2, onFrame = { _, scene ->
+            val rows = listOf("本地数据", "导出数据存档", "导入数据存档", "云端备份", "WebDAV 云端备份")
+            val positions = rows.map { assertNotNull(textTop(scene, it), "缺少 $it") }
+            assertTrue(positions.zipWithNext().all { (a, b) -> a < b })
+            assertFalse(hasText(scene, "单项导入与导出"))
+            assertFalse(hasText(scene, "隐私与诊断"))
+        }) {
+            Column { DesktopDataPrivacySection() }
+        }
+    }
+
+    @Test
+    fun `可选分组独立显示且不需要云端备份`() {
+        runScene(frames = 2, onFrame = { _, scene ->
+            val rows = listOf("本地数据", "缓存", "单项导入与导出", "偏好", "隐私与诊断", "考场")
+            val positions = rows.map { assertNotNull(textTop(scene, it), "缺少 $it") }
+            assertTrue(positions.zipWithNext().all { (a, b) -> a < b })
+            assertFalse(hasText(scene, "云端备份"))
+        }) {
+            Column {
+                DataPrivacySections(
+                    localData = { Text("缓存") },
+                    individual = { Text("偏好") },
+                    privacy = { Text("考场") },
+                )
+            }
         }
     }
 

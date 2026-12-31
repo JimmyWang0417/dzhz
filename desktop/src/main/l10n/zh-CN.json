@@ -155,7 +155,6 @@
   "update_server_empty_body": "服务器没有返回内容",
   "update_digest_mismatch": "安装包校验不通过",
   "update_write_failed": "安装包无法写入",
-  "settings_data_privacy_title": "数据与隐私",
   "settings_export_archive_title": "导出数据存档",
   "settings_export_archive_summary": "不含密码",
   "settings_exporting": "导出中…",

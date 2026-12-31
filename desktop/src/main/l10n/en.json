@@ -155,7 +155,6 @@
   "update_server_empty_body": "Server returned an empty body",
   "update_digest_mismatch": "Installer checksum verification failed",
   "update_write_failed": "Failed to write installer file",
-  "settings_data_privacy_title": "Data & Privacy",
   "settings_export_archive_title": "Export Data Archive",
   "settings_export_archive_summary": "Excludes passwords",
   "settings_exporting": "Exporting…",

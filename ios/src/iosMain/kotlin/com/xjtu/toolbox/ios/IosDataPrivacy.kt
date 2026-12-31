@@ -34,12 +34,11 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
+import com.xjtu.toolbox.settings.DataPrivacySections
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.visitAppCache
 import io.github.dzhz.ui.lists.ArrowPreference
-import io.github.dzhz.ui.lists.SettingsCard
-import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.lists.SwitchPreference
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatByteSize
@@ -64,42 +63,39 @@ internal fun IosDataPrivacySection(workspace: IosWorkspace?, onRestored: () -> U
     val changed = { refreshAfterIosArchive(onRestored) }
     SideEffect { IosSync.refreshAppearance = onRestored }
 
-    SmallTitle(IosStrings.current.dataSectionArchive)
-    SettingsCard {
-        ExportRow(scope, IosStrings.current.dataExportArchiveTitle, IosStrings.current.dataExportArchiveSummary, Icons.Default.Upload, SettingsColors.Teal, "dzhz-archive") {
-            IosArchive.export()
-        }
-        ArchiveImportRow(workspace, scope, changed)
-        val remote = remember(workspace) { IosSync.host(workspace, changed) }
-        WebDavBackupPreference(remote, scope, onRestored = changed)
-    }
-
-    SmallTitle(IosStrings.current.dataSectionIndividual)
-    SettingsCard {
-        ExportRow(scope, IosStrings.current.dataExportPrefsTitle, IosStrings.current.dataExportPrefsSummary, Icons.Default.Palette, SettingsColors.Purple, "dzhz-preferences") {
-            IosArchive.exportPreferences()
-        }
-        PreferenceImportRow(workspace, scope, changed)
-        if (workspace != null) {
-            val courses = remember { KeyValueCustomCourseStore(keyValueStore(IOS_CUSTOM_COURSE_STORE)) }
-            ExportRow(
-                scope, IosStrings.current.dataExportCoursesTitle, IosStrings.current.dataExportCoursesSummary,
-                Icons.Default.CalendarMonth, SettingsColors.Green, "dzhz-courses",
-            ) {
-                CourseArchiveExport.prepare(
-                    workspace.accountId, workspace.accountType.name, IosArchive.CREATED_BY, IosArchive.appVersion,
-                    courses, workspace::isCurrent,
-                )
+    DataPrivacySections(
+        localData = {
+            CacheRow(scope)
+            ExportRow(scope, IosStrings.current.dataExportArchiveTitle, IosStrings.current.dataExportArchiveSummary, Icons.Default.Upload, SettingsColors.Teal, "dzhz-archive") {
+                IosArchive.export()
             }
-            CourseImportRow(workspace, courses, changed)
-        }
-    }
-
-    SmallTitle(IosStrings.current.dataSectionLocal)
-    SettingsCard {
-        if (workspace != null) ExamPlaceRow()
-        CacheRow(scope)
-    }
+            ArchiveImportRow(workspace, scope, changed)
+        },
+        individual = {
+            ExportRow(scope, IosStrings.current.dataExportPrefsTitle, IosStrings.current.dataExportPrefsSummary, Icons.Default.Palette, SettingsColors.Purple, "dzhz-preferences") {
+                IosArchive.exportPreferences()
+            }
+            PreferenceImportRow(workspace, scope, changed)
+            if (workspace != null) {
+                val courses = remember { KeyValueCustomCourseStore(keyValueStore(IOS_CUSTOM_COURSE_STORE)) }
+                ExportRow(
+                    scope, IosStrings.current.dataExportCoursesTitle, IosStrings.current.dataExportCoursesSummary,
+                    Icons.Default.CalendarMonth, SettingsColors.Green, "dzhz-courses",
+                ) {
+                    CourseArchiveExport.prepare(
+                        workspace.accountId, workspace.accountType.name, IosArchive.CREATED_BY, IosArchive.appVersion,
+                        courses, workspace::isCurrent,
+                    )
+                }
+                CourseImportRow(workspace, courses, changed)
+            }
+        },
+        cloudBackup = {
+            val remote = remember(workspace) { IosSync.host(workspace, changed) }
+            WebDavBackupPreference(remote, scope, onRestored = changed)
+        },
+        privacy = if (workspace == null) null else ({ ExamPlaceRow() }),
+    )
 }
 
 /** 点一次做一件事：忙的时候再点不理，失败弹一句话。 */
