@@ -61,6 +61,7 @@ internal fun IosDataPrivacySection(workspace: IosWorkspace?, onRestored: () -> U
     // 导入写到一半离开设置页也要做完，界面照样刷新
     val scope = workspace?.scope ?: pageScope
     val changed = { refreshAfterIosArchive(onRestored) }
+    val examPlace: @Composable () -> Unit = { ExamPlaceRow() }
     SideEffect { IosSync.refreshAppearance = onRestored }
 
     DataPrivacySections(
@@ -94,7 +95,7 @@ internal fun IosDataPrivacySection(workspace: IosWorkspace?, onRestored: () -> U
             val remote = remember(workspace) { IosSync.host(workspace, changed) }
             WebDavBackupPreference(remote, scope, onRestored = changed)
         },
-        privacy = if (workspace == null) null else ({ ExamPlaceRow() }),
+        privacy = if (workspace == null) null else examPlace,
     )
 }
 
