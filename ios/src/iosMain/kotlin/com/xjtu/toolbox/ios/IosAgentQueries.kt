@@ -27,7 +27,6 @@ import com.xjtu.toolbox.agent.agentRoomRequest
 import com.xjtu.toolbox.agent.argStr
 import com.xjtu.toolbox.agent.cachedScheduleLmsLinks
 import com.xjtu.toolbox.agent.fitnessAgentQuery
-import com.xjtu.toolbox.agent.roomStayText
 import com.xjtu.toolbox.agent.systemCalendarNote
 import com.xjtu.toolbox.agent.yellowPageAgentQuery
 import com.xjtu.toolbox.auth.LoginType
@@ -49,6 +48,7 @@ import com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS
 import com.xjtu.toolbox.emptyroom.EmptyRoomSource
 import com.xjtu.toolbox.emptyroom.RoomStay
 import com.xjtu.toolbox.emptyroom.StudySeatStore
+import com.xjtu.toolbox.emptyroom.text
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.library.LibraryService
@@ -217,7 +217,7 @@ private suspend fun rooms(
     preferred: String?,
     profile: String?,
 ): ScheduleAgentResult {
-    val seat = { StudySeatStore.current(accountId)?.let { "my_seat: ${it.room}（${roomStayText(it.stay)}）" }.orEmpty() }
+    val seat = { StudySeatStore.current(accountId)?.let { "my_seat: ${it.room}（${it.stay.text}）" }.orEmpty() }
     val request = agentRoomRequest(args)
     if (request.room != null) return oneRoom(source, request.room!!, args.argStr("campus"), request.until, seat())
     return RoomAgentQueries.query(source, args, preferred, profile, mySeatLine = seat).let { ScheduleAgentResult(it.text, it.widget) }
@@ -252,7 +252,7 @@ private suspend fun oneRoom(
         val enough = stay == RoomStay.RestOfDay || (stay as? RoomStay.Until)?.let { next -> next.minute >= it } == true
         "｜${if (enough) "能" else "不能"}一直坐到 ${minuteOfDayText(it)}" // l10n-ignore
     }.orEmpty()
-    val text = "${room.name}｜${room.size} 座｜今天空闲节次 ${free.joinToString(",").ifEmpty { "无" }}｜${roomStayText(stay)}$asked" // l10n-ignore
+    val text = "${room.name}｜${room.size} 座｜今天空闲节次 ${free.joinToString(",").ifEmpty { "无" }}｜${stay.text}$asked" // l10n-ignore
     return reply(text).copy(
         widget = RoomWidget("${room.name} ${now.date}", listOf(room), -1, display = WidgetDisplay(view = "slots")),
     )

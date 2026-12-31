@@ -101,16 +101,16 @@ class StudySeatToolTest {
             val tools = tools(AgentCapability.STUDY_SEAT)
             // 三间总有一间此刻没课
             val free = listOf("主楼A-101", "主楼A-203", "主楼C-105", "仲英楼-202").first {
-                "这会儿有课" !in tools.execute("get_empty_rooms", """{"room":"$it"}""")
+                "正在上课" !in tools.execute("get_empty_rooms", """{"room":"$it"}""")
             }
             // 问一间时带上时刻也要答：23:59 之前没课才算能坐到
             val asked = tools.execute("get_empty_rooms", """{"room":"$free","until":"23:59"}""")
-            assertTrue((if ("今天后面都空" in asked) "｜能一直坐到 23:59" else "｜不能一直坐到 23:59") in asked, asked)
+            assertTrue((if ("教室今天没有课了" in asked) "｜能一直坐到 23:59" else "｜不能一直坐到 23:59") in asked, asked)
             val loose = free.replace("-", "") + "教室"
             val marked = tools.execute("get_empty_rooms", """{"seat":"set","room":"$loose"}""")
-            assertTrue(marked.startsWith("ok: marked; room: $free; 按课表"), marked)
+            assertTrue(marked.startsWith("ok: marked; room: $free; 教室"), marked)
             assertEquals(free, StudySeatStore.current(account)?.room)
-            assertTrue("my_seat: $free（按课表" in tools.execute("get_empty_rooms", """{"campus":"兴庆校区","building":"主楼A","view":"slots"}"""))
+            assertTrue("my_seat: $free（教室" in tools.execute("get_empty_rooms", """{"campus":"兴庆校区","building":"主楼A","view":"slots"}"""))
             assertTrue("ok: cleared; room: $free" in tools.execute("get_empty_rooms", """{"seat":"clear"}"""))
             assertNull(StudySeatStore.current(account))
         }

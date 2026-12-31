@@ -19,6 +19,7 @@ import com.xjtu.toolbox.emptyroom.StudySeatHooks
 import com.xjtu.toolbox.emptyroom.StudySeatRules
 import com.xjtu.toolbox.emptyroom.StudySeatStore
 import com.xjtu.toolbox.emptyroom.lastsUntil
+import com.xjtu.toolbox.emptyroom.text
 import com.xjtu.toolbox.faculty.FacultyApi
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.CustomCourseStore
@@ -650,9 +651,7 @@ abstract class CampusAgentTools(
     protected val seatAccount: String? get() = if (demo != null) demo.login.accountId else com.xjtu.toolbox.account.AccountContext.activeAccountId
 
     private fun mySeatLine(): String =
-        StudySeatStore.current(seatAccount)?.let { "my_seat: ${it.room}（${stayText(it.stay)}）\n" }.orEmpty()
-
-    private fun stayText(stay: RoomStay) = roomStayText(stay)
+        StudySeatStore.current(seatAccount)?.let { "my_seat: ${it.room}（${it.stay.text}）\n" }.orEmpty()
 
     /** 按教室名在今天的课表里找这一间；找不到时 [reply] 是给模型的原因。 */
     private class RoomLookup(val room: RoomInfo? = null, val reply: String = "")
@@ -692,7 +691,7 @@ abstract class CampusAgentTools(
         val free = room.status.mapIndexedNotNull { i, s -> if (s == 0) i + 1 else null }
         val stay = RoomStay.of(room.status, now)
         val asked = until?.let { "｜${if (stay.lastsUntil(it)) "能" else "不能"}一直坐到 ${minuteOfDayText(it)}" }.orEmpty() // l10n-ignore
-        return mySeatLine() + "${room.name}｜${room.size} 座｜今天空闲节次 ${free.joinToString(",").ifEmpty { "无" }}｜${stayText(stay)}$asked" // l10n-ignore
+        return mySeatLine() + "${room.name}｜${room.size} 座｜今天空闲节次 ${free.joinToString(",").ifEmpty { "无" }}｜${stay.text}$asked" // l10n-ignore
     }
 
     /** 记下 / 取消「我坐这儿」。要用户先点头，见 [AgentTools.approvalFor]。 */
@@ -709,7 +708,7 @@ abstract class CampusAgentTools(
         if (seatAccount != account) return ToolReply.failed("study_seat", "account_changed")
         val canRemind = demo == null && StudySeatHooks.canRemind()
         val seat = StudySeatRules.mark(room.name, room.status, nowOnCampus(), remind = canRemind)
-            ?: return ToolReply.failed("study_seat", "按课表 ${room.name} 这会儿有课") // l10n-ignore
+            ?: return ToolReply.failed("study_seat", "${room.name} 正在上课") // l10n-ignore
         StudySeatStore.mark(seat, account)
         val reminder = when {
             seat.untilMinute == null -> "none"
@@ -717,7 +716,7 @@ abstract class CampusAgentTools(
             canRemind -> minuteOfDayText(seat.untilMinute!! - StudySeatRules.LEAD_MIN)
             else -> "unavailable（这台设备发不了提醒或没给通知权限）" // l10n-ignore
         }
-        return "ok: marked; room: ${seat.room}; ${stayText(seat.stay)}; reminder: $reminder"
+        return "ok: marked; room: ${seat.room}; ${seat.stay.text}; reminder: $reminder"
     }
 }
 

@@ -49,10 +49,10 @@ sealed interface RoomStay {
 /** 页面、通知、小岱共用的说法。 */
 val RoomStay.text: String
     get() = when (this) {
-        is RoomStay.Until -> "能坐到 ${minuteOfDayText(minute)}"
-        RoomStay.RestOfDay -> "今天后面都空"
-        RoomStay.InClass -> "这会儿有课"
-        RoomStay.Unknown -> "没拿到课表，不知道后面有没有课"
+        is RoomStay.Until -> "教室 ${minuteOfDayText(minute)} 有课"
+        RoomStay.RestOfDay -> "教室今天没有课了"
+        RoomStay.InClass -> "正在上课"
+        RoomStay.Unknown -> "暂无课表数据"
     }
 
 /** 能不能一直坐到 [minute]；不知道的算不能。 */
@@ -131,7 +131,7 @@ object StudySeatRules {
     fun reminderText(seat: StudySeat, now: LocalDateTime): Pair<String, String> {
         val until = seat.untilMinute ?: now.minuteOfDay
         return "${seat.room} ${minuteOfDayText(until)} 有课" to
-            "还有 ${(until - now.minuteOfDay).coerceAtLeast(1)} 分钟。按课表算的，临时借用看不到"
+            "还有 ${(until - now.minuteOfDay).coerceAtLeast(1)} 分钟"
     }
 
     internal fun tooLate(until: Int?, now: LocalDateTime) = until != null && now.minuteOfDay >= until - LEAD_MIN

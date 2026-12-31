@@ -105,14 +105,6 @@ internal fun MySeatCard(ui: StudySeatUi, seat: StudySeat) {
                     )
                     Spacer(Modifier.height(3.dp))
                     Text(seat.stay.localizedText(strings), style = DzhzTheme.type.body, fontWeight = FontWeight.Bold)
-                    if (seat.scheduleKnown) {
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            strings.emptyRoomSeatScheduleCaveat,
-                            style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.muted,
-                        )
-                    }
                 }
                 PillButton(common.cancel, ui::clear, small = true)
             }
@@ -129,11 +121,7 @@ internal fun MySeatCard(ui: StudySeatUi, seat: StudySeat) {
 
 /** 一间教室能怎么标记。[mine] 是已经标的就是这间。 */
 internal class SeatAction(val mine: Boolean, private val stay: RoomStay, val mark: () -> Unit) {
-    fun stayText(strings: CampusStringsTable): String = when (stay) {
-        RoomStay.Unknown -> stay.localizedText(strings)
-        is RoomStay.Until -> strings.emptyRoomSeatUntilPrefix(stay.localizedText(strings))
-        else -> strings.emptyRoomSeatSchedulePrefix(stay.localizedText(strings))
-    }
+    fun stayText(strings: CampusStringsTable): String = stay.localizedText(strings)
 }
 
 private fun RoomStay.localizedText(strings: CampusStringsTable): String = when (this) {

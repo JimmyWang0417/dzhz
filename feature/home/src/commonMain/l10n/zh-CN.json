@@ -103,7 +103,7 @@
   "headline_exam_starts_today": "开考",
   "headline_exam_starts_on": "{day} 开考",
   "headline_seat_class_at": "有课",
-  "headline_seat_detail": "你坐的这间",
+  "headline_seat_detail": "当前所在教室",
   "hero_loading_schedule": "正在读取本机课表…",
   "hero_empty_detail": "点这里看整学期",
   "hero_schedule_missing_title": "课表还没同步",

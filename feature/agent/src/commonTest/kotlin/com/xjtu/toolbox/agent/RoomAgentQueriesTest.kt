@@ -149,8 +149,8 @@ class RoomAgentQueriesTest {
         val widget = assertIs<RoomWidget>(result.widget)
         assertEquals(listOf("主楼A-103", "主楼A-101"), widget.rooms.map { it.name })
         assertContains(result.text, "能坐到11:00")
-        assertContains(result.text, "主楼A-101｜36 座｜空闲节次 1,2,3,4,6,7,8,9,10,11｜按课表能坐到 14:00")
-        assertContains(result.text, "主楼A-103｜50 座｜空闲节次 1,2,3,4,5,6,7,8,9,10,11｜按课表今天后面都空")
+        assertContains(result.text, "主楼A-101｜36 座｜空闲节次 1,2,3,4,6,7,8,9,10,11｜教室 14:00 有课")
+        assertContains(result.text, "主楼A-103｜50 座｜空闲节次 1,2,3,4,5,6,7,8,9,10,11｜教室今天没有课了")
         assertFalse("主楼A-102" in result.text)
         assertFalse("主楼A-104" in result.text)
         assertEquals(0, source.liveCalls)
@@ -193,7 +193,7 @@ class RoomAgentQueriesTest {
     }
 
     @Test fun mySeatLineIsEmittedInHeaderRightAfterOrigin() = runTest {
-        val seat = "my_seat: 主楼A-101（按课表能坐到 14:00）\n"
+        val seat = "my_seat: 主楼A-101（教室 14:00 有课）\n"
         val timetableResult = RoomAgentQueries.query(Source(), args, now = now, mySeatLine = { seat })
         val lines = timetableResult.text.lines()
         assertTrue(lines[0].startsWith("origin:"))

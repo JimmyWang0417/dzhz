@@ -14,9 +14,6 @@ import kotlinx.serialization.json.JsonObject
 /** 空教室查询结果：文本和卡片来自同一次读取，宿主决定何时展示或发送。 */
 data class RoomAgentResult(val text: String, val widget: AgentWidget? = null)
 
-/** 课表视角下「能坐到几点」的统一说法。 */
-fun roomStayText(stay: RoomStay): String = if (stay == RoomStay.Unknown) stay.text else "按课表${stay.text}"
-
 /** 楼栋别名、步行排序、状态与课表回退、节次与驻留条件和卡片均由同一份查询生成。 */
 class RoomAgentQueries(
     private val timetable: suspend (String, Set<String>, String, Boolean) -> RoomTimetable,
@@ -290,7 +287,7 @@ class RoomAgentQueries(
                     shown.forEach { r ->
                         val freeSlots = r.status.mapIndexedNotNull { i, s -> if (s == 0) i + 1 else null }
                         append("${r.name}｜${r.size} 座｜空闲节次 ${freeSlots.joinToString(",")}")
-                        if (isToday) append("｜${roomStayText(RoomStay.of(r.status, now))}")
+                        if (isToday) append("｜${RoomStay.of(r.status, now).text}")
                         walkOf(r)?.let { append("｜步行约 $it 分钟") }
                         append('\n')
                     }
