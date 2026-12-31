@@ -200,7 +200,7 @@ fun OnlineLobbyContent(
                 Spacer12()
                 LoadingState(state.statusText, compact = true)
                 Spacer12()
-                io.github.dzhz.ui.controls.TextLink(text = AppStrings.current.gameOnlineCancelWait, onClick = cancel)
+                io.github.dzhz.ui.controls.PillButton(text = AppStrings.current.gameOnlineCancelWait, onClick = cancel, small = true)
             }
 
             LobbyStage.JOIN_SCANNING -> {
@@ -221,13 +221,13 @@ fun OnlineLobbyContent(
                     )
                 }
                 Spacer12()
-                io.github.dzhz.ui.controls.TextLink(text = CommonStrings.current.cancel, onClick = cancel)
+                io.github.dzhz.ui.controls.PillButton(text = CommonStrings.current.cancel, onClick = cancel, small = true)
             }
 
             LobbyStage.JOIN_CONNECTING -> {
                 LoadingState(state.statusText, compact = true)
                 Spacer12()
-                io.github.dzhz.ui.controls.TextLink(text = CommonStrings.current.cancel, onClick = cancel)
+                io.github.dzhz.ui.controls.PillButton(text = CommonStrings.current.cancel, onClick = cancel, small = true)
             }
 
             LobbyStage.FAILED -> {

@@ -627,6 +627,28 @@ private fun GlobalControls(
 ) {
     val scope = rememberCoroutineScope()
     val strings = LmsStrings.current
+    var confirmingCancel by remember { mutableStateOf(false) }
+    RoundDialog(
+        show = confirmingCancel,
+        title = strings.cancelAllTitle,
+        summary = strings.cancelAllSummary,
+        onDismissRequest = { confirmingCancel = false },
+    ) {
+        DialogButtons(
+            strings.cancelAll,
+            {
+                confirmingCancel = false
+                scope.launch {
+                    host.cancelAll()
+                    delay(300)
+                    onRefresh()
+                }
+            },
+            cancel = strings.cancelAllKeep,
+            onCancel = { confirmingCancel = false },
+            danger = true,
+        )
+    }
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -650,17 +672,7 @@ private fun GlobalControls(
                         color = DzhzTheme.colors.muted,
                     )
                 }
-                io.github.dzhz.ui.controls.TextLink(
-                    text = strings.cancelAll,
-                    onClick = {
-                        scope.launch {
-                            host.cancelAll()
-                            delay(300)
-                            onRefresh()
-                        }
-                    },
-                    color = DzhzTheme.colors.danger,
-                )
+                PillButton(strings.cancelAll, { confirmingCancel = true }, danger = true, tonal = true, small = true)
             }
             Spacer(Modifier.height(10.dp))
             val running = stats.downloadingCount > 0

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.account
 
+import androidx.compose.foundation.layout.Row
+import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.foundation.layout.Arrangement
@@ -62,13 +64,15 @@ private fun <Selection : Any> rememberProfileAvatarEditor(
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton(
-                    text = if (saving) strings.avatarProcessing else strings.avatarPickFromAlbum,
+                    text = strings.avatarPickFromAlbum,
+                    phase = if (saving) ButtonPhase.Busy else ButtonPhase.Idle,
+                    busyText = strings.avatarProcessing,
                     onClick = { if (!saving && isCurrent()) pick() },
                     modifier = Modifier.fillMaxWidth(),
                     primary = true,
                 )
-                if (hasCustomAvatar) {
-                    PillButton(
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                    if (hasCustomAvatar) PillButton(
                         text = strings.avatarRestoreDefault,
                         danger = true, tonal = true,
                         onClick = {
@@ -84,10 +88,10 @@ private fun <Selection : Any> rememberProfileAvatarEditor(
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.weight(1f),
                     )
+                    PillButton(text = commonStrings.cancel, onClick = ::dismiss, modifier = Modifier.weight(1f))
                 }
-                PillButton(text = commonStrings.cancel, onClick = ::dismiss, modifier = Modifier.fillMaxWidth())
             }
         }
     }

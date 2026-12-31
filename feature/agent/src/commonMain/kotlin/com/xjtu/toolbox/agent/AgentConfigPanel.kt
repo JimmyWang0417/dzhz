@@ -2,6 +2,8 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.overlay.RoundDialog
 import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.lists.SettingsCard
@@ -498,6 +500,18 @@ internal fun ConfigPanel(
 private fun AgentMemorySection(host: AgentHost) {
     val memory = remember(host) { host.memory() }
     var memories by remember { mutableStateOf(memory.all()) }
+    var confirmingClear by remember { mutableStateOf(false) }
+    // 清空后下面整块会消失，弹窗放在外面才收得完
+    RoundDialog(
+        show = confirmingClear, title = "清空全部记忆？", summary = "清空后无法恢复。",
+        onDismissRequest = { confirmingClear = false },
+    ) {
+        DialogButtons("全部清空", {
+            confirmingClear = false
+            memory.clear()
+            memories = memory.all()
+        }, cancel = "取消", onCancel = { confirmingClear = false }, danger = true)
+    }
     if (memories.isNotEmpty()) {
         SmallTitle("记住的偏好")
         SettingsCard {
@@ -517,40 +531,7 @@ private fun AgentMemorySection(host: AgentHost) {
                         },
                     )
                 }
-                var confirmingClear by remember { mutableStateOf(false) }
-                if (confirmingClear) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "清空全部记忆？",
-                            style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.danger,
-                            modifier = Modifier.weight(1f),
-                        )
-                        io.github.dzhz.ui.controls.TextLink(
-                            text = "取消",
-                            onClick = { confirmingClear = false },
-                        )
-                        io.github.dzhz.ui.controls.TextLink(
-                            text = "确认清空",
-                            onClick = {
-                                memory.clear()
-                                memories = memory.all()
-                                confirmingClear = false
-                            },
-                            color = DzhzTheme.colors.danger,
-                        )
-                    }
-                } else {
-                    io.github.dzhz.ui.controls.TextLink(
-                        text = "全部清空",
-                        onClick = { confirmingClear = true },
-                        color = DzhzTheme.colors.danger,
-                    )
-                }
+                PillButton("全部清空", { confirmingClear = true }, danger = true, tonal = true, small = true)
             }
         }
     }

@@ -117,7 +117,7 @@ private class IosOnlineLobby : OnlineLobby {
                         Gap(12)
                         Scanner(active = state.stage == LobbyStage.JOIN_SCANNING, onCode = ::join) { state.fail(IosStrings.current.lobbyCameraOpenFailed) }
                         Gap(12)
-                        TextLink(text = IosStrings.current.commonCancel, onClick = cancel)
+                        PillButton(text = IosStrings.current.commonCancel, onClick = cancel, small = true)
                     }
                     LobbyStage.JOIN_CONNECTING -> Waiting(state.statusText, IosStrings.current.commonCancel, cancel)
                     LobbyStage.FAILED -> ErrorState(
@@ -168,7 +168,7 @@ private fun Waiting(status: String, cancelText: String, onCancel: () -> Unit) {
     Gap(8)
     Text(status, style = DzhzTheme.type.small, textAlign = TextAlign.Center)
     Gap(12)
-    TextLink(text = cancelText, onClick = onCancel)
+    PillButton(text = cancelText, onClick = onCancel, small = true)
 }
 
 /** [active]：切走的过场动画里还会画一会儿，那时相机要先关。 */

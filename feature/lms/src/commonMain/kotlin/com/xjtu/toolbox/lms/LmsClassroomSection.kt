@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.controls.ButtonPhase
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -225,10 +226,12 @@ private fun NumberRollcallForm(
             if (codeError != null) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
         )
         PillButton(
-            text = if (sending) strings.rollcallSubmitting else strings.rollcallConfirm,
+            text = strings.rollcallConfirm,
             modifier = Modifier.fillMaxWidth(),
             primary = true,
-            enabled = canEdit && code.length == ROLLCALL_CODE_LENGTH,
+            enabled = sending || canEdit && code.length == ROLLCALL_CODE_LENGTH,
+            phase = if (sending) ButtonPhase.Busy else ButtonPhase.Idle,
+            busyText = strings.rollcallSubmitting,
             onClick = {
                 val digits = input.text
                 if (canEdit && digits.length == ROLLCALL_CODE_LENGTH) {

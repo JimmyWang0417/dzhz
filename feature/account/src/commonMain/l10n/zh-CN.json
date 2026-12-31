@@ -67,7 +67,7 @@
   "avatar_dialog_summary_default": "默认使用学工系统证件照。换成自己的图片只在本机生效，不会修改学校系统里的照片。",
   "avatar_processing": "处理中…",
   "avatar_pick_from_album": "从相册选择",
-  "avatar_restore_default": "恢复默认头像",
+  "avatar_restore_default": "恢复默认",
   "avatar_crop_title": "调整头像",
   "avatar_decode_failed": "这张图片读不出来，换一张试试",
   "avatar_content_desc": "头像",

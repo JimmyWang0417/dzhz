@@ -97,7 +97,7 @@
   "insight_thinking_prefix": "思考",
   "insight_summarizing_prefix": "整理",
   "insight_failed": "这次没看成：{message}",
-  "insight_retry": "再试一次",
+  "insight_retry": "重试",
   "insight_snapshot_intro": "用户从「{title}」卡片点进来。下面是这张卡的数据、你当时查到的工具结果和给出的结果，{ageDesc}这些足够回答时直接用，不要重复调用同样的工具；用户要最新情况或这里没有的信息时再查。\n",
   "insight_snapshot_just_generated": "刚生成。",
   "insight_snapshot_minutes_ago": "{minutes, plural, other {约 # 分钟前生成。}}",

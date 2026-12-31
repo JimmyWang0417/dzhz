@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.controls.ButtonPhase
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -104,7 +105,7 @@ private fun McpServerCard(
             TextField(value = server.token, onValueChange = { edit(server.copy(token = it)) }, label = "Bearer 令牌（可选）",
                 visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = field)
             Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton(text = if (testing) "连接中…" else "测试连接", enabled = !testing && server.endpoint.isNotBlank(), onClick = {
+                PillButton(text = "测试连接", enabled = server.endpoint.isNotBlank(), phase = if (testing) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "连接中…", onClick = {
                     testing = true
                     scope.launch {
                         try {
@@ -118,7 +119,7 @@ private fun McpServerCard(
                         }
                     }
                 })
-                PillButton(text = "删除", onClick = onDelete)
+                PillButton(text = "删除", onClick = onDelete, danger = true, tonal = true)
             }
             status?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = DzhzTheme.type.note) }
         }

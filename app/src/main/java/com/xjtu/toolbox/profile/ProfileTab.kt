@@ -264,7 +264,9 @@ internal fun ProfileTab(
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton(
-                    text = if (avatarSaving) AppStrings.current.profileProcessing else AppStrings.current.profilePickFromAlbum,
+                    text = AppStrings.current.profilePickFromAlbum,
+                    phase = if (avatarSaving) ButtonPhase.Busy else ButtonPhase.Idle,
+                    busyText = AppStrings.current.profileProcessing,
                     onClick = {
                         if (!avatarSaving) {
                             avatarPicker.launch(
@@ -275,8 +277,8 @@ internal fun ProfileTab(
                     modifier = Modifier.fillMaxWidth(),
                     primary = true
                 )
-                if (hasCustomAvatar) {
-                    PillButton(
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                    if (hasCustomAvatar) PillButton(
                         text = AppStrings.current.profileRestoreDefaultAvatar,
                         danger = true, tonal = true,
                         onClick = {
@@ -290,14 +292,14 @@ internal fun ProfileTab(
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.weight(1f)
+                    )
+                    PillButton(
+                        text = CommonStrings.current.cancel,
+                        onClick = { if (!avatarSaving) showAvatarSheet = false },
+                        modifier = Modifier.weight(1f)
                     )
                 }
-                PillButton(
-                    text = CommonStrings.current.cancel,
-                    onClick = { if (!avatarSaving) showAvatarSheet = false },
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         }
     }

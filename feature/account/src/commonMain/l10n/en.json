@@ -67,7 +67,7 @@
   "avatar_dialog_summary_default": "Uses your student affairs ID photo by default. A custom image is saved locally only and won't change your school system photo.",
   "avatar_processing": "Processing…",
   "avatar_pick_from_album": "Choose from Album",
-  "avatar_restore_default": "Restore Default Avatar",
+  "avatar_restore_default": "Use default",
   "avatar_crop_title": "Adjust Avatar",
   "avatar_decode_failed": "Couldn't read this image. Please try another one.",
   "avatar_content_desc": "Avatar",

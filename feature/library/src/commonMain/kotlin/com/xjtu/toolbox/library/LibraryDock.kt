@@ -364,20 +364,24 @@ private fun BookingActionsRow(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (primary != null) {
             PillButton(
-                text = if (busy) strings.submitting else primary.first,
+                text = primary.first,
                 onClick = { onBookingAction(primary.first, primary.second) },
                 modifier = Modifier.weight(if (cancel != null) 1.6f else 1f),
                 primary = true,
-                enabled = !busy,
+                phase = if (busy) ButtonPhase.Busy else ButtonPhase.Idle,
+                busyText = strings.submitting,
             )
         }
         if (cancel != null) {
             PillButton(
-                text = if (busy && primary == null) strings.submitting else cancel.first,
+                text = cancel.first,
                 onClick = { onBookingAction(cancel.first, cancel.second) },
                 modifier = Modifier.weight(1f),
                 danger = true, tonal = true,
-                enabled = !busy,
+                // 有主操作时进行中只显示在主操作上
+                enabled = !busy || primary == null,
+                phase = if (busy && primary == null) ButtonPhase.Busy else ButtonPhase.Idle,
+                busyText = strings.submitting,
             )
         }
     }
@@ -413,11 +417,12 @@ private fun DockButton(
         DockAction.None -> return
     }
     PillButton(
-        text = if (busy) strings.submitting else label,
+        text = label,
         onClick = { onAction(action) },
         modifier = Modifier.fillMaxWidth(),
         primary = action !is DockAction.Foreign,
-        enabled = !busy,
+        phase = if (busy) ButtonPhase.Busy else ButtonPhase.Idle,
+        busyText = strings.submitting,
     )
 }
 

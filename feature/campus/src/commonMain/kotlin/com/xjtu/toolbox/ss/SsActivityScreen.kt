@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ss
 
+import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.AppDropdownMenu
@@ -352,6 +353,7 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend () -> Pair<D
     val strings = CampusStrings.current
     val common = CommonStrings.current
     var signing by remember { mutableStateOf(false) }
+    var withdrawing by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val d = vm.detail
@@ -371,9 +373,12 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend () -> Pair<D
             when {
                 shown.error != null -> ErrorState(shown.error, onRetry = { vm.open(shown.id) }, compact = true)
                 shown.detail == null -> LoadingState(message = null, compact = true)
-                else -> DetailBody(shown.detail, vm, onOpenWeb, onSign = { startSign(shown.detail) })
+                else -> DetailBody(shown.detail, vm, onOpenWeb, onSign = { startSign(shown.detail) }, onWithdraw = { withdrawing = true })
             }
         }
+    }
+    RoundDialog(show = withdrawing, title = strings.ssDialogCancelTitle, summary = strings.ssDialogCancelSummary, onDismissRequest = { withdrawing = false }) {
+        DialogButtons(strings.ssBtnCancelApply, { withdrawing = false; vm.cancel() }, cancel = strings.ssDialogCancelKeep, onCancel = { withdrawing = false }, danger = true)
     }
     RoundDialog(show = signing, title = strings.ssDialogSignTitle, summary = strings.ssDialogSignSummary, onDismissRequest = { signing = false }) {
         TextField(
@@ -390,7 +395,9 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend () -> Pair<D
 }
 
 @Composable
-private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: SsActivityViewModel, onOpenWeb: (String) -> Unit, onSign: () -> Unit) {
+private fun ColumnScope.DetailBody(
+    d: SsActivityDetail, vm: SsActivityViewModel, onOpenWeb: (String) -> Unit, onSign: () -> Unit, onWithdraw: () -> Unit,
+) {
     val strings = CampusStrings.current
     val a = d.base
     val facts = listOfNotNull(
@@ -446,12 +453,14 @@ private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: SsActivityViewModel,
             d.needApply && !d.applied && d.applyMode != SsApplyMode.ONE_CLICK ->
                 PillButton(if (d.applyMode == SsApplyMode.GROUP) strings.ssBtnApplyGroupWeb else strings.ssBtnApplyAttachmentWeb, onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth(), primary = true)
             d.needApply && !d.applied ->
-                PillButton(if (vm.busy) strings.ssBtnSubmitting else blocker ?: strings.ssBtnOneClickApply, onClick = { vm.apply() }, enabled = blocker == null && !vm.busy, modifier = Modifier.fillMaxWidth(), primary = true)
+                PillButton(blocker ?: strings.ssBtnOneClickApply, onClick = { vm.apply() }, enabled = blocker == null, phase = if (vm.busy) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.ssBtnSubmitting, modifier = Modifier.fillMaxWidth(), primary = true)
         }
-        if (d.canCancel) {
-            PillButton(text = strings.ssBtnCancelApply, onClick = { vm.cancel() }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+            if (d.canCancel) {
+                PillButton(text = strings.ssBtnCancelApply, onClick = onWithdraw, enabled = !vm.busy, modifier = Modifier.weight(1f), danger = true, tonal = true)
+            }
+            PillButton(text = strings.ssBtnOpenWeb, onClick = { onOpenWeb(web) }, modifier = Modifier.weight(1f))
         }
-        PillButton(text = strings.ssBtnOpenWeb, onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth())
     }
 }
 

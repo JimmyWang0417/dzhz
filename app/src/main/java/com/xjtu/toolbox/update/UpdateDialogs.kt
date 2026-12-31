@@ -1,7 +1,5 @@
 package com.xjtu.toolbox.update
 
-import io.github.dzhz.ui.controls.TextLinkDefaults
-import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.strong
@@ -11,6 +9,7 @@ import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.AppInsetColor
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.IconTile
@@ -364,14 +363,18 @@ fun AutoUpdateDialog(
             }
 
             Spacer(Modifier.height(8.dp))
-            PillButton(
-                text = if (running != null) AppStrings.current.updateDownloadInBg else dismissText,
-                onClick = { show.value = false },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (running != null) {
-                Spacer(Modifier.height(8.dp))
-                TextLink(AppStrings.current.updateCancelDownload, { waited = false; UpdateDownloads.cancel() }, Modifier.align(Alignment.CenterHorizontally), color = DzhzTheme.colors.muted, contentPadding = TextLinkDefaults.TouchPadding)
+            // 开始下载后这一行分成左右两颗，行数不变，弹窗不会跳
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                if (running != null) PillButton(
+                    text = AppStrings.current.updateCancelDownload,
+                    onClick = { waited = false; UpdateDownloads.cancel() },
+                    modifier = Modifier.weight(1f),
+                )
+                PillButton(
+                    text = if (running != null) AppStrings.current.updateDownloadInBg else dismissText,
+                    onClick = { show.value = false },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }

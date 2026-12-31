@@ -192,9 +192,12 @@ private fun RunRecordCheck(
                 }
             }
             if (onLoadMore != null) PillButton(AppStrings.current.sportsRunLoadMore, { show = false; onLoadMore() },
-                enabled = !loading, modifier = Modifier.fillMaxWidth())
-            if (onRecords != null) PillButton(AppStrings.current.sportsOvViewRecords, { show = false; onRecords() }, modifier = Modifier.fillMaxWidth())
-            PillButton(CommonStrings.current.close, { show = false }, modifier = Modifier.fillMaxWidth())
+                enabled = !loading, modifier = Modifier.fillMaxWidth(), primary = true)
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                PillButton(CommonStrings.current.close, { show = false }, modifier = Modifier.weight(1f))
+                if (onRecords != null) PillButton(AppStrings.current.sportsOvViewRecords, { show = false; onRecords() },
+                    modifier = Modifier.weight(1f), primary = onLoadMore == null)
+            }
         }
     }
 }

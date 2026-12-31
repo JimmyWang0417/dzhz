@@ -97,7 +97,7 @@
   "insight_thinking_prefix": "Thinking",
   "insight_summarizing_prefix": "Summarizing",
   "insight_failed": "Couldn't load insight: {message}",
-  "insight_retry": "Try Again",
+  "insight_retry": "Retry",
   "insight_snapshot_intro": "The user opened this from the \"{title}\" card. Below are the card data, tool outputs, and your previous result ({ageDesc}). Use these directly if sufficient instead of repeating the same tool calls; only query again if the user asks for the latest status or missing info.\n",
   "insight_snapshot_just_generated": "just generated",
   "insight_snapshot_minutes_ago": "{minutes, plural, =1 {generated about 1 min ago} other {generated about # mins ago}}",
