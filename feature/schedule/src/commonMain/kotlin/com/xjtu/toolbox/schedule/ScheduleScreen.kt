@@ -94,7 +94,7 @@ import kotlinx.datetime.plus
 import com.xjtu.toolbox.nav.AppRoute
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.util.campusTimeHint
-import com.xjtu.toolbox.venue.isVenueBooking
+import com.xjtu.toolbox.inbox.SelfTodoStore
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.LocalMorphSourceTracker
 import io.github.dzhz.ui.overlay.ElementSheet
@@ -399,8 +399,9 @@ private fun rememberScheduleData(s: ScheduleScreenState, campusNow: kotlinx.date
     val calendarEvents = remember(vm.systemCalendarEvents, vm.customCourses, vm.startOfTerm) {
         vm.systemCalendarEvents.withoutSaved(vm.customCourses, vm.startOfTerm)
     }
-    val upcomingItems = remember(vm.exams, vm.homeworkDue, calendarEvents, campusNow.date, campusNow.hour, campusNow.minute) {
-        buildUpcoming(vm.exams, vm.homeworkDue, campusNow, calendarEvents)
+    val todoRevision = SelfTodoStore.revision
+    val upcomingItems = remember(vm.exams, vm.homeworkDue, calendarEvents, todoRevision, campusNow.date, campusNow.hour, campusNow.minute) {
+        buildUpcoming(vm.exams, vm.homeworkDue, campusNow, calendarEvents, SelfTodoStore.open())
     }
     // 作业截止这一档没接的端，「接下来」里永远没有作业；把宿主的那一句带到时间轴底下。
     val dueHomeworkGap = remember(host) {
@@ -570,15 +571,24 @@ private fun ScheduleDialogs(
             SystemCalendarEventSheet(
                 entry = entry,
                 onOpen = {
-                    if (event.isVenueBooking) onNavigate(AppRoute.Venue)
-                    else if (!host.openSystemCalendar(event)) showBriefMessage(ScheduleStrings.current.calendarOpenFailed)
+                    when (event.origin) {
+                        CalendarEventOrigin.SYSTEM ->
+                            if (!host.openSystemCalendar(event)) showBriefMessage(ScheduleStrings.current.calendarOpenFailed)
+                        CalendarEventOrigin.VENUE -> onNavigate(AppRoute.Venue)
+                        CalendarEventOrigin.BUS -> onNavigate(AppRoute.CampusBus)
+                    }
                 },
                 // 存成自建日程要接着弹编辑框：弹层不演收起，当场移出（元素同时放回来）
                 onSave = {
                     s.calendarSheets.remove(entry)
                     if (vm.draftFromCalendar(event)) s.showAddCourseDialog = true
                     else showBriefMessage(ScheduleStrings.current.calendarSaveUnsupported)
-                }.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored && !event.allDay && !event.isVenueBooking },
+                }.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored && !event.allDay && event.origin == CalendarEventOrigin.SYSTEM },
+                // 移出后时间轴上那张卡就没了，弹层照常收起
+                onRemove = {
+                    vm.leaveBus(event)
+                    entry.show.value = false
+                }.takeIf { event.origin == CalendarEventOrigin.BUS },
                 onDismiss = { s.calendarSheets.remove(entry) },
             )
         }

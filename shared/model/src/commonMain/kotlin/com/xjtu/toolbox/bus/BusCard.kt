@@ -1,13 +1,8 @@
 package com.xjtu.toolbox.bus
 
-import com.xjtu.toolbox.notification.TimedReminder
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.AppJson
-import com.xjtu.toolbox.util.CampusTimeZone
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.LocalTime
-import kotlinx.datetime.toInstant
 import kotlinx.serialization.Serializable
 
 /** 桌面卡片只看哪些车：和校车页的搜索、分类是同一套。都空着就是全部。 */
@@ -40,21 +35,4 @@ object BusCardStore {
     /** 只留一天的；余座过一会儿就不准了，不存。 */
     fun save(date: LocalDate, runs: List<BusRun>) =
         store.putString(DAY, AppJson.encodeToString(Day(date.toString(), runs.map { it.copy(seats = 0, usedSeats = 0) })))
-}
-
-/** 发车前提醒一次。 */
-object BusReminders {
-    const val AHEAD_MINUTES = 15
-
-    fun idOf(date: LocalDate, run: BusRun) = "bus:${date}_${run.time}_${run.lineName}_${run.plate}"
-
-    /** [run] 这班车的提醒；发车时间认不出来是 null。 */
-    fun of(date: LocalDate, run: BusRun): TimedReminder? {
-        val time = runCatching { LocalTime.parse(run.time) }.getOrNull() ?: return null
-        val departs = LocalDateTime(date, time).toInstant(CampusTimeZone).toEpochMilliseconds()
-        return TimedReminder(
-            id = idOf(date, run), title = "${run.time} ${BusRules.shortLineName(run.lineName)}快发车了",
-            text = "${run.from} → ${run.to}", at = departs - AHEAD_MINUTES * 60_000L, until = departs, route = "campus_bus",
-        )
-    }
 }

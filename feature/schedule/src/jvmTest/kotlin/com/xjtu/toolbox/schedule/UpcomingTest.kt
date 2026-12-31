@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.inbox.SelfTodo
+import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.lms.LmsDue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -69,5 +71,18 @@ class UpcomingTest {
         val soonerHomework = due(title = "作业", deadline = "2027-01-11T09:00:00Z")
         val result = buildUpcoming(listOf(laterExam), listOf(soonerHomework), now)
         assertEquals(listOf("[课程] 作业", "考试"), result.map { it.title })
+    }
+
+    @Test
+    fun 七天内的自建待办按截止时间排进接下来() {
+        fun todo(title: String, day: Int, status: Int = SelfTodoRules.STATUS_OPEN) =
+            SelfTodo(title = title, dueDate = SelfTodoRules.parseDue("2027-01-${day.toString().padStart(2, '0')} 20:00")!!.first, status = status)
+        val todos = listOf(
+            todo("后天交", 12), todo("明天交", 11), todo("今天交", 10), todo("已经逾期", 9), todo("太远了", 20),
+            todo("办完了", 11, SelfTodoRules.STATUS_DONE), SelfTodo(title = "没有截止"),
+        )
+        val result = buildUpcoming(listOf(exam("2027-01-12", "考试")), emptyList(), now, todos = todos)
+        assertEquals(listOf("明天交", "考试", "后天交"), result.map { it.title })
+        assertEquals("明天交", result.first().todo?.title)
     }
 }

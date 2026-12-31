@@ -26,7 +26,13 @@ data class SystemCalendarEvent(
     val calendarName: String = "",
     /** 日历库里的编号，用来在系统日历里打开；0 = 不知道。 */
     val eventId: Long = 0,
+    val origin: CalendarEventOrigin = CalendarEventOrigin.SYSTEM,
+    /** 不是系统日历的，在原处的编号。 */
+    val originId: String = "",
 )
+
+/** 课表之外的一条日程从哪来。系统日历以外的是盒子自己放进时间轴的，点开回到对应的页面。 */
+enum class CalendarEventOrigin { SYSTEM, VENUE, BUS }
 
 /**
  * 宿主从 `CalendarContract.Instances` 读出的一行，原样不加工（`BEGIN` / `END` 是 UTC 毫秒）。

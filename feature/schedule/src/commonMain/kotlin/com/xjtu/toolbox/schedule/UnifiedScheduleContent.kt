@@ -129,7 +129,7 @@ fun TodayTimeline(
     topPadding: Dp = 0.dp,
     /** 页面的提示与入口：排在列表最上面，跟着列表滚走；null = 没有。 */
     header: (@Composable () -> Unit)? = null,
-    /** 3 天内的考试 + 7 天内没提交的作业，见 [buildUpcoming]。 */
+    /** 3 天内的考试，7 天内没提交的作业和没办的待办，见 [buildUpcoming]。 */
     upcoming: List<UpcomingItem> = emptyList(),
     /** 今天截止的作业，插进时间轴对应的时刻（不是「接下来」——那是给以后的）。 */
     todayHomework: List<LmsDue> = emptyList(),
@@ -351,7 +351,7 @@ fun TodayTimeline(
                 itemsIndexed(timedEntries, key = { index, _ -> timedKeys[index] }) { i, e ->
                     // 已经过去的条目压暗。今天这一级的价值就是"接下来干什么"，
                     // 上午的课到了下午还跟没上过一样醒目，等于每次都要自己再筛一遍。
-                    val past = e.endMinute in 1 until nowMinute
+                    val past = timelineEntryPast(e.startMinute, e.endMinute, nowMinute, momentary = e.event != null)
                     val progress = if (e.endMinute > e.startMinute && nowMinute in e.startMinute until e.endMinute)
                         (nowMinute - e.startMinute).toFloat() / (e.endMinute - e.startMinute) else null
                     val attendanceStatus = if (
@@ -381,7 +381,9 @@ fun TodayTimeline(
                 item(key = "upcoming_label") { Box(Modifier.enterOnce()) { SectionLabel(ScheduleStrings.current.upcomingLabel) } }
                 item(key = "upcoming") {
                     WallpaperCard(Modifier.enterOnce().fillMaxWidth()) {
-                        Column(Modifier.padding(vertical = 4.dp)) { upcoming.forEach { UpcomingRow(it, onNavigate, onCalendarClick) } }
+                        Column(Modifier.padding(vertical = 4.dp)) { upcoming.forEach { item ->
+                            UpcomingRow(item, onNavigate, onCalendarClick, onTodoClick = { todoSheets.open(it, morphTracker?.tapping) })
+                        } }
                     }
                 }
             }
@@ -394,6 +396,13 @@ fun TodayTimeline(
         }
     }
 }
+
+/**
+ * 时间轴上的一条过没过去。没有结束时刻的看 [momentary]：校车发车这类只有一个时刻的日程，过了那一刻就算；
+ * 作业和待办的截止不算，过了点仍要办。
+ */
+internal fun timelineEntryPast(startMinute: Int, endMinute: Int, nowMinute: Int, momentary: Boolean): Boolean =
+    if (momentary && endMinute == 0) startMinute < nowMinute else endMinute in 1 until nowMinute
 
 private enum class EntryKind { COURSE, EXAM, HOMEWORK, CALENDAR, TODO }
 
@@ -700,8 +709,8 @@ private fun TodoDetailSheet(entry: DetailSheet<SelfTodo>, onComplete: () -> Unit
     }
 }
 
-/** 「接下来」一行：考试、作业或系统日历里的日程，比今天更晚一点。 */
-enum class UpcomingKind { EXAM, HOMEWORK, CALENDAR }
+/** 「接下来」一行：考试、作业、待办或系统日历里的日程，比今天更晚一点。 */
+enum class UpcomingKind { EXAM, HOMEWORK, CALENDAR, TODO }
 
 data class UpcomingItem(
     val kind: UpcomingKind,
@@ -714,12 +723,14 @@ data class UpcomingItem(
     val allDay: Boolean = false,
     /** 系统日历的那一条，点开看详情。 */
     val event: SystemCalendarEvent? = null,
+    /** 自建待办的那一条，点开看详情。 */
+    val todo: SelfTodo? = null,
 )
 
 /**
  * 「接下来」的构建：3 天内的考试（今天的已经在时间轴本体里了，不重复）+
- * 7 天内没提交、且不是今天截止的作业（今天截止的同样已经在时间轴里）。
- * 两类按时间混排。
+ * 7 天内没提交的作业、没办的自建待办，都不含今天截止的（同样已经在今日里）。
+ * 几类按时间混排。
  *
  * 纯函数，不碰 Context，方便单测。
  */
@@ -728,6 +739,7 @@ fun buildUpcoming(
     homework: List<LmsDue>,
     now: LocalDateTime = nowOnCampus(),
     calendar: List<SystemCalendarEvent> = emptyList(),
+    todos: List<SelfTodo> = emptyList(),
 ): List<UpcomingItem> {
     val today = now.date
     val zone = CampusTimeZone
@@ -768,6 +780,19 @@ fun buildUpcoming(
                 route = AppRoute.Lms(hw.courseId, hw.activityId),
             )
         }
+    val todoItems = todos.mapNotNull { todo ->
+        val due = SelfTodoRules.dueMillis(todo).takeIf { it > 0 && !todo.done }?.let { Instant.fromEpochMilliseconds(it) }
+            ?: return@mapNotNull null
+        // 今天的在今日里；更早的已经逾期，在待办里看
+        if (due > horizon || due.toLocalDateTime(zone).date <= today) return@mapNotNull null
+        UpcomingItem(
+            kind = UpcomingKind.TODO,
+            title = stripDatePrefix(todo.title),
+            subtitle = listOfNotNull(todo.course, remainingDueLabel(nowInstant, due, ScheduleStrings.current)).joinToString(" · "),
+            at = due,
+            todo = todo,
+        )
+    }
     // 系统日历：明天起 7 天，按天切开（今天的在时间轴里）。跨天的每天各一行，全天的排在当天最前面。
     val calendarItems = (1..UPCOMING_CALENDAR_DAYS).flatMap { offset ->
         val day = today.plus(offset, DateTimeUnit.DAY)
@@ -791,7 +816,7 @@ fun buildUpcoming(
             )
         }
     }
-    return (examItems + homeworkItems + calendarItems).sortedWith(compareBy<UpcomingItem> { it.at }.thenBy { !it.allDay })
+    return (examItems + homeworkItems + todoItems + calendarItems).sortedWith(compareBy<UpcomingItem> { it.at }.thenBy { !it.allDay })
 }
 
 /** 「接下来」里系统日历看几天（明天起）。 */
@@ -801,12 +826,20 @@ private const val UPCOMING_CALENDAR_DAYS = 7
 internal val SystemCalendarAccent = Color(SYSTEM_CALENDAR_COLOR)
 
 @Composable
-private fun UpcomingRow(item: UpcomingItem, onNavigate: (AppRoute) -> Unit, onCalendarClick: (SystemCalendarEvent) -> Unit) {
-    val onClick = item.event?.let { { onCalendarClick(it) } } ?: item.route?.let { { onNavigate(it) } }
+private fun UpcomingRow(
+    item: UpcomingItem,
+    onNavigate: (AppRoute) -> Unit,
+    onCalendarClick: (SystemCalendarEvent) -> Unit,
+    onTodoClick: (SelfTodo) -> Unit,
+) {
+    val onClick = item.event?.let { { onCalendarClick(it) } }
+        ?: item.todo?.let { { onTodoClick(it) } }
+        ?: item.route?.let { { onNavigate(it) } }
     val accent = when (item.kind) {
         UpcomingKind.EXAM -> DzhzTheme.colors.danger
         UpcomingKind.HOMEWORK -> DzhzTheme.colors.accent
         UpcomingKind.CALENDAR -> SystemCalendarAccent
+        UpcomingKind.TODO -> TodoAccent
     }
     ListRow(item.title, note = item.subtitle, noteLines = Int.MAX_VALUE, marker = accent, leading = if (item.allDay) ({ AllDayBadge() }) else null, onClick = onClick)
 }

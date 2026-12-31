@@ -2,6 +2,7 @@ package com.xjtu.toolbox.venue
 
 import com.xjtu.toolbox.notification.TimedReminder
 import com.xjtu.toolbox.notification.TimedReminders
+import com.xjtu.toolbox.schedule.CalendarEventOrigin
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.minuteOfDayText
@@ -39,15 +40,13 @@ fun List<OrderInfo>.bookings(): List<VenueBooking> = filter { it.status == 1 }.f
         }
 }.sortedBy { it.begin }
 
-/** 合进日程时间轴用的样子，和系统日历的日程走同一条路；靠 [VENUE_CALENDAR] 认出来。 */
+/** 合进日程时间轴用的样子，和系统日历的日程走同一条路。 */
 fun VenueBooking.toCalendarEvent() = SystemCalendarEvent(
     title = venue.ifBlank { VENUE_CALENDAR }, begin = begin, end = end, allDay = false, location = area, calendarName = VENUE_CALENDAR,
+    origin = CalendarEventOrigin.VENUE, originId = orderId,
 )
 
-const val VENUE_CALENDAR = "体育场馆"
-
-/** 是订好的场地，不是真的系统日历日程（那边的都有编号）。 */
-val SystemCalendarEvent.isVenueBooking: Boolean get() = calendarName == VENUE_CALENDAR && eventId == 0L
+private const val VENUE_CALENDAR = "体育场馆"
 
 /** 场馆预约开始前半小时提醒。跟着订单走：[sync] 到的订单重排，没拿到的（只有第一页）不动。 */
 object VenueReminders {

@@ -81,6 +81,15 @@ class SystemCalendarScheduleTest {
     }
 
     @Test
+    fun 零时长日程过了那一刻就算过去而截止不算() {
+        val slice = calendarSlicesOn(today, listOf(event("校车", at(10, 8), at(10, 8)))).single()
+        fun past(nowMinute: Int, momentary: Boolean) = timelineEntryPast(slice.startMinute, slice.endMinute, nowMinute, momentary)
+        assertFalse(past(8 * 60, momentary = true))
+        assertTrue(past(8 * 60 + 1, momentary = true))
+        assertFalse(past(9 * 60, momentary = false))
+    }
+
+    @Test
     fun 接下来只放明天起七天内的() {
         val events = listOf(
             event("今天的", at(10, 14), at(10, 15)),

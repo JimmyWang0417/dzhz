@@ -37,7 +37,6 @@ import com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
-import com.xjtu.toolbox.venue.isVenueBooking
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration.Companion.milliseconds
@@ -107,12 +106,16 @@ internal fun ExamDetailSheet(
     }
 }
 
-/** 系统日历的一条：看时间地点，去系统日历里改，或存成自建日程（[onSave] 为 null 时不能存）。订好的场地也用这张。 */
+/**
+ * 系统日历的一条：看时间地点，去系统日历里改，或存成自建日程（[onSave] 为 null 时不能存）。
+ * 订好的场地、要坐的校车也用这张；能移出日程的给 [onRemove]。
+ */
 @Composable
 internal fun SystemCalendarEventSheet(
     entry: DetailSheet<SystemCalendarEvent>,
     onOpen: () -> Unit,
     onSave: (() -> Unit)?,
+    onRemove: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     val event = entry.item
@@ -128,13 +131,21 @@ internal fun SystemCalendarEventSheet(
         DetailFacts {
             FactRow(Icons.Default.CalendarMonth, calendarEventWhenText(event, strings))
             if (event.location.isNotBlank()) FactRow(Icons.Default.Place, event.location, selectable = true)
-            if (event.isVenueBooking) FactRow(Icons.Default.Event, strings.calendarVenueBooking)
-            else if (event.calendarName.isNotBlank()) FactRow(Icons.Default.Event, strings.calendarFromSystem(event.calendarName))
+            val source = when (event.origin) {
+                CalendarEventOrigin.SYSTEM -> event.calendarName.ifBlank { null }?.let { strings.calendarFromSystem(it) }
+                CalendarEventOrigin.VENUE -> strings.calendarVenueBooking
+                CalendarEventOrigin.BUS -> strings.calendarBusTrip
+            }
+            if (source != null) FactRow(Icons.Default.Event, source)
         }
         Spacer(Modifier.height(14.dp))
         // 去系统日历：页面马上要换走，不演收起
         PillButton(
-            text = if (event.isVenueBooking) strings.calendarActionOpenVenue else strings.calendarActionOpenSystem,
+            text = when (event.origin) {
+                CalendarEventOrigin.SYSTEM -> strings.calendarActionOpenSystem
+                CalendarEventOrigin.VENUE -> strings.calendarActionOpenVenue
+                CalendarEventOrigin.BUS -> strings.calendarActionOpenBus
+            },
             onClick = { onDismiss(); onOpen() },
             modifier = Modifier.fillMaxWidth(),
             primary = true,
@@ -144,6 +155,15 @@ internal fun SystemCalendarEventSheet(
             PillButton(
                 text = strings.calendarActionSaveCustom,
                 onClick = onSave,
+                modifier = Modifier.fillMaxWidth(),
+                primary = true, tonal = true,
+            )
+        }
+        if (onRemove != null) {
+            Spacer(Modifier.height(8.dp))
+            PillButton(
+                text = strings.calendarActionRemove,
+                onClick = onRemove,
                 modifier = Modifier.fillMaxWidth(),
                 primary = true, tonal = true,
             )

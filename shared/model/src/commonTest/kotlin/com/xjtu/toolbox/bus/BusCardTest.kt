@@ -1,11 +1,9 @@
 package com.xjtu.toolbox.bus
 
-import com.xjtu.toolbox.util.campusEpochMsOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalDateTime
 
 class BusCardTest {
     private val day = LocalDate(2026, 12, 28)
@@ -22,13 +20,5 @@ class BusCardTest {
         BusCardStore.save(day, runs)
         assertEquals(listOf(0, 0, 0), BusCardStore.runs(day)?.map { it.seats })
         assertNull(BusCardStore.runs(LocalDate(2026, 12, 29)))
-    }
-
-    @Test
-    fun `发车前十五分钟提醒，时间认不出来的不给`() {
-        val reminder = BusReminders.of(day, run("08:00", "思源", "创新港"))!!
-        assertEquals(campusEpochMsOf(LocalDateTime(2026, 12, 28, 7, 45)), reminder.at)
-        assertEquals("08:00 1号线快发车了", reminder.title)
-        assertNull(BusReminders.of(day, run("待定", "思源", "创新港")))
     }
 }

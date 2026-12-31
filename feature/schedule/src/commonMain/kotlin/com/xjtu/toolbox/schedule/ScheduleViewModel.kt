@@ -21,6 +21,7 @@ import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.checkSessionGuard
 import com.xjtu.toolbox.auth.withSessionGuard
 import com.xjtu.toolbox.cache.SavedPages
+import com.xjtu.toolbox.bus.BusTrips
 import com.xjtu.toolbox.venue.VenueOrderCache
 import com.xjtu.toolbox.venue.bookings
 import com.xjtu.toolbox.venue.toCalendarEvent
@@ -535,9 +536,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
 
     /** 日程页在前台时调用：监听系统日历库变化，防抖后重读；调用方取消（退到后台）即注销监听。 */
     suspend fun watchSystemCalendar() = systemCalendar.watch(
-        // 场馆订单变了也重读：它和系统日历一起进时间轴
-        merge(host.systemCalendarChanges(), VenueOrderCache.revision.drop(1).map { }), host::onSystemCalendarChanged,
+        // 场馆订单、要坐的校车变了也重读：它们和系统日历一起进时间轴
+        merge(host.systemCalendarChanges(), VenueOrderCache.revision.drop(1).map { }, BusTrips.revision.drop(1).map { }),
+        host::onSystemCalendarChanged,
     )
+
+    /** 把要坐的校车移出日程，提醒一起撤掉。 */
+    fun leaveBus(event: SystemCalendarEvent) = BusTrips.remove(accountId, event.originId)
 
     /** 把系统日历的一条填进新建日程的草稿；全天的、不在本学期的填不了，返回 false。 */
     fun draftFromCalendar(event: SystemCalendarEvent): Boolean {
@@ -1518,18 +1523,19 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     }
 }
 
-/** 课表之外的日程：系统日历，加上场馆订好的场地。场馆的读本机存着的订单，读不到不影响系统日历。 */
+/** 课表之外的日程：系统日历，加上场馆订好的场地和要坐的校车。后两种读本机存着的，读不到不影响系统日历。 */
 internal suspend fun ScheduleHost.outsideEvents(from: Instant, to: Instant): List<SystemCalendarEvent> {
     val account = login.accountId.ifEmpty { null } ?: return systemCalendarEvents(from, to)
     val venues = try {
         VenueOrderCache.readForReminder(SavedPages(cache(account)), account)?.value.orEmpty()
-            .bookings().filter { it.end > from && it.begin < to }.map { it.toCalendarEvent() }
+            .bookings().map { it.toCalendarEvent() }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
         emptyList()
     }
-    return if (venues.isEmpty()) systemCalendarEvents(from, to) else (systemCalendarEvents(from, to) + venues).sortedBy { it.begin }
+    val own = (venues + BusTrips.all(account).mapNotNull { it.toCalendarEvent() }).filter { it.end > from && it.begin < to }
+    return if (own.isEmpty()) systemCalendarEvents(from, to) else (systemCalendarEvents(from, to) + own).sortedBy { it.begin }
 }
 
 /** 判断「同一条日程」：不看主键和创建时刻。 */
