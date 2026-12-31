@@ -113,7 +113,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
                 }
             }
         }
-        AppLocale.reloadFromStore()
+        AppLocale.reloadFromStore(syncPlatform = false)
         com.xjtu.toolbox.cache.SavedPagesHost.open = { com.xjtu.toolbox.data.DataCache(this, it) }
         // 第一方匿名遥测：只建本机状态机，此时不会发送任何网络请求，需用户单独同意后才启用。
         com.xjtu.toolbox.telemetry.TelemetryRecorder.install(this, applicationScope)
@@ -183,7 +183,9 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             options.publishIfCurrent(options.generation) {
                 if (options.isActive()) com.xjtu.toolbox.notification.ReminderNotifier.clearForDemo(app)
             }
+            // 换包或被强行停止后，小组件的内容和刷新闹钟都可能没了，每次启动补一次
             options.refreshWidgets(app, redrawOnly = true)
+            if (!options.isActive()) com.xjtu.toolbox.widget.NoticeWidgetUpdater.requestUpdate(app)
         }
         // 后台调度要读账号（AccountStore → 加密存储首次打开要走 keystore），不占主线程。
         // 顺带预热了 SecurePrefs 的缓存，首帧里界面再取账号时直接命中。

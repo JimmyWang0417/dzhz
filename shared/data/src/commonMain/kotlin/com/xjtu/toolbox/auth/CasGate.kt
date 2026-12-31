@@ -42,7 +42,7 @@ object CasGate {
     private const val MIN_INTERVAL_OK_MS = 800L
     private const val MIN_INTERVAL_FAIL_MS = 4_000L
     private const val BACKOFF_BASE_MS = 30_000L
-    internal const val BACKOFF_MAX_MS = 10 * 60_000L
+    private const val BACKOFF_MAX_MS = 10 * 60_000L
     private const val FAILURE_THRESHOLD = 3
 
     /** 公平锁：先到先得，避免某个子系统饿死。 */

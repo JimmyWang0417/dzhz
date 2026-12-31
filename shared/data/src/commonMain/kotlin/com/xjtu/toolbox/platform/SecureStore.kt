@@ -9,8 +9,5 @@ expect fun wipeSecureStore(name: String)
 /** 单调时钟（毫秒）。 */
 expect fun elapsedRealtimeMs(): Long
 
-/** 这一次开机的标识，重启后一定变；[elapsedRealtimeMs] 的时刻只能在标识相同时比较。系统不提供时为 null。 */
-expect fun deviceBootId(): String?
-
 /** 设备指纹的稳定字段（`XJTULogin.generateFpVisitorId` 的兜底路径用）。 */
 expect fun stableDeviceFingerprintFields(): List<String>

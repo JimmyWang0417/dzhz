@@ -41,20 +41,6 @@ actual fun wipeSecureStore(name: String) =
 
 actual fun elapsedRealtimeMs(): Long = System.nanoTime() / 1_000_000
 
-actual fun deviceBootId(): String? = bootId
-
-/** Linux 和 macOS 由内核给出；Windows 没有公开的对应接口。 */
-private val bootId: String? by lazy {
-    val os = System.getProperty("os.name").orEmpty().lowercase()
-    runCatching {
-        when {
-            "linux" in os -> File("/proc/sys/kernel/random/boot_id").readText()
-            "mac" in os -> ProcessBuilder("/usr/sbin/sysctl", "-n", "kern.bootsessionuuid").start().inputStream.bufferedReader().use { it.readText() }
-            else -> null
-        }
-    }.getOrNull()?.trim()?.ifEmpty { null }
-}
-
 /** 桌面：用操作系统名 + 架构 + 当前用户拼一个「同机同值」的稳定种子。 */
 actual fun stableDeviceFingerprintFields(): List<String> = listOf(
     "desktop",

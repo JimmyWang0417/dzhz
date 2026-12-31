@@ -4,7 +4,6 @@ import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
-import android.provider.Settings
 import com.xjtu.toolbox.data.SecurePrefs
 import java.io.File
 
@@ -92,11 +91,6 @@ actual fun wipeSecureStore(name: String) {
 }
 
 actual fun elapsedRealtimeMs(): Long = SystemClock.elapsedRealtime()
-
-/** 系统记的开机次数。 */
-actual fun deviceBootId(): String? =
-    runCatching { Settings.Global.getInt(requireContext().contentResolver, Settings.Global.BOOT_COUNT) }.getOrNull()
-        ?.takeIf { it > 0 }?.toString()
 
 /** Android：五项顺序不能改（见 `:data` commonMain 的 KDoc）。 */
 actual fun stableDeviceFingerprintFields(): List<String> = listOf(
