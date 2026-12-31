@@ -623,7 +623,6 @@
   "settings_export_failed": "导出失败",
   "settings_export_zip_with_dir": "已导出 zip，同时落了一份目录副本（{path}）",
   "settings_read_file_failed": "没能读取这份文件",
-  "settings_group_privacy": "数据与隐私",
   "settings_clear_cache": "清除缓存",
   "settings_telemetry_title": "匿名使用统计",
   "settings_telemetry_on_desc": "统计活跃与版本，不含学号和使用内容",

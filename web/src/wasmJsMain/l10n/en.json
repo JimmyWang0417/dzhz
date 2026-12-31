@@ -225,7 +225,6 @@
   "settings_gap_note": "Adjust quick actions, connection mode, schedule source, and reminders on mobile; the web version updates with the server—refresh to get the latest.",
   "settings_sync_config_load_failed": "Failed to load server sync config: {reason}",
   "settings_sync_check_connection": "Please check the serve connection",
-  "settings_data_privacy_title": "Data & Privacy",
   "settings_export_title": "Export Data Archive",
   "settings_export_summary": "Passwords excluded",
   "settings_import_title": "Import Data Archive",
