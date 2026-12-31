@@ -763,7 +763,7 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
     val anchor = rememberElementAnchor()
     val preview = rememberPreviewMenu()
     e.menu?.let { menu ->
-        PreviewMenu(preview, containerColor = container, header = menu.header) {
+        PreviewMenu(preview, cornerRadius = MessageRowCorner, containerColor = container, header = menu.header) {
             menu.actions.forEach { action ->
                 option(action.label, icon = action.icon, danger = action.danger) {
                     // 菜单里点开的弹窗也从这一行长出来
@@ -810,7 +810,7 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
     )
 }
 
-/** [MessageRow] 自己那层底的圆角，长成弹窗时从它起步。 */
+/** [MessageRow] 自己那层底的圆角，长成弹窗、长按浮起来时从它起步。 */
 private val MessageRowCorner = 21.dp
 
 @Composable

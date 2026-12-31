@@ -22,9 +22,7 @@ import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.campus.l10n.CampusStringsTable
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.l10n.CommonStrings
-import io.github.dzhz.ui.surface.AppCardColor
-import io.github.dzhz.ui.controls.TextLink
-import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.datetime.LocalDateTime
@@ -53,6 +51,13 @@ internal class StudySeatUi(
         if (marked.untilMinute != null && !marked.reminded) setRemind(true)
     }
 
+    /** [status] 是当天课表；按课表这会儿有课的不能标，返回 null。 */
+    fun actionFor(room: String, status: List<Int>?): SeatAction? {
+        val mine = seat?.room == room
+        val stay = RoomStay.of(status, now)
+        return if (stay == RoomStay.InClass && !mine) null else SeatAction(mine, stay) { mark(room, status) }
+    }
+
     /** 页面拿到当天课表后对一遍，见 [StudySeatStore.refresh]。 */
     fun refreshFrom(statusOf: (room: String) -> List<Int>?) {
         if (seat != null) StudySeatStore.refresh(statusOf, account)
@@ -79,7 +84,7 @@ internal fun rememberStudySeatUi(account: String?, now: LocalDateTime, requestRe
     return remember(seat, now, account, requestReminder) { StudySeatUi(seat, now, account, requestReminder) }
 }
 
-/** 列表最前面那张：现在坐在哪间、能坐到几点。 */
+/** 列表最前面那张：现在坐在哪间、能坐到几点；提醒和取消只在这里。 */
 @Composable
 internal fun MySeatCard(ui: StudySeatUi, seat: StudySeat) {
     val strings = CampusStrings.current
@@ -87,7 +92,7 @@ internal fun MySeatCard(ui: StudySeatUi, seat: StudySeat) {
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -109,7 +114,7 @@ internal fun MySeatCard(ui: StudySeatUi, seat: StudySeat) {
                         )
                     }
                 }
-                TextLink(common.cancel, onClick = ui::clear, contentPadding = TextLinkDefaults.TouchPadding)
+                PillButton(common.cancel, ui::clear, small = true)
             }
             if (ui.offersReminder) seat.untilMinute?.let { until ->
                 SwitchPreference(
@@ -122,31 +127,12 @@ internal fun MySeatCard(ui: StudySeatUi, seat: StudySeat) {
     }
 }
 
-/** 教室卡里的一行：按课表能坐到几点，右边标记或取消。正在上课的不画。 */
-@Composable
-internal fun SeatRow(ui: StudySeatUi, room: String, status: List<Int>?) {
-    val strings = CampusStrings.current
-    val common = CommonStrings.current
-    val mine = ui.seat != null && ui.seat.room == room
-    // 标过的那间这次没拿到课表：沿用标记时算好的，和顶上那张说的一致
-    val stay = RoomStay.of(status, ui.now).let { if (mine && it == RoomStay.Unknown) ui.seat.stay else it }
-    if (stay == RoomStay.InClass && !mine) return
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            when (stay) {
-                RoomStay.Unknown -> stay.localizedText(strings)
-                is RoomStay.Until -> strings.emptyRoomSeatUntilPrefix(stay.localizedText(strings))
-                else -> strings.emptyRoomSeatSchedulePrefix(stay.localizedText(strings))
-            },
-            style = DzhzTheme.type.note,
-            color = DzhzTheme.colors.muted,
-            modifier = Modifier.weight(1f),
-        )
-        if (mine) {
-            TextLink(common.cancel, onClick = ui::clear)
-        } else {
-            TextLink(strings.emptyRoomSeatMark, onClick = { ui.mark(room, status) })
-        }
+/** 一间教室能怎么标记。[mine] 是已经标的就是这间。 */
+internal class SeatAction(val mine: Boolean, private val stay: RoomStay, val mark: () -> Unit) {
+    fun stayText(strings: CampusStringsTable): String = when (stay) {
+        RoomStay.Unknown -> stay.localizedText(strings)
+        is RoomStay.Until -> strings.emptyRoomSeatUntilPrefix(stay.localizedText(strings))
+        else -> strings.emptyRoomSeatSchedulePrefix(stay.localizedText(strings))
     }
 }
 

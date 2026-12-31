@@ -34,6 +34,15 @@ private object ImmediateFrameClock : MonotonicFrameClock {
 class CampusMapStateTest {
 
     @Test
+    fun `横屏矮窗口里，顶栏遮住的部分不算进看得见的范围`() {
+        val state = CampusMapState(CampusMaps.of("兴庆校区")!!)
+        state.topInset = 220f
+        state.syncLayout(Size(2400f, 1080f), nextTop = 670f, nextBottom = 0f)
+        // 顶栏 220，加上搜索栏最多占剩下高度的 45%
+        assertEquals(1080f - 220f - 860f * 0.45f, state.visibleHeight, 0.5f)
+    }
+
+    @Test
     fun `动态边界允许边缘移到未遮挡视口中心，同时不会拖飞整个校区`() {
         val map = CampusMaps.of("兴庆校区")!!
         val state = CampusMapState(map)

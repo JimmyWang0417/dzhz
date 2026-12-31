@@ -105,6 +105,7 @@
 
 - 弹层一直留在组合里，用 `show` 控制开关。写成 `if (open) RoundSheet(show = true, …)`，关闭时整个被移走，看不到收起的过程。关闭后要清数据的放进 `onClosed`。`ElementSheet` 的这两个参数叫 `visible`、`onDismissed`。
 - `RoundDialog`、`RoundSheet` 的说明文字传给 `summary`，不写在内容区里。
+- 要搜索、要滚动的列表用 `RoundSheet`，不放进居中的 `RoundDialog`。
 - `RoundSheet` 底部有固定按钮，或一打开就要打字的，传 `halfFirst = false`，否则按钮在屏幕外面。
 - 面板自己会避开键盘和导航条，里面不再加 `navigationBarsPadding`、`imePadding`。
 - 不直接用系统的 `Dialog`、`Popup`。扫码、播放器这类要单独窗口的除外。
@@ -121,6 +122,7 @@
 | 弹窗的确认和取消 | `DialogButtons` |
 | 删除、清除、放弃编辑这类做了回不去的 | `DialogButtons(danger = true)` 或 `PillButton(danger = true)`；后果重的用 `PillButton(danger = true, holdToConfirm = true)`，文字写明「按住删除」，`DialogButtons` 没有这个参数 |
 
+- 列表里一项一个操作的（坐这班车、我坐这儿）：马上能用的那一项直接露出按钮，其余的点开才有，放在展开内容的最上面。选好以后原处只留标记，修改和取消集中在列表最前面的那张卡里。
 - 按钮在等结果时传 `phase = ButtonPhase.Busy`，进行中的字写在 `busyText`，不改按钮文字再禁用。一排有几个按钮时，只有点的那一个显示进行中，其余只禁用。
 - `TextLink` 自己占一块地方时传 `contentPadding = TextLinkDefaults.TouchPadding`，点按范围才够大；紧挨标题的用默认值。
 - 有底色的提示条里，`TextLink` 的 `color` 跟着提示条的文字色走，不用主色。
@@ -131,7 +133,7 @@
 
 - 数量和一般的分类不给颜色，是灰底小胶囊。
 - 状态（进行中、已完成）给颜色，默认画成一颗圆点加灰字。
-- 身份，或一列里要靠颜色区分的几个类别，用 `TagStyle.Tint`。
+- 身份，或一列里要靠颜色区分的几个类别，用 `TagStyle.Tint`。同一行里身份和分类都有时（社区帖子），身份用淡底，分类用圆点加灰字，两种意思不画成一样。
 - `TagStyle.Solid` 留给一屏里最要紧的那一个。
 
 ### 选择与批量操作

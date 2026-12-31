@@ -296,10 +296,10 @@ fun CommunityAvatar(url: String?, login: String?, size: Dp, modifier: Modifier =
 @Composable
 fun CommunityTag(text: String, color: Color) = Tag(text, color = color)
 
-/** 分类标签，按所在分区上色；列表和详情用同一个，转场时原样飞过去。认不出分区的是灰的。 */
+/** 分类：圆点按所在分区上色，字是灰的，和身份的淡底胶囊区分开。列表和详情用同一个，转场时原样飞过去。 */
 @Composable
 internal fun CategoryTag(category: GithubDiscussionCategory) =
-    Tag(category.name, color = sectionOf(category.id).color, style = TagStyle.Tint)
+    Tag(category.name, color = sectionOf(category.id).color)
 
 /** 仓库主人和协作者发的内容带这个标签。 */
 @Composable

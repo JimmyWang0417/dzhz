@@ -55,6 +55,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
@@ -1172,7 +1173,10 @@ private fun SchedulePageHeader(
         unscheduled?.let { pending ->
             UnscheduledBanner(
                 pending,
-                onDismiss = { vm.dismissUnscheduled(it.id) },
+                onIgnore = {
+                    vm.ignoreUnscheduled(it.id)
+                    showBriefMessage(ScheduleStrings.current.unscheduledIgnoredToast)
+                },
                 onFill = if (ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored) {
                     { vm.draftFromUnscheduled(it); s.showAddCourseDialog = true }
                 } else null,
@@ -1324,6 +1328,8 @@ private fun SemesterPage(
             courses = d.courses,
             term = term,
             changes = changes,
+            ignored = vm.ignoredUnscheduled,
+            onRestore = { vm.restoreUnscheduled(it.id) },
             focus = s.changeFocus == term && s.currentContent == "semester",
             onFocused = { s.changeFocus = null },
             textbooks = vm.textbooks,
@@ -2227,18 +2233,18 @@ internal fun unscheduledCreditLabel(course: UnscheduledCourse, credits: Map<Stri
     return ScheduleStrings.current.creditLabel(formatCreditValue(parsed))
 }
 
-/** 没排时间地点的课（#360），常驻页面顶部：每门课可忽略，或填时间地点存成自定义日程。 */
+/** 没排时间地点的课（#360），常驻页面顶部：填时间地点存成自定义日程，或忽略；忽略的在学期页恢复。 */
 @Composable
 private fun UnscheduledBanner(
     courses: List<UnscheduledCourse>,
-    onDismiss: (UnscheduledCourse) -> Unit,
+    onIgnore: (UnscheduledCourse) -> Unit,
     onFill: ((UnscheduledCourse) -> Unit)?,
     credits: Map<String, Double> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     val strings = ScheduleStrings.current
     WallpaperPanel(modifier) {
-        Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 6.dp)) {
+        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 6.dp)) {
             Text(
                 strings.unscheduledBannerTitle(courses.size),
                 style = DzhzTheme.type.small,
@@ -2258,12 +2264,8 @@ private fun UnscheduledBanner(
                             Text(detail, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted, maxLines = 1)
                         }
                     }
-                    io.github.dzhz.ui.controls.TextLink(
-                        text = strings.unscheduledIgnore,
-                        onClick = { onDismiss(u) },
-                        color = DzhzTheme.colors.muted,
-                    )
                     if (onFill != null) PillButton(strings.unscheduledFillTime, { onFill(u) }, small = true)
+                    AppIconButton({ onIgnore(u) }) { Icon(Icons.Default.Close, strings.unscheduledIgnore, Modifier.size(16.dp)) }
                 }
             }
         }

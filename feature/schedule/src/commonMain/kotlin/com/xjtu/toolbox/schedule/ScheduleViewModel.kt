@@ -147,11 +147,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     private var unscheduledJob: Job? = null
 
     /** 还要用户处理的未排课：没点忽略，也没照课名填过自定义日程。 */
-    val pendingUnscheduled: List<UnscheduledCourse>
-        get() = unscheduledAll.filter { u ->
-            u.id !in unscheduledDismissed &&
-                customCourses.none { it.termCode == selectedTermCode && it.courseName.trim() == u.name }
-        }
+    val pendingUnscheduled: List<UnscheduledCourse> get() = unfilledUnscheduled.filter { it.id !in unscheduledDismissed }
+
+    /** 点过忽略的，学期页可以恢复。 */
+    val ignoredUnscheduled: List<UnscheduledCourse> get() = unfilledUnscheduled.filter { it.id in unscheduledDismissed }
+
+    private val unfilledUnscheduled: List<UnscheduledCourse>
+        get() = unscheduledAll.filter { u -> customCourses.none { it.termCode == selectedTermCode && it.courseName.trim() == u.name } }
 
     /** 本学期课程号 → 学分（课表接口不给，按课程号去全校课程查；学分不变，查到的长期缓存）。 */
     var credits by mutableStateOf<Map<String, Double>>(emptyMap()); private set
@@ -268,9 +270,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         }
     }
 
-    fun dismissUnscheduled(id: String) {
+    fun ignoreUnscheduled(id: String) = saveIgnored(unscheduledDismissed + id)
+
+    fun restoreUnscheduled(id: String) = saveIgnored(unscheduledDismissed - id)
+
+    private fun saveIgnored(ids: Set<String>) {
         val term = selectedTermCode.takeIf { it.isNotEmpty() } ?: return
-        unscheduledDismissed = unscheduledDismissed + id
+        unscheduledDismissed = ids
         unscheduledStore().putStringSet(dismissedKey(term), unscheduledDismissed)
     }
 

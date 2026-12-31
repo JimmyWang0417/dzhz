@@ -7,6 +7,8 @@ import com.xjtu.toolbox.campus.l10n.CampusStringsTable
 import com.xjtu.toolbox.emptyroom.SeatReminderRequest
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -16,6 +18,7 @@ import io.github.dzhz.ui.lists.Station
 import io.github.dzhz.ui.lists.ExpandBody
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.overlay.AppDropdownPreference
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.PageScaffold
 import androidx.compose.animation.animateContentSize
@@ -118,6 +121,7 @@ fun BusScreen(source: BusSource, onBack: () -> Unit, requestReminder: SeatRemind
     val groups = upcoming.groupBy { BusRules.periodOf(it.time) }.toList()
     val strings = CampusStrings.current
     val toggle = { key: String -> expanded = if (expanded == key) null else key }
+    val mine = remember(trips, nowHhmm) { trips?.upcoming().orEmpty() }
     com.xjtu.toolbox.ui.components.ReportToPidai(strings.busTitle, hint = strings.busPidaiHint) {
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
             filter(strings.busPidaiFilterDate, if (isToday) strings.busPidaiTodayNow(nowHhmm) else vm.date)
@@ -168,6 +172,9 @@ fun BusScreen(source: BusSource, onBack: () -> Unit, requestReminder: SeatRemind
                                     BusFilters(vm, today, cardPin, narrowSearch = false)
                                 }
                             }
+                        }
+                        if (trips != null && mine.isNotEmpty()) fullLineItem(key = "my_trips") {
+                            Box(Modifier.enterOnce()) { MyTripsCard(trips, mine, today) }
                         }
                         when {
                             vm.runs == null && vm.error == null -> fullLineItem(key = "loading") {
@@ -279,31 +286,48 @@ private fun Rows(
 ) {
     runs.forEachIndexed { i, run ->
         val key = runKey(run)
-        RunRow(run, isNext = key == nextKey, departed = departed, isExpanded = expanded == key, footer = {
-            val state = trips?.stateOf(date, run)
-            if (trips != null && state != null) {
-                TripControls(state, { trips.join(date, run) }, { trips.leave(date, run) }, { trips.setAhead(date, run, it) })
-            }
-        }) { onToggle(key) }
+        val state = trips?.stateOf(date, run)
+        RunRow(
+            run, isNext = key == nextKey, departed = departed, isExpanded = expanded == key, joined = state?.joined == true,
+            onJoin = if (trips == null || state == null || state.joined) null else ({ trips.join(date, run) }),
+        ) { onToggle(key) }
     }
 }
 
-/** 「坐这班车」：加入日程以后可以改提前多久提醒，或者移出。 */
+/** 时刻表最前面那张：要坐的车。提前多久提醒、从日程移除只在这里。 */
 @Composable
-private fun TripControls(state: BusTripState, onJoin: () -> Unit, onLeave: () -> Unit, onAhead: (Int?) -> Unit) {
+private fun MyTripsCard(ui: BusTripUi, trips: List<BusTrip>, today: LocalDate) {
     val strings = CampusStrings.current
-    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!state.joined) {
-            TextLink(strings.busTripJoin, onClick = onJoin)
-            return@Column
-        }
-        // 已经选着的那一档来不及了也留着，不然看不出原来选的是什么
-        val options = (listOf(0) + state.choices + listOfNotNull(state.aheadMinutes)).distinct().sorted()
-        if (options.size > 1) AppChipTabRow(
-            options, state.aheadMinutes ?: 0, { onAhead(it.takeIf { minutes -> minutes > 0 }) },
-            label = { if (it == 0) strings.busRemindNone else strings.busRemindAhead(it) },
+    val cs = DzhzTheme.colors
+    SolidCard(Modifier.fillMaxWidth()) {
+        Text(
+            strings.busTripMine, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+            style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.muted,
         )
-        TextLink(strings.busTripLeave, onClick = onLeave)
+        trips.forEach { trip ->
+            val state = ui.stateOf(trip.date, trip.run) ?: return@forEach
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "${dayLabel(trip.date, today, strings)} ${trip.run.time} · ${BusRules.shortLineName(trip.run.lineName)}",
+                        style = DzhzTheme.type.body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text("${trip.run.from} → ${trip.run.to}", style = DzhzTheme.type.note, color = cs.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                PillButton(strings.busTripLeave, { ui.leave(trip.date, trip.run) }, small = true)
+            }
+            // 已经选着的那一档来不及了也留着，不然看不出原来选的是什么
+            val options = (listOf(0) + state.choices + listOfNotNull(state.aheadMinutes)).distinct().sorted()
+            if (options.size > 1) AppDropdownPreference(
+                title = strings.busRemindTitle,
+                items = options.map { if (it == 0) strings.busRemindNone else strings.busRemindAhead(it) },
+                selectedIndex = options.indexOf(state.aheadMinutes ?: 0),
+                onSelectedIndexChange = { ui.setAhead(trip.date, trip.run, options[it].takeIf { minutes -> minutes > 0 }) },
+            )
+        }
     }
 }
 
@@ -318,8 +342,11 @@ private fun DepartedGroup(
     }
 }
 
+/** 下一班直接露出「坐这班车」，别的班次点开才有；加进日程的只留标记。 */
 @Composable
-private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: Boolean, footer: @Composable () -> Unit, onClick: () -> Unit) {
+private fun RunRow(
+    run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: Boolean, joined: Boolean, onJoin: (() -> Unit)?, onClick: () -> Unit,
+) {
     val cs = DzhzTheme.colors
     val strings = CampusStrings.current
     val faded = if (departed) cs.muted else cs.ink
@@ -336,6 +363,7 @@ private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: 
                         Spacer(Modifier.width(6.dp))
                         Text(strings.busDirect, style = DzhzTheme.type.note, color = cs.muted)
                     }
+                    if (joined) Tag(strings.busTripAdded, Modifier.padding(start = 8.dp), color = cs.accent)
                 }
                 Text(
                     "${run.from} → ${run.to}",
@@ -348,8 +376,10 @@ private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: 
             Spacer(Modifier.width(10.dp))
             SeatBadge(run, departed)
         }
+        if (isNext && onJoin != null) PillButton(strings.busTripJoin, onJoin, Modifier.padding(start = 60.dp, top = 10.dp), small = true)
         ExpandBody(isExpanded) {
             Column(Modifier.padding(start = 60.dp, top = 12.dp)) {
+                if (!isNext && onJoin != null) PillButton(strings.busTripJoin, onJoin, Modifier.padding(bottom = 10.dp), small = true)
                 StationLine(run.stops.map { Station(it.name, it.time.orEmpty(), it.remark) })
                 Text(
                     listOfNotNull(run.plate.takeIf { it.isNotEmpty() }, strings.busTotalSeats(run.seats)).joinToString(" · "),
@@ -357,7 +387,6 @@ private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: 
                     color = cs.muted,
                     modifier = Modifier.padding(top = 6.dp),
                 )
-                footer()
             }
         }
     }

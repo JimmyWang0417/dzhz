@@ -15,11 +15,18 @@ import kotlinx.datetime.LocalDate
 internal class BusTripState(val joined: Boolean, val aheadMinutes: Int?, val choices: List<Int>)
 
 /**
- * 展开一班车时的「坐这班车」：加进日程，再选提前多久提醒。
+ * 「坐这班车」：加进日程，再选提前多久提醒。选过还没发车的列在 [upcoming]，提醒和移出都在那张卡上。
  * [request] 向系统要通知权限；发不了通知的端是 null，只进日程。
  */
 @Stable
 internal class BusTripUi(private val account: String, private val request: SeatReminderRequest?) {
+    /** 要坐的车，还没发的，先发的在前。 */
+    fun upcoming(): List<BusTrip> {
+        val now = Clock.System.now()
+        return BusTrips.all(account).mapNotNull { trip -> trip.departure?.takeIf { it > now }?.let { it to trip } }
+            .sortedBy { it.first }.map { it.second }
+    }
+
     /** 已经发车、或发车时间认不出来的是 null，不给入口。 */
     fun stateOf(date: LocalDate, run: BusRun): BusTripState? {
         val now = Clock.System.now()

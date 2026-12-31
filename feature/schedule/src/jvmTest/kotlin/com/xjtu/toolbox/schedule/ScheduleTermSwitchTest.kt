@@ -609,6 +609,32 @@ class ScheduleTermSwitchTest {
     }
 
     @Test
+    fun ignoredUnscheduledCourseCanBeRestored() {
+        val source = object : TermSwitchSource() {
+            override suspend fun schedule(term: String?) = SourceSchedule(emptyList())
+
+            override suspend fun unscheduled(term: String) = listOf(UnscheduledCourse(id = "U1", name = "科研训练"))
+        }
+        withSchedule(source) { vm, _ ->
+            vm.bind()
+            runCurrent()
+            vm.loadUnscheduled()
+            runCurrent()
+
+            vm.ignoreUnscheduled("U1")
+            // 重新打开页面后仍记得忽略过
+            vm.loadUnscheduled()
+            runCurrent()
+            assertEquals(emptyList(), vm.pendingUnscheduled)
+            assertEquals(listOf("U1"), vm.ignoredUnscheduled.map { it.id })
+
+            vm.restoreUnscheduled("U1")
+            assertEquals(listOf("U1"), vm.pendingUnscheduled.map { it.id })
+            assertEquals(emptyList(), vm.ignoredUnscheduled)
+        }
+    }
+
+    @Test
     fun loadUnscheduledTriggersCreditsLookupWhenScheduledCoursesAreEmpty() {
         val creditCalls = mutableListOf<List<String>>()
         val source = object : TermSwitchSource() {

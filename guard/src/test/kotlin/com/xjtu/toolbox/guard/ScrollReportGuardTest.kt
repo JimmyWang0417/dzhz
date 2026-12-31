@@ -27,8 +27,6 @@ class ScrollReportGuardTest {
     private val reviewed = mapOf(
         "feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/bus/BusScreen.kt" to
             "主列表用 AdaptiveCardGrid（内置上报），verticalScroll 仅用于宽屏侧栏",
-        "feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/campusmap/CampusMapScreen.kt" to
-            "正文是地图，没有主列表；LazyColumn 仅用于搜索结果和底部面板",
         "feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/emptyroom/EmptyRoomScreen.kt" to
             "主列表用 AdaptiveRowGrid（内置上报），verticalScroll 仅用于选楼弹窗与宽屏侧栏",
         "feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/SchoolCourseScreen.kt" to

@@ -2,12 +2,15 @@ package com.xjtu.toolbox.agent
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,8 +18,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -25,12 +30,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.dzhz.ui.background.OpaquePageOverWallpaper
-import io.github.dzhz.ui.controls.AppCheckRow
+import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.ChoiceTile
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.Text
@@ -40,10 +46,12 @@ import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.fields.SearchField
 import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.OverlayLayer
 import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.Corners
@@ -58,7 +66,8 @@ enum class StudyAccess(val action: String) {
     READY("开始督学"),
 }
 
-data class StudyApp(val id: String, val name: String)
+/** @property minutes 近 7 天用了多久；没有使用情况访问权限时为 0，不显示 */
+data class StudyApp(val id: String, val name: String, val minutes: Int = 0)
 
 /** 两个入口共用子页。保留父页及滚动位置，返回只关闭督学设置。 */
 @Composable
@@ -80,6 +89,7 @@ fun StudyReminderPanel(
     access: StudyAccess,
     selected: Set<String>,
     loadApps: suspend () -> List<StudyApp>,
+    loadIcon: suspend (id: String) -> ImageBitmap?,
     saveSelection: (Set<String>) -> Unit,
     onAction: () -> Unit,
     experimental: Boolean,
@@ -110,7 +120,7 @@ fun StudyReminderPanel(
         "不保存或上传使用记录，不调用 AI。应用名单随存档和 WebDAV 同步，权限与检测方式不同步。",
         style = DzhzTheme.type.note, color = DzhzTheme.colors.muted,
     )
-    if (picking) StudyPicker(selected, loadApps, saveSelection, dismiss = { picking = false })
+    StudyPicker(picking, selected, loadApps, loadIcon, saveSelection, dismiss = { picking = false })
 }
 
 @Composable
@@ -128,26 +138,48 @@ private fun StudyPreview(running: Boolean) {
 }
 
 @Composable
-private fun StudyPicker(selected: Set<String>, loadApps: suspend () -> List<StudyApp>, saveSelection: (Set<String>) -> Unit, dismiss: () -> Unit) {
+private fun StudyPicker(
+    show: Boolean,
+    selected: Set<String>,
+    loadApps: suspend () -> List<StudyApp>,
+    loadIcon: suspend (id: String) -> ImageBitmap?,
+    saveSelection: (Set<String>) -> Unit,
+    dismiss: () -> Unit,
+) = RoundSheet(show = show, title = "在哪些应用里提醒", onDismissRequest = dismiss, sideMargin = 8.dp, halfFirst = false) {
     val apps by produceState<List<StudyApp>?>(null) { value = loadApps() }
+    val icons = remember { mutableStateMapOf<String, ImageBitmap>() }
     var draft by remember { mutableStateOf(selected) }
     var query by remember { mutableStateOf("") }
-    RoundDialog(show = true, title = "在哪些应用里提醒我", onDismissRequest = dismiss) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SearchField(query = query, onQueryChange = { query = it }, label = "搜索应用", modifier = Modifier.fillMaxWidth())
-            val matches = remember(apps, query) { apps.orEmpty().filter { query.isBlank() || it.name.matchesSearch(query.trim()) } }
-            when {
-                apps == null -> LoadingState(message = "正在读取应用列表…", compact = true)
-                matches.isEmpty() -> EmptyState("没有找到应用", compact = true)
-                else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
-                    items(matches, key = { it.id }) { app ->
-                        AppCheckRow(app.name, app.id in draft) { draft = if (app.id in draft) draft - app.id else draft + app.id }
-                    }
+    Column(Modifier.padding(bottom = 16.dp), Arrangement.spacedBy(8.dp)) {
+        val inset = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+        SearchField(query = query, onQueryChange = { query = it }, label = "搜索应用", modifier = inset)
+        val matches = remember(apps, query) { apps.orEmpty().filter { query.isBlank() || it.name.matchesSearch(query.trim()) } }
+        when {
+            apps == null -> LoadingState(message = "正在读取应用列表…", compact = true)
+            matches.isEmpty() -> EmptyState("没有找到应用", compact = true)
+            else -> LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth()) {
+                items(matches, key = { it.id }) { app ->
+                    LaunchedEffect(app.id) { if (app.id !in icons) loadIcon(app.id)?.let { icons[app.id] = it } }
+                    val on = app.id in draft
+                    ListRow(
+                        app.name, note = usageText(app.minutes),
+                        leading = {
+                            Box(Modifier.size(36.dp)) { icons[app.id]?.let { Image(it, null, Modifier.fillMaxSize()) } }
+                        },
+                        trailing = { AppCheckbox(on, null) },
+                        onClick = { draft = if (on) draft - app.id else draft + app.id },
+                    )
                 }
             }
-            DialogButtons("确认（${draft.size}）", { saveSelection(draft); dismiss() }, cancel = "取消", onCancel = dismiss)
         }
+        PillButton("保存（已选 ${draft.size} 个）", { saveSelection(draft); dismiss() }, inset, primary = true)
     }
+}
+
+private fun usageText(minutes: Int): String = when {
+    minutes <= 0 -> ""
+    minutes < 60 -> "近 7 天 $minutes 分钟"
+    else -> "近 7 天 ${minutes / 60} 小时" + (minutes % 60).let { if (it == 0) "" else " $it 分钟" }
 }
 
 private enum class DetectionDialog { OPTIONS, CONFIRM }

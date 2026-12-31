@@ -65,6 +65,18 @@ class BusTripUiTest {
     }
 
     @Test
+    fun `要坐的车先发的在前，发走的不列`() {
+        val ui = BusTripUi(account, request = null)
+        val (tomorrow, late) = busIn(1.days)
+        val (soonDate, soon) = busIn(90.minutes)
+        val (goneDate, gone) = busIn((-90).minutes)
+        ui.join(tomorrow, late)
+        ui.join(soonDate, soon)
+        BusTrips.put(account, BusTrip(goneDate, gone))
+        assertEquals(listOf(BusTrip.idOf(soonDate, soon), BusTrip.idOf(tomorrow, late)), ui.upcoming().map { it.id })
+    }
+
+    @Test
     fun `来不及提醒时加入日程要说明`() {
         val (date, run) = busIn(5.minutes)
         BusTripUi(account, request = { it(true) }).join(date, run)

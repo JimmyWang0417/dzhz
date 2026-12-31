@@ -33,6 +33,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,6 +56,7 @@ import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.fields.SearchField
 import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.input.LocalInputProfile
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.overlay.DialogButtons
@@ -193,7 +195,11 @@ fun CampusMapScreen(
             }
         },
     ) { page ->
-        Box(Modifier.fillMaxSize().padding(top = page.top)) {
+        // 地图铺到顶栏后面，搜索框让开顶栏
+        ReportScrollPosition({ true })
+        val barHeight = with(LocalDensity.current) { page.top.toPx() }
+        SideEffect { state.topInset = barHeight }
+        Box(Modifier.fillMaxSize()) {
             CampusMapExplorer(
                 map = map,
                 state = state,
@@ -209,13 +215,13 @@ fun CampusMapScreen(
             )
 
             Column(
-                Modifier.widthIn(max = PANEL_WIDTH).fillMaxWidth().padding(top = 8.dp).onSizeChanged {
+                Modifier.widthIn(max = PANEL_WIDTH).fillMaxWidth().onSizeChanged {
                     if (query.isBlank()) {
                         val next = it.height.toFloat()
                         topBarHeight = next
                         state.topCover = next
                     }
-                },
+                }.padding(top = page.top + 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SearchField(query, { query = it }, Modifier.padding(horizontal = 16.dp), label = strings.mapSearchHint)

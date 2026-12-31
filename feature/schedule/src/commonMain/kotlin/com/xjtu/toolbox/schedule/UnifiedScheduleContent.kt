@@ -866,6 +866,9 @@ fun SemesterCourseList(
     currentWeek: Int = 0,
     term: String = "",
     changes: List<ScheduleChangeEvent> = emptyList(),
+    /** 没排时间、点过忽略的课，可以恢复。 */
+    ignored: List<UnscheduledCourse> = emptyList(),
+    onRestore: (UnscheduledCourse) -> Unit = {},
     focus: Boolean = false,
     onFocused: () -> Unit = {},
 ) {
@@ -901,8 +904,9 @@ fun SemesterCourseList(
     // 空课表时少取一份，剩下的滚动位置下次会被当成折叠开关取走，类型不符而闪退（#1478）。
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var expanded by rememberSaveable(term) { mutableStateOf(false) }
+    var ignoredExpanded by rememberSaveable(term) { mutableStateOf(false) }
 
-    if (merged.isEmpty() && examData.total == 0 && changes.isEmpty()) {
+    if (merged.isEmpty() && examData.total == 0 && changes.isEmpty() && ignored.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding)) {
           header?.invoke()
           Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
@@ -951,6 +955,22 @@ fun SemesterCourseList(
                     EndedToggleRow(ScheduleStrings.current.semesterEndedGroup(ended.size.toString()), coursesEndedExpanded, { coursesEndedExpanded = !coursesEndedExpanded }) {
                         ended.forEach { row ->
                             EndedSemesterRow(row, textbooks, onCourseClick)
+                        }
+                    }
+                }
+            }
+            if (ignored.isNotEmpty()) item(key = "semester_ignored") {
+                val strings = ScheduleStrings.current
+                SolidCard(Modifier.fillMaxWidth(), corner = Corners.Card) {
+                    ExpandRow(strings.unscheduledIgnoredGroup(ignored.size), ignoredExpanded, onToggle = { ignoredExpanded = !ignoredExpanded }) {
+                        ignored.forEach { course ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, bottom = 10.dp),
+                                Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                            ) {
+                                Text(course.name, Modifier.weight(1f), style = DzhzTheme.type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                PillButton(strings.unscheduledRestore, { onRestore(course) }, small = true)
+                            }
                         }
                     }
                 }

@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Tune
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -955,10 +954,78 @@ fun EmptyRoomScreen(
     }
 }
 
-// ══════ 智能教室卡片 ══════
+// ══════ 教室卡片 ══════
 
-@Suppress("DEPRECATION")
-@OptIn(ExperimentalFoundationApi::class)
+/** 教室卡右边那个标签。 */
+private class RoomBadge(val text: String, val color: Color)
+
+/**
+ * 一间教室：名字、一行说明、全天的节次条，三种列表共用。
+ *
+ * 此刻能坐的，右边直接是「我坐这儿」；要等一会儿才空的先放标签，点开才有。标过的只留标记，
+ * 取消和提醒都在列表最前面那张 [MySeatCard] 里。
+ */
+@Composable
+private fun RoomCard(
+    name: String,
+    note: String,
+    status: List<Int>,
+    currentPeriod: Int,
+    badge: RoomBadge?,
+    free: Boolean,
+    /** 不能标记时为 null：看的不是今天，或正在上课。 */
+    seat: SeatAction?,
+    faded: Boolean = !free,
+) {
+    val copy = rememberCopyText()
+    val strings = CampusStrings.current
+    val colors = DzhzTheme.colors
+    val card = io.github.dzhz.ui.surface.AppCardColor
+    var expanded by rememberSaveable(name) { mutableStateOf(false) }
+    val later = seat?.takeUnless { free || it.mine }
+    SolidCard(
+        Modifier.fillMaxWidth().animateContentSize(),
+        onClick = if (status.isEmpty() && later == null) null else ({ expanded = !expanded }), onLongPress = { copy(name) },
+        color = if (faded) androidx.compose.ui.graphics.lerp(card, colors.page, 0.35f) else card,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
+                    Text(name, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (note.isNotEmpty()) Text(note, style = DzhzTheme.type.note, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                when {
+                    seat?.mine == true -> Tag(strings.emptyRoomSeatHere, color = colors.accent)
+                    free && seat != null -> PillButton(strings.emptyRoomSeatMark, seat.mark, small = true)
+                    badge != null -> Tag(badge.text, color = badge.color)
+                }
+            }
+            // 一条全天的节次条，不用点开就看得出哪几节空；点开变粗，下面标出节次
+            if (status.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                val thick by animateDpAsState(if (expanded) 14.dp else 5.dp, spring(1f, 420f))
+                io.github.dzhz.ui.media.SegmentStripe(
+                    lit = status.map { it == 0 }, color = colors.accent, currentIndex = currentPeriod,
+                    offColor = colors.outline.copy(alpha = 0.14f), height = thick, breaks = slotBreaks(status.size),
+                )
+            }
+            ExpandBody(expanded) {
+                if (status.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    for (i in status.indices) Text(
+                        "${i + 1}", Modifier.weight(1f), if (i == currentPeriod) colors.accent else colors.muted,
+                        style = DzhzTheme.type.note, fontWeight = if (i == currentPeriod) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center,
+                    )
+                }
+                if (later != null) Row(Modifier.fillMaxWidth().padding(top = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    Text(later.stayText(strings), Modifier.weight(1f), style = DzhzTheme.type.note, color = colors.muted)
+                    PillButton(strings.emptyRoomSeatMark, later.mark, small = true)
+                }
+            }
+        }
+    }
+}
+
+/** 按当天课表查到的一间。 */
 @Composable
 private fun SmartRoomCard(
     room: RoomInfo,
@@ -966,79 +1033,29 @@ private fun SmartRoomCard(
     /** 看的不是今天时为 null：「我坐这儿」只管今天。 */
     seatUi: StudySeatUi?,
 ) {
-    val tags = getSmartTags(room, currentPeriod)
-    val isNowFree = currentPeriod >= 0 && room.status.getOrNull(currentPeriod) == 0
-    val freePeriods = if (isNowFree) consecutiveFree(room.status, currentPeriod) else 0
-    val nextBusy = if (isNowFree) {
-        room.status.indices.firstOrNull { it > currentPeriod && room.status[it] != 0 }
-    } else {
-        null
+    val strings = CampusStrings.current
+    val free = currentPeriod >= 0 && room.status.getOrNull(currentPeriod) == 0
+    val nextBusy = if (free) room.status.indices.firstOrNull { it > currentPeriod && room.status[it] != 0 } else null
+    val badge = getSmartTags(room, currentPeriod).firstOrNull()?.let { (text, color) -> RoomBadge(text, color) }
+    val seat = seatUi?.actionFor(room.name, room.status)
+    val note = when {
+        free && nextBusy != null -> strings.emptyRoomNextBusy(room.size, nextBusy + 1)
+        free -> strings.emptyRoomFreeRest(room.size)
+        else -> strings.emptyRoomSeatsOnly(room.size)
     }
-    var expanded by rememberSaveable(room.name) { mutableStateOf(false) }
-    val copy = rememberCopyText()
-
-    SolidCard(
-        Modifier.fillMaxWidth().animateContentSize(), onClick = { expanded = !expanded }, onLongPress = { copy(room.name) },
-        color = if (isNowFree) io.github.dzhz.ui.surface.AppCardColor
-            else androidx.compose.ui.graphics.lerp(io.github.dzhz.ui.surface.AppCardColor, DzhzTheme.colors.page, 0.35f)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        room.name,
-                        style = DzhzTheme.type.body,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    val strings = CampusStrings.current
-                    Text(
-                        // 空几节由右边的标签说，这里只补座位数和下一节课在哪
-                        when {
-                            isNowFree && nextBusy != null -> strings.emptyRoomNextBusy(room.size, nextBusy + 1)
-                            isNowFree -> strings.emptyRoomFreeRest(room.size)
-                            else -> strings.emptyRoomSeatsOnly(room.size)
-                        },
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted
-                    )
-                }
-                tags.firstOrNull()?.let { (label, color) ->
-                    Tag(label, color = color)
-                }
-            }
-
-            // 一条全天的节次条，不用点开就看得出哪几节空；点开变粗，下面标出节次
-            if (room.status.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                val thick by animateDpAsState(if (expanded) 14.dp else 5.dp, spring(1f, 420f))
-                io.github.dzhz.ui.media.SegmentStripe(
-                    lit = room.status.map { it == 0 }, color = DzhzTheme.colors.accent, currentIndex = currentPeriod,
-                    offColor = DzhzTheme.colors.outline.copy(alpha = 0.14f), height = thick, breaks = slotBreaks(room.status.size),
-                )
-                ExpandBody(expanded) {
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                        for (i in room.status.indices) Text(
-                            "${i + 1}", Modifier.weight(1f), if (i == currentPeriod) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
-                            style = DzhzTheme.type.note, fontWeight = if (i == currentPeriod) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            }
-            if (seatUi != null && (expanded || seatUi.seat?.room == room.name)) SeatRow(seatUi, room.name, room.status)
-        }
-    }
+    RoomCard(
+        // 标签让给按钮时，空几节写到说明里
+        room.name, listOfNotNull(badge?.text?.takeIf { free && seat != null }, note).joinToString(" · "),
+        room.status, currentPeriod, badge, free, seat,
+    )
 }
 
-
-// ══════ 实时状态教室卡片 ══════
-
 /**
+ * 教室平台给的此刻状态。
+ *
  * @param schedule 当天课表（CDN）里的同名教室，可能没有（平台多出来的教室、CDN 拿不到）。
  * 有的话画节次条，并告诉用户这间空教室能用到什么时候。
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LiveRoomCard(
     room: LiveRoom,
@@ -1048,74 +1065,25 @@ private fun LiveRoomCard(
     /** 今天的课表；[schedule] 可能还是昨天的（页面开着过了零点），算能坐到几点用这个。 */
     todayStatus: () -> List<Int>?,
 ) {
-    val copy = rememberCopyText()
     val strings = CampusStrings.current
-    var expanded by rememberSaveable(room.name) { mutableStateOf(false) }
-    val mine = seatUi.seat?.room == room.name
     val seats = room.seats.takeIf { it > 0 } ?: schedule?.size ?: 0
     val seatText = if (seats > 0) strings.emptyRoomSeatsOnly(seats) else ""
     val status = schedule?.status.orEmpty()
-    val nextBusy = if (currentPeriod >= 0) {
-        status.indices.firstOrNull { it > currentPeriod && status[it] != 0 }
-    } else null
-    val (badge, badgeColor) = when {
-        room.isFree -> strings.emptyRoomFilterFree to DzhzTheme.colors.accent
-        room.isInUse -> strings.emptyRoomPeopleCount(room.people) to IN_USE_COLOR
-        room.isInClass -> strings.emptyRoomFilterInClass to DzhzTheme.colors.danger
-        else -> null to DzhzTheme.colors.muted
+    val nextBusy = if (currentPeriod >= 0) status.indices.firstOrNull { it > currentPeriod && status[it] != 0 } else null
+    val badge = when {
+        room.isFree -> RoomBadge(strings.emptyRoomFilterFree, DzhzTheme.colors.accent)
+        room.isInUse -> RoomBadge(strings.emptyRoomPeopleCount(room.people), IN_USE_COLOR)
+        room.isInClass -> RoomBadge(strings.emptyRoomFilterInClass, DzhzTheme.colors.danger)
+        else -> null
     }
-    // 状态与人数已在右边的标签里，这里只补座位数、下一节课或正在上的课
-    val summary = when {
+    // 状态与人数已在右边，这里只补座位数、下一节课或正在上的课
+    val note = when {
         room.isFree && status.isNotEmpty() && currentPeriod >= 0 ->
             listOf(seatText, if (nextBusy != null) "第${nextBusy + 1}节有课" else "之后没课") // l10n-ignore
         room.isInClass -> listOfNotNull(room.course, room.teacher)
         else -> listOf(seatText)
     }.filter { it.isNotBlank() }.joinToString(" · ")
-
-    SolidCard(
-        Modifier.fillMaxWidth().animateContentSize(), onClick = { expanded = !expanded }, onLongPress = { copy(room.name) },
-        color = if (room.isFree) io.github.dzhz.ui.surface.AppCardColor
-            else androidx.compose.ui.graphics.lerp(io.github.dzhz.ui.surface.AppCardColor, DzhzTheme.colors.page, 0.35f)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        room.name,
-                        style = DzhzTheme.type.body,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (summary.isNotEmpty()) {
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            summary,
-                            style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (badge != null) {
-                    Tag(badge, color = badgeColor)
-                }
-            }
-            if (status.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                io.github.dzhz.ui.media.SegmentStripe(
-                    lit = status.map { it == 0 },
-                    color = DzhzTheme.colors.accent,
-                    currentIndex = currentPeriod,
-                    offColor = DzhzTheme.colors.outline.copy(alpha = 0.14f),
-                    height = 5.dp,
-                    breaks = slotBreaks(status.size),
-                )
-            }
-            // 平台说正在上课的坐不了
-            if (mine || (expanded && !room.isInClass)) SeatRow(seatUi, room.name, todayStatus())
-        }
-    }
+    RoomCard(room.name, note, status, currentPeriod, badge, room.isFree, seatUi.actionFor(room, todayStatus()))
 }
 
 // ══════ 此刻综合 ══════
@@ -1157,7 +1125,6 @@ private fun CombinedBuildingHeader(building: String, freeNow: Int, freeLater: In
 @Composable
 private fun CountTag(text: String, color: androidx.compose.ui.graphics.Color) = Tag(text, color = color)
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UpcomingRoomCard(
     upcoming: UpcomingRoom,
@@ -1166,16 +1133,8 @@ private fun UpcomingRoomCard(
     seatUi: StudySeatUi,
     todayStatus: () -> List<Int>?,
 ) {
-    val copy = rememberCopyText()
     val strings = CampusStrings.current
     val room = upcoming.room
-    var expanded by rememberSaveable(room.name) { mutableStateOf(false) }
-    val mine = seatUi.seat?.room == room.name
-    val status = schedule?.status.orEmpty()
-    val start = XjtuTime.getClassStartStr(upcoming.from + 1)
-    // 标签只说最要紧的「几点起空」；此刻被谁占着放到下面一行
-    val badge = strings.emptyRoomFreeAt(start)
-    val badgeColor = IN_USE_COLOR
     val occupancy = when {
         upcoming.lingering -> strings.emptyRoomOccupancyLingering
         room.isInClass -> strings.emptyRoomFilterInClass
@@ -1183,42 +1142,19 @@ private fun UpcomingRoomCard(
         else -> strings.emptyRoomOccupancyBusy
     }
     val seats = room.seats.takeIf { it > 0 } ?: schedule?.size ?: 0
-    SolidCard(Modifier.fillMaxWidth().animateContentSize(), onClick = { expanded = !expanded }, onLongPress = { copy(room.name) }) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(room.name, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        listOfNotNull(
-                            strings.emptyRoomSeatsOnly(seats).takeIf { seats > 0 },
-                            occupancy,
-                            strings.emptyRoomConsecutiveFree(upcoming.run),
-                        ).joinToString(" · "),
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Tag(badge, color = badgeColor)
-            }
-            if (status.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                io.github.dzhz.ui.media.SegmentStripe(
-                    lit = status.map { it == 0 },
-                    color = DzhzTheme.colors.accent,
-                    currentIndex = currentPeriod,
-                    offColor = DzhzTheme.colors.outline.copy(alpha = 0.14f),
-                    height = 5.dp,
-                    breaks = slotBreaks(status.size),
-                )
-            }
-            // 平台说正在上课的坐不了
-            if (mine || (expanded && !room.isInClass)) SeatRow(seatUi, room.name, todayStatus())
-        }
-    }
+    RoomCard(
+        room.name,
+        listOfNotNull(strings.emptyRoomSeatsOnly(seats).takeIf { seats > 0 }, occupancy, strings.emptyRoomConsecutiveFree(upcoming.run)).joinToString(" · "),
+        schedule?.status.orEmpty(), currentPeriod,
+        // 标签只说最要紧的「几点起空」；此刻被谁占着在说明里
+        RoomBadge(strings.emptyRoomFreeAt(XjtuTime.getClassStartStr(upcoming.from + 1)), IN_USE_COLOR),
+        free = false, seat = seatUi.actionFor(room, todayStatus()), faded = false,
+    )
 }
+
+/** 平台说正在上课的坐不了；标过的那间照样留着标记。 */
+private fun StudySeatUi.actionFor(room: LiveRoom, status: List<Int>?): SeatAction? =
+    actionFor(room.name, status)?.takeIf { it.mine || !room.isInClass }
 
 // ══════ 加载失败 / 空结果 ══════
 
