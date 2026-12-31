@@ -215,7 +215,7 @@ private fun DegreeContent(vm: DegreeViewModel, onBack: () -> Unit, onAskAgent: (
                 }
                 else -> DropRefresh(
                     refreshing = vm.isLoading,
-                    // 先显示着上次的时不自己转圈，顶栏那行字说明在更新
+                    // 先显示着上次的时不自己转圈，没更新成副标题会说
                     showLoading = vm.savedAt == null,
                     onRefresh = vm::load,
                     scrollBehavior = scrollBehavior,

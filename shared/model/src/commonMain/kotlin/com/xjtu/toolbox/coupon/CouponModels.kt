@@ -1,8 +1,12 @@
 package com.xjtu.toolbox.coupon
 
 import com.xjtu.toolbox.util.arr
+import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.safeLong
 import com.xjtu.toolbox.util.obj
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import kotlinx.serialization.json.JsonObject
 import com.xjtu.toolbox.util.safeGet
 import com.xjtu.toolbox.util.safeInt
@@ -38,7 +42,27 @@ data class CouponRecord(
 ) {
     val amountYuan: Double get() = amountFen / 100.0
     val leftAmountYuan: Double get() = leftAmountFen / 100.0
+
+    /**
+     * 有效期的最后一刻（epoch 毫秒）；学校只给日期时算到那天 23:59，认不出来是 null。
+     * 没领的券也以它为领取截止：学校没有另给领取期限。
+     */
+    val expiresAt: Long?
+        get() {
+            val text = endDate.trim()
+            val date = runCatching { LocalDate.parse(text.take(10)) }.getOrNull() ?: return null
+            val time = runCatching { LocalTime.parse(text.drop(11).take(5)) }.getOrNull() ?: LocalTime(23, 59)
+            return campusEpochMsOf(LocalDateTime(date, time))
+        }
 }
+
+/** 还没过期的券里最早到期的时刻；都没写有效期时是 null。 */
+fun List<CouponRecord>.earliestExpiry(now: Long): Long? = mapNotNull { it.expiresAt }.filter { it > now }.minOrNull()
+
+/** 按到期时刻分开数张数，早到期的在前；认不出有效期的归到 0，排在最后。 */
+fun List<CouponRecord>.countByExpiry(now: Long): List<Pair<Long, Int>> =
+    groupingBy { coupon -> coupon.expiresAt?.takeIf { it > now } ?: 0L }.eachCount().toList()
+        .sortedBy { (at, _) -> if (at == 0L) Long.MAX_VALUE else at }
 
 data class CouponPage(
     val records: List<CouponRecord>,

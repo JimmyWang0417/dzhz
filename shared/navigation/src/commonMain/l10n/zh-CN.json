@@ -184,7 +184,7 @@
   "smart_attendance_swiped_at": "刷卡 {clock}",
   "smart_attendance_unchecked": "刷卡待查询",
   "smart_attendance_not_found": "未查到刷卡",
-  "smart_deadline_none": "不限时",
+  "smart_deadline_none": "没设截止时间",
   "smart_deadline_minutes_left": "还有 {minutes} 分钟",
   "smart_deadline_days_left": "{days} 天后截止",
   "smart_freshness_never": "还未查询过",

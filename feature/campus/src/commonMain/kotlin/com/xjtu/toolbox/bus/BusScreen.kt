@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -144,7 +145,7 @@ fun BusScreen(source: BusSource, onBack: () -> Unit, requestReminder: SeatRemind
                 }
                 DropRefresh(
                     refreshing = vm.isLoading && vm.runs != null,
-                    // 先显示着上次的时不自己转圈，顶栏那行字说明在更新
+                    // 先显示着上次的时不自己转圈，没更新成副标题会说
                     showLoading = vm.savedAt == null,
                     onRefresh = vm::load,
                     scrollBehavior = scrollBehavior,
@@ -172,14 +173,14 @@ fun BusScreen(source: BusSource, onBack: () -> Unit, requestReminder: SeatRemind
                                 ErrorState(
                                     message = FriendlyError.of(vm.error!!, strings.busActionLoad),
                                     onRetry = vm::load,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp),
                                 )
                             }
                             shown.isEmpty() -> fullLineItem(key = "empty") {
                                 EmptyState(
                                     title = if (vm.runs.isNullOrEmpty()) strings.busEmptyNoBusTitle else strings.busEmptyNoMatchTitle,
                                     subtitle = if (vm.runs.isNullOrEmpty()) strings.busEmptyNoBusSubtitle else strings.busEmptyNoMatchSubtitle,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp),
                                 )
                             }
                             else -> {

@@ -426,7 +426,7 @@ private fun StatsRow(
         listOf(
             StatItem(strings.schoolCalStatTotal, strings.schoolCalStatWeeks(totalWeeks.toString())),
             StatItem(strings.schoolCalStatWorkdays, strings.schoolCalStatDays(workDays.toString())),
-            StatItem(strings.schoolCalStatRemaining, if (daysRemaining > 0) strings.schoolCalStatDays(daysRemaining.toString()) else strings.schoolCalStatEnded),
+            StatItem(strings.schoolCalStatRemaining, if (daysRemaining > 0) strings.schoolCalStatDays(daysRemaining.toString()) else strings.schoolCalStatEnded, emphasized = daysRemaining > 0),
         )
     },
     Modifier.padding(horizontal = 16.dp),

@@ -2,6 +2,7 @@ package com.xjtu.toolbox.widget.smart
 
 import com.xjtu.toolbox.navigation.l10n.NavigationStrings
 import com.xjtu.toolbox.attendance.WaterType
+import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.library.LibrarySeatFact
@@ -405,7 +406,7 @@ object SmartArbiter {
 
     private fun addTodoHint(out: MutableList<SmartHint>, facts: SmartFacts, used: Set<SmartModule>) {
         if (SmartModule.TODO in used) return
-        earliestTodo(facts)?.let { out += SmartHint(SmartModule.TODO, deadlineText(facts, it)) }
+        earliestTodo(facts)?.let { out += SmartHint(SmartModule.TODO, deadlineText(facts, it) ?: it.title) }
     }
 
     private fun addLibraryHint(out: MutableList<SmartHint>, facts: SmartFacts, used: Set<SmartModule>) {
@@ -650,9 +651,10 @@ object SmartArbiter {
      * 待办的截止距离，写成一句能被立刻看懂的话。
      *
      * 一小时以内给分钟（「还有 20 分钟」比「21:00 截止」更催人），当天给时刻，跨天给日期；过了截止报逾期多久，和收纳列表同一套措辞。
+     * 没有截止时间的，自建待办照实说没设；学校和各系统的待办改不了截止，返回 null 不写。
      */
-    fun deadlineText(facts: SmartFacts, todo: InboxItem): String {
-        if (todo.expiresAt <= 0L) return NavigationStrings.current.smartDeadlineNone
+    fun deadlineText(facts: SmartFacts, todo: InboxItem): String? {
+        if (todo.expiresAt <= 0L) return NavigationStrings.current.smartDeadlineNone.takeIf { todo.category == InboxCategories.SELF }
         val left = minutesLeft(facts, todo)
         return when {
             left <= 0 -> InboxRules.overdueText(-left * 60_000L)

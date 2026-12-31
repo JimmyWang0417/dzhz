@@ -329,9 +329,9 @@ private fun MyTextbooksSection(
     val strings = JiaocaiStrings.current
     if (list.isEmpty()) {
         SolidCard(Modifier.readableWidth().padding(vertical = 6.dp).fillMaxWidth()) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
                 Text(strings.myTermTextbooksEmptyTitle, style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
-                Text(strings.myTermTextbooksEmptyMessage, style = DzhzTheme.type.small)
+                EmptyState(strings.myTermTextbooksEmptyMessage, compact = true)
             }
         }
         return

@@ -3,6 +3,7 @@ package com.xjtu.toolbox.home
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.emptyroom.StudySeat
+import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ExamItem
@@ -56,6 +57,17 @@ class HomeHeadlineTest {
         assertEquals("线性代数", byExam.lead?.title)
         assertEquals("主楼B-205 · 座 37", byExam.lead?.detail)
         assertEquals("开考", byExam.lead?.timeCaption)
+    }
+
+    @Test
+    fun `没截止的待办只有自己建的才说没设，学校的不提`() {
+        fun note(item: InboxItem, at: LocalDateTime? = null) = HomeHeadlines.todoNote(HeadItem.Todo(item, at), now)
+        val coupon = todo("有 2 张加餐券没领").copy(category = InboxCategories.COUPON, source = "加餐券")
+        assertEquals("加餐券", note(coupon))
+        assertEquals("加餐券 · 明天 23:59 截止", note(coupon, LocalDateTime(2026, 10, 13, 23, 59)))
+        assertEquals("加餐券 · 已逾期", note(coupon, LocalDateTime(2026, 10, 12, 9, 0)))
+        assertNull(note(coupon.copy(source = "")))
+        assertEquals("我的待办 · 没设截止时间", note(coupon.copy(category = InboxCategories.SELF, source = "我的待办")))
     }
 
     @Test

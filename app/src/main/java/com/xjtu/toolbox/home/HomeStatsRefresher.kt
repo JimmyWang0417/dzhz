@@ -9,6 +9,8 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.siteKey
+import com.xjtu.toolbox.coupon.countByExpiry
+import com.xjtu.toolbox.coupon.earliestExpiry
 import com.xjtu.toolbox.fitness.hasResults
 import com.xjtu.toolbox.fitness.orderedFitnessYears
 import com.xjtu.toolbox.inbox.InboxCategories
@@ -720,28 +722,28 @@ object HomeStatsRefresher {
         val usable = api.queryCoupons(com.xjtu.toolbox.coupon.CouponFilter.USABLE, pageSize = 20)
 
         val pending = available.records.size
-        val today = java.time.LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)
-        // endDate 是 "2026-01-31" 这类文本，解析不出就不参与到期判断——
-        // 猜错日期去催用户用券，比不催更糟。
-        val soonest = usable.records
-            .mapNotNull { r -> runCatching { java.time.LocalDate.parse(r.endDate.take(10)) }.getOrNull() }
-            .filter { !it.isBefore(today) }
-            .minOrNull()
+        val now = System.currentTimeMillis()
+        // 有效期解析不出的不参与到期判断——猜错日期去催用户用券，比不催更糟。
+        val soonest = usable.records.earliestExpiry(now)
         val daysLeft = soonest?.let {
-            java.time.temporal.ChronoUnit.DAYS.between(today, it).toInt()
+            (com.xjtu.toolbox.util.campusDateTimeOf(it).date.toEpochDays() - com.xjtu.toolbox.util.campusDateTimeOf(now).date.toEpochDays()).toInt()
         }
-        Log.d(TAG, "coupon: 待领取 $pending 张，可用 ${usable.records.size} 张，最近到期 $soonest") // l10n-ignore
+        Log.d(TAG, "coupon: 待领取 $pending 张，可用 ${usable.records.size} 张，最近 $daysLeft 天后到期") // l10n-ignore
 
         InboxStore.setTodos(
             InboxCategories.COUPON,
-            listOfNotNull(
-                OwnInbox.todo(InboxCategories.COUPON, "coupon:pending", AppStrings.current.homeCouponTitle, AppStrings.current.homeCouponPendingMsg(pending), AppRoute.Coupon.id)
-                    .takeIf { pending > 0 },
-                soonest?.takeIf { daysLeft != null && daysLeft <= COUPON_EXPIRY_WARN_DAYS }?.let { day ->
+            // 没领的券按到期时间各记一条：一批到期后，别的批次还能领，待办要留着
+            available.records.countByExpiry(now).map { (at, count) ->
+                OwnInbox.todo(
+                    InboxCategories.COUPON, if (at == 0L) "coupon:pending" else "coupon:pending:$at", AppStrings.current.homeCouponTitle,
+                    AppStrings.current.homeCouponPendingMsg(count), AppRoute.Coupon.id, expiresAt = at,
+                )
+            } + listOfNotNull(
+                soonest?.takeIf { daysLeft != null && daysLeft <= COUPON_EXPIRY_WARN_DAYS }?.let { at ->
                     OwnInbox.todo(
                         InboxCategories.COUPON, "coupon:expiring", AppStrings.current.homeCouponTitle,
                         if (daysLeft == 0) AppStrings.current.homeCouponExpiringToday else AppStrings.current.homeCouponExpiringDays(daysLeft ?: 0), AppRoute.Coupon.id,
-                        expiresAt = day.plusDays(1).atStartOfDay(com.xjtu.toolbox.util.CampusZoneId).toInstant().toEpochMilli(),
+                        expiresAt = at,
                     )
                 },
             ),

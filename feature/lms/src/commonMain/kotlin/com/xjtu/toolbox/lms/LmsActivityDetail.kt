@@ -938,7 +938,7 @@ private fun SubmissionCard(
                         Text(strings.resubmitted, fontSize = TextSizes.Note, color = DzhzTheme.colors.muted)
                     }
                 }
-                Text(sub.scoreDisplay, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+                Text(sub.scoreDisplay, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold, color = DzhzTheme.colors.accent)
             }
 
             val submittedAt = sub.submittedAt

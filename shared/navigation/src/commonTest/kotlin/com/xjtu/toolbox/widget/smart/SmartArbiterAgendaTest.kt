@@ -13,6 +13,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SmartArbiterAgendaTest {
@@ -47,6 +48,14 @@ class SmartArbiterAgendaTest {
         val overlapping = facts(courses = listOf(meeting, course))
         assertEquals(SmartArbiter.CheckKind.DUE, SmartArbiter.checkNeeded(overlapping))
         assertTrue(SmartArbiter.candidates(overlapping).any { it.title == "高等数学" }, "卡片上也要看得到这节课")
+    }
+
+    @Test
+    fun `没截止的待办只有自建的才说没设，学校的不提`() {
+        val judge = InboxItem(id = "judge", category = InboxCategories.JUDGE, source = "评教", title = "还有 3 门没评")
+        assertNull(SmartArbiter.deadlineText(facts(), judge))
+        assertEquals("没设截止时间", SmartArbiter.deadlineText(facts(), judge.copy(category = InboxCategories.SELF)))
+        assertEquals("30 分钟", SmartArbiter.deadlineText(facts(), todo("作业", 30))?.removePrefix("还有 "))
     }
 
     @Test

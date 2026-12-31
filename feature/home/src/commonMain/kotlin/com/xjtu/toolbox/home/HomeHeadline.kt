@@ -4,6 +4,7 @@ import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.emptyroom.StudySeat
 import com.xjtu.toolbox.emptyroom.StudySeatRules
 import com.xjtu.toolbox.home.l10n.HomeStrings
+import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ExamCountdown
@@ -168,6 +169,17 @@ object HomeHeadlines {
             days in 0..2 && hasClock -> "$day ${HomeHero.clock(at.hour * 60 + at.minute)}"
             else -> day
         }
+    }
+
+    /**
+     * 待办自己当主角时标题下面那句：来源和截止。null = 没什么可写。
+     * 「没设截止时间」只对用户自己建的说；学校和各系统的待办改不了截止，没给就不写。
+     */
+    fun todoNote(todo: HeadItem.Todo, now: LocalDateTime): String? {
+        val strings = HomeStrings.current
+        val time = whenText(todo.at, now)?.let { if (todo.at != null && todo.at <= now) it else strings.headDueAt(it) }
+            ?: strings.headNoDeadline.takeIf { todo.item.category == InboxCategories.SELF }
+        return listOfNotNull(todo.item.source.takeIf { it.isNotBlank() }, time).joinToString(" · ").ifEmpty { null }
     }
 
     private fun InboxItem.deadline(): LocalDateTime? =

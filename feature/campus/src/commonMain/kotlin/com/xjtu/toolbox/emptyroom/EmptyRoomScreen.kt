@@ -463,12 +463,8 @@ fun EmptyRoomScreen(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
                     )
                     if (isLive && sheetBuildings.isEmpty()) {
-                        Text(
-                            if (vm.isLoading) strings.emptyRoomSheetLoading else strings.emptyRoomSheetUnavailable,
-                            style = DzhzTheme.type.small,
-                            color = DzhzTheme.colors.muted,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
-                        )
+                        if (vm.isLoading) io.github.dzhz.ui.feedback.LoadingState(strings.emptyRoomSheetLoading, compact = true)
+                        else EmptyState(strings.emptyRoomSheetUnavailable, compact = true)
                     }
                     // 全选/取消全选
                     val allSelected = sheetBuildings.isNotEmpty() && sheetSelected.size == sheetBuildings.size

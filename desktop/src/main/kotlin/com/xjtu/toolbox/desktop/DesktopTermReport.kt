@@ -2,11 +2,12 @@ package com.xjtu.toolbox.desktop
 
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.feedback.ThemedLoader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -194,7 +195,7 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
         val s = status
         val ended = s?.ended
         when {
-            s == null -> LoadingArc()
+            s == null -> Box(Modifier.fillMaxWidth().padding(vertical = 96.dp), Alignment.Center) { ThemedLoader() }
             ended == null -> {
                 Text(strings.termReportNotReadyTitle, color = Color.White, style = DzhzTheme.type.large)
                 Text(

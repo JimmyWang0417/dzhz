@@ -63,6 +63,8 @@ class SavedPagesTest {
         val at = 1_766_629_380_000L
         val day = campusDateTimeOf(at).date
         assertEquals("秋季学期", savedSubtitle(null, updating = true, normal = "秋季学期"))
+        assertEquals("秋季学期", savedSubtitle(at, updating = true, normal = "秋季学期"), "正在更新时副标题不变")
+        assertNull(savedSubtitle(at, updating = true))
         assertEquals(true, savedAtText(at, day).startsWith("今天 "))
         assertEquals("${day.monthNumber} 月 ${day.dayOfMonth} 日", savedAtText(at, kotlinx.datetime.LocalDate(2030, 1, 1)))
         assertEquals(true, savedSubtitle(at, updating = false, normal = "秋季学期")!!.let { it.startsWith("秋季学期 · ") && it.endsWith("没能更新") })

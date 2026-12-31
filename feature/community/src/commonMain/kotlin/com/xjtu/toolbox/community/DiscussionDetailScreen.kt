@@ -68,7 +68,9 @@ import io.github.dzhz.ui.motion.sharedContainer
 import io.github.dzhz.ui.motion.sharedText
 import io.github.dzhz.ui.motion.sharedBottomBar
 import androidx.compose.ui.graphics.RectangleShape
+import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
@@ -337,12 +339,9 @@ fun DiscussionDetailScreen(
                             comments.failed && comments.items.isEmpty() ->
                                 ErrorState(strings.commentsLoadFailed, onRetry = { loader.fetch(true) }, modifier = Modifier.fillMaxWidth())
                             comments.failed -> io.github.dzhz.ui.controls.TextLink(text = strings.loadFailedTapRetry, onClick = { loader.fetch(false) })
+                            (comments.loading || !commentsReady) && comments.items.isEmpty() -> LoadingState(compact = true)
                             comments.loading || !commentsReady -> LoadingArc(size = 22.dp)
-                            comments.loaded && comments.items.isEmpty() -> Text(
-                                strings.noCommentsYet,
-                                style = DzhzTheme.type.small,
-                                color = DzhzTheme.colors.muted,
-                            )
+                            comments.loaded && comments.items.isEmpty() -> EmptyState(strings.noCommentsYet, compact = true)
                             comments.loaded && comments.cursor == null -> Text(
                                 strings.endOfList,
                                 style = DzhzTheme.type.note,

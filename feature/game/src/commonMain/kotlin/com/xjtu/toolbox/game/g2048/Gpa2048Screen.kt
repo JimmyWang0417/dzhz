@@ -358,7 +358,7 @@ private fun ScoreRow(score: Int, best: Int, boardGpa: String, lastGain: Int, gai
     Box {
         StatTiles(
             listOf(
-                StatItem(Gpa2048Texts.SCORE, score.toString()),
+                StatItem(Gpa2048Texts.SCORE, score.toString(), emphasized = true),
                 StatItem(Gpa2048Texts.BEST, best.toString()),
                 StatItem(Gpa2048Texts.BOARD_GPA, boardGpa),
             ),

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import io.github.dzhz.ui.lists.StatTiles
 import io.github.dzhz.ui.lists.StatItem
 import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.PictureState
@@ -27,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ConfirmationNumber
@@ -139,7 +139,9 @@ fun CouponScreen(
                     else -> CouponList(
                         source = source,
                         records = vm.records,
-                        canReceive = source.canActivate && vm.savedAt == null,
+                        canReceive = source.canActivate,
+                        // 显示着上次的时先占着位置、不能点：取到新的以后按钮不会突然冒出来把卡片撑高
+                        receiveEnabled = vm.savedAt == null,
                         total = vm.total,
                         filter = selectedFilter,
                         statusMessage = vm.statusMessage,
@@ -173,6 +175,7 @@ private fun CouponList(
     statusMessage: String?,
     /** 本端能不能真领取（见 [CouponSource.canActivate]）；透给券卡。 */
     canReceive: Boolean,
+    receiveEnabled: Boolean,
     receivingIds: Set<String>,
     onReceive: (CouponRecord) -> Unit,
     /** 玻璃顶栏（含标签行）的高度，放进列表顶部留白。 */
@@ -217,6 +220,7 @@ private fun CouponList(
                 source = source,
                 coupon = coupon,
                 canReceive = canReceive,
+                receiveEnabled = receiveEnabled,
                 filter = filter,
                 isReceiving = coupon.showCardId in receivingIds,
                 onReceive = onReceive
@@ -265,98 +269,107 @@ private fun CouponSummaryCard(
 ) {
     val strings = CampusStrings.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        StatTiles(listOf(StatItem(strings.couponStatCount, "$total"), StatItem(strings.couponStatLeftAmount, formatYuan(leftAmountFen))))
+        StatTiles(
+            listOf(
+                StatItem(strings.couponStatCount, "$total", emphasized = filter.live),
+                StatItem(strings.couponStatLeftAmount, formatYuan(leftAmountFen), emphasized = filter.live),
+            ),
+        )
         if (!statusMessage.isNullOrBlank()) Text(statusMessage, Modifier.padding(horizontal = 4.dp), DzhzTheme.colors.muted, style = DzhzTheme.type.note)
     }
 }
 
+/** 一张券：上面是什么券，中间金额当主角、右边领取，底下有效期。四个分类同一个排法，还能用的金额才上主题色。 */
 @Composable
 private fun CouponRecordCard(
     source: CouponSource,
     coupon: CouponRecord,
     /** 本端能不能真领取（见 [CouponSource.canActivate]）：`false` 时不画那个按钮。 */
     canReceive: Boolean,
+    /** 按钮现在能不能点。 */
+    receiveEnabled: Boolean,
     filter: CouponFilter,
     isReceiving: Boolean,
     onReceive: (CouponRecord) -> Unit
 ) {
     val strings = CampusStrings.current
+    val colors = DzhzTheme.colors
     SolidCard(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CouponImage(source = source, url = coupon.imageUrl)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        coupon.voucherName,
-                        style = DzhzTheme.type.body,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(Modifier.height(5.dp))
-                Text(
-                    coupon.typeName,
-                    style = DzhzTheme.type.note,
-                    color = DzhzTheme.colors.muted
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        formatYuan(coupon.leftAmountFen),
-                        style = DzhzTheme.type.body,
-                        color = DzhzTheme.colors.ink,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        strings.couponLeftOfTotal(formatYuan(coupon.amountFen)),
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted
-                    )
-                }
-                Spacer(Modifier.height(5.dp))
-                Text(
-                    strings.couponValidRange(coupon.startDate, coupon.endDate),
-                    style = DzhzTheme.type.note,
-                    color = DzhzTheme.colors.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (filter == CouponFilter.AVAILABLE && canReceive) {
-                    Spacer(Modifier.height(10.dp))
-                    PillButton(
-                        strings.couponClaim, { onReceive(coupon) }, Modifier.align(Alignment.End), small = true, tonal = true, enabled = coupon.showCardId.isNotBlank(),
-                        phase = if (isReceiving) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.couponClaiming,
-                    )
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                CouponImage(source = source, url = coupon.imageUrl)
+                Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+                    Text(coupon.voucherName, style = DzhzTheme.type.body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (coupon.typeName != coupon.voucherName) {
+                        Text(coupon.typeName, style = DzhzTheme.type.note, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        formatYuan(coupon.leftAmountFen),
+                        Modifier.alignByBaseline(),
+                        style = DzhzTheme.type.large,
+                        color = if (filter.live) colors.accent else colors.muted,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    Text(
+                        // 一分没花过的，剩余就是面额，不重复写一遍
+                        if (coupon.leftAmountFen == coupon.amountFen) strings.couponFaceValue else strings.couponLeftOfTotal(formatYuan(coupon.amountFen)),
+                        Modifier.alignByBaseline(),
+                        style = DzhzTheme.type.note,
+                        color = colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (filter == CouponFilter.AVAILABLE && canReceive) PillButton(
+                    strings.couponClaim, { onReceive(coupon) }, small = true, primary = true, tonal = true,
+                    enabled = receiveEnabled && coupon.showCardId.isNotBlank(),
+                    phase = if (isReceiving) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.couponClaiming,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                strings.couponValidRange(coupon.startDate, coupon.endDate),
+                style = DzhzTheme.type.note,
+                color = colors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
 
+/** 券封面；学校没给图、没取到时画一个券的图标。 */
 @Composable
 private fun CouponImage(source: CouponSource, url: String) {
     var imageBytes by remember(url) { mutableStateOf<ByteArray?>(null) }
+    var settled by remember(url) { mutableStateOf(url.isBlank()) }
     LaunchedEffect(url) {
-        imageBytes = null
         if (url.isBlank()) return@LaunchedEffect
         imageBytes = source.loadImage(url)
+        settled = true
     }
 
     // 解码那半用 `:core` 的图片缝（Android = BitmapFactory，桌面 = skiko），与 `:app` 原实现同一条路
     val bitmap = remember(imageBytes) { imageBytes?.let { decodeImageFull(it) } }
-    PictureBox(if (bitmap != null) PictureState.Ready else PictureState.Loading, Modifier.size(74.dp)) {
+    if (settled && bitmap == null) {
+        IconTile(Icons.Default.ConfirmationNumber, DzhzTheme.colors.accent, size = COVER_SIZE)
+        return
+    }
+    PictureBox(if (bitmap != null) PictureState.Ready else PictureState.Loading, Modifier.size(COVER_SIZE)) {
         if (bitmap != null) Image(bitmap = bitmap, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
+
+private val COVER_SIZE = 48.dp
+
+/** 还能花的两类：没领的和没用完的。 */
+private val CouponFilter.live: Boolean get() = this == CouponFilter.AVAILABLE || this == CouponFilter.USABLE
 
 /** 分转元的显示口径（`pay/PaymentCodeScreen.kt` 的消费券也用，所以是 internal）。 */
 internal fun formatYuan(fen: Long): String {

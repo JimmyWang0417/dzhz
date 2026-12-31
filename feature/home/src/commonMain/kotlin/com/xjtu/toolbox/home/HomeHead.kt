@@ -347,10 +347,7 @@ private fun HomeExam.whenText(now: LocalDateTime): String? =
 
 /** 自己当主角时标题下面那句：从哪来、什么时候。null = 这一条只占一行。 */
 private fun HeadItem.from(now: LocalDateTime, strings: HomeStringsTable): String? = when (this) {
-    is HeadItem.Todo -> listOfNotNull(
-        item.source.takeIf { it.isNotBlank() },
-        HomeHeadlines.whenText(at, now)?.let { if (at != null && at <= now) it else strings.headDueAt(it) } ?: strings.headNoDeadline,
-    ).joinToString(" · ")
+    is HeadItem.Todo -> HomeHeadlines.todoNote(this, now)
     is HeadItem.Exam -> listOfNotNull(strings.headExamLabel, exam.whenText(now), exam.place).joinToString(" · ")
     is HeadItem.Notice -> when {
         bulletin.isPoll -> strings.bulletinKindPoll

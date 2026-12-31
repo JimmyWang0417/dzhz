@@ -82,12 +82,13 @@ fun savedAtText(at: Long, today: LocalDate = todayOnCampus()): String {
 }
 
 /**
- * 页面副标题：正显示着上次的数据时说明是什么时候的、更新得怎么样；换成新的以后回到 [normal]。
+ * 页面副标题：没能更新、还显示着上次的数据时，说明是什么时候的；其他时候是 [normal]。
+ * 正在更新时不说：多半一闪就没了，来不及看清。
  *
  * @param at 正显示的这份是什么时候的；null = 已经是刚取到的。
  */
 fun savedSubtitle(at: Long?, updating: Boolean, normal: String? = null): String? {
-    if (at == null) return normal
-    val note = savedAtText(at) + if (updating) "的数据，正在更新" else "的数据，没能更新"
+    if (at == null || updating) return normal
+    val note = savedAtText(at) + "的数据，没能更新"
     return if (normal.isNullOrBlank()) note else "$normal · $note"
 }

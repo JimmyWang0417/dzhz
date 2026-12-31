@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.feedback.LoadingState
 import androidx.compose.foundation.layout.Box
 import com.xjtu.toolbox.platform.showUndo
 import io.github.dzhz.ui.glass.GlassIconMenu
@@ -364,9 +365,7 @@ private fun NoticeListBody(
                 if (shown.isEmpty()) {
                     fullLineItem(key = "no_match") {
                         if (searching && vm.searchLoading) {
-                            Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
-                                LoadingArc(size = 24.dp)
-                            }
+                            LoadingState(modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp))
                         } else {
                             EmptyState(
                                 title = strings.emptyNoMatch,
@@ -378,7 +377,7 @@ private fun NoticeListBody(
                                     vm.selectedTag != null -> strings.emptyTagNoMatch
                                     else -> strings.emptyTryOtherKeyword
                                 },
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp)
                             )
                         }
                     }
