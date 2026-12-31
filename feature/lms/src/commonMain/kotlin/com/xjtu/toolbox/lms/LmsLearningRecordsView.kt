@@ -1,23 +1,31 @@
 package com.xjtu.toolbox.lms
 
-import androidx.compose.foundation.layout.PaddingValues
-import io.github.dzhz.ui.lists.ExpandRow
-import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.theme.Corners
-import io.github.dzhz.ui.surface.ContinuousRoundedShape
-import io.github.dzhz.ui.lists.ListRow
-import io.github.dzhz.ui.feedback.ErrorState
-import androidx.compose.ui.draw.clip
-import io.github.dzhz.ui.surface.SolidCard
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.lms.l10n.LmsStrings
 import com.xjtu.toolbox.ui.l10n.CommonStrings
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.lists.ExpandRow
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.SemanticColors
 import kotlin.coroutines.cancellation.CancellationException
 
 @Composable
@@ -27,7 +35,7 @@ internal fun LmsRecentCourses(source: LmsSource, onOpenCourse: (LmsCourseSummary
     key(source) {
         LearningRecordCard {
             RecordResult(source::recentCourses) { courses ->
-                if (courses.isEmpty()) RecordLine(strings.recentCoursesEmpty)
+                if (courses.isEmpty()) EmptyState(strings.recentCoursesEmpty, compact = true)
                 for (course in courses) {
                     ListRow(
                         course.name,
@@ -52,7 +60,7 @@ internal fun LmsCoursewareQuizzes(source: LmsSource, activity: LmsActivity) {
     key(source, activity.id) {
         LearningRecordCard {
             RecordResult({ source.coursewareQuizzes(activity.id) }) { quizzes ->
-                if (quizzes.isEmpty()) RecordLine(strings.quizzesEmpty)
+                if (quizzes.isEmpty()) EmptyState(strings.quizzesEmpty, compact = true)
                 quizzes.forEachIndexed { index, quiz ->
                     key(quiz.id) {
                         QuizRecord(quiz, index, activity) { source.quizSubmission(quiz.id) }
@@ -66,10 +74,10 @@ internal fun LmsCoursewareQuizzes(source: LmsSource, activity: LmsActivity) {
 @Composable
 private fun QuizRecord(quiz: LmsCoursewareQuiz, index: Int, activity: LmsActivity, load: suspend () -> LmsQuizSubmission?) {
     val strings = LmsStrings.current
+    val semantic = SemanticColors.current
     val file = activity.uploads.firstOrNull { it.referenceId == quiz.uploadReferenceId }
     val title = quiz.title.ifBlank { file?.name.orEmpty() }.ifBlank { strings.quizFallbackTitle(index + 1) }
     val time = quiz.timeSeconds?.let { "${videoTime(it)} · " }.orEmpty()
-    Text(time + title, Modifier.padding(top = 8.dp))
     val times = quiz.submittedTimes ?: 0
     val status = when {
         times > 0 -> strings.quizSubmittedTimes(times)
@@ -77,21 +85,41 @@ private fun QuizRecord(quiz: LmsCoursewareQuiz, index: Int, activity: LmsActivit
         quiz.hasSubmission == false -> strings.quizNotSubmitted
         else -> null
     }
+    val dotColor = when {
+        times > 0 || quiz.hasSubmission == true -> semantic.success.foreground
+        quiz.hasSubmission == false -> semantic.warning.foreground
+        else -> DzhzTheme.colors.muted
+    }
     val summary = listOfNotNull(quiz.subjectCount?.let { strings.quizQuestionCount(it) }, status)
-    if (summary.isNotEmpty()) RecordLine(summary.joinToString(" · "), DzhzTheme.colors.muted)
-    if (quiz.hasSubmission == false && times == 0) return
-    RecordSection(strings.mySubmission, load) { submission ->
-        if (submission == null) {
-            Text(strings.quizNoSubmissionRecords)
-        } else {
-            val count = submission.submittedTimes?.let { times ->
-                submission.submitLimit?.let { strings.quizSubmittedTimesLimit(times, it) } ?: strings.quizSubmittedTimes(times)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(ContinuousRoundedShape(Corners.Block))
+            .background(AppInsetColor)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Dot(dotColor, size = 7.dp)
+            Text(time + title, Modifier.weight(1f), style = DzhzTheme.type.body, fontWeight = FontWeight.Medium)
+        }
+        if (summary.isNotEmpty()) RecordLine(summary.joinToString(" · "), DzhzTheme.colors.muted)
+        if (quiz.hasSubmission == false && times == 0) return@Column
+        RecordSection(strings.mySubmission, load) { submission ->
+            if (submission == null) {
+                Text(strings.quizNoSubmissionRecords, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
+            } else {
+                val count = submission.submittedTimes?.let { t ->
+                    submission.submitLimit?.let { strings.quizSubmittedTimesLimit(t, it) } ?: strings.quizSubmittedTimes(t)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(count ?: strings.tagSubmitted, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.accent)
+                    submission.submittedAt?.let { Text(strings.submittedAt(formatLmsTime(it)), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted) }
+                    submission.score?.let { Text(strings.scoreLabel(it), style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold) }
+                    submission.answer?.let { Text(strings.myAnswer(it), style = DzhzTheme.type.small) }
+                    submission.subjectAnswers.forEach { RecordLine(it) }
+                }
             }
-            Text(count ?: strings.tagSubmitted)
-            submission.submittedAt?.let { Text(strings.submittedAt(formatLmsTime(it))) }
-            submission.score?.let { Text(strings.scoreLabel(it)) }
-            submission.answer?.let { Text(strings.myAnswer(it)) }
-            submission.subjectAnswers.forEach { RecordLine(it) }
         }
     }
 }
@@ -115,9 +143,20 @@ internal fun LmsUnplayedSegments(source: LmsSource, activity: LmsActivity) {
     key(source, activity.id) {
         LearningRecordCard {
             RecordResult({ source.unplayedSegments(activity.id) }) { segments ->
-                if (segments.isEmpty()) RecordLine(strings.unplayedEmpty)
+                if (segments.isEmpty()) EmptyState(strings.unplayedEmpty, compact = true)
                 for (segment in segments) {
-                    RecordLine("${videoTime(segment.startSeconds)} – ${videoTime(segment.endSeconds)}")
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(ContinuousRoundedShape(Corners.Block))
+                            .background(AppInsetColor)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(SoftIcons.PlayCircle.outline, null, Modifier.size(16.dp), tint = DzhzTheme.colors.accent)
+                        Text("${videoTime(segment.startSeconds)} – ${videoTime(segment.endSeconds)}", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
+                    }
                 }
             }
         }
@@ -128,8 +167,8 @@ private fun videoTime(seconds: Int) = "${seconds / 60}:${(seconds % 60).toString
 
 @Composable
 internal fun LearningRecordCard(content: @Composable () -> Unit) {
-    SolidCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { content() }
+    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
     }
 }
 
@@ -138,7 +177,7 @@ internal fun LearningRecordCard(content: @Composable () -> Unit) {
 internal fun <T> RecordSection(title: String, load: suspend () -> T, content: @Composable (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     // 展开了才取；收起后整段拿掉，再展开会重新取
-    ExpandRow(title, expanded, { expanded = !expanded }, contentPadding = PaddingValues(vertical = 10.dp)) { RecordResult(load, content) }
+    ExpandRow(title, expanded, { expanded = !expanded }, contentPadding = PaddingValues(vertical = 8.dp)) { RecordResult(load, content) }
 }
 
 /** 直接加载并显示一项结果，失败可单独重试。 */
@@ -160,7 +199,14 @@ internal fun <T> RecordResult(load: suspend () -> T, content: @Composable (T) ->
     }
     val value = result
     when {
-        value == null -> RecordLine(strings.loadingDots, colors.muted)
+        value == null -> Row(
+            Modifier.padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LoadingArc(size = 16.dp, color = colors.accent)
+            Text(strings.loadingDots, color = colors.muted, style = DzhzTheme.type.small)
+        }
         value.isFailure -> ErrorState(common.loadFailed, onRetry = { attempt++ }, compact = true)
         else -> content(value.getOrThrow())
     }
@@ -169,11 +215,11 @@ internal fun <T> RecordResult(load: suspend () -> T, content: @Composable (T) ->
 /** 半屏页卡片里的小标题。 */
 @Composable
 internal fun RecordTitle(text: String) {
-    Text(text, Modifier.padding(top = 8.dp, bottom = 2.dp), fontWeight = FontWeight.Medium)
+    Text(text, Modifier.padding(top = 2.dp, bottom = 2.dp), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
 }
 
 /** 半屏页卡片里的一行文字。 */
 @Composable
 internal fun RecordLine(text: String, color: Color = DzhzTheme.colors.ink) {
-    Text(text, Modifier.padding(vertical = 6.dp), color = color, style = DzhzTheme.type.small)
+    Text(text, Modifier.padding(vertical = 3.dp), color = color, style = DzhzTheme.type.small)
 }

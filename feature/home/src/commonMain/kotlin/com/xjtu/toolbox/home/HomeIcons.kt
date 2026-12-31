@@ -19,8 +19,8 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ContactPhone
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.FolderSpecial
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Leaderboard
@@ -131,7 +131,7 @@ object HomeIcons {
         is AppRoute.Lms -> Icons.Default.School
         AppRoute.SchoolCourse -> Icons.AutoMirrored.Filled.ManageSearch
         AppRoute.Attendance -> Icons.AutoMirrored.Filled.FactCheck
-        AppRoute.Iclassface -> Icons.Default.Face
+        AppRoute.Iclassface -> Icons.Default.ReceiptLong
         AppRoute.JwappScore -> Icons.Default.Leaderboard
         AppRoute.Judge -> Icons.Default.RateReview
         AppRoute.SsActivity -> Icons.Default.Celebration

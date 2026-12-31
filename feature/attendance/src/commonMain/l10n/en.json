@@ -60,6 +60,7 @@
   "empty_stats": "No attendance statistics",
   "unsupported_stats_title": "Statistics unavailable on this platform",
   "unsupported_stats_subtitle": "Please view attendance statistics in the mobile or desktop app.",
+  "stat_rate": "Rate",
   "stat_summary": "Normal {normal} · Late {late} · Absent {absence} · Leave {leave}",
   "status_normal": "Normal",
   "status_late": "Late",

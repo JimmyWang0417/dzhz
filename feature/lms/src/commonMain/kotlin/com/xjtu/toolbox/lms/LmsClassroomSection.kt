@@ -1,8 +1,11 @@
 package com.xjtu.toolbox.lms
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -11,16 +14,29 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.lms.l10n.LmsStrings
 import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.lms.l10n.LmsStrings
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -75,11 +91,12 @@ internal fun LmsClassroomSection(
                 }
             }
             LearningRecordCard {
-                success?.let { RecordLine(it, DzhzTheme.colors.accent) }
+                success?.let { NoticeBar(it, tone = NoticeTone.Success) }
                 ClassroomResult(
                     label = strings.classroomCurrentStatus,
                     rows = active,
                     empty = if (attendance) strings.classroomRollcallNone else strings.classroomInteractionNone,
+                    highlight = true,
                     action = { item ->
                         openItem(item)
                         if (outcomes != null) item.numberRollcall?.let { target ->
@@ -191,34 +208,36 @@ private fun NumberRollcallForm(
     val codeError = if (canEdit && result == LmsRollcallResult.WRONG_CODE && code.isEmpty()) {
         strings.rollcallWrongCode
     } else null
-    LmsRollcallCodeField(
-        value = input,
-        onValueChange = { input = it },
-        enabled = canEdit,
-        errorMessage = codeError,
-    )
-    RecordLine(
-        codeError ?: when (result) {
-            LmsRollcallResult.DEVICE_IN_USE -> strings.rollcallDeviceInUse
-            LmsRollcallResult.EXPIRED -> strings.rollcallExpired
-            LmsRollcallResult.UNKNOWN -> strings.rollcallUnknown
-            else -> strings.rollcallDeviceHint
-        },
-        if (codeError != null) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
-    )
-    PillButton(
-        text = if (sending) strings.rollcallSubmitting else strings.rollcallConfirm,
-        modifier = Modifier.fillMaxWidth(),
-        primary = true,
-        enabled = canEdit && code.length == ROLLCALL_CODE_LENGTH,
-        onClick = {
-            val digits = input.text
-            if (canEdit && digits.length == ROLLCALL_CODE_LENGTH) {
-                input = TextFieldValue()
-                onConfirm(digits)
-            }
-        },
-    )
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LmsRollcallCodeField(
+            value = input,
+            onValueChange = { input = it },
+            enabled = canEdit,
+            errorMessage = codeError,
+        )
+        RecordLine(
+            codeError ?: when (result) {
+                LmsRollcallResult.DEVICE_IN_USE -> strings.rollcallDeviceInUse
+                LmsRollcallResult.EXPIRED -> strings.rollcallExpired
+                LmsRollcallResult.UNKNOWN -> strings.rollcallUnknown
+                else -> strings.rollcallDeviceHint
+            },
+            if (codeError != null) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
+        )
+        PillButton(
+            text = if (sending) strings.rollcallSubmitting else strings.rollcallConfirm,
+            modifier = Modifier.fillMaxWidth(),
+            primary = true,
+            enabled = canEdit && code.length == ROLLCALL_CODE_LENGTH,
+            onClick = {
+                val digits = input.text
+                if (canEdit && digits.length == ROLLCALL_CODE_LENGTH) {
+                    input = TextFieldValue()
+                    onConfirm(digits)
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -238,21 +257,59 @@ private fun ClassroomResult(
     label: String,
     rows: Result<List<LmsClassroomItem>>?,
     empty: String = LmsStrings.current.emptyRecords,
+    highlight: Boolean = false,
     action: @Composable (LmsClassroomItem) -> Unit = {},
 ) {
     val strings = LmsStrings.current
+    val semantic = SemanticColors.current
     var limit by remember { mutableStateOf(5) }
     val items = rows?.getOrNull()
-    val summary = DzhzTheme.colors.muted
+    val colors = DzhzTheme.colors
     RecordTitle(label)
     when {
-        rows?.isFailure == true -> RecordLine(strings.classroomLoadFailedRetry, summary)
-        items == null -> RecordLine(strings.loadingDots, summary)
-        items.isEmpty() -> RecordLine(empty, summary)
+        rows?.isFailure == true -> ErrorState(strings.classroomLoadFailedRetry, compact = true)
+        items == null -> Row(
+            Modifier.padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LoadingArc(size = 16.dp, color = colors.accent)
+            Text(strings.loadingDots, color = colors.muted, style = DzhzTheme.type.small)
+        }
+        items.isEmpty() -> Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(ContinuousRoundedShape(Corners.Block))
+                .background(AppInsetColor)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Dot(colors.muted.copy(alpha = 0.45f), size = 6.dp)
+            Text(empty, color = colors.muted, style = DzhzTheme.type.small)
+        }
         else -> {
             items.take(limit).forEach { item ->
-                RecordLine(listOfNotNull(item.title, item.status, item.time?.let(::formatLmsTime)).joinToString(" · "))
-                action(item)
+                val titleLine = listOfNotNull(item.title, item.status).joinToString(" · ")
+                val timeLine = item.time?.let(::formatLmsTime)
+                val dotColor = if (highlight) colors.accent else semantic.success.foreground
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(ContinuousRoundedShape(Corners.Block))
+                        .background(if (highlight) colors.accent.copy(alpha = 0.08f) else AppInsetColor)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Dot(dotColor, size = 7.dp)
+                        Text(titleLine, Modifier.weight(1f), style = DzhzTheme.type.body, fontWeight = FontWeight.Medium)
+                    }
+                    if (!timeLine.isNullOrBlank()) {
+                        Text(timeLine, style = DzhzTheme.type.note, color = colors.muted)
+                    }
+                    action(item)
+                }
             }
             if (items.size > limit) TextLink(
                 text = strings.showMore,

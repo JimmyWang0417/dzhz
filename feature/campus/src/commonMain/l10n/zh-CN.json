@@ -510,6 +510,7 @@
   "iclassface_checked_today": "今天已考勤",
   "iclassface_checked_other": "当天已考勤",
   "iclassface_latest_time": "最近一次 {time}",
+  "iclassface_record_count": "{count, plural, one {# 次} other {# 次}}",
   "official_title": "官方服务",
   "official_hint_wechat": "这是微信小程序入口，内置浏览器打不开，请在微信里使用。",
   "official_hint_wechat_prev": "上次更新时，此服务需要在微信小程序中打开。",

@@ -156,8 +156,8 @@ internal class DesktopScheduleHost(private val auth: DesktopAuth) : ScheduleHost
     override val holidays: HolidaySource = DataHolidaySource()
 
     override val courseLinks: CourseLinkAccess = DataCourseLinkAccess(
-        manager = auth.sessionManager,
-        accountType = AccountContext.activeAccountType,
+        manager = { auth.sessionManager },
+        accountType = { AccountContext.activeAccountType },
     )
 
     companion object {

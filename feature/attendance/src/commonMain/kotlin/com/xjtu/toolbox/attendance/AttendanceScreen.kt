@@ -1,26 +1,11 @@
 package com.xjtu.toolbox.attendance
 
-import io.github.dzhz.ui.lists.PageList
-import io.github.dzhz.ui.lists.ListRow
-import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Icon
-import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.controls.Tag
-import io.github.dzhz.ui.surface.SolidCard
-import io.github.dzhz.ui.glass.GlassIconMenu
-import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
-import com.xjtu.toolbox.attendance.l10n.AttendanceStringsTable
-import com.xjtu.toolbox.platform.showBriefMessage
-import io.github.dzhz.ui.glass.PageScaffold
-import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import io.github.dzhz.ui.glass.GlassToolbarTextButton
-import io.github.dzhz.ui.feedback.DropRefresh
-import io.github.dzhz.ui.feedback.FullPageState
-import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
-import io.github.dzhz.ui.motion.enterOnce
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +13,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Face
@@ -41,26 +29,56 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
+import com.xjtu.toolbox.attendance.l10n.AttendanceStringsTable
 import com.xjtu.toolbox.auth.LocalAuthExpiry
-import io.github.dzhz.ui.page.AppTabPager
-import io.github.dzhz.ui.feedback.EmptyState
-import io.github.dzhz.ui.feedback.ErrorState
 import com.xjtu.toolbox.cache.savedPages
 import com.xjtu.toolbox.cache.savedSubtitle
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.CourseLinkAccess
 import com.xjtu.toolbox.schedule.LessonReplayLink
 import com.xjtu.toolbox.schedule.LessonSession
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.glass.GlassIconMenu
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.lists.ExpandArrow
+import io.github.dzhz.ui.lists.ExpandBody
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.lists.StatItem
+import io.github.dzhz.ui.lists.StatTiles
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.page.AppTabPager
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.SemanticColors
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.viewmodel.CreationExtras
-import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlin.math.roundToInt
 
 @Composable
 fun AttendanceScreen(
@@ -119,10 +137,12 @@ fun AttendanceScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onOpenFaceCheckIn != null) {
-                    GlassToolbarTextButton(strings.faceTitle, onClick = {
+                    GlassToolbarActionButton(onClick = {
                         vm.leavingForCheckIn()
                         onOpenFaceCheckIn()
-                    })
+                    }) {
+                        Icon(Icons.Default.Face, contentDescription = strings.faceTitle)
+                    }
                 }
                 // 快速考勤流水（电子班牌刷卡、人脸签到）：另一个系统的打卡记录，
                 // 首页不再单独放入口，改从这里进去，做法照搬成绩页右上角的「成绩报表」。
@@ -130,13 +150,13 @@ fun AttendanceScreen(
                 // 按钮不摆出来（见那个参数的 KDoc）。
                 onOpenIclassface?.let { open ->
                     GlassToolbarActionButton(onClick = open) {
-                        Icon(Icons.Default.Face, contentDescription = strings.actionIclassfaceDesc)
+                        Icon(SoftIcons.Receipt.outline, contentDescription = strings.actionIclassfaceDesc)
                     }
                 }
                 // 学期在右上角切一次，三个分栏共用
                 if (state.terms.size > 1) {
                     var termMenuOpen by remember { mutableStateOf(false) }
-                    io.github.dzhz.ui.glass.GlassIconMenu(
+                    GlassIconMenu(
                         expanded = termMenuOpen,
                         onExpandedChange = { termMenuOpen = it },
                         icon = { Icon(Icons.Default.DateRange, contentDescription = strings.actionSwitchTermDesc) },
@@ -246,7 +266,13 @@ private fun RecordList(
     ) {
         itemsIndexed(records.groupBy { it.date }.toList(), key = { _, day -> day.first }) { _, (date, day) ->
             Column(Modifier.enterOnce()) {
-                Text(date, Modifier.padding(start = 4.dp, top = 10.dp, bottom = 8.dp), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
+                Text(
+                    date,
+                    Modifier.padding(start = 4.dp, top = 10.dp, bottom = 8.dp),
+                    color = DzhzTheme.colors.muted,
+                    style = DzhzTheme.type.small,
+                    fontWeight = FontWeight.Medium,
+                )
                 SolidCard(Modifier.fillMaxWidth()) {
                     for (record in day) {
                         val expandable = replayLinks != null && LessonSession.from(record) != null
@@ -258,23 +284,43 @@ private fun RecordList(
                                 val status = record.status
                                 if (status == WaterType.NORMAL) Text(status.localizedName(strings), color = DzhzTheme.colors.muted, style = DzhzTheme.type.note)
                                 else Tag(status.localizedName(strings), color = if (status == WaterType.ABSENCE) DzhzTheme.colors.danger else SemanticColors.current.warning.foreground)
+                                if (expandable) ExpandArrow(expanded)
                             },
-                            chevron = expandable,
                             onClick = { selected = if (expanded) null else record }.takeIf { expandable },
                         )
-                        if (expanded) {
+                        ExpandBody(expanded) {
                             val target = link
+                            val accent = DzhzTheme.colors.accent
+                            val tint = if (target != null) accent else DzhzTheme.colors.muted
                             val label = when {
                                 loading -> strings.replayLoading
                                 target?.activityId != null -> strings.lessonReplay
                                 target != null -> strings.lmsCourse
                                 else -> strings.lmsCourseUnavailable
                             }
-                            ListRow(
-                                label,
-                                chevron = target != null,
-                                onClick = target?.let { { onNavigate(AppRoute.Lms(it.courseId, it.activityId)) } },
-                            )
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                                    .clip(ContinuousRoundedShape(Corners.Block))
+                                    .background(AppInsetColor),
+                            ) {
+                                ListRow(
+                                    label,
+                                    leading = {
+                                        if (loading) {
+                                            Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                                                LoadingArc(size = 18.dp, color = accent)
+                                            }
+                                        } else {
+                                            IconTile(SoftIcons.PlayCircle.duo, tint, size = 34.dp)
+                                        }
+                                    },
+                                    chevron = target != null,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    onClick = target?.let { { onNavigate(AppRoute.Lms(it.courseId, it.activityId)) } },
+                                )
+                            }
                         }
                     }
                 }
@@ -299,6 +345,11 @@ private fun StreamList(
     topPadding: androidx.compose.ui.unit.Dp,
 ) {
     val strings = AttendanceStrings.current
+    val grouped = remember(streams, strings.unknownTime) {
+        streams.groupBy { stream ->
+            stream.collectTime.trim().substringBefore(' ').takeIf { it.isNotBlank() } ?: strings.unknownTime
+        }.toList()
+    }
     AttendanceListShell(
         isEmpty = streams.isEmpty(),
         empty = {
@@ -314,34 +365,39 @@ private fun StreamList(
         },
         topPadding = topPadding,
     ) {
-        // 不给 key：id 可能缺失，同一台设备同一秒刷两次时拼出来的 key 会重复，Compose 直接崩。
-        itemsIndexed(streams) { i, stream ->
-            SolidCard(Modifier.enterOnce()) {
-                Row(
-                    Modifier.padding(16.dp).fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            stream.collectTime.ifBlank { strings.unknownTime },
-                            style = DzhzTheme.type.body,
-                            fontWeight = FontWeight.SemiBold,
+        itemsIndexed(grouped, key = { _, (date, _) -> "stream_day:$date" }) { _, (date, day) ->
+            val colors = SemanticColors.current
+            Column(Modifier.enterOnce()) {
+                Text(
+                    date,
+                    Modifier.padding(start = 4.dp, top = 10.dp, bottom = 8.dp),
+                    color = DzhzTheme.colors.muted,
+                    style = DzhzTheme.type.small,
+                    fontWeight = FontWeight.Medium,
+                )
+                SolidCard(Modifier.fillMaxWidth()) {
+                    day.forEach { stream ->
+                        val raw = stream.collectTime.trim()
+                        val timeText = raw.substringAfter(' ', missingDelimiterValue = raw).ifBlank { strings.unknownTime }
+                        val tint = if (stream.effective) colors.success.foreground else colors.warning.foreground
+                        ListRow(
+                            title = timeText,
+                            note = stream.location,
+                            leading = { IconTile(SoftIcons.Pin.duo, tint, size = 36.dp) },
+                            trailing = {
+                                if (!stream.effective) {
+                                    Tag(strings.streamIneffective, color = colors.warning.foreground)
+                                }
+                            },
                         )
-                        if (stream.location.isNotBlank()) {
-                            Text(
-                                stream.location,
-                                style = DzhzTheme.type.small,
-                                color = DzhzTheme.colors.muted,
-                            )
-                        }
                     }
-                    if (!stream.effective) Tag(strings.streamIneffective, color = SemanticColors.current.warning.foreground)
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StatList(
     stats: List<CourseAttendanceStat>,
@@ -350,6 +406,12 @@ private fun StatList(
     topPadding: androidx.compose.ui.unit.Dp,
 ) {
     val strings = AttendanceStrings.current
+    val totalNormal = remember(stats) { stats.sumOf { it.normalCount } }
+    val totalLate = remember(stats) { stats.sumOf { it.lateCount } }
+    val totalAbsence = remember(stats) { stats.sumOf { it.absenceCount } }
+    val totalLeave = remember(stats) { stats.sumOf { it.leaveCount } }
+    val totalAll = totalNormal + totalLate + totalAbsence + totalLeave
+    val hasUnclassified = remember(stats) { stats.any(CourseAttendanceStat::hasUnclassifiedResults) }
     AttendanceListShell(
         isEmpty = stats.isEmpty(),
         empty = {
@@ -361,18 +423,53 @@ private fun StatList(
         },
         topPadding = topPadding,
     ) {
-        itemsIndexed(stats, key = { _, it -> it.subjectName + it.subjectCode }) { i, stat ->
+        item(key = "stats_overview", span = StaggeredGridItemSpan.FullLine) {
             val colors = SemanticColors.current
+            val rateText = formatAttendanceRate(totalNormal, totalLeave, totalAll, hasUnclassified)
+            val rateColor = if (totalAll == 0 || hasUnclassified) DzhzTheme.colors.muted else DzhzTheme.colors.accent
             SolidCard(Modifier.enterOnce()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(stat.subjectName, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        strings.statSummary(stat.normalCount, stat.lateCount, stat.absenceCount, stat.leaveCount),
-                        style = DzhzTheme.type.small,
-                        color = DzhzTheme.colors.muted
+                Column(Modifier.padding(8.dp)) {
+                    StatTiles(
+                        items = listOf(
+                            StatItem(strings.statRate, rateText, rateColor),
+                            StatItem(strings.statusNormal, totalNormal.toString(), colors.success.foreground),
+                            StatItem(strings.statusLate, totalLate.toString(), colors.warning.foreground),
+                            StatItem(strings.statusAbsence, totalAbsence.toString(), colors.danger.foreground),
+                        ),
+                        plain = true,
                     )
+                    SectionDivider(0.dp, 0.dp)
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        StatDotCount(
+                            DzhzTheme.colors.muted.copy(alpha = 0.5f),
+                            "${strings.statusLeave} $totalLeave",
+                        )
+                    }
+                }
+            }
+        }
+        itemsIndexed(stats, key = { _, it -> it.subjectName + it.subjectCode }) { _, stat ->
+            val colors = SemanticColors.current
+            val courseTotal = stat.knownResultCount()
+            val courseHasUnclassified = stat.hasUnclassifiedResults()
+            val rateText = formatAttendanceRate(stat.normalCount, stat.leaveCount, courseTotal, courseHasUnclassified)
+            val rateColor = when {
+                courseTotal == 0 || courseHasUnclassified -> DzhzTheme.colors.muted
+                stat.absenceCount > 0 -> colors.danger.foreground
+                stat.lateCount > 0 -> colors.warning.foreground
+                else -> DzhzTheme.colors.accent
+            }
+            SolidCard(Modifier.enterOnce()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(stat.subjectName, Modifier.weight(1f), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+                        Text(rateText, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold, color = rateColor)
+                    }
                     // 四种状态各占多少，一眼能看出这门课有没有问题；进场时从左到右揭开
-                    Spacer(Modifier.height(10.dp))
                     io.github.dzhz.ui.motion.SegmentedBar(
                         parts = listOf(
                             stat.normalCount.toFloat() to colors.success.foreground,
@@ -384,10 +481,44 @@ private fun StatList(
                         height = 6.dp,
                         delayMillis = 120,
                     )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        StatDotCount(colors.success.foreground, "${strings.statusNormal} ${stat.normalCount}")
+                        StatDotCount(colors.warning.foreground, "${strings.statusLate} ${stat.lateCount}")
+                        StatDotCount(colors.danger.foreground, "${strings.statusAbsence} ${stat.absenceCount}")
+                        StatDotCount(DzhzTheme.colors.muted.copy(alpha = 0.5f), "${strings.statusLeave} ${stat.leaveCount}")
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun StatDotCount(color: androidx.compose.ui.graphics.Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Dot(color, size = 6.dp)
+        Text(label, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+    }
+}
+
+internal fun CourseAttendanceStat.knownResultCount(): Int =
+    normalCount + lateCount + absenceCount + leaveCount
+
+internal fun CourseAttendanceStat.hasUnclassifiedResults(): Boolean =
+    total > knownResultCount() + leaveEarlyCount
+
+internal fun formatAttendanceRate(
+    normal: Int,
+    leave: Int,
+    knownTotal: Int,
+    hasUnclassified: Boolean,
+): String = if (knownTotal == 0 || hasUnclassified) {
+    "—"
+} else {
+    "${((normal + leave) * 100f / knownTotal).roundToInt()}%"
 }
 
 internal fun WaterType.localizedName(strings: AttendanceStringsTable): String = when (this) {

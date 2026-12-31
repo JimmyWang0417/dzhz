@@ -85,7 +85,9 @@ class FaceCheckInSheetTest {
         fun settle() = repeat(90) { time += 16_000_000L; scene.render(time) }
         fun tree(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::tree)
         fun nodes() = scene.semanticsOwners.flatMap { tree(it.rootSemanticsNode) }.filter { it.boundsInRoot.height > 0f }
-        fun SemanticsNode.labels() = config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+        fun SemanticsNode.labels() =
+            config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+                config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
         fun click(label: String) {
             val action = nodes().filter { node -> tree(node).any { label in it.labels() } }
                 .mapNotNull { it.config.getOrNull(SemanticsActions.OnClick)?.action }.lastOrNull()
@@ -95,6 +97,9 @@ class FaceCheckInSheetTest {
         try {
             settle()
             assertEquals(0, reads)
+            assertTrue(nodes().none { it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { t -> t.text == "人脸签到" } })
+            assertTrue(nodes().any { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().contains("人脸签到") })
+            assertTrue(nodes().any { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { d -> "快速考勤流水" in d } })
             click("人脸签到")
             assertEquals(1, reads)
             val labels = nodes().flatMap { it.labels() }

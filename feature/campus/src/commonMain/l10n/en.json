@@ -510,6 +510,7 @@
   "iclassface_checked_today": "Checked in today",
   "iclassface_checked_other": "Checked in on this date",
   "iclassface_latest_time": "Latest {time}",
+  "iclassface_record_count": "{count, plural, one {# check-in} other {# check-ins}}",
   "official_title": "Official Services",
   "official_hint_wechat": "This is a WeChat Mini Program entry and cannot open in the built-in browser. Please use WeChat.",
   "official_hint_wechat_prev": "Last updated as a WeChat Mini Program entry.",

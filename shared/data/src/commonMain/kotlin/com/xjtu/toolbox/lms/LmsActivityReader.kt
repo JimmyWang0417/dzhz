@@ -27,7 +27,7 @@ internal class LmsActivityReader(
     suspend fun lessonMetadata(brief: LmsActivity): LmsActivity {
         val row = activity(brief.id)
         val summary = extractActivityBrief(row)
-        if (summary.type != LmsActivityType.LESSON) return summary
+        if (summary.type != LmsActivityType.LESSON && summary.type != LmsActivityType.LECTURE_LIVE) return summary
         return withLmsActivityMedia(summary, row, includeReplayVideos = false, loadReplays = replays).mergeBrief(brief)
     }
 

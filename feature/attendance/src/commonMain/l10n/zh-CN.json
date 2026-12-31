@@ -60,6 +60,7 @@
   "empty_stats": "暂无课程考勤统计数据",
   "unsupported_stats_title": "当前平台暂不支持考勤统计",
   "unsupported_stats_subtitle": "请使用 App 或桌面版查看出勤统计。",
+  "stat_rate": "出勤率",
   "stat_summary": "正常 {normal} · 迟到 {late} · 缺勤 {absence} · 请假 {leave}",
   "status_normal": "正常",
   "status_late": "迟到",

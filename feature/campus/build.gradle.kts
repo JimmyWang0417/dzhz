@@ -7,6 +7,10 @@ plugins {
 
 kotlin {
     sourceSets {
+        jvmTest.dependencies {
+            implementation(compose.desktop.currentOs)
+            implementation(libs.navigationevent.compose)
+        }
         commonMain.dependencies {
             api(project(":shared:model"))
             api(project(":shared:navigation"))

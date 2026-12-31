@@ -83,6 +83,20 @@ class LmsActivityMediaTest {
     }
 
     @Test
+    fun unplayableInlineVideoFallsBackToReplayCodeLookup() = runBlocking {
+        val row = json("""{"data":{"external_live_detail":{"replay_id":23,"replay_videos":[{"camera_id":12,"camera_type":"instructor"}]}}}""")
+        val result = withLmsActivityMedia(live, row) { code, id ->
+            assertEquals("23", code)
+            assertEquals(7, id)
+            listOf(video)
+        }
+        assertEquals(listOf(video), result.liveReplayVideos)
+
+        val emptyFallback = withLmsActivityMedia(live, row) { _, _ -> emptyList() }
+        assertTrue(emptyFallback.liveReplayVideos.isEmpty())
+    }
+
+    @Test
     fun replayLookupDoesNotSwallowAccountCancellation() = runBlocking {
         assertFailsWith<CancellationException> {
             withLmsActivityMedia(lesson, json("""{"replay_code":"fixture"}""")) { _, _ ->

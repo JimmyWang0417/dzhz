@@ -60,8 +60,8 @@ internal class AppScheduleHost(
     override val holidays: HolidaySource = DataHolidaySource()
 
     override val courseLinks: CourseLinkAccess = DataCourseLinkAccess(
-        manager = loginState.sessionManager,
-        accountType = loginState.accountType,
+        manager = { loginState.sessionManager },
+        accountType = { loginState.accountType },
     )
 
     override suspend fun dueHomeworks(accountId: String): List<LmsDue> = LmsDueStore.load(accountId)

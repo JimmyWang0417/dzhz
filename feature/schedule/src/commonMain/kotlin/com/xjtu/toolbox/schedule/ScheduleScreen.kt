@@ -495,15 +495,18 @@ private fun ScheduleDialogs(
                 onDismissRequest = { s.showChangeHistory = false },
             ) {
                 val entries = records
-                if (entries.isNullOrEmpty()) {
-                    Text(
-                        if (entries == null) strings.diffHistoryLoading else strings.diffHistoryEmpty,
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
-                        style = DzhzTheme.type.body,
-                        color = DzhzTheme.colors.muted,
+                when {
+                    entries == null -> io.github.dzhz.ui.feedback.LoadingState(
+                        message = strings.diffHistoryLoading,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
                     )
-                } else {
-                    PageList(
+                    entries.isEmpty() -> io.github.dzhz.ui.feedback.EmptyState(
+                        title = strings.diffHistoryEmpty,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    )
+                    else -> PageList(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -513,14 +516,44 @@ private fun ScheduleDialogs(
                                 val time = kotlin.time.Instant.fromEpochMilliseconds(record.time)
                                     .toLocalDateTime(com.xjtu.toolbox.util.CampusTimeZone)
                                 val minute = time.minute.toString().padStart(2, '0')
-                                Text(
-                                    strings.diffHistoryRecord(time.date.toString(), "${time.hour}:$minute", record.term, record.changes.size),
-                                    style = DzhzTheme.type.note,
-                                    color = DzhzTheme.colors.muted,
-                                )
-                            }
-                            items(record.changes.size) { index ->
-                                Text(record.changes[index].line(strings), style = DzhzTheme.type.body)
+                                SolidCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    padding = PaddingValues(14.dp),
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                "${time.date} ${time.hour}:$minute · ${record.term}",
+                                                modifier = Modifier.weight(1f),
+                                                style = DzhzTheme.type.note,
+                                                color = DzhzTheme.colors.muted,
+                                            )
+                                            Tag(
+                                                record.changes.size.toString(),
+                                                color = DzhzTheme.colors.accent,
+                                            )
+                                        }
+                                        io.github.dzhz.ui.lists.SectionDivider(0.dp, 0.dp)
+                                        record.changes.forEach { change ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Dot(DzhzTheme.colors.accent, size = 6.dp)
+                                                Text(
+                                                    change.line(strings),
+                                                    modifier = Modifier.weight(1f),
+                                                    style = DzhzTheme.type.body,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

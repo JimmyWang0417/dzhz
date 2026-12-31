@@ -45,7 +45,7 @@ internal fun CampusSession.courseLinks(
         override suspend fun lessonReplayFor(session: LessonSession): LessonReplayLink? {
             if (!canRefreshSilently()) return null
             return cache.replay(session, lms::myCourses, lms::courseActivities, lms::lessonMetadata) { lesson ->
-                !lesson.replayCode.isNullOrBlank() && lms.activityDetail(lesson.id, lesson).replayVideos.isNotEmpty()
+                hasLessonReplay(lesson, lms::activityDetail)
             }
         }
     }

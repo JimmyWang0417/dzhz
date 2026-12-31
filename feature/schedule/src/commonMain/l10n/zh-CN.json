@@ -328,6 +328,7 @@
   "lms_subtitle_default": "活动、作业与课件",
   "lms_title": "思源学堂",
   "lms_lesson_replay": "本次课程回放",
+  "lms_lesson_replay_loading": "正在查找本次回放…",
   "loading_schedule_cd": "正在加载日程",
   "menu_auto_dnd": "上课、在馆自动勿扰",
   "menu_calendar_io": "系统日历与导入导出",

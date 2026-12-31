@@ -60,7 +60,7 @@ object CourseLinks {
             } ?: return@withContext null
             val api = LmsApi(site)
             cache.replay(session, api::getMyCourses, api::getCourseActivities, api::getLessonMetadata) { lesson ->
-                !lesson.replayCode.isNullOrBlank() && api.getActivityDetail(lesson.id, lesson).replayVideos.isNotEmpty()
+                hasLessonReplay(lesson, api::getActivityDetail)
             }
         }
 
