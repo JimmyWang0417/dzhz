@@ -25,56 +25,80 @@ import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.theme.DzhzTheme
 
-/** 投喂小岱：选几元，去爱发电付款。每次打开重新看本月还剩多少。 */
+/**
+ * 投喂小岱：选几元，去爱发电付款。每次打开重新看本月还剩多少。
+ * 读取时就按能投喂的样子排好，读完只换余量那一行；再次打开先显示上一次读到的，但要等这一次读完才能前往付款。
+ */
 @Composable
 internal fun SponsorSheet(show: Boolean, source: String, onOpenUrl: (String) -> Unit, onDismiss: () -> Unit) {
     val strings = SettingsStrings.current
-    val common = CommonStrings.current
-    var item by remember { mutableStateOf<SponsorItem?>(null) }
-    var loading by remember { mutableStateOf(true) }
+    var stock by remember { mutableStateOf<SponsorStock>(SponsorStock.Loading) }
     var yuan by rememberSaveable { mutableIntStateOf(5) }
-    var name by remember(show) { mutableStateOf(SponsorPrefs.name) }
+    var checking by remember { mutableStateOf(true) }
     LaunchedEffect(show) {
         if (!show) return@LaunchedEffect
-        loading = true
-        item = Sponsor.load()
-        loading = false
+        checking = true
+        stock = Sponsor.load()
+        checking = false
     }
-    val most = minOf(item?.left ?: Sponsor.MAX_YUAN, Sponsor.MAX_YUAN)
-    val full = !loading && item != null && most <= 0
-    val pay = yuan.coerceIn(1, most.coerceAtLeast(1))
 
     RoundSheet(show, onDismiss, title = strings.groupSponsor, halfFirst = false) {
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-            if (full) {
-                Text(strings.sponsorFullMessage, color = DzhzTheme.colors.ink)
-            } else {
-                Text(
-                    strings.sponsorDisclaimer,
-                    color = DzhzTheme.colors.muted, style = DzhzTheme.type.small,
-                )
-                if (item != null) {
-                    if (most >= 2) {
-                        AppSlider((1..most).map { "$it" }, pay - 1, { yuan = it + 1 }, title = strings.sponsorAmountTitle, suffix = strings.sponsorAmountSuffix)
-                    } else {
-                        Text(strings.sponsorRemainingOne, color = DzhzTheme.colors.ink)
-                    }
-                    TextField(name, { text -> text.take(Sponsor.MAX_NAME).let { name = it; SponsorPrefs.name = it } }, Modifier.fillMaxWidth(), label = strings.sponsorNameLabel, singleLine = true)
+            when (val now = stock) {
+                SponsorStock.SoldOut -> {
+                    Text(strings.sponsorFullMessage, color = DzhzTheme.colors.ink)
+                    PillButton(CommonStrings.current.ok, onDismiss, Modifier.fillMaxWidth(), primary = true)
                 }
-                Text(
-                    strings.sponsorBrowserNote +
-                        if (item == null) "" else strings.sponsorOrderMetaNote,
-                    color = DzhzTheme.colors.muted, style = DzhzTheme.type.note,
-                )
+                SponsorStock.Unknown -> {
+                    SponsorIntro()
+                    Text(strings.sponsorLeftUnknown, color = DzhzTheme.colors.ink)
+                    SponsorNote(strings.sponsorBrowserNote)
+                    PillButton(strings.sponsorGoButton, { onOpenUrl(Sponsor.itemUrl); onDismiss() }, Modifier.fillMaxWidth(), primary = true)
+                }
+                // 同一处调用：读完时不重建，读取期间填的都留着
+                SponsorStock.Loading, is SponsorStock.Available ->
+                    SponsorForm(now as? SponsorStock.Available, checking, yuan, { yuan = it }, source, onOpenUrl, onDismiss)
             }
-            PillButton(
-                if (full) common.ok else strings.sponsorGoButton,
-                {
-                    if (!full) onOpenUrl(item?.let { Sponsor.payUrl(it.sku, pay, name, source) } ?: Sponsor.itemUrl)
-                    onDismiss()
-                },
-                Modifier.fillMaxWidth(), primary = true, phase = if (loading) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.sponsorOpeningBusy,
-            )
         }
     }
 }
+
+/** 填金额和称呼。[item] 为 `null` 表示还没读到过余量；[checking] 时可以先填，读完才能前往付款。 */
+@Composable
+private fun SponsorForm(
+    item: SponsorStock.Available?, checking: Boolean, yuan: Int, onYuan: (Int) -> Unit, source: String, onOpenUrl: (String) -> Unit, onDismiss: () -> Unit,
+) {
+    val strings = SettingsStrings.current
+    var name by remember { mutableStateOf(SponsorPrefs.name) }
+    val most = item?.most ?: Sponsor.MAX_YUAN
+    val pay = yuan.coerceIn(1, most)
+
+    SponsorIntro()
+    when {
+        item == null -> Text(strings.sponsorLeftLoading, color = DzhzTheme.colors.muted)
+        item.left == null -> Text(strings.sponsorLeftUnlimited, color = DzhzTheme.colors.ink)
+        else -> Text(strings.sponsorLeft(item.left), color = DzhzTheme.colors.ink)
+    }
+    if (most >= 2) AppSlider((1..most).map { "$it" }, pay - 1, { onYuan(it + 1) }, title = strings.sponsorAmountTitle, suffix = strings.sponsorAmountSuffix)
+    TextField(name, { text -> text.take(Sponsor.MAX_NAME).let { name = it; SponsorPrefs.name = it } }, Modifier.fillMaxWidth(), label = strings.sponsorNameLabel, singleLine = true)
+    SponsorNote(strings.sponsorBrowserNote + strings.sponsorOrderMetaNote)
+    PillButton(
+        strings.sponsorGoButton,
+        {
+            if (item != null && !checking) {
+                onOpenUrl(Sponsor.payUrl(item.sku, pay, name, source))
+                onDismiss()
+            }
+        },
+        Modifier.fillMaxWidth(), primary = true, phase = if (checking) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.sponsorReadingBusy,
+    )
+}
+
+@Composable
+private fun SponsorIntro() = Text(
+    SettingsStrings.current.sponsorDisclaimer,
+    color = DzhzTheme.colors.muted, style = DzhzTheme.type.small,
+)
+
+@Composable
+private fun SponsorNote(text: String) = Text(text, color = DzhzTheme.colors.muted, style = DzhzTheme.type.note)

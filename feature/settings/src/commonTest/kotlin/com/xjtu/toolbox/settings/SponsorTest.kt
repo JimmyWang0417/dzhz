@@ -2,20 +2,26 @@ package com.xjtu.toolbox.settings
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 
 class SponsorTest {
     private fun reply(vararg skus: String) = """{"ec":200,"em":"","data":{"plan":{"plan_id":"p"},"list":[${skus.joinToString(",")}]}}"""
 
     @Test
-    fun picksTheOneYuanItemAndReadsItsStock() {
+    fun readsStockOfTheOneYuanItem() {
         val other = """{"sku_id":"a","name":"别的","price":"5.00","stock":3}"""
-        assertEquals(SponsorItem("b", 0), Sponsor.parse(reply(other, """{"sku_id":"b","name":"投喂","price":"1.00","stock":0}""")))
-        assertEquals(SponsorItem("b", 87), Sponsor.parse(reply("""{"sku_id":"b","price":"1.00","stock":"87"}""")))
-        assertEquals(SponsorItem("b", null), Sponsor.parse(reply("""{"sku_id":"b","price":"1.00","stock":""}""")))
-        assertNull(Sponsor.parse(reply(other)))
-        assertNull(Sponsor.parse("""{"ec":400,"em":"","data":[]}"""))
-        assertNull(Sponsor.parse("<html>"))
+        assertEquals(SponsorStock.SoldOut, Sponsor.parse(reply(other, """{"sku_id":"b","name":"投喂","price":"1.00","stock":0}""")))
+        assertEquals(SponsorStock.Available("b", 87), Sponsor.parse(reply("""{"sku_id":"b","price":"1.00","stock":"87"}""")))
+        assertEquals(SponsorStock.Available("b", null), Sponsor.parse(reply("""{"sku_id":"b","price":"1.00","stock":""}""")))
+        assertEquals(SponsorStock.Unknown, Sponsor.parse(reply(other)))
+        assertEquals(SponsorStock.Unknown, Sponsor.parse("""{"ec":400,"em":"","data":[]}"""))
+        assertEquals(SponsorStock.Unknown, Sponsor.parse("<html>"))
+    }
+
+    @Test
+    fun amountNeverExceedsWhatIsLeft() {
+        assertEquals(3, SponsorStock.Available("b", 3).most)
+        assertEquals(Sponsor.MAX_YUAN, SponsorStock.Available("b", 87).most)
+        assertEquals(Sponsor.MAX_YUAN, SponsorStock.Available("b", null).most)
     }
 
     @Test

@@ -13,8 +13,21 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-/** 爱发电上 1 元一份的那个型号。[left] 是本月还剩几份，`null` = 不限。 */
-internal data class SponsorItem(val sku: String, val left: Int?)
+/** 本月还能不能投喂，以爱发电上 1 元一份的那个型号的库存为准。 */
+internal sealed interface SponsorStock {
+    data object Loading : SponsorStock
+
+    /** 没读到，界面改为打开商品页。 */
+    data object Unknown : SponsorStock
+
+    data object SoldOut : SponsorStock
+
+    /** [left] 是本月还剩几份，`null` = 不限。 */
+    data class Available(val sku: String, val left: Int?) : SponsorStock {
+        /** 这一次最多几元。 */
+        val most: Int get() = minOf(left ?: Sponsor.MAX_YUAN, Sponsor.MAX_YUAN)
+    }
+}
 
 /**
  * 爱发电的投喂入口。用「商品」而不是订阅方案：付一次算一次，没有月份可选。
@@ -38,24 +51,26 @@ internal object Sponsor {
         class Sku(@SerialName("sku_id") val id: String, val price: String = "", val stock: JsonPrimitive? = null)
     }
 
-    fun parse(body: String): SponsorItem? = runCatching {
-        AppJson.decodeFromString<Reply>(body).takeIf { it.ec == 200 }?.data?.list
+    fun parse(body: String): SponsorStock {
+        val sku = runCatching { AppJson.decodeFromString<Reply>(body) }.getOrNull()
+            ?.takeIf { it.ec == 200 }?.data?.list
             ?.firstOrNull { it.price.toDoubleOrNull() == 1.0 }
-            ?.let { SponsorItem(it.id, it.stock?.contentOrNull?.toIntOrNull()) }
-    }.getOrNull()
+            ?: return SponsorStock.Unknown
+        val left = sku.stock?.contentOrNull?.toIntOrNull()
+        return if (left != null && left <= 0) SponsorStock.SoldOut else SponsorStock.Available(sku.id, left)
+    }
 
-    /** 取不到时返回 `null`，由界面改为直接打开商品页。 */
-    suspend fun load(): SponsorItem? = try {
+    suspend fun load(): SponsorStock = try {
         withTimeoutOrNull(6_000) {
             createToolboxClient().use { client ->
                 val reply = client.get("https://ifdian.net/api/creator/get-plan-skus?plan_id=$PLAN_ID&is_ext=")
-                if (reply.status.isSuccess()) parse(reply.bodyAsText()) else null
+                if (reply.status.isSuccess()) parse(reply.bodyAsText()) else SponsorStock.Unknown
             }
-        }
+        } ?: SponsorStock.Unknown
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
-        null
+        SponsorStock.Unknown
     }
 
     val itemUrl get() = "https://ifdian.net/item/$PLAN_ID"
