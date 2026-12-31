@@ -665,6 +665,20 @@ class DesktopAuthLibraryJvmTest {
     }
 
     @Test
+    fun `重新认证：会话还新鲜也重新登录一遍`() = withFakeCampus {
+        val (auth, _) = newAuth()
+        assertTrue(login(auth))
+        val site = auth.librarySite
+        val epochBefore = site.loginEpoch
+        assertTrue(site.recentlyValidated, "刚登录完，会话应当在新鲜窗口内")
+
+        runBlocking { auth.reAuthenticate(DesktopAuth.LIBRARY_SITE_KEY) }
+
+        assertEquals(epochBefore + 1, site.loginEpoch, "应当真的重新登录一次")
+        assertTrue(site.hasLogin)
+    }
+
+    @Test
     fun `一直回登录页：抛共享基类的会话失效异常，由共享屏捕获去重登`() = withFakeCampus {
         val (auth, _) = newAuth()
         assertTrue(login(auth))

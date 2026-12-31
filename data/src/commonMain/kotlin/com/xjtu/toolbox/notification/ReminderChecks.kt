@@ -22,8 +22,10 @@ import com.xjtu.toolbox.schedule.JwxtScheduleApi
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleSourceRouter
+import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
+import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -31,6 +33,9 @@ import kotlin.time.Instant
 interface ReminderHost {
     /** 当前账号（切账号后与启动时不同，检查就不再落盘）。 */
     val account: String?
+
+    /** 这一端有没有年度手账页。没有的不发年度手账提醒，也不记「已提醒」。 */
+    val supportsYearReport: Boolean
 
     fun isCurrent(): Boolean = true
 
@@ -193,8 +198,10 @@ class ReminderChecks(
 
     /** 年度总结：北京时间 12 月 26 日起提醒一次（见 YearReportReminder）。 */
     private suspend fun yearReportReady(account: String?, epoch: Long) {
+        if (!host.supportsYearReport) return
         if (host.account != account || AccountContext.switchEpoch != epoch) return
-        val reminder = runCatching { com.xjtu.toolbox.termreport.YearReportReminder.notificationIfDue(account) }.getOrNull() ?: return
+        val today = clock().toLocalDateTime(CampusTimeZone).date
+        val reminder = runCatching { com.xjtu.toolbox.termreport.YearReportReminder.notificationIfDue(account, today) }.getOrNull() ?: return
         host.publishIfCurrent {
             if (host.account == account && AccountContext.switchEpoch == epoch &&
                 host.deliver(ReminderMessage(ReminderMessage.YEAR_REPORT, reminder.title, reminder.text, AppRoute.TermReport))

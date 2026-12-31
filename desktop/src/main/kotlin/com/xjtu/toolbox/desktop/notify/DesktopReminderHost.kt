@@ -29,6 +29,9 @@ internal class DesktopReminderHost(
 
     override val account: String? get() = AccountContext.activeAccountId
 
+    // 桌面的手账页（DesktopTermReportScreen）只有学期手账
+    override val supportsYearReport: Boolean = false
+
     override suspend fun site(type: LoginType): SiteSession? = runCatching {
         auth.sessionManager.ensureSite(type.siteKey(), silent = true)
     }.onFailure { Log.i(TAG, "${type.label} 本轮跳过：${it.javaClass.simpleName} ${it.message}") }.getOrNull() // l10n-ignore

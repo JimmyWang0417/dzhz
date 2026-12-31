@@ -52,6 +52,7 @@ class CampusCardReminderTest {
         val delivered = mutableListOf<ReminderMessage>()
         var deliveryAttempts = 0
             private set
+        override val supportsYearReport: Boolean = false
         override suspend fun site(type: LoginType): SiteSession? = null
         override suspend fun manager(): SessionManager? = null
         override val cache: ScheduleCacheStore

@@ -46,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 桌面端的「自己登录」：会话管家 + 凭据存储 + MFA 宿主状态，装在一个对象里。 */
 class DesktopAuth(
@@ -113,6 +114,11 @@ class DesktopAuth(
     /** 进某一屏之前把它的站点会话建起来（失败就抛给调用方）。 */
     suspend fun ensureSession(siteKey: String) {
         sessionManager.ensureSite(siteKey, userInitiated = true)
+    }
+
+    /** 用户点了「重新认证」：会话还在新鲜窗口内也重新登录一遍（失败就抛给调用方）。 */
+    suspend fun reAuthenticate(siteKey: String) {
+        withContext(Dispatchers.IO) { sessionManager.ensureSite(siteKey, userInitiated = true, force = true) }
     }
 
     /** 图书馆端口到 `:data`（`LibraryApi`）的适配，给 `:feature:library` 的 `LibraryScreen` 用。 */

@@ -28,6 +28,8 @@ internal class AndroidReminderHost(private val context: Context) : ReminderHost 
         get() = AccountContext.activeAccountId
             ?: runCatching { com.xjtu.toolbox.account.AccountStore().activeAccountId() }.getOrNull()
 
+    override val supportsYearReport: Boolean = true
+
     override suspend fun site(type: LoginType): SiteSession? = if (isCurrent()) HeadlessSessions.site(type)?.takeIf { isCurrent() } else null
 
     override suspend fun manager(): SessionManager? = if (isCurrent()) HeadlessSessions.manager()?.takeIf { isCurrent() } else null

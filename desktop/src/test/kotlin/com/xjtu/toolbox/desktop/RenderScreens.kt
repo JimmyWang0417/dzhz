@@ -21,7 +21,6 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.FakeCampusProxy
 import com.xjtu.toolbox.card.CampusCardFakeUpstream
 import com.xjtu.toolbox.platform.qrCodeModules
-import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.calendar.SchoolCalendarApi
 import com.xjtu.toolbox.calendar.SchoolCalendarFakeUpstream
 import com.xjtu.toolbox.calendar.SchoolCalendarScreen
@@ -218,9 +217,7 @@ fun main(args: Array<String>) {
             LibraryScreen(
                 source = auth.librarySource,
                 onBack = {},
-                reAuthenticate = {
-                    auth.sessionManager.ensureSite(DesktopAuth.LIBRARY_SITE_KEY, userInitiated = true)
-                },
+                reAuthenticate = { auth.reAuthenticate(DesktopAuth.LIBRARY_SITE_KEY) },
                 showFirstUseHint = false,
                 onFirstUseHintRead = {},
             )
