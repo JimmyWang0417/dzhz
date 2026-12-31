@@ -37,4 +37,14 @@ class SsActivityParseTest {
         assertEquals("已经报过名了", d.copy(applied = true).applyBlocker(LocalDateTime(2026, 11, 25, 12, 0)))
         assertTrue(base.likelyGroupProof)
     }
+
+    @Test
+    fun `签到点经纬度不管谁在前都认得出，认不出就是 null`() {
+        val spot = 34.2468 to 108.9840
+        assertEquals(spot, SsActivityApi.parseSignSpot("108.9840,34.2468"))
+        assertEquals(spot, SsActivityApi.parseSignSpot("34.2468, 108.9840"))
+        assertEquals(spot, SsActivityApi.parseSignSpot("""{"lng":"108.9840","lat":"34.2468"}"""))
+        assertNull(SsActivityApi.parseSignSpot(""))
+        assertNull(SsActivityApi.parseSignSpot("兴庆校区"))
+    }
 }

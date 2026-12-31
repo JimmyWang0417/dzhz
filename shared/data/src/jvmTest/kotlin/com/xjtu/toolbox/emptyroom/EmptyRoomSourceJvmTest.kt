@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.emptyroom
 
+import com.xjtu.toolbox.auth.toOkHttpRequest
 import com.xjtu.toolbox.auth.withSiteLogin
 import com.xjtu.toolbox.auth.JsSession
 import com.xjtu.toolbox.auth.JwxtSession
@@ -27,13 +28,11 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
 /** 空闲教室取数的字段级口径：三档（CDN / 直查教务 / 实时状态）对着 `:testkit` 的夹具逐字段读。 */
-class EmptyRoomApiJvmTest {
+class EmptyRoomSourceJvmTest {
 
     @Test fun `CDN 缺失自动直连教务并返回真实节次`() = withSiteLogin(JwxtSession()) { site, fake ->
         val result = runBlocking {
-            queryRoomTimetable(LIVE_CAMPUS, setOf(BUILDING_A), NO_DATA_DATE, EmptyRoomApi()) {
-                EmptyRoomDirectQuery(site.client)
-            }
+            queryRoomTimetable(LIVE_CAMPUS, setOf(BUILDING_A), NO_DATA_DATE) { site.client }
         }
         assertTrue(result.direct)
         assertEquals(NO_DATA_DATE, fake.emptyRoom.lastCdnDate)
@@ -43,7 +42,7 @@ class EmptyRoomApiJvmTest {
 
     @Test fun `CDN 可用不登录教务`() = withFakeCdn { fake ->
         val result = runBlocking {
-            queryRoomTimetable(LIVE_CAMPUS, setOf(BUILDING_A), DATE, EmptyRoomApi()) {
+            queryRoomTimetable(LIVE_CAMPUS, setOf(BUILDING_A), DATE) {
                 error("不应登录教务")
             }
         }
@@ -51,6 +50,9 @@ class EmptyRoomApiJvmTest {
         assertTrue(result.rooms.isNotEmpty())
         assertEquals(1, fake.emptyRoom.cdnCalls.get())
     }
+
+    private fun cdnRooms(campus: String, buildings: Set<String>, date: String) =
+        runBlocking { publicRoomSource().rooms(campus, buildings, date, direct = false, force = false) { _, _ -> } }
 
     /** CDN 那一档的假上游：**不需要任何会话**（这个接口是公开的预生成 JSON）。 */
     private fun withFakeCdn(block: (FakeCampusProxy) -> Unit) {
@@ -65,12 +67,11 @@ class EmptyRoomApiJvmTest {
     }
 
 
-    /** 一次问两个楼：结果是按教室名排好的一份（`getEmptyRoomsMulti` 的 merge 语义），四个坑（`"null"` 键、空键、值为 null、缺 `status`）一个都不该出现。 */
+    /** 一次问两个楼：结果是按教室名排好的一份，四个坑（`"null"` 键、空键、值为 null、缺 `status`）一个都不该出现。 */
     @Test
     fun `CDN：免登录就读得出教室列表与 11 节占用（空键、null、坏数据都滤掉）`() {
         withFakeCdn { fake ->
-            val rooms = EmptyRoomApi()
-                .getEmptyRoomsMulti(LIVE_CAMPUS, setOf(BUILDING_A, BUILDING_E), DATE)
+            val rooms = cdnRooms(LIVE_CAMPUS, setOf(BUILDING_A, BUILDING_E), DATE)
 
             // 两个字串比较是 UTF-16 码位序：数字 < 东(4E1C) < 主(4E3B) < 无(65E0)
             assertEquals(
@@ -105,7 +106,7 @@ class EmptyRoomApiJvmTest {
     @Test
     fun `CDN：换一个校区与楼就只拿那几间`() {
         withFakeCdn {
-            val rooms = EmptyRoomApi().getEmptyRoomsMulti("创新港校区", setOf("1号巨构"), DATE)
+            val rooms = cdnRooms("创新港校区", setOf("1号巨构"), DATE)
             assertEquals(listOf("1-2050"), rooms.map { it.name })
             assertEquals(50, rooms.single().size)
         }
@@ -116,12 +117,12 @@ class EmptyRoomApiJvmTest {
     fun `CDN：404 与查不到的校区都抛 NoDataException（不是 RuntimeException）`() {
         withFakeCdn {
             val missing = assertFailsWith<NoDataException> {
-                EmptyRoomApi().getEmptyRoomsMulti(LIVE_CAMPUS, setOf(BUILDING_A), NO_DATA_DATE)
+                cdnRooms(LIVE_CAMPUS, setOf(BUILDING_A), NO_DATA_DATE)
             }
             assertEquals("明天的数据一般中午过后才生成，可以晚点再看", missing.message)
 
             val unknownCampus = assertFailsWith<NoDataException> {
-                EmptyRoomApi().getEmptyRoomsMulti("曲江校区", setOf(BUILDING_A), DATE)
+                cdnRooms("曲江校区", setOf(BUILDING_A), DATE)
             }
             assertEquals("暂无 曲江校区 的数据", unknownCampus.message)
         }
@@ -131,12 +132,13 @@ class EmptyRoomApiJvmTest {
     @Test
     fun `座位数：全名与「楼名-房间号」两种写法都查得到，查不到返回 null 且不再多打上游`() {
         withFakeCdn { fake ->
-            val api = EmptyRoomApi()
-            assertEquals(EmptyRoomFakeUpstream.SEATS_A101, api.getRoomSeatCount(ROOM_A101), "全名键（尝试 2）")
-            assertEquals(24, api.getRoomSeatCount("主楼A-203"), "拆成「楼名 + 房间号」（尝试 1）")
-            assertEquals(EmptyRoomFakeUpstream.SEATS_E305, api.getRoomSeatCount(ROOM_E305))
-            assertNull(api.getRoomSeatCount(ROOM_BLANK_KEY), "size 缺了这一格，不该编一个")
-            assertNull(api.getRoomSeatCount("主楼A-888"), "查不到就是 null")
+            val source = publicRoomSource()
+            fun seats(room: String) = runBlocking { source.seatCount(room) }
+            assertEquals(EmptyRoomFakeUpstream.SEATS_A101, seats(ROOM_A101), "全名键（尝试 2）")
+            assertEquals(24, seats("主楼A-203"), "拆成「楼名 + 房间号」（尝试 1）")
+            assertEquals(EmptyRoomFakeUpstream.SEATS_E305, seats(ROOM_E305))
+            assertNull(seats(ROOM_BLANK_KEY), "size 缺了这一格，不该编一个")
+            assertNull(seats("主楼A-888"), "查不到就是 null")
             assertEquals(1, fake.emptyRoom.cdnCalls.get(), "四枪座位查询共用同一份当天快照")
             // 判据取自夹具的 hasDataOn（与 CDN 那头同一份），不在测试里再算一次「今天」
             val askedDate = fake.emptyRoom.lastCdnDate
@@ -153,10 +155,10 @@ class EmptyRoomApiJvmTest {
     @Test
     fun `直查教务：逐节问出 11 节状态，两条噪声行被滤掉`() {
         withSiteLogin(JwxtSession()) { site, fake ->
-            val query = EmptyRoomDirectQuery(site.client)
+            val query = directRooms(site.client)
             val progress = mutableListOf<Pair<Int, Int>>()
 
-            val rooms = query.queryDay(LIVE_CAMPUS, BUILDING_A, DATE) { done, total -> progress += done to total }
+            val rooms = runBlocking { query.day(LIVE_CAMPUS, BUILDING_A, DATE) { done, total -> progress += done to total } }
 
             assertEquals(
                 listOf(
@@ -191,11 +193,12 @@ class EmptyRoomApiJvmTest {
         }
     }
 
-    /** 单次查询那一层（`queryRooms`）的逐字段口径。 */
+    /** 单次查询那一层的逐字段口径。 */
     @Test
     fun `直查教务：单次查询逐字段对得上（缺的键留 null）`() {
         withSiteLogin(JwxtSession()) { site, fake ->
-            val rows = EmptyRoomDirectQuery(site.client).queryRooms("1", "A", DATE, 0, 0)
+            val request = DirectRoomQuery.roomRequest("1", "A", DATE, 0, 0).toOkHttpRequest()
+            val rows = DirectRoomQuery.parseRooms(site.client.newCall(request).execute().use { it.body.string() })
 
             assertEquals(3, rows.size)
             val first = rows.first()
@@ -267,7 +270,7 @@ class EmptyRoomApiJvmTest {
         val source = AppEmptyRoomSource(sessionManager = null)
 
         assertEquals(listOf(RoomSource.LIVE, RoomSource.CDN, RoomSource.DIRECT), source.availableSources)
-        assertEquals(2, source.availableDates().size, "今天 + 明天（与 `getAvailableDates` 同口径）")
+        assertEquals(2, source.availableDates().size, "今天 + 明天")
         assertNull(source.readStaleLive(LIVE_CAMPUS))
         assertNull(source.readStaleRooms(LIVE_CAMPUS, setOf(BUILDING_A), DATE, direct = false))
         assertNull(source.readStaleRooms(LIVE_CAMPUS, setOf(BUILDING_A), DATE, direct = true))

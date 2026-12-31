@@ -65,6 +65,15 @@ open class OfficialServicesDirectoryViewModel(
     internal fun canOpen(list: List<OfficialServiceGroup>?, entry: OfficialServiceEntry): Boolean =
         !entry.isZone && !entry.needsRefresh && canUse(list, entry)
 
+    /** 刷新后的目录里同一个入口（使用次数这类会变的不算）；已经没有了是 null。 */
+    internal fun current(entry: OfficialServiceEntry): OfficialServiceEntry? {
+        val entries = categories.orEmpty().flatMap { group -> group.services.flatMap { listOf(it) + it.children } }
+        return entries.firstOrNull { it == entry } ?: entries.firstOrNull {
+            it.name == entry.name && it.url == entry.url && it.campusOnly == entry.campusOnly &&
+                (it.url.isNotEmpty() || it.id == entry.id)
+        }
+    }
+
     internal fun updateFavorite(
         list: List<OfficialServiceGroup>?, entry: OfficialServiceEntry, toggle: (OfficialServiceEntry) -> Boolean,
     ): Boolean = source.withAccountLock { canUse(list, entry) && toggle(entry) }

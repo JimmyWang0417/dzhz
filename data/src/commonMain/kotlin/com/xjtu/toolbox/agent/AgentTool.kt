@@ -1250,9 +1250,9 @@ class AgentToolRegistry(
                     .ifEmpty { return ToolReply.empty("group_proof_activities") }
                     .joinToString("\n", "未结束的讲座、报告、分享类活动（逐个 detail 看能否报名）：\n") { ssActivityLine(it) } // l10n-ignore
                 "search", null -> api.list(keyword.orEmpty(), when (order) {
-                    "hot" -> com.xjtu.toolbox.ss.SsActivityApi.Order.HOT
-                    "points" -> com.xjtu.toolbox.ss.SsActivityApi.Order.POINTS
-                    else -> com.xjtu.toolbox.ss.SsActivityApi.Order.TIME
+                    "hot" -> com.xjtu.toolbox.ss.SsActivityOrder.HOT
+                    "points" -> com.xjtu.toolbox.ss.SsActivityOrder.POINTS
+                    else -> com.xjtu.toolbox.ss.SsActivityOrder.TIME
                 }).ifEmpty { return ToolReply.empty("activities") }.joinToString("\n") { ssActivityLine(it) }
                 "mine" -> api.myApplies().ifEmpty { return ToolReply.empty("my_applies") }
                     .joinToString("\n") { listOf("id ${it.activityId}", it.title, it.start, it.activityStatus, "审核 ${it.review}").filter { s -> s.isNotBlank() }.joinToString("｜") } // l10n-ignore

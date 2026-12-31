@@ -3,7 +3,6 @@ package com.xjtu.toolbox.emptyroom
 
 import com.xjtu.toolbox.auth.CampusSession
 import com.xjtu.toolbox.auth.CasRequest
-import com.xjtu.toolbox.auth.JwxtEndpoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -23,6 +22,7 @@ internal class DirectSessionRooms(
     private data class Key(val campus: String, val building: String, val date: String)
     private class Entry(val rows: List<RoomInfo>, val time: Long)
     private val lock = Mutex()
+    private val codes = RoomCodes(now = now)
     @Volatile private var cache = emptyMap<Key, Entry>()
 
     private suspend fun checkOwner() {
@@ -44,8 +44,7 @@ internal class DirectSessionRooms(
         return lock.withLock {
             checkOwner()
             val result = mutableListOf<RoomInfo>()
-            val query = DirectRoomQuery(::checked)
-            var checkedRole = false
+            val query = DirectRooms(codes = codes, send = ::checked)
             for (building in buildings) {
                 val key = Key(campus, building, date)
                 val cached = freshEntry(key, force)
@@ -53,11 +52,7 @@ internal class DirectSessionRooms(
                     result += cached.rows
                     continue
                 }
-                if (!checkedRole) {
-                    ensureStudentRole()
-                    checkedRole = true
-                }
-                val rows = query.queryDay(campus, building, date, onProgress)
+                val rows = query.day(campus, building, date, progress = onProgress)
                 checkOwner()
                 storeEntry(key, rows)
                 result += rows
@@ -70,12 +65,6 @@ internal class DirectSessionRooms(
     private fun freshEntry(key: Key, force: Boolean): Entry? {
         if (force) return null
         return cache[key]?.takeIf { now() - it.time in 0L until TTL }
-    }
-
-    private suspend fun ensureStudentRole() {
-        val user = checked(CasRequest(JwxtEndpoint.CURRENT_USER.url))
-        val role = DirectRoomQuery.studentRoleToSelect(user) ?: return
-        checked(CasRequest(JwxtEndpoint.CHANGE_ROLE.url, form = listOf("appRole" to role)))
     }
 
     private fun storeEntry(key: Key, rows: List<RoomInfo>) {

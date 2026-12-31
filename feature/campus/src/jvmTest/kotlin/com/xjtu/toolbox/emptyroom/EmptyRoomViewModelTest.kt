@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.emptyroom
 
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.error.AuthenticationCancelled
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.todayOnCampus
@@ -69,5 +70,46 @@ class EmptyRoomViewModelTest {
         val vm = open(source)
         assertTrue(vm.rooms.isEmpty())
         assertNotNull(vm.errorMessage)
+    }
+
+    /** 综合模式的课表要逐栋直查教务，每栋都可能要登录。 */
+    private inner class DirectSource(private val failure: Exception) : EmptyRoomSource {
+        val asked = mutableListOf<String>()
+        override val availableSources = listOf(RoomSource.LIVE, RoomSource.DIRECT)
+        override fun availableDates() = listOf(todayOnCampus().toString())
+        override suspend fun liveSnapshot(campus: String, force: Boolean) =
+            LiveSnapshot(campus = campus, buildings = listOf("甲楼", "乙楼", "丙楼"), rooms = emptyList(), fetchedAt = 1L)
+        override fun readStaleLive(campus: String): LiveSnapshot? = null
+        override suspend fun rooms(
+            campus: String, buildings: Set<String>, date: String, direct: Boolean, force: Boolean, onProgress: (Int, Int) -> Unit,
+        ): List<RoomInfo> {
+            if (!direct) throw NoDataException("今天没有更新")
+            asked += buildings
+            throw failure
+        }
+        override fun readStaleRooms(campus: String, buildings: Set<String>, date: String, direct: Boolean): Pair<List<RoomInfo>, Long>? = null
+        override suspend fun seatCount(roomName: String): Int? = null
+    }
+
+    private fun askedInCombinedMode(failure: Exception): List<String> {
+        val source = DirectSource(failure)
+        val vm = EmptyRoomViewModel(source, AccountType.UNDERGRADUATE).also { settle() }
+        vm.setSheetSelected(setOf("甲楼", "乙楼"))
+        vm.selectCombined()
+        settle()
+        assertNotNull(vm.liveSnapshot, "实时状态照常显示")
+        assertNotNull(vm.scheduleNote)
+        return source.asked
+    }
+
+    @Test
+    fun `取消验证后不再查剩下的楼，免得一栋弹一次`() {
+        class Cancelled : RuntimeException("已取消验证"), AuthenticationCancelled
+        assertEquals(listOf("甲楼"), askedInCombinedMode(Cancelled()))
+    }
+
+    @Test
+    fun `一栋查不到不影响下一栋`() {
+        assertEquals(listOf("甲楼", "乙楼"), askedInCombinedMode(RuntimeException("超时")))
     }
 }

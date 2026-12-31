@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.error.AuthenticationCancelled
+import com.xjtu.toolbox.error.CampusAuthenticationBlocked
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.platform.keyValueStore
@@ -239,8 +241,10 @@ internal class EmptyRoomViewModel(
                             rows += source.rooms(campus, setOf(b), today, direct = true, force = false) { _, _ -> }
                         } catch (e: CancellationException) {
                             throw e
-                        } catch (_: Exception) {
-                            // 这一栋直查不到就跳过，其余照常
+                        } catch (e: Exception) {
+                            // 取消了验证、密码被拒：后面几栋也登不上，再查会一栋弹一次
+                            if (e is AuthenticationCancelled || e is CampusAuthenticationBlocked) break
+                            // 别的原因：这一栋直查不到就跳过，其余照常
                         }
                     }
                     schedule = rows.associateBy { it.name }

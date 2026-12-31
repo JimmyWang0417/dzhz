@@ -62,10 +62,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
-import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.auth.SsSession
-import com.xjtu.toolbox.data.l10n.DataStrings
-import com.xjtu.toolbox.data.l10n.DataStringsTable
+import com.xjtu.toolbox.campus.l10n.CampusStrings
+import com.xjtu.toolbox.campus.l10n.CampusStringsTable
 import com.xjtu.toolbox.lms.htmlToPlainText
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.l10n.CommonStrings
@@ -87,13 +85,13 @@ import io.github.dzhz.ui.overlay.RoundSheet
 /** 智慧社区活动（#465）：找活动、一键报名 / 取消、现场签到签退、我的报名。附件 / 团体报名跳网页。 */
 @Composable
 fun SsActivityScreen(
-    site: SiteSession,
+    source: SsActivitySource,
     onBack: () -> Unit,
     onOpenWeb: (String) -> Unit,
     /** 当前位置（WGS84 纬度, 经度）；null = 这一端没有定位，要定位的活动只能去手机上签到。 */
     locate: (suspend () -> Pair<Double, Double>?)? = null,
 ) {
-    val vm: SsActivityViewModel = viewModel { SsActivityViewModel(site, com.xjtu.toolbox.cache.savedPages(site)) }
+    val vm: SsActivityViewModel = viewModel { SsActivityViewModel(source, com.xjtu.toolbox.cache.savedPages(source)) }
     val authExpiry = LocalAuthExpiry.current
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.SsActivity, onBack) } }
     LaunchedEffect(vm.toast) {
@@ -102,7 +100,7 @@ fun SsActivityScreen(
             vm.toast = null
         }
     }
-    val strings = DataStrings.current
+    val strings = CampusStrings.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(tab) { if (tab == 1 && vm.mine == null) vm.loadMine() }
     val tabs = listOf(strings.ssTabActivities, strings.ssTabMine)
@@ -168,7 +166,7 @@ fun SsActivityScreen(
 
 @Composable
 private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassTop: androidx.compose.ui.unit.Dp) {
-    val strings = DataStrings.current
+    val strings = CampusStrings.current
     val listState = io.github.dzhz.ui.glass.rememberReportedLazyListState()
     PageList(state = listState, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "search") {
@@ -177,7 +175,7 @@ private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassT
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     AppFilterChip(vm.groupProof, { if (vm.groupProof) vm.sortBy(vm.order) else vm.showGroupProof() }, strings.ssFilterGroupProof)
                     Spacer(Modifier.weight(1f))
-                    val orders = listOf(SsActivityApi.Order.TIME to strings.ssSortTime, SsActivityApi.Order.HOT to strings.ssSortHot, SsActivityApi.Order.POINTS to strings.ssSortPoints)
+                    val orders = listOf(SsActivityOrder.TIME to strings.ssSortTime, SsActivityOrder.HOT to strings.ssSortHot, SsActivityOrder.POINTS to strings.ssSortPoints)
                     var sorting by remember { mutableStateOf(false) }
                     Box {
                         AppFilterChip(sorting, { sorting = true }, orders.first { it.first == vm.order }.second, opensMenu = true)
@@ -217,7 +215,7 @@ private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassT
 
 @Composable
 private fun MineList(vm: SsActivityViewModel, padding: PaddingValues, glassTop: androidx.compose.ui.unit.Dp) {
-    val strings = DataStrings.current
+    val strings = CampusStrings.current
     val mine = vm.mine
     when {
         vm.mineError != null && vm.mineSavedAt == null -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) {
@@ -304,7 +302,7 @@ private fun Tag(text: String, highlight: Boolean) = Tag(text, color = if (highli
 
 @Composable
 private fun ActivityCard(a: SsActivity, vm: SsActivityViewModel, info: SsActivityViewModel.CardInfo?, onClick: () -> Unit) {
-    val strings = DataStrings.current
+    val strings = CampusStrings.current
     SolidCard(onClick = onClick, modifier = Modifier.fillMaxWidth(), padding = PaddingValues()) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(a.cover, vm, Modifier.padding(end = 12.dp).size(width = 84.dp, height = 64.dp))
@@ -340,18 +338,18 @@ private fun ActivityCard(a: SsActivity, vm: SsActivityViewModel, info: SsActivit
 }
 
 /** 需定位签到时不能签的原因；null = 在范围内。签到点读不出来就请用户去官方页，不放行。 */
-private fun signLocationBlocker(d: SsActivityDetail, here: Pair<Double, Double>?, strings: DataStringsTable): String? {
+private fun signLocationBlocker(d: SsActivityDetail, here: Pair<Double, Double>?, strings: CampusStringsTable): String? {
     val spot = d.signSpot
     val radius = d.signRadiusMeters
     if (spot == null || radius == null) return strings.ssSignNoSpot
     if (here == null) return strings.ssSignNoLocation
-    if (SsActivityApi.withinSignRange(here, spot, radius)) return null
-    return strings.ssSignOutOfRange(SsActivityApi.signDistanceMeters(here, spot).toInt(), radius)
+    if (SsSignRange.withinSignRange(here, spot, radius)) return null
+    return strings.ssSignOutOfRange(SsSignRange.signDistanceMeters(here, spot).toInt(), radius)
 }
 
 @Composable
 private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend () -> Pair<Double, Double>?)?, onOpenWeb: (String) -> Unit) {
-    val strings = DataStrings.current
+    val strings = CampusStrings.current
     val common = CommonStrings.current
     var signing by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
@@ -393,7 +391,7 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend () -> Pair<D
 
 @Composable
 private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: SsActivityViewModel, onOpenWeb: (String) -> Unit, onSign: () -> Unit) {
-    val strings = DataStrings.current
+    val strings = CampusStrings.current
     val a = d.base
     val facts = listOfNotNull(
         strings.ssFactStatus to a.status.label,
@@ -440,7 +438,7 @@ private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: SsActivityViewModel,
     }
     Spacer(Modifier.height(14.dp))
     val blocker = d.applyBlocker(nowOnCampus())
-    val web = "${SsSession.APP_INDEX}#/hdxq?HDDM=${a.id}"
+    val web = vm.webUrl(a.id)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             d.applied && d.onsiteSignIn && a.status != SsActivityStatus.ENDED ->

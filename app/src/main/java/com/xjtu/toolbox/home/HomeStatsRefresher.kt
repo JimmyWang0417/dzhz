@@ -109,7 +109,7 @@ object HomeStatsRefresher {
      * 和空教室页共用同一份磁盘缓存：页里已经查过今天的表就直接用，不再下一遍；
      * 晚上 22 点后没有节次可看就不出。
      */
-    private fun emptyRoomOverview(context: Context): HomeStat? {
+    private suspend fun emptyRoomOverview(context: Context): HomeStat? {
         val now = com.xjtu.toolbox.util.nowOnCampus()
         val minute = now.hour * 60 + now.minute
         val section = com.xjtu.toolbox.schedule.XjtuTime.getAllTimes()
@@ -119,9 +119,9 @@ object HomeStatsRefresher {
             ?: "兴庆校区" // l10n-ignore
         val buildings = com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS[campus].orEmpty()
         val rooms = runCatching {
-            com.xjtu.toolbox.emptyroom.EmptyRoomApi(com.xjtu.toolbox.emptyroom.EmptyRoomCache(context))
-                .getEmptyRoomsMulti(campus, buildings.toSet())
-        }.getOrNull() ?: return null
+            val source = com.xjtu.toolbox.emptyroom.publicRoomSource(com.xjtu.toolbox.emptyroom.EmptyRoomCache(context))
+            source.rooms(campus, buildings.toSet(), source.availableDates().first(), direct = false, force = false) { _, _ -> }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull() ?: return null
         val free = rooms.filter { it.status.getOrNull(section - 1) == 0 }
         if (free.isEmpty()) return null
         val favorites = prefs.getString("empty_room_last_buildings_$campus").orEmpty().split('|')

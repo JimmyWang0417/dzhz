@@ -85,6 +85,32 @@ class OfficialServicesDirectoryViewModelTest {
         assertFalse(vm.refreshing)
     }
 
+    /** 等登录态、开着详情时目录刷新完：使用次数变了仍是同一项，入口没了才作废。 */
+    @Test fun refreshedDirectoryStillFindsTheEntryThatWasTapped() {
+        fun directory(clicks: Int, url: String) =
+            """{"code":0,"data":[{"label":"目录","services":[{"serviceName":"服务","serviceUrl":"$url","clickNum":$clicks}]}]}"""
+        val url = "https://example.test/"
+        val source = FakeSource().apply { response = { directory(1, url) } }
+        val vm = OfficialServicesDirectoryViewModel(source, dispatcher)
+        dispatcher.scheduler.runCurrent()
+        val tapped = vm.categories!!.single().services.single()
+
+        source.response = { directory(2, url) }
+        vm.refresh()
+        dispatcher.scheduler.runCurrent()
+        val current = vm.current(tapped)
+        assertEquals(2, current?.clicks)
+        assertTrue(vm.canOpen(vm.categories, current!!))
+
+        source.response = { directory(3, "https://example.test/moved") }
+        vm.refresh()
+        dispatcher.scheduler.runCurrent()
+        assertNull(vm.current(tapped))
+
+        source.snapshot = OfficialServicesAccountSnapshot(2, "B", "_B")
+        assertNull(vm.current(current))
+    }
+
     private class IndexStore : com.xjtu.toolbox.schedule.ScheduleCacheStore {
         var data: String? = null
         var fails = false

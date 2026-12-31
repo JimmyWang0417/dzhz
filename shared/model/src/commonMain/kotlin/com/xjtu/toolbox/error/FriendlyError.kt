@@ -19,6 +19,9 @@ interface CampusAuthenticationBlocked
 /** 只有当前站点处于冷却期或需要交互认证。 */
 interface SiteAuthenticationDeferred
 
+/** 用户取消了登录验证：同一轮里剩下的请求不要再去登录，否则又弹一次。 */
+interface AuthenticationCancelled
+
 /** 消息本身就是给用户看的中文短句的异常（应用自己抛的，例如 `账号或密码无效`）。 */
 interface UserFacingFailure
 

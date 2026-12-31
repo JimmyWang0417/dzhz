@@ -34,7 +34,7 @@ class OfficialServicesParseTest {
     """.trimIndent()
 
     @Test fun parsesCategoriesServicesAndZones() {
-        val categories = OfficialServicesApi.parse(raw)
+        val categories = OfficialServicesQuery.parse(raw)
         assertEquals(listOf("教育教学", "校园生活"), categories.map { it.name })
 
         val cert = categories[0].services.single()
@@ -70,8 +70,8 @@ class OfficialServicesParseTest {
     }
 
     @Test fun searchMatchesNamePinyinAndDepartment() {
-        val cert = OfficialServicesApi.parse(raw)[0].services.single()
-        fun hits(q: String) = listOf(cert).searchRanked(q, OfficialService::searchFields).isNotEmpty()
+        val cert = OfficialServicesQuery.parse(raw)[0].services.single()
+        fun hits(q: String) = listOf(cert).searchRanked(q, OfficialServiceEntry::searchFields).isNotEmpty()
         assertTrue(hits("在读证明"))
         assertTrue(hits("zaidu zheng"))
         assertTrue(hits("zdzm"))
@@ -83,7 +83,7 @@ class OfficialServicesParseTest {
         // 单测里没有 Android 的网络安全配置：按 network_security_config.xml 的口径注入一份（学校域名 + 白名单内网地址）
         val allowed = setOf("202.117.17.144")
         val cleartext = { host: String -> host == "xjtu.edu.cn" || host.endsWith(".xjtu.edu.cn") || host in allowed }
-        fun issue(url: String) = officialOpenIssue(url, cleartext)
+        fun issue(url: String) = officialServiceOpenIssue(url, cleartext)
         // 微信小程序桥（交大公益 / 思源悦捐）
         assertTrue(issue("https://ywtb.xjtu.edu.cn/dataService/H5/wechart/index.html?username=wx51f3fbe0a716b6d0&path=pages/index")!!.contains("微信"))
         // 开放平台授权后落到不许明文的地址（一卡通手持签到）
@@ -94,23 +94,23 @@ class OfficialServicesParseTest {
         assertNull(issue("http://www.lib.xjtu.edu.cn/"))
         // redirect_uri 是 base64 串、解析不出地址时按入口本身判；https 入口不问明文策略
         assertNull(issue("https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=base64aHR0cHM6Ly9zcy54anR1LmVkdS5jbg=="))
-        assertNull(officialOpenIssue("https://workflow.xjtu.edu.cn/fe/taskCenter/one/application?app_id=278") { error("https 不该问明文策略") })
+        assertNull(officialServiceOpenIssue("https://workflow.xjtu.edu.cn/fe/taskCenter/one/application?app_id=278") { error("https 不该问明文策略") })
     }
 
     @Test fun accountSnapshotDetectsHalfwaySwitch() {
         val a = com.xjtu.toolbox.account.AccountContext.suffixFor("A")
         val b = com.xjtu.toolbox.account.AccountContext.suffixFor("B")
         // 稳定：会话命名空间与激活账号一致
-        assertTrue(AccountSnapshot(1, "A", a).settled)
+        assertTrue(OfficialServicesAccountSnapshot(1, "A", a).settled)
         // 切号进行到一半：代数已加、会话已换成 B，激活账号还是 A
-        assertFalse(AccountSnapshot(2, "A", b).settled)
+        assertFalse(OfficialServicesAccountSnapshot(2, "A", b).settled)
         // 开头与结尾的快照不同（代数变了 / 账号变了）就作废这轮结果
-        assertTrue(AccountSnapshot(1, "A", a) != AccountSnapshot(2, "A", a))
-        assertTrue(AccountSnapshot(1, "A", a) != AccountSnapshot(1, "B", b))
-        assertEquals(AccountSnapshot(1, "A", a), AccountSnapshot(1, "A", a))
+        assertTrue(OfficialServicesAccountSnapshot(1, "A", a) != OfficialServicesAccountSnapshot(2, "A", a))
+        assertTrue(OfficialServicesAccountSnapshot(1, "A", a) != OfficialServicesAccountSnapshot(1, "B", b))
+        assertEquals(OfficialServicesAccountSnapshot(1, "A", a), OfficialServicesAccountSnapshot(1, "A", a))
     }
 
     @Test(expected = IOException::class) fun serverErrorIsThrown() {
-        OfficialServicesApi.parse("""{"code":-1,"message":"服务异常","data":null}""")
+        OfficialServicesQuery.parse("""{"code":-1,"message":"服务异常","data":null}""")
     }
 }

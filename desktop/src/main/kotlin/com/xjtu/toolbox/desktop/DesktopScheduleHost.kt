@@ -4,7 +4,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.desktop.notify.DesktopReminders
-import com.xjtu.toolbox.emptyroom.EmptyRoomApi
+import com.xjtu.toolbox.emptyroom.publicRoomSource
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.lms.LmsDue
@@ -37,7 +37,7 @@ internal class DesktopScheduleHost(private val auth: DesktopAuth) : ScheduleHost
         // 调课/停课/换教室冒一条气泡：与 Web 同一份写法（`WebScheduleHost.honored` 那一条），
         // 收纳也走同一个 `InboxStore`（桌面首页的收纳卡读的就是它，见 DesktopHome.kt）。
         ScheduleCapability.SCHEDULE_CHANGE_BUBBLE,
-        // 详情里「N座」那一格：`EmptyRoomApi` 直取 CDN 上每日预生成的全校教室表（无需登录）。
+        // 详情里「N座」那一格：`publicRoomSource` 直取 CDN 上每日预生成的全校教室表（无需登录）。
         ScheduleCapability.SEAT_COUNT,
         // 「导出日历 (ICS)」：桌面没有分享面板，但**有系统保存框**（`FileDialog`）⇒
         // 那一行菜单真能落到一份 .ics 上（见 shareFile）。不是「等同没有」。
@@ -103,12 +103,12 @@ internal class DesktopScheduleHost(private val auth: DesktopAuth) : ScheduleHost
      * 教室座位数的取数（见 [ScheduleCapability.SEAT_COUNT]）。
      *
      * 留着**一份实例**：CDN 当天那份全校 JSON 与「教室名 → 座位数」都只活在实例里，
-     * 每次新建就等于每点开一次详情都重拉一遍全校数据（Android 那侧每次 `EmptyRoomApi()` 正是这个代价）。
-     * 显式不走 CDN 以外的路：这一档在桌面只有 CDN 这一条（直查教务那条要站点会话，见 `EmptyRoomDirectQuery`）。
+     * 每次新建就等于每点开一次详情都重拉一遍全校数据。
+     * 显式不走 CDN 以外的路：这一档在桌面只有 CDN 这一条（直查教务那条要站点会话）。
      */
-    private val emptyRoom = EmptyRoomApi()
+    private val emptyRoom = publicRoomSource()
 
-    override suspend fun roomSeatCount(location: String): Int? = emptyRoom.getRoomSeatCount(location)
+    override suspend fun roomSeatCount(location: String): Int? = emptyRoom.seatCount(location)
 
     /**
      * 调课/停课/换教室：一条收纳消息（与 Web 的 `WebScheduleHost.postScheduleChange` 同一条链），

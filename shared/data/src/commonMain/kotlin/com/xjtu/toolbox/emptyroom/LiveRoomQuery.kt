@@ -20,7 +20,10 @@ import kotlinx.serialization.json.jsonObject
 
 /** 实时状态只允许固定校区的当前快照。空 dayTime 与平台页面保持一致。 */
 internal object LiveRoomQuery {
+    /** 平台的数据本身按分钟级刷新，一分钟内重复打没有意义。 */
     const val FRESH_MS = 60_000L
+
+    /** 兜底能接受的最老快照：两小时，大约两节大课。 */
     const val STALE_MS = 2 * 60 * 60_000L
 
     private val byCampus = LIVE_CAMPUSES.mapValues { (_, name) ->

@@ -80,7 +80,7 @@ class PasswordInvalidatedException(
 ) : IOException(message), UserFacingFailure, com.xjtu.toolbox.error.CampusAuthenticationBlocked
 
 /** 用户在短信验证码弹窗里点了取消（或等待超时）。 */
-class MfaCancelledException(val siteName: String) : IOException(SharedDataStrings.current.authMfaCancelled(siteName)), UserFacingFailure
+class MfaCancelledException(val siteName: String) : IOException(SharedDataStrings.current.authMfaCancelled(siteName)), UserFacingFailure, com.xjtu.toolbox.error.AuthenticationCancelled
 
 /** 登录还没完成就切换了账号，这次登录已作废。 */
 class AccountSwitchedException(val siteName: String) : IOException(SharedDataStrings.current.authAccountSwitchedCancelled(siteName)), UserFacingFailure, AccountSwitchedFailure

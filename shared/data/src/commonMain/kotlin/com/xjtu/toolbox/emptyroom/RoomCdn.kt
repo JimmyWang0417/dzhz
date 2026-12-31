@@ -12,7 +12,7 @@ import kotlin.time.Clock
 
 internal data class RoomResponse(val status: Int, val body: String)
 
-/** 同步 OkHttp 与挂起式 Ktor 共用请求、快照和座位查询，不在锁中执行网络调用。 */
+/** 公开日课表的请求、缓存、兜底和座位查询，各端共用。不在锁中执行网络调用。 */
 internal class RoomCdn(
     private val cache: EmptyRoomStore? = null,
     private val today: () -> LocalDate = { todayOnCampus() },
@@ -44,7 +44,15 @@ internal class RoomCdn(
         }
     }
 
-    inline fun day(date: String, force: Boolean = false, get: (String) -> RoomResponse): JsonObject {
+    /** 手上有没有这一天的表，不管多旧。 */
+    private fun holds(date: String) =
+        synchronizedBlock(lock) { date in days } || cache?.readJsonAnyAge("cdn_day_$date") != null
+
+    /**
+     * 某天全校的课表。[campus] 是正要查的校区：新表里没有它，多半是上游没生成完整。
+     * 手上已有这一天的表就报没有数据、不覆盖；手上没有时照样收下，别的校区还能用。
+     */
+    inline fun day(date: String, campus: String? = null, force: Boolean = false, get: (String) -> RoomResponse): JsonObject {
         val day = today().toString()
         if (!force) snapshot(date, day)?.let { return it }
         require(LocalDate.parse(date).toString() == date)
@@ -56,15 +64,23 @@ internal class RoomCdn(
         if (response.status !in 200..299) throw RuntimeException("请求失败: HTTP " + response.status)
         val data = response.body.safeParseJsonObject()
         check(data.values.any { it is JsonObject }) { "空教室课表为空" }
+        if (campus != null && data.obj(campus) == null && holds(date)) throw NoDataException("暂无 $campus 的数据")
         cache?.writeJson("cdn_day_$date", response.body)
         remember(date, day, data, Clock.System.now().toEpochMilliseconds())
         return data
     }
 
+    /** 联网失败时的兜底：这个实例取过的那份，没有就用存下的那份，不管多旧。第二项是取到的时刻。 */
     fun stale(campus: String, buildings: Set<String>, date: String): Pair<List<RoomInfo>, Long>? {
-        val snapshot = synchronizedBlock(lock) { days[date] } ?: return null
+        val snapshot = synchronizedBlock(lock) { days[date] } ?: stored(date) ?: return null
         if (snapshot.savedAt <= 0 || snapshot.data.obj(campus) == null) return null
         return select(snapshot.data, campus, buildings).takeIf { it.isNotEmpty() }?.let { it to snapshot.savedAt }
+    }
+
+    private fun stored(date: String): Snapshot? {
+        val key = "cdn_day_$date"
+        val data = cache?.readJsonAnyAge(key)?.let { runCatching { it.safeParseJsonObject() }.getOrNull() } ?: return null
+        return Snapshot(data, cache.savedAt(key), date)
     }
 
     fun select(data: JsonObject, campus: String, buildings: Set<String>, requireBuilding: Boolean = false): List<RoomInfo> {

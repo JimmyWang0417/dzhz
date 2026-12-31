@@ -31,7 +31,8 @@ import com.xjtu.toolbox.notification.NoticeSource
 import com.xjtu.toolbox.pay.PaymentCodeSource
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.ss.KtorSsActivitySite
-import com.xjtu.toolbox.ss.SsActivitySite
+import com.xjtu.toolbox.ss.SsActivityApi
+import com.xjtu.toolbox.ss.SsActivitySource
 import com.xjtu.toolbox.venue.VenueSource
 import com.xjtu.toolbox.yellowpage.YellowPageSource
 import com.xjtu.toolbox.yellowpage.mobileYellowPageApi
@@ -102,7 +103,7 @@ private fun modifiedAt(path: String): Long {
 }
 
 /** 智慧社区的活动报名。 */
-fun IosCampusSession.activitySite(): SsActivitySite = KtorSsActivitySite(accounts, epoch)
+fun IosCampusSession.activities(): SsActivitySource = SsActivityApi(KtorSsActivitySite(accounts, epoch))
 
 /**
  * 学校消息。[silent] 为 false 时下拉刷新可以弹登录；进页自动拉的那次要传 true。

@@ -45,9 +45,6 @@ internal const val IOS_OFFICIAL_SERVICES_STORE = "official_services_cache"
 
 private const val MAX_DIRECTORY_CHARS = 2 * 1024 * 1024
 
-/** 移动交大首页：宫格里没有的入口在那里自己找。 */
-private const val SUPERAPP_HOME = "https://superapp.xjtu.edu.cn"
-
 @Composable
 internal fun IosOfficialServicesPage(context: IosPageContext) {
     if (context.demo != null) {
@@ -74,8 +71,8 @@ internal fun IosOfficialServicesPage(context: IosPageContext) {
             warmUpKey = session,
             warmUpSso = { session.refreshWebSso() },
             resolveOffCampus = { session.isOffCampus(iosSettings.networkMode) { IosNetwork.online.value } },
-            topBarActions = {
-                GlassToolbarActionButton(onClick = { open(SUPERAPP_HOME) }) {
+            topBarActions = { openAfterWarmUp ->
+                GlassToolbarActionButton(onClick = { openAfterWarmUp(OfficialServicesQuery.ORIGIN) }) {
                     Icon(superAppGearIcon, contentDescription = IosStrings.current.webOpenSuperappDesc, modifier = Modifier.size(22.dp))
                 }
             },

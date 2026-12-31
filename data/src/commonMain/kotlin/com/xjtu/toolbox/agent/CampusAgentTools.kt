@@ -10,8 +10,6 @@ import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS
-import com.xjtu.toolbox.emptyroom.EmptyRoomApi
-import com.xjtu.toolbox.emptyroom.EmptyRoomDirectQuery
 import com.xjtu.toolbox.emptyroom.EmptyRoomStore
 import com.xjtu.toolbox.emptyroom.LiveRoomApi
 import com.xjtu.toolbox.emptyroom.RoomInfo
@@ -645,11 +643,8 @@ abstract class CampusAgentTools(
     ): RoomTimetable =
         demo?.let { RoomTimetable(it.emptyRooms.rooms(campus, buildings, date, false, false) { _, _ -> }, false) }
             ?: com.xjtu.toolbox.emptyroom.queryRoomTimetable(
-                campus, buildings, date, EmptyRoomApi(emptyRoomStore), preferDirect = preferDirect,
-            ) {
-                val directClient = ensureSite(LoginType.JWXT)?.client ?: error("教务登录失败") // l10n-ignore
-                EmptyRoomDirectQuery(directClient, emptyRoomStore)
-            }
+                campus, buildings, date, emptyRoomStore, preferDirect = preferDirect,
+            ) { ensureSite(LoginType.JWXT)?.client ?: error("教务登录失败") } // l10n-ignore
 
     /** 「我坐这儿」记在哪个账号名下；演示账号单独一份。 */
     protected val seatAccount: String? get() = if (demo != null) demo.login.accountId else com.xjtu.toolbox.account.AccountContext.activeAccountId

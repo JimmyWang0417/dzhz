@@ -370,7 +370,7 @@ class DesktopAuthLibraryJvmTest {
     }
 
 
-    /** 三档取数的字段级断言在 `:shared:data` 的 `EmptyRoomApiJvmTest`；这里只验桌面的装配：登录页不碰智慧教室，进屏后实时状态那一档自己把会话登起来。 */
+    /** 三档取数的字段级断言在 `:shared:data` 的 `EmptyRoomSourceJvmTest`；这里只验桌面的装配：登录页不碰智慧教室，进屏后实时状态那一档自己把会话登起来。 */
     @Test
     fun `真登录之后：空闲教室自己把智慧教室会话登起来（登录页不预热它）`() = withFakeCampus {
         val (auth, _) = newAuth()

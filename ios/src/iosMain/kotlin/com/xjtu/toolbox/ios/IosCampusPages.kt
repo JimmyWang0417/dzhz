@@ -25,7 +25,7 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.bus.BusScreen
 import com.xjtu.toolbox.cache.DemoData
 import com.xjtu.toolbox.campus.IosFaculty
-import com.xjtu.toolbox.campus.activitySite
+import com.xjtu.toolbox.campus.activities
 import com.xjtu.toolbox.campus.campusCard
 import com.xjtu.toolbox.campus.emptyRooms
 import com.xjtu.toolbox.campus.iosBus
@@ -71,6 +71,7 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.glass.LocalGlassStyle
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.platform.sensitive
+import com.xjtu.toolbox.ss.SsActivityScreen
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.venue.MobileVenuePage
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
@@ -416,8 +417,8 @@ internal fun IosInboxPage(context: IosPageContext) {
 internal fun IosSsActivityPage(context: IosPageContext) {
     if (context.demo != null) return IosNoDemoPage(IosStrings.current.campusActivitySignupTitle, context)
     IosSiteGate(context, LoginType.SS) { session ->
-        IosSsActivityScreen(
-            site = remember(session) { session.activitySite() },
+        SsActivityScreen(
+            source = remember(session) { session.activities() },
             onBack = context.back,
             onOpenWeb = context::openWeb,
             locate = { IosLocation.current() },

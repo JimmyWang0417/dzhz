@@ -4,11 +4,12 @@ package com.xjtu.toolbox.agent
 import com.xjtu.toolbox.ss.SsActivity
 import com.xjtu.toolbox.ss.SsActivityApi
 import com.xjtu.toolbox.ss.SsActivityDetail
+import com.xjtu.toolbox.ss.SsActivityOrder
 import com.xjtu.toolbox.ss.SsMyApply
 
 /** 此处仅绑定只读接口；报名提交及确认卡片仍由安卓宿主承担。 */
 class SsActivityAgentQuery internal constructor(
-    private val search: suspend (String, SsActivityApi.Order) -> List<SsActivity>,
+    private val search: suspend (String, SsActivityOrder) -> List<SsActivity>,
     private val groupProof: suspend () -> List<SsActivity>,
     private val mine: suspend () -> List<SsMyApply>,
     private val detail: suspend (String) -> SsActivityDetail,
@@ -26,9 +27,9 @@ class SsActivityAgentQuery internal constructor(
                 .ifEmpty { return ToolReply.empty("group_proof_activities") }
                 .joinToString("\n", "未结束的讲座、报告、分享类活动（逐个 detail 看能否报名）：\n") { ssActivityLine(it) }
             "search" -> search(keyword.orEmpty(), when (order) {
-                "hot" -> SsActivityApi.Order.HOT
-                "points" -> SsActivityApi.Order.POINTS
-                else -> SsActivityApi.Order.TIME
+                "hot" -> SsActivityOrder.HOT
+                "points" -> SsActivityOrder.POINTS
+                else -> SsActivityOrder.TIME
             }).ifEmpty { return ToolReply.empty("activities") }.joinToString("\n") { ssActivityLine(it) }
             "mine" -> mine().ifEmpty { return ToolReply.empty("my_applies") }.joinToString("\n") {
                 listOf("id ${it.activityId}", it.title, it.start, it.activityStatus, "审核 ${it.review}")

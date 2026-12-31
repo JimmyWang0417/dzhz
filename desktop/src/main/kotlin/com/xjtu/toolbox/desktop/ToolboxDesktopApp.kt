@@ -86,6 +86,7 @@ import com.xjtu.toolbox.game.gomoku.GomokuScreen
 import com.xjtu.toolbox.game.hop.HopScreen
 import com.xjtu.toolbox.shell.ProvideBottomPadding
 import com.xjtu.toolbox.shell.ShellPageInsets
+import com.xjtu.toolbox.ss.SsActivityApi
 import com.xjtu.toolbox.ss.SsActivityScreen
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
 import com.xjtu.toolbox.schedule.ScheduleScreen
@@ -1075,14 +1076,14 @@ private fun DesktopMiscPage(
         )
         AppRoute.SsActivity -> DesktopSiteGate(auth, DesktopAuth.SS_SITE_KEY, DesktopStrings.current.siteSs) { site ->
             SsActivityScreen(
-                site = site,
+                source = remember(site) { SsActivityApi(site) },
                 onBack = back,
                 onOpenWeb = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
             )
         }
         AppRoute.TermReport -> DesktopTermReportScreen(auth, back)
 
-        // 官方服务的屏在 :app：免密靠内置浏览器注入统一认证的 TGC，桌面端没有这一套。
+        // 官方服务的屏在 :feature:campus，本端没接：免密靠内置浏览器注入统一认证的 TGC，桌面端没有这一套。
         AppRoute.OfficialServices -> NotPortedScreen(onNavigate)
         // 学校链接（#1056）是 Android 专属：域名接管靠清单声明与系统「打开支持的链接」，桌面端没有这一套。
         AppRoute.SchoolLinks -> NotPortedScreen(onNavigate)

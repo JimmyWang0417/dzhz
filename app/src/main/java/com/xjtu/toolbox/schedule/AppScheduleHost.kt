@@ -76,8 +76,10 @@ internal class AppScheduleHost(
 
     override fun onSystemCalendarChanged() = com.xjtu.toolbox.calendar.SystemCalendar.refreshSurfaces(app)
 
-    override suspend fun roomSeatCount(location: String): Int? =
-        com.xjtu.toolbox.emptyroom.EmptyRoomApi().getRoomSeatCount(location)
+    /** 留着一份：当天的全校课表只活在实例里，每次新建就要重下一遍。 */
+    private val rooms = com.xjtu.toolbox.emptyroom.publicRoomSource()
+
+    override suspend fun roomSeatCount(location: String): Int? = rooms.seatCount(location)
 
     override val attendanceBadgeEnabled: Boolean get() = CredentialStore(app).scheduleAttendanceBadge
     override val openWeekViewByDefault: Boolean get() = CredentialStore(app).scheduleOpenWeekView

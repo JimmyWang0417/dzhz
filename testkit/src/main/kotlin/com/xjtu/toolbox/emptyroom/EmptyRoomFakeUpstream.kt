@@ -48,7 +48,7 @@ class EmptyRoomFakeUpstream {
         /** 「这一天还没生成」与今天相隔多少天：相对值，见类 KDoc 的「日期」一节。 */
         const val NO_DATA_OFFSET_DAYS = 120L
 
-        /** 这一天的文件不在夹具里 ⇒ 404（`EmptyRoomApi` 该抛 `NoDataException`）。 */
+        /** 这一天的文件不在夹具里 ⇒ 404（`RoomCdn` 该抛 `NoDataException`）。 */
         val NO_DATA_DATE: String =
             LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(NO_DATA_OFFSET_DAYS).format(DateTimeFormatter.ISO_LOCAL_DATE)
 

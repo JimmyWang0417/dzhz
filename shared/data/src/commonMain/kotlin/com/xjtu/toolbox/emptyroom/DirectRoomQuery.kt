@@ -14,8 +14,6 @@ import com.xjtu.toolbox.util.stringValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -32,12 +30,11 @@ data class DirectRoomRow(
     val campusName: String,
 )
 
-/** 只读教务查询。会话、角色和缓存由宿主负责，查询本身只访问三个固定表单。 */
-internal class DirectRoomQuery(private val send: suspend (CasRequest) -> String) {
-    // 每轮多楼查询单独创建实例。仅复用完整解析成功的代码表，不保留教室结果或失败状态。
-    private val codesLock = Mutex()
-    private var campuses: Map<String, String>? = null
-    private var buildings: Map<String, String>? = null
+/** 只读教务查询：只访问三个固定表单。学生身份和结果缓存见 [DirectRooms]，会话由宿主负责。 */
+internal class DirectRoomQuery(
+    private val codes: RoomCodes = RoomCodes(),
+    private val send: suspend (CasRequest) -> String,
+) {
 
     private suspend fun read(request: CasRequest): String {
         currentCoroutineContext().ensureActive()
@@ -46,25 +43,35 @@ internal class DirectRoomQuery(private val send: suspend (CasRequest) -> String)
         return body
     }
 
+    private suspend fun campuses() = codes.table(RoomCodes.CAMPUSES) { campusCodes(read(campusRequest())) }
+
+    /** 教学楼名 → 代码。 */
+    suspend fun buildings() = codes.table(RoomCodes.BUILDINGS) { buildingCodes(read(buildingRequest())) }
+
+    /** 先取全楼教室（默认占用），再逐节查空闲的。 */
     suspend fun queryDay(
         campusName: String, buildingName: String, date: String, progress: (Int, Int) -> Unit,
-    ): List<RoomInfo> = collectDay(
-        campusName, buildingName, date, progress,
-        getCampusCodes = {
-            codesLock.withLock {
-                campuses ?: campusCodes(read(campusRequest())).also { campuses = it }
+    ): List<RoomInfo> {
+        val campus = campuses()[campusName] ?: throw NoDataException("未知校区: $campusName")
+        val building = buildings()[buildingName] ?: throw NoDataException("未知教学楼: $buildingName")
+        suspend fun rooms(start: Int, end: Int) = parseRooms(read(roomRequest(campus, building, date, start, end)))
+
+        val result = LinkedHashMap<String, RoomInfo>()
+        rooms(0, 0).forEach { result[it.name] = RoomInfo(name = it.name, size = it.capacity, status = List(PERIODS) { 1 }) }
+        for (period in 1..PERIODS) {
+            progress(period, PERIODS)
+            rooms(period, period).forEach { row ->
+                result[row.name]?.let { info ->
+                    result[row.name] = info.copy(status = info.status.toMutableList().also { it[period - 1] = 0 })
+                }
             }
-        },
-        getBuildingCodes = {
-            codesLock.withLock {
-                buildings ?: buildingCodes(read(buildingRequest())).also { buildings = it }
-            }
-        },
-    ) { campus, building, day, start, end ->
-        parseRooms(read(roomRequest(campus, building, day, start, end)))
+        }
+        return result.values.sortedBy { it.name }
     }
 
     companion object {
+        private const val PERIODS = 11
+
         val CAMPUS_CODE_API = JwxtEndpoint.ROOM_CAMPUS_CODES.url
         val BUILDING_CODE_API = JwxtEndpoint.ROOM_BUILDING_CODES.url
         val QUERY_API = JwxtEndpoint.ROOM_QUERY.url
@@ -72,11 +79,8 @@ internal class DirectRoomQuery(private val send: suspend (CasRequest) -> String)
         val urls: Set<String> = setOf(CAMPUS_CODE_API, BUILDING_CODE_API, QUERY_API)
 
         /** 只判断是否需要选学生角色，不调用账号或切换接口。 */
-        fun studentRoleToSelect(body: String): String? = studentRoleToSelect(body) { return null }
-
-        // Android 对缺少角色列表的响应不记为已检查，下一次仍可重试。
-        inline fun studentRoleToSelect(body: String, missingGroups: () -> Nothing): String? {
-            val groups = body.safeParseJsonObject().obj("datas")?.arr("userGroups") ?: missingGroups()
+        fun studentRoleToSelect(body: String): String? {
+            val groups = body.safeParseJsonObject().obj("datas")?.arr("userGroups") ?: return null
             var currentRoleName: String? = null
             var studentRoleId: String? = null
             for (el in groups) {
@@ -169,41 +173,6 @@ internal class DirectRoomQuery(private val send: suspend (CasRequest) -> String)
                 examCapacity = o.get("KSZWS")?.takeIf { !it.isNull }?.intValue ?: 0,
                 campusName = o.get("XXXQDM_DISPLAY")?.stringValue ?: "",
             )
-        }
-
-        /** 同一套查询顺序，允许 Android 同步查缓存、Ktor 在各次请求之间挂起。 */
-        inline fun collectDay(
-            campusName: String, buildingName: String, date: String, noinline progress: ((Int, Int) -> Unit)?,
-            getCampusCodes: () -> Map<String, String>,
-            getBuildingCodes: () -> Map<String, String>,
-            queryRooms: (String, String, String, Int, Int) -> List<DirectRoomRow>,
-        ): List<RoomInfo> {
-            val campusCode = getCampusCodes()[campusName]
-                ?: throw NoDataException("未知校区: $campusName")
-            val buildingCode = getBuildingCodes()[buildingName]
-                ?: throw NoDataException("未知教学楼: $buildingName")
-
-            val all = queryRooms(campusCode, buildingCode, date, 0, 0)
-            val result = LinkedHashMap<String, RoomInfo>()
-            all.forEach { row ->
-                result[row.name] = RoomInfo(
-                    name = row.name,
-                    size = row.capacity,
-                    status = MutableList(11) { 1 }, // 默认全部占用
-                )
-            }
-            for (period in 1..11) {
-                progress?.invoke(period, 11)
-                val freeNow = queryRooms(campusCode, buildingCode, date, period, period)
-                freeNow.forEach { row ->
-                    result[row.name]?.let { info ->
-                        val mut = info.status.toMutableList()
-                        mut[period - 1] = 0
-                        result[row.name] = info.copy(status = mut)
-                    }
-                }
-            }
-            return result.values.sortedBy { it.name }
         }
     }
 }

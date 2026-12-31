@@ -61,7 +61,8 @@ object OfficialServicesQuery {
     const val URL = "https://ywtb.xjtu.edu.cn/portal-api/v1/service/list"
     const val BODY = "{}"
     const val CONTENT_TYPE = "application/json"
-    private const val ORIGIN = "https://superapp.xjtu.edu.cn"
+    /** 移动交大首页：宫格里没有的入口在那里自己找。 */
+    const val ORIGIN = "https://superapp.xjtu.edu.cn"
 
     /** POST 请求头。会话重放时，学号与令牌应取自同一次认证。 */
     fun headers(subject: String? = null): Map<String, String> = buildMap {
