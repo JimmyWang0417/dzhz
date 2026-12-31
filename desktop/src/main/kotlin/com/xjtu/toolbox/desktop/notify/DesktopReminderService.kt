@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop.notify
 
+import com.xjtu.toolbox.auth.SilentReAuth
 import com.xjtu.toolbox.desktop.DesktopAuth
 import com.xjtu.toolbox.inbox.SelfTodoHooks
 import com.xjtu.toolbox.notification.ReminderChecks
@@ -10,6 +11,7 @@ import com.xjtu.toolbox.notification.SelfTodoReminderRules
 import com.xjtu.toolbox.platform.StoreWriteGate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 
 /**
@@ -40,7 +42,8 @@ internal class DesktopReminderService(
     }
 
     private val scheduler = ReminderScheduler(
-        scope = scope,
+        // 取数途中会话失效也静默重登，和取站点时一样不弹验证码
+        scope = scope + SilentReAuth(),
         canRun = { auth.loggedIn && StoreWriteGate.allowsWrites },
     )
 

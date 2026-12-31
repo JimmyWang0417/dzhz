@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.platform
 
 import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.auth.CasGate
 import java.io.File
 
 /** 桌面端的安全存储落点。 */
@@ -28,10 +29,10 @@ actual fun secureKeyValueStore(name: String, legacyFallbackName: String?): KeyVa
     return store
 }
 
-private val sessionStores = setOf("xjtu_cookies", "github_community", "serve", "serve_schedule", "webdav_credentials")
+private val sessionStores = setOf("xjtu_cookies", "github_community", "serve", "serve_schedule", "webdav_credentials", CasGate.STORE_NAME)
 private val sessionStorePrefixes = listOf("cookies_", "sites_", "plugin_sec_")
 
-/** 存会话与同步凭据的存储：cookie、站点快照、GitHub 登录态、serve 访问令牌与 Web 日程密钥、WebDAV 凭据。其余是缓存与设置，不加密。 */
+/** 存会话与同步凭据的存储：cookie、站点快照、GitHub 登录态、serve 访问令牌与 Web 日程密钥、WebDAV 凭据、登录闸门的标记。其余是缓存与设置，不加密。 */
 internal fun isSessionStore(name: String): Boolean =
     name in sessionStores || sessionStorePrefixes.any(name::startsWith)
 
@@ -39,6 +40,20 @@ actual fun wipeSecureStore(name: String) =
     wipeJvmFileKeyValueStore(File(dataRoot(), "$name.properties"))
 
 actual fun elapsedRealtimeMs(): Long = System.nanoTime() / 1_000_000
+
+actual fun deviceBootId(): String? = bootId
+
+/** Linux 和 macOS 由内核给出；Windows 没有公开的对应接口。 */
+private val bootId: String? by lazy {
+    val os = System.getProperty("os.name").orEmpty().lowercase()
+    runCatching {
+        when {
+            "linux" in os -> File("/proc/sys/kernel/random/boot_id").readText()
+            "mac" in os -> ProcessBuilder("/usr/sbin/sysctl", "-n", "kern.bootsessionuuid").start().inputStream.bufferedReader().use { it.readText() }
+            else -> null
+        }
+    }.getOrNull()?.trim()?.ifEmpty { null }
+}
 
 /** 桌面：用操作系统名 + 架构 + 当前用户拼一个「同机同值」的稳定种子。 */
 actual fun stableDeviceFingerprintFields(): List<String> = listOf(

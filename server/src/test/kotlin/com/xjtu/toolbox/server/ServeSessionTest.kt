@@ -131,6 +131,21 @@ class ServeSessionTest {
         assertEquals(false, authenticatedField(serve.http.get(SESSION_PATH)))
     }
 
+    @Test
+    fun `同一组错凭据再点一次登录：不再提交给统一认证`() = withServeSession { serve ->
+        val body = """{"username":"${LibraryFakeUpstream.USERNAME}","password":"rejected-twice"}"""
+        assertEquals(401, serve.http.postJson(SESSION_PATH + "/login", body).statusCode())
+        assertEquals(1, fake.library.rejectedPosts.get(), "第一次应当真交给统一认证验过")
+
+        val again = serve.http.postJson(SESSION_PATH + "/login", body)
+        assertEquals(401, again.statusCode())
+        assertEquals(ApiErrors.LOGIN_FAILED, code(again))
+        assertEquals(1, fake.library.rejectedPosts.get(), "刚被拒的同一组不该再交一遍")
+        assertTrue(message(again).any { it.code in 0x4e00..0x9fff }, "文案要是中文短句：${message(again)}")
+
+        assertEquals(200, serve.login().statusCode(), "换成对的密码照常登录")
+    }
+
     /** 冷启动静默恢复：落盘凭据还在 ⇒ 新的 serve 实例一上来就是「有身份」，且不联网。 */
     @Test
     fun `冷启动静默恢复：落盘凭据让新实例直接是有身份，且不联网`() = withServeSession { serve ->

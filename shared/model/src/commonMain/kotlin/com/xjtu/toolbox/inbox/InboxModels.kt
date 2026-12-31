@@ -78,6 +78,8 @@ data class InboxData(
      */
     val importance: Map<String, Int> = emptyMap(),
     val schoolFetchedAt: Long = 0L,
+    /** 上次后台静默拉取失败的时刻，后台据此歇一阵再试；用户自己刷新不看它。 */
+    val schoolFailedAt: Long = 0L,
     /** 已经由小岱冒过泡的消息，不重复念。 */
     val bubbled: Set<String> = emptySet(),
     /** 用户滑掉的消息：来源再推同一条也不再显示，过了保留期随消息一起丢。 */
@@ -591,6 +593,8 @@ object InboxStore {
         update(AccountContext.activeAccountId) { it.copy(pinned = if (pinned) it.pinned + category else it.pinned - category) }
 
     fun setSchoolFetchedAt(at: Long, account: String?) = update(account) { it.copy(schoolFetchedAt = at) }
+
+    fun setSchoolFailedAt(at: Long, account: String?) = update(account) { it.copy(schoolFailedAt = at) }
 
     /** 学校消息里出现过的来源，给开关列表自动加行。 */
     fun schoolCategories(data: InboxData): List<String> =

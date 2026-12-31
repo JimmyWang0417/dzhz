@@ -7,14 +7,19 @@ import android.util.Log
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountActivation
 import com.xjtu.toolbox.account.AccountManager
+import com.xjtu.toolbox.auth.SilentReAuth
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.data.DataCache
+import com.xjtu.toolbox.error.SiteAuthenticationDeferred
+import com.xjtu.toolbox.home.HomeRefreshPolicy
+import com.xjtu.toolbox.home.HomeStatsRefresher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * 个人档案的取数与缓存。
@@ -35,6 +40,9 @@ object HelloProfileStore {
 
     /** 超过 12 小时才值得后台再拉一次。 */
     private const val REFRESH_AFTER_MS = 12L * 60 * 60 * 1000L
+
+    /** 首页那一轮上次没取到的时刻。 */
+    private const val FAILED_KEY = "hello_profile_failed_at"
 
     /** 防止"我的"页反复进出触发并发抓取。 */
     private val fetchLock = Mutex()
@@ -71,6 +79,8 @@ object HelloProfileStore {
      * 确保有档案可用。
      *
      * @param force 忽略新鲜度，强制走网络（用户手动下拉刷新时用）。
+     * @param restAfterFailure 首页刷新传 true：失败后歇 30 分钟再试，不然每次刷新首页都要重新登录一次。
+     * 用户自己打开的页面不传，照常取。
      * @return 最新可用档案；网络失败且无缓存时返回 null。
      */
     internal suspend fun ensure(
@@ -79,6 +89,7 @@ object HelloProfileStore {
         force: Boolean = false,
         silent: Boolean = false,
         expected: AccountActivation? = null,
+        restAfterFailure: Boolean = false,
     ): HelloProfile? = withContext(Dispatchers.IO) {
         val activation = expected ?: accounts.captureActivation() ?: return@withContext null
         val manager = accounts.sessionManager
@@ -90,11 +101,17 @@ object HelloProfileStore {
             if (!force && local != null && System.currentTimeMillis() - local.fetchedAt < REFRESH_AFTER_MS) {
                 return@withLock local
             }
+            val failedAt = cache.get(FAILED_KEY, Long.MAX_VALUE)?.toLongOrNull()
+            if (restAfterFailure && HomeRefreshPolicy.failedRecently(System.currentTimeMillis(), failedAt)) {
+                return@withLock local
+            }
             try {
-                val site = manager.ensureSite("hello", silent = silent)
-                val profile = HelloApi(site).getProfile()
+                val profile = withContext(if (silent) SilentReAuth() else EmptyCoroutineContext) {
+                    HelloApi(manager.ensureSite("hello", silent = silent)).getProfile()
+                }
                 accounts.withActivation(activation) {
                     cache.writeProfile(profile)
+                    cache.invalidate(FAILED_KEY)
                     held = Held(account, profile)
                     runCatching { MajorHistory.observe(account, local, profile) }
                     true
@@ -105,7 +122,13 @@ object HelloProfileStore {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "fetch profile failed: ${e.message}")
-                accounts.withActivation(activation) { local }
+                accounts.withActivation(activation) {
+                    // 等短信验证、站点冷却只是登录往后推，手机没网也不是学校那边的问题，都不记
+                    if (restAfterFailure && e !is SiteAuthenticationDeferred && HomeStatsRefresher.isOnline(context)) {
+                        cache.put(FAILED_KEY, System.currentTimeMillis().toString())
+                    }
+                    local
+                }
             }
         }
     }

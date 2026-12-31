@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.auth.CasGate
+import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.auth.MfaRequiredException
 import com.xjtu.toolbox.campus.IosCampusSession
 import com.xjtu.toolbox.campus.campusCard
 import com.xjtu.toolbox.card.CampusCardSnapshot
@@ -11,12 +14,16 @@ import com.xjtu.toolbox.card.coversCurrentCardPeriod
 import com.xjtu.toolbox.card.withTransactions
 import com.xjtu.toolbox.coupon.CouponPageSummary
 import com.xjtu.toolbox.coupon.CouponSummary
+import com.xjtu.toolbox.home.HomeRefreshFailure
+import com.xjtu.toolbox.home.HomeRefreshPolicy
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.MobileHomeSummary
+import com.xjtu.toolbox.home.homeRefreshFailure
 import com.xjtu.toolbox.library.URGENT_BOOKING_ACTIONS
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.todayOnCampus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -126,32 +133,84 @@ internal fun iosSavedCampusStats(workspace: IosWorkspace): Map<String, HomeStat>
 
 /**
  * 首页的余额和座位预约。全程静默：密码被拒过、在冷却期就不碰学校，取不到返回上次的。
- * 离上次不久的不重查，[force] 为 true 时照查。返回的就是当下全部的几格，没有预约就没有图书馆那一格。
+ * 离上次不久的不重查，失败后歇半小时，规则与安卓首页同一份（[HomeRefreshPolicy]）。
+ * [force] 是用户下拉：只有会话刚确认有效、取数不会登录的才提前查，绝不为下拉去登录。
+ * 返回的就是当下全部的几格，没有预约就没有图书馆那一格。
  */
 internal suspend fun loadIosHomeCampusStats(
     workspace: IosWorkspace,
     force: Boolean = false,
 ): Map<String, HomeStat> = withContext(Dispatchers.Default) {
     val session = workspace.session ?: return@withContext emptyMap()
-    // 一个一个来：前一个登录被拒之后 canRefreshSilently 会变 false，后一个就不会再交一次密码
-    quietly {
-        if (session.canRefreshSilently()) refreshIosCard(workspace, session, force)
+    val card = IosCardCache(workspace)
+    val status = IosLibraryStatus(session.accountId)
+    val urgent = status.fact?.actions.orEmpty().any { it in URGENT_BOOKING_ACTIONS }
+    // 一个一个来：前一个登录被拒或要短信验证，后一个就不再登录，会话还有效的照常取
+    val mayLogin = refreshWhenDue(session, LoginType.CAMPUS_CARD, card.savedAt, CARD_INTERVAL_MS, force) {
+        refreshIosCard(card, session)
     }
-    quietly {
-        val status = IosLibraryStatus(session.accountId)
-        val urgent = status.fact?.actions.orEmpty().any { it in URGENT_BOOKING_ACTIONS }
-        val interval = if (urgent) LIBRARY_URGENT_INTERVAL_MS else LIBRARY_INTERVAL_MS
-        if ((force || isDue(status.checkedAt, interval)) && session.canRefreshSilently()) {
-            refreshIosLibrary(workspace, session)
-        }
-    }
+    refreshWhenDue(
+        session, LoginType.LIBRARY, status.checkedAt,
+        if (urgent) LIBRARY_URGENT_INTERVAL_MS else LIBRARY_INTERVAL_MS, force, mayLogin,
+    ) { refreshIosLibrary(workspace, session) }
     iosSavedCampusStats(workspace)
 }
 
-private suspend fun refreshIosCard(workspace: IosWorkspace, session: IosCampusSession, force: Boolean) {
-    val cache = IosCardCache(workspace)
+/** 到点才静默取一次；[mayLogin] 为 false 时只在会话刚确认有效、取数不会登录时才取。失败不吭声，只有页面自己被取消时才往外抛。返回这一轮还能不能接着登别的站点。 */
+private suspend fun refreshWhenDue(
+    session: IosCampusSession,
+    type: LoginType,
+    succeededAt: Long,
+    intervalMs: Long,
+    force: Boolean,
+    mayLogin: Boolean = true,
+    fetch: suspend () -> Unit,
+): Boolean {
+    if (!session.canRefreshSilently()) return false
+    val validated = session.recentlyValidated(type)
+    if (!mayLogin && !validated) return false
+    val stamps = iosAccountStore("campus_card_data_cache", session.accountId)
+    val failedKey = "home_failed_at_${type.name}"
+    val smsKey = "home_needs_sms_${type.name}"
+    // 上次卡在短信验证、现在用户已经验证过的，直接补上，不等间隔
+    val verified = stamps.getBoolean(smsKey, false) && !CasGate.needsVerification(session.accountId)
+    val failedAt = stamps.getLong(failedKey, 0L).takeIf { it > 0L }
+    val early = force && validated
+    if (!verified && !HomeRefreshPolicy.shouldFetch(iosNowMs(), succeededAt, failedAt, intervalMs, early)) return true
+
+    fun rest(needsSms: Boolean) = session.publishIfCurrent {
+        stamps.putLong(failedKey, iosNowMs())
+        stamps.putBoolean(smsKey, needsSms)
+    }
+    try {
+        fetch()
+        session.publishIfCurrent {
+            stamps.remove(failedKey)
+            stamps.remove(smsKey)
+        }
+        return true
+    } catch (_: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        return false
+    } catch (_: MfaRequiredException) {
+        rest(needsSms = true)
+        return false
+    } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
+        return when (homeRefreshFailure(e)) {
+            HomeRefreshFailure.STOP -> false
+            HomeRefreshFailure.SKIP -> true
+            HomeRefreshFailure.RETRY -> {
+                // 手机没网不是学校那边的问题，不记
+                if (IosNetwork.isOnline()) rest(needsSms = false)
+                true
+            }
+        }
+    }
+}
+
+private suspend fun refreshIosCard(cache: IosCardCache, session: IosCampusSession) {
     val before = cache.savedAt
-    if (!force && !isDue(before, CARD_INTERVAL_MS)) return
     val source = session.campusCard(cache, interactive = false)
     val today = todayOnCampus()
     val from = today.minus(29, DateTimeUnit.DAY)
@@ -164,16 +223,4 @@ private suspend fun refreshIosCard(workspace: IosWorkspace, session: IosCampusSe
     }
     // 查的这段时间里校园卡页可能已经写了更新的一份
     cache.save(card, transactions, from, today, expected = before)
-}
-
-/** 手机往回调过时间的，也当成该查了。 */
-private fun isDue(last: Long, interval: Long): Boolean = iosNowMs() - last !in 0 until interval
-
-/** 失败不吭声；只有页面自己被取消时才往外抛。 */
-private suspend fun quietly(block: suspend () -> Unit) {
-    try {
-        block()
-    } catch (_: Exception) {
-        currentCoroutineContext().ensureActive()
-    }
 }

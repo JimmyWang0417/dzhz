@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 class CampusCardWatchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = try {
-        withContext(Dispatchers.IO) { com.xjtu.toolbox.dev.DemoOptions.normalOperation { ReminderChecks(AndroidReminderHost(applicationContext)).campusCard() } }
+        withContext(Dispatchers.IO + com.xjtu.toolbox.auth.SilentReAuth()) { com.xjtu.toolbox.dev.DemoOptions.normalOperation { ReminderChecks(AndroidReminderHost(applicationContext)).campusCard() } }
         Result.success()
     } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
         Result.success()

@@ -86,18 +86,26 @@ object HomeStats {
         runCatching { DataCache(context, accountId).put(stampKey(route.id), "0") }
     }
 
-    /** 失败后的重试间隔。见 [markFailed]。 */
-    const val FAILURE_RETRY_MS = 30L * 60 * 1000L
+    private const val VERIFY_PREFIX = "home_verify_"
 
-    /** 「拉成功但没数据」的重试间隔。见 [markEmpty]。 */
-    const val EMPTY_RETRY_MS = 1L * 60 * 60 * 1000L
+    /** 账号在等短信验证，这一项后台没能更新。不是故障：旧摘要留着，卡片上说明要用户点开验证。 */
+    fun markVerificationPending(context: Context, route: AppRoute, accountId: String? = AccountContext.activeAccountId) {
+        runCatching { DataCache(context, accountId).put(VERIFY_PREFIX + route.id, "1") }
+    }
+
+    fun isVerificationPending(context: Context, route: AppRoute, accountId: String? = AccountContext.activeAccountId): Boolean =
+        DataCache(context, accountId).get(VERIFY_PREFIX + route.id, PUSHED_TTL_MS) != null
+
+    fun clearVerificationPending(context: Context, route: AppRoute, accountId: String? = AccountContext.activeAccountId) {
+        runCatching { DataCache(context, accountId).invalidate(VERIFY_PREFIX + route.id) }
+    }
 
     fun markFetched(context: Context, route: AppRoute, accountId: String? = com.xjtu.toolbox.account.AccountContext.activeAccountId) {
         runCatching { DataCache(context, accountId).put(stampKey(route.id), System.currentTimeMillis().toString()) }
     }
 
     /**
-     * 失败后打一个「[FAILURE_RETRY_MS] 后就到期」的时间戳。
+     * 失败后打一个「[HomeRefreshPolicy.FAILURE_RETRY_MS] 后就到期」的时间戳。
      *
      * 不能直接按成功处理：真机上出现过一次——WebVPN 网关被误判失败连带考勤拉取失败，
      * 结果按 2 天 TTL 打了正常戳，**故障修好后仍要等两天首页才会再试**。
@@ -106,13 +114,13 @@ object HomeStats {
      */
     fun markFailed(context: Context, route: AppRoute, ttlMs: Long, accountId: String? = com.xjtu.toolbox.account.AccountContext.activeAccountId) {
         runCatching {
-            val fakeLast = System.currentTimeMillis() - ttlMs + FAILURE_RETRY_MS
+            val fakeLast = HomeRefreshPolicy.retryStamp(System.currentTimeMillis(), ttlMs, failed = true)
             DataCache(context, accountId).put(stampKey(route.id), fakeLast.toString())
         }
     }
 
     /**
-     * 「请求成功但没拿到内容」按 [EMPTY_RETRY_MS] 重试，**不打满 TTL**。
+     * 「请求成功但没拿到内容」按 [HomeRefreshPolicy.EMPTY_RETRY_MS] 重试，**不打满 TTL**。
      *
      * 若空结果也按成功打满 TTL（评教/体测/黄页是 7 天），那么取数逻辑一旦有 bug，
      * 修好后仍要等整个周期才会重试。空结果与软失败在外部无法区分，
@@ -120,7 +128,7 @@ object HomeStats {
      */
     fun markEmpty(context: Context, route: AppRoute, ttlMs: Long, accountId: String? = com.xjtu.toolbox.account.AccountContext.activeAccountId) {
         runCatching {
-            val fakeLast = System.currentTimeMillis() - ttlMs + EMPTY_RETRY_MS
+            val fakeLast = HomeRefreshPolicy.retryStamp(System.currentTimeMillis(), ttlMs, failed = false)
             DataCache(context, accountId).put(stampKey(route.id), fakeLast.toString())
         }
     }
@@ -329,9 +337,17 @@ object HomeStats {
 
             if (!termCode.isNullOrBlank()) out.putAll(HomeScheduleStats.of(cache, termCode))
             withDetailLines(context, cache, out)
+            if (includeFailureNotices) withVerificationNotices(context, account, out)
 
             out
         }
+
+    /** 用户一完成验证提示就撤掉，不等下一轮刷新。 */
+    private fun withVerificationNotices(context: Context, account: String?, out: MutableMap<String, HomeStat>) {
+        val pending = HomeStatsRefresher.loginRoutes.filter { isVerificationPending(context, it, account) }
+        if (pending.isEmpty() || !com.xjtu.toolbox.auth.CasGate.needsVerification(account)) return
+        pending.forEach { out[it.id] = verificationHomeStat(out[it.id]) }
+    }
 
     /** 已有状态就补上明细，没有就新建一条（[value] 当大字，空串时小组件只列明细）。 */
     private fun MutableMap<String, HomeStat>.lines(key: String, value: String, detail: String?, lines: List<HomeLine>) {

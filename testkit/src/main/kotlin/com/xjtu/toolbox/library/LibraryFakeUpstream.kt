@@ -89,6 +89,9 @@ class LibraryFakeUpstream(
     /** CAS：真提交过几次凭据（`>0` 说明确实走过表单 POST，而不是只靠 SSO / 快照）。 */
     val credentialPosts = AtomicInteger(0)
 
+    /** CAS：账号密码不对、被回绝的提交有几次。 */
+    val rejectedPosts = AtomicInteger(0)
+
     /** CAS：发出过几个 ticket。 */
     val tickets = AtomicInteger(0)
 
@@ -438,6 +441,7 @@ class LibraryFakeUpstream(
         val encrypted = param(form, "password").orEmpty()
         val password = TestRsaKey.decrypt(encrypted)
         if (username != USERNAME || password != PASSWORD) {
+            rejectedPosts.incrementAndGet()
             respondHtml(exchange, "<html><body><div class=\"alert-danger\">用户名或密码错误</div></body></html>")
             return
         }

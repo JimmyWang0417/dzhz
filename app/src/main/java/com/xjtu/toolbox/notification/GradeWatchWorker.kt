@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 class GradeWatchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = try {
-        withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO + com.xjtu.toolbox.auth.SilentReAuth()) {
             val generation = com.xjtu.toolbox.dev.DemoOptions.generation
             HeadlessSessions.manager() ?: return@withContext
             com.xjtu.toolbox.dev.DemoOptions.normalOperation {

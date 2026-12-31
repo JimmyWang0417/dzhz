@@ -5,10 +5,14 @@ package com.xjtu.toolbox.platform
 import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.auth.casSha256
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.convert
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.toKString
 import kotlinx.cinterop.value
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -43,8 +47,10 @@ import platform.Security.kSecMatchLimit
 import platform.Security.kSecMatchLimitOne
 import platform.Security.kSecReturnData
 import platform.Security.kSecValueData
+import platform.darwin.sysctlbyname
 import platform.posix.CLOCK_MONOTONIC_RAW
 import platform.posix.clock_gettime_nsec_np
+import platform.posix.size_tVar
 
 private const val SERVICE = "com.xjtu.toolbox.secure"
 private const val INSTALL_MARKER = "secure_install"
@@ -227,6 +233,17 @@ private class KeychainStore(private val item: String) : KeyValueStore {
 /** iOS 单调时钟（毫秒）。`systemUptime` 在手机休眠时会停，会话有效期会被算长，所以取休眠时照走的那一个。 */
 actual fun elapsedRealtimeMs(): Long =
     (clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW.toUInt()) / 1_000_000uL).toLong()
+
+actual fun deviceBootId(): String? = memScoped {
+    val size = alloc<size_tVar>()
+    size.value = BOOT_ID_BYTES.convert()
+    val text = allocArray<ByteVar>(BOOT_ID_BYTES)
+    if (sysctlbyname("kern.bootsessionuuid", text, size.ptr, null, 0.convert()) != 0) null
+    else text.toKString().takeIf { it.isNotBlank() }
+}
+
+/** UUID 36 个字符加结尾的 0，留了余量。 */
+private const val BOOT_ID_BYTES = 64
 
 /** iOS 设备指纹兜底种子字段。 */
 actual fun stableDeviceFingerprintFields(): List<String> = listOf("iOS")

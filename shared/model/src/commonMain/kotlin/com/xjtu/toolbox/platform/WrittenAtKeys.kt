@@ -9,6 +9,7 @@ private val WRITTEN_AT_EXCLUDED_STORES = setOf(
     "data_cache_meta",
     "serve",
     "serve_schedule",
+    "cas_gate",
     "agent_config_fallback",
     "archive_written_at",
     "xjtu_credentials",

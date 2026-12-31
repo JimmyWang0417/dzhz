@@ -2,14 +2,10 @@ package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.platform.Log
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.ZonedDateTime
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.minutes
 
 /**
  * 思源作业与测试的截止，以学校的待办（`/api/todos`）为准：一次请求拿到所有没交的作业、测试和截止，
@@ -20,14 +16,10 @@ import kotlin.time.Duration.Companion.minutes
 object LmsDueCollector {
     private const val TAG = "LmsDue"
 
-    /** 桌面、serve 两次采集的最短间隔：一轮只一个请求，可以勤一些。 */
-    val REFRESH_TTL: Duration = 15.minutes
-
     /** 交过或已截止的旧记录留多久（周报要看最近一周截止的作业）。 */
     private val HISTORY_KEEP: Duration = 30.days
 
-    private val refreshLock = Mutex()
-    private val lastRefresh = HashMap<String, Long>()
+    private var refresh = LmsDueRefresh()
 
     /**
      * 拉一次学校待办并落盘，返回其中的作业（不含测试）。
@@ -129,38 +121,17 @@ object LmsDueCollector {
         return pending + history
     }
 
-    /**
-     * 距上次采集超过 [ttl] 才跑一轮，返回这次是否真的跑了。
-     *
-     * 失败也记时间：学堂登不上时，读缓存的入口不该每次都卡在重登上。
-     * 同一时刻只跑一轮，后到的调用等前一轮写完再读缓存。
-     */
+    /** 距上次采集超过 [ttl] 才跑一轮，返回这次是否真的跑了，规则见 [LmsDueRefresh]。 */
     suspend fun refreshIfStale(
         account: String,
         site: suspend () -> SiteSession,
-        ttl: Duration = REFRESH_TTL,
+        ttl: Duration = LmsDueRefresh.TTL,
         isCurrent: () -> Boolean = { true },
-    ): Boolean {
-        if (account.isEmpty()) return false
-        return refreshLock.withLock {
-            val now = System.currentTimeMillis()
-            val last = lastRefresh[account]
-            if (last != null && now - last < ttl.inWholeMilliseconds) return@withLock false
-            lastRefresh[account] = now
-            try {
-                collect(LmsApi(site()), account, isCurrent = isCurrent)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to collect LMS deadlines: ${e.message}")
-            }
-            true
-        }
-    }
+    ): Boolean = refresh.ifStale(account, ttl) { collect(LmsApi(site()), account, isCurrent = isCurrent) }
 
     /** 测试用：清掉节流记录。 */
     internal fun resetRefreshClock() {
-        lastRefresh.clear()
+        refresh = LmsDueRefresh()
     }
 
     internal fun parseDeadline(raw: String?) = raw?.let { runCatching { ZonedDateTime.parse(it).toInstant() }.getOrNull() }

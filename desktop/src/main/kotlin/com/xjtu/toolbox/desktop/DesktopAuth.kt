@@ -191,7 +191,7 @@ class DesktopAuth(
         writeActiveAccountId(user)
         AccountContext.activeAccountType = accountType.toCoreAccountType()
         sessionManager.reconfigureForAccount(suffix)
-        // 用户亲手输入的：即使和原来一样也解除熔断，去统一认证实际验一次
+        // 用户亲手输入的：即使和原来一样也去统一认证实际验一次；刚验过又被拒的那一组闸门不会放行
         sessionManager.setCredentials(user, pass, userConfirmed = true)
         sessionManager.accountType = accountType
         sessionManager.fpVisitorId = credentials.fpVisitorId

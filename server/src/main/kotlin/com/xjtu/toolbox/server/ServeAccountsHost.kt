@@ -4,6 +4,7 @@ import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.auth.CasGate
 import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.server.l10n.ServerStrings
 import kotlinx.coroutines.sync.Mutex
@@ -142,6 +143,8 @@ internal class ServeAccountsHost(
         val account = Account(accountId = id, password = password, accountType = accountType, lastUsedAt = now())
         // setActive = false：激活指针（active_account）是桌面端的主键，serve 不写
         store.upsert(account, setActive = false)
+        // 用户亲手填的密码：以前被拒过也放行一次，下次取数时去验
+        CasGate.confirmByUser(id, password)
         if (activate) {
             rememberCurrentDevice()
             session.adoptAccount(account)

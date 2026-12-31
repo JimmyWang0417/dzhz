@@ -210,7 +210,8 @@ internal class KtorAccounts(
             session = newSession(previous.copy(password = newPassword))
         }
         override suspend fun verifyAccount(account: Account): AccountVerification {
-            CasGate.forgetRejected(account.accountId)
+            // 用户亲手填的：刚验过又被拒的同一组闸门不会放行，见 CasGate.confirmByUser
+            CasGate.confirmByUser(account.accountId, account.password)
             // 与安卓端一致，新增账号需同时通过教务与一网通办校验。
             return newSession(account).also { pending = it }.verify(includeYwtb = true)
         }
@@ -227,6 +228,7 @@ internal class KtorAccounts(
         override suspend fun existingAccountData(accountId: String) =
             this@KtorAccounts.existingAccountData(accountId)
         override suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean, keep: Set<String>) {
+            CasGate.eraseSaved(AccountContext.suffixFor(accountId))
             if (!cookiesOnly) {
                 val savedIds = runCatching { store.list().map { it.accountId } }.getOrNull()
                 AccountPreferences.clearSavedData(accountId, keep, savedIds)
@@ -303,7 +305,7 @@ internal class KtorAccounts(
         var pending: CampusSession? = null
         transactions.loginFromProfile(id, password, accountType,
             verify = {
-                CasGate.forgetRejected(id)
+                CasGate.confirmByUser(id, password)
                 val candidate = (saved ?: Account(id, accountType = accountType)).copy(password = password)
                 newSession(candidate).also { pending = it }.verify(includeYwtb = false)
             },
@@ -326,7 +328,7 @@ internal class KtorAccounts(
     override suspend fun addAccount(username: String, password: String, accountType: AccountType) =
         change { transactions.addAccount(username, password, accountType) }
     override suspend fun updatePassword(accountId: String, newPassword: String) =
-        change { transactions.updatePassword(accountId, newPassword) { CasGate.forgetRejected(accountId) } }
+        change { transactions.updatePassword(accountId, newPassword) { CasGate.confirmByUser(accountId, newPassword) } }
     override suspend fun removeAccount(accountId: String, deleteCache: Boolean) = change {
         val target = store.getForWrite(accountId) ?: return@change false
         // 排空在途写入并拒绝新写入，直到本次事务发布结果。
@@ -453,7 +455,7 @@ internal class KtorAccounts(
         JwxtScheduleCore(transport = teachingTransport(epoch, interactive))
 
     fun schoolInbox(
-        epoch: Long, accountId: String?, silent: Boolean,
+        epoch: Long, accountId: String?, silent: Boolean, online: () -> Boolean,
         requeryLibraryBooking: (suspend () -> Unit)? = null,
     ): InboxSource {
         fun checkOwner() {
@@ -486,6 +488,7 @@ internal class KtorAccounts(
                     publish()
                 }
             },
+            online = online,
         )
     }
 

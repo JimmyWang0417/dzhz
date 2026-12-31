@@ -102,6 +102,7 @@ class SessionBackend(
                 runCatching { PersistentCookieJar(cookiePrefs(mode, accountSuffix)).clear() }
                 runCatching { wipeSecureStore(snapshotPrefs(mode, accountSuffix)) }
             }
+            CasGate.eraseSaved(accountSuffix)
         }
 
         /** 删掉某账号两边快照里的这些站点，不需要 backend 实例（插件站点停用、卸载时清所有账号的残留）。 */

@@ -380,13 +380,13 @@ internal fun IosInboxPage(context: IosPageContext) {
     }
     val workspace = context.workspace
     val source = remember(session) {
-        session.schoolInbox(silent = false) { refreshIosLibrary(workspace, session) }
+        session.schoolInbox(silent = false, online = IosNetwork::isOnline) { refreshIosLibrary(workspace, session) }
     }
     LaunchedEffect(session) {
         if (!session.canRefreshSilently()) return@LaunchedEffect
         try {
             // 没到该拉的时候它自己会跳过
-            session.schoolInbox(silent = true).refresh(session.accountId)
+            session.schoolInbox(silent = true, online = IosNetwork::isOnline).refresh(session.accountId)
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
         }

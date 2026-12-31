@@ -52,7 +52,7 @@ class LibraryReminderWorker(
         if (DemoOptions.isActive()) return Result.retry()
 
         try {
-            withContext(Dispatchers.IO) { checkBooking(owner, generation, action, attempt) }
+            withContext(Dispatchers.IO + com.xjtu.toolbox.auth.SilentReAuth()) { checkBooking(owner, generation, action, attempt) }
         } catch (_: StaleSessionOperation) {
             return if (generation != DemoOptions.generation) Result.retry() else Result.success()
         } catch (e: CancellationException) {

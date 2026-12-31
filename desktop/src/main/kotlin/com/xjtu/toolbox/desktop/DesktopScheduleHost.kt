@@ -62,7 +62,7 @@ internal class DesktopScheduleHost(private val auth: DesktopAuth) : ScheduleHost
     override val gapNotes: Map<ScheduleCapability, String> = emptyMap()
 
     /**
-     * 「接下来」的作业截止：缓存过了 [LmsDueCollector.REFRESH_TTL] 就先静默采一轮学堂，再读 `:data` 那份落盘缓存。
+     * 「接下来」的作业截止：缓存过了 [com.xjtu.toolbox.lms.LmsDueRefresh.TTL] 就先静默采一轮学堂，再读 `:data` 那份落盘缓存。
      * 桌面没有后台排程，进日程页是唯一的采集时机；学堂登不上（含撞短信验证）只记日志，照旧读缓存。
      */
     override suspend fun dueHomeworks(accountId: String): List<LmsDue> {

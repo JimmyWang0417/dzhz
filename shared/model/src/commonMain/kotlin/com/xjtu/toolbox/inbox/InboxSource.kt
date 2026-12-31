@@ -8,7 +8,7 @@ interface InboxSource {
     /** 只重拉事务中心待办：用户点进网页办完回来时用。学校没有按单条查状态的接口，只能重拉这一类。 */
     suspend fun refreshSchoolTodos(account: String?) {}
 
-    /** 距上次成功拉取是否已过 TTL。 */
+    /** 距上次成功拉取是否已过 TTL；静默的源刚失败过时也算没到。 */
     fun isDue(account: String?, now: Long): Boolean
 
     /** 刷新之后本端专属的补拉（默认什么都不做）。 */

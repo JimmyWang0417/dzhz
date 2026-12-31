@@ -2,11 +2,13 @@
 package com.xjtu.toolbox.server
 
 import com.xjtu.toolbox.archive.sync.SyncTrigger
+import com.xjtu.toolbox.auth.CasGate
 import com.xjtu.toolbox.feedback.FeedbackApi
 import com.xjtu.toolbox.network.CampusDirectProxySelector
 import com.xjtu.toolbox.platform.InstanceLock
 import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.platform.dataRootDir
+import com.xjtu.toolbox.platform.secureKeyValueStore
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -73,6 +75,8 @@ private fun launchServer(config: ServeConfig) {
         }
     }
     ServeFeedback.install()
+    // 被拒的密码、待短信验证和登录退避，重启后接着算
+    CasGate.persistIn { secureKeyValueStore(CasGate.STORE_NAME) }
     val session = ServeSession()
     val syncHost = DefaultServeSyncHost()
     val syncScope = if (lock.isOwner) startAutoSyncLoop(syncHost) else null

@@ -17,6 +17,7 @@ object ArchiveRedLines {
         "serve",
         "serve_schedule",
         "data_cache_meta",
+        "cas_gate",
         ArchiveRegistry.WEBDAV_CREDENTIALS_STORE,
         ArchiveRegistry.WEBDAV_SYNC_STORE,
     )

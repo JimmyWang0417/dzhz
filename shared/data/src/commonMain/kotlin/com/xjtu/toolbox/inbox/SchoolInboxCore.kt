@@ -2,6 +2,8 @@
 package com.xjtu.toolbox.inbox
 
 import com.xjtu.toolbox.auth.AccountSwitchedException
+import com.xjtu.toolbox.error.SiteAuthenticationDeferred
+import com.xjtu.toolbox.home.HomeRefreshPolicy
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.arr
@@ -44,6 +46,8 @@ fun interface SchoolInboxTransport {
 
 internal interface SchoolInboxStorage {
     fun schoolFetchedAt(account: String?): Long
+    fun schoolFailedAt(account: String?): Long
+    fun setSchoolFailedAt(at: Long, account: String?)
     fun post(items: List<InboxItem>, account: String?)
     fun setSchoolFetchedAt(at: Long, account: String?)
     fun setTodos(category: String, items: List<InboxItem>, account: String?)
@@ -52,6 +56,8 @@ internal interface SchoolInboxStorage {
 
 private object SharedSchoolInboxStorage : SchoolInboxStorage {
     override fun schoolFetchedAt(account: String?) = InboxStore.load(account).schoolFetchedAt
+    override fun schoolFailedAt(account: String?) = InboxStore.load(account).schoolFailedAt
+    override fun setSchoolFailedAt(at: Long, account: String?) = InboxStore.setSchoolFailedAt(at, account)
     override fun post(items: List<InboxItem>, account: String?) = InboxStore.post(items, account)
     override fun setSchoolFetchedAt(at: Long, account: String?) = InboxStore.setSchoolFetchedAt(at, account)
     override fun setTodos(category: String, items: List<InboxItem>, account: String?) =
@@ -85,13 +91,20 @@ class SchoolInboxCore internal constructor(
     fun isDue(account: String?, now: Long = clock.now().toEpochMilliseconds()): Boolean =
         now - store.schoolFetchedAt(account) >= TTL_MS
 
+    /** 后台这会儿该不该拉：过了 [TTL_MS]，并且上次后台失败后已经歇够。 */
+    internal fun isSilentlyDue(account: String?, now: Long = clock.now().toEpochMilliseconds()): Boolean =
+        isDue(account, now) && !HomeRefreshPolicy.failedRecently(now, store.schoolFailedAt(account))
+
+    internal fun markSilentFailure(account: String?) =
+        store.setSchoolFailedAt(clock.now().toEpochMilliseconds(), account)
+
     /** 串行刷新四路。[publishIfCurrent] 在当前代次有效时同步执行一组写入。 */
     suspend fun refresh(
         transport: SchoolInboxTransport,
         account: String?,
         publishIfCurrent: (() -> Unit) -> Unit = { it() },
     ) {
-        refreshPart("messages") {
+        val fetched = refreshPart("messages") {
             val root = get(transport, SchoolInboxEndpoint.MESSAGES)
             // 业务报错不应在接下来的 30 分钟内抑制重试。
             if (root["data"] !is JsonArray && root.obj("data")?.arr("list") == null) {
@@ -117,6 +130,8 @@ class SchoolInboxCore internal constructor(
                 store.setTodos(InboxCategories.BOOKING, todos, account)
             }
         }
+        // 取到一半要重新登录、又被推后的，告诉调用方，别和学校那边出错混在一起
+        fetched.exceptionOrNull()?.takeIf { it is SiteAuthenticationDeferred }?.let { throw it }
     }
 
     /** 只重拉事务中心待办。失败保留上次结果。 */

@@ -107,10 +107,11 @@ fun IosCampusSession.activities(): SsActivitySource = SsActivityApi(KtorSsActivi
 
 /**
  * 学校消息。[silent] 为 false 时下拉刷新可以弹登录；进页自动拉的那次要传 true。
+ * [online]：设备此刻有没有网，断网时的失败不记。
  * [requeryBooking]：收纳里有座位待办时，刷新后现查一次预约，签过到的马上消失。
  */
-fun IosCampusSession.schoolInbox(silent: Boolean, requeryBooking: (suspend () -> Unit)? = null): InboxSource =
-    accounts.schoolInbox(epoch, accountId, silent, requeryBooking)
+fun IosCampusSession.schoolInbox(silent: Boolean, online: () -> Boolean, requeryBooking: (suspend () -> Unit)? = null): InboxSource =
+    accounts.schoolInbox(epoch, accountId, silent, online, requeryBooking)
 
 /** 空闲教室的三档：公开课表、实时占用、直接查教务。后两档用到时才登录。 */
 fun IosCampusSession.emptyRooms(): EmptyRoomSource =

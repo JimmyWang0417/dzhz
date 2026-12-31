@@ -343,6 +343,9 @@ open class XJTULogin(
     var mfaContext: MFAContext? = null
         private set
 
+    /** 用户没有在等的登录。账号要短信验证时不提交密码，见 [CasGate.withCredentialPost]。 */
+    internal var background: Boolean = false
+
     // 登录凭据
     private var username: String? = null
     private var encryptedPassword: String? = null
@@ -521,20 +524,22 @@ open class XJTULogin(
 
             val request = CasRequest(CasEndpoint.DETECT.url, headers = mapOf("Referer" to postUrl), form = formBody)
 
-            // mfa/detect 携带密码，同样计入风控闸门
-            val response = CasGate.withCredentialPost(submittedCredential(), client = client) { client.casCall(request) }
-            val responseStr = response.casText()
-            val data = try {
-                responseStr.safeParseJsonObject()
-                    .requireObj("data")
-            } catch (e: Exception) {
-                Log.e("XJTULogin", "login: MFA detect parse error", e)
-                throw RuntimeException("登录验证检测返回了异常数据，请稍后重试", e)
+            // mfa/detect 携带密码，同样计入风控闸门。结果在闸门里就读完，排在后面的后台登录才看得到
+            val need = CasGate.withCredentialPost(submittedCredential(), client = client, background = background) {
+                val data = try {
+                    client.casCall(request).casText().safeParseJsonObject()
+                        .requireObj("data")
+                } catch (e: IOException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("XJTULogin", "login: MFA detect parse error", e)
+                    throw RuntimeException("登录验证检测返回了异常数据，请稍后重试", e)
+                }
+                val required = data.get("need").booleanValue
+                mfaContext = MFAContext(this, data.get("state").stringValue, required)
+                if (required) markVerificationRequired()
+                required
             }
-
-            val state = data.get("state").stringValue
-            val need = data.get("need").booleanValue
-            mfaContext = MFAContext(this, state, need)
             detectedInThisFlow = true
 
             if (need) {
@@ -567,8 +572,14 @@ open class XJTULogin(
 
         // 使用原始 client（自动重定向）。凭据 POST 经 CasGate 全局串行 + 限频，防风控。
         // 刚在本次 login() 内做过 mfa/detect 时，登录 POST 属于同一流程，免去重复间隔平滑。
-        val loginResponse = CasGate.withCredentialPost(submittedCredential(), sameFlow = detectedInThisFlow, client = client) { client.casCall(request) }
-        val loginBody = loginResponse.casText()
+        val (loginResponse, loginBody) = CasGate.withCredentialPost(
+            submittedCredential(), sameFlow = detectedInThisFlow, client = client, background = background,
+        ) {
+            val response = client.casCall(request)
+            val body = response.casText()
+            if (response.code == 200 && isSafetyVerifyPage(body)) markVerificationRequired()
+            response to body
+        }
 
         return processLoginResponse(loginResponse, loginBody)
     }
@@ -605,6 +616,8 @@ open class XJTULogin(
             && pendingSafety.safetyTriggerUrl != null
             && lastSafetyVerifyResponse == null) {
             Log.d("XJTULogin", "login: pending SAFETY_VERIFY context, requesting MFA")
+            // 免密那一步撞上时还没存凭据，不知道是哪个账号，到这里才记得上
+            markVerificationRequired()
             return LoginResult(LoginState.REQUIRE_MFA, mfaContext = pendingSafety)
         }
 
@@ -649,7 +662,7 @@ open class XJTULogin(
         captureSafetyVerify(loginResponse, loginBody)?.let { return it }
 
         failCount = 0
-        CasGate.recordSuccess()
+        CasGate.recordSuccess(username, background)
         hasLogin = true
 
         // 检查是否需要选择账户
@@ -705,6 +718,7 @@ open class XJTULogin(
             it.safetyEventId = eventIdValue
             it.safetySubmitValue = submitValue
         }
+        markVerificationRequired()
         hasLogin = false
         return LoginResult(LoginState.REQUIRE_MFA, mfaContext = mfaContext)
     }
@@ -811,20 +825,23 @@ open class XJTULogin(
             "mfaState" to "",
             "geolocation" to "",
         )
-        val loginResp = try {
-            CasGate.withCredentialPost(submittedCredential(), client = client) {
-                client.casCall(CasRequest(casResp.casUrl.toString(), form = formBody))
+        val (loginResp, loginBody) = try {
+            CasGate.withCredentialPost(submittedCredential(), client = client, background = background) {
+                val response = client.casCall(CasRequest(casResp.casUrl.toString(), form = formBody))
+                val body = response.casText()
+                if (body.contains(SEC_STATE_FIELD)) markVerificationRequired()
+                response to body
             }
         } catch (e: CasGate.ThrottledException) {
             Log.w("XJTULogin", "casAuthenticate: throttled by CasGate: ${e.message}")
             return null
         }
-        val loginBody = loginResp.casText()
         val loginFinalUrl = loginResp.casUrl.toString()
         // 检测 MFA 页面：若返回含 secState 则说明 TGC 过期后重新登录触发了 MFA，
         // 静默重认证无法处理 MFA，返回 null 让调用方回退到完整登录流程
-        if (loginBody.contains("name=\"secState\"")) {
+        if (loginBody.contains(SEC_STATE_FIELD)) {
             Log.w("XJTULogin", "casAuthenticate: MFA triggered during re-auth, cannot proceed silently")
+            if (background) throw CasGate.VerificationRequiredException()
             return null
         }
         // 仍停留在 CAS 登录页 → 凭据被拒，计入失败退避；否则视为成功
@@ -832,7 +849,7 @@ open class XJTULogin(
         if (extractExecutionValue(loginBody).isNotEmpty() && casPath(loginResp.casUrl) != null) {
             CasGate.recordFailure()
         } else {
-            CasGate.recordSuccess()
+            CasGate.recordSuccess(username, background)
         }
         return Pair(loginBody, loginFinalUrl)
     }
@@ -893,6 +910,11 @@ open class XJTULogin(
         return u to p
     }
 
+    /** 记到账号上，不只是这个站点：换个站点再试一样要验证，只会多交一次密码。 */
+    private fun markVerificationRequired() {
+        username?.let(CasGate::markVerificationRequired)
+    }
+
     /** 统一认证页面上的提示是不是在说账号密码不对（别的提示如「验证码错误」「账号被锁」不算）。 */
     private fun isCredentialAlert(alert: String): Boolean =
         CREDENTIAL_ALERT_PHRASES.any { alert.contains(it, ignoreCase = true) }
@@ -907,6 +929,9 @@ open class XJTULogin(
         const val CAS_HOST = "login.xjtu.edu.cn"
         internal const val LOGIN_PATH = "/cas/login"
         internal const val LOGIN_URL = "https://$CAS_HOST$LOGIN_PATH"
+
+        /** 二次认证页才有的隐藏字段。 */
+        private const val SEC_STATE_FIELD = "name=\"secState\""
 
         /** 统一认证页面提示里表示「账号密码不对」的说法。 */
         private val CREDENTIAL_ALERT_PHRASES = listOf("用户名或密码", "密码错误", "账号或密码", "密码不正确")

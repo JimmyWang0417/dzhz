@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit
 class LmsDeadlineWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = try {
-        withContext(Dispatchers.IO) { com.xjtu.toolbox.dev.DemoOptions.normalOperation { ReminderChecks(AndroidReminderHost(applicationContext)).lms() } }
+        withContext(Dispatchers.IO + com.xjtu.toolbox.auth.SilentReAuth()) { com.xjtu.toolbox.dev.DemoOptions.normalOperation { ReminderChecks(AndroidReminderHost(applicationContext)).lms() } }
         Result.success()
     } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
         Result.success()

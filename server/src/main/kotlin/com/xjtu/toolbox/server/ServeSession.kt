@@ -172,7 +172,7 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
             AccountContext.activeAccountId = user
             AccountContext.activeAccountType = accountType.toCoreAccountType()
             sessionManager.reconfigureForAccount(suffix)
-            // 用户亲手提交的：即使和原来一样也解除熔断，去统一认证实际验一次
+            // 用户亲手提交的：即使和原来一样也去统一认证实际验一次；刚验过又被拒的那一组闸门不会放行
             sessionManager.setCredentials(user, password, userConfirmed = true)
             sessionManager.accountType = accountType
             // 缓存过的设备指纹与 RSA 公钥要带进来：前者避免学校把它当成新设备（多一发短信），

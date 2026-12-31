@@ -180,7 +180,7 @@ internal sealed interface LibraryProbeResult {
  * 只认 [owner] 这个账号、只认这一代会话：中途切了账号或进了演示，结果丢掉。
  */
 internal object LibraryBookingProbe {
-    suspend fun fetch(context: Context, owner: String): LibraryProbeResult = withContext(Dispatchers.IO) {
+    suspend fun fetch(context: Context, owner: String): LibraryProbeResult = withContext(Dispatchers.IO + com.xjtu.toolbox.auth.SilentReAuth()) {
         val generation = DemoOptions.generation
         HeadlessSessions.manager() ?: return@withContext LibraryProbeResult.Skipped
         val current = DemoOptions.captureNormalSession()

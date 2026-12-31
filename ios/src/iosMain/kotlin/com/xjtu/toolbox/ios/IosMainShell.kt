@@ -25,6 +25,7 @@ import com.xjtu.toolbox.agent.ProactiveReminderLoop
 import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.agent.ProactiveSource
 import com.xjtu.toolbox.auth.AuthExpiryHandler
+import com.xjtu.toolbox.auth.AutoReopenGuard
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.cache.SavedPagesHost
 import com.xjtu.toolbox.campus.iosWebVpn
@@ -55,9 +56,6 @@ import com.xjtu.toolbox.ui.skin.AppSkins
 import kotlinx.coroutines.delay
 import platform.UIKit.endEditing
 import com.xjtu.toolbox.ios.l10n.IosStrings
-
-/** 同一页登录失效后自动重开的冷却：重登后仍失效就停在上一页，不来回弹。 */
-private const val REOPEN_COOLDOWN_MS = 30_000L
 
 /** 登录后的主界面，外壳在公共层（docs/mobile-shell.md），这里接 iOS 的数据和系统能力。换账号时整个重建。 */
 @Composable
@@ -220,17 +218,14 @@ internal class IosAuthExpiry(private val router: AppRouter) : AuthExpiryHandler 
     private var pending by mutableStateOf<AppRoute?>(null)
     private var rounds by mutableIntStateOf(0)
     private val roundOf = mutableMapOf<String, Int>()
-    private val lastAt = mutableMapOf<String, Long>()
+    private val guard = AutoReopenGuard()
 
     /** 底栏上这一页重开过几次。 */
     fun round(route: AppRoute): Int = if (rounds == 0) 0 else roundOf[route.id] ?: 0
 
     override fun onAuthExpired(route: AppRoute, onBack: () -> Unit) {
         onBack()
-        val now = elapsedRealtimeMs()
-        if (now - (lastAt[route.id] ?: -REOPEN_COOLDOWN_MS) < REOPEN_COOLDOWN_MS) return
-        lastAt[route.id] = now
-        pending = route
+        if (guard.decide(route.id, elapsedRealtimeMs()) == AutoReopenGuard.Decision.REOPEN) pending = route
     }
 
     @Composable

@@ -257,7 +257,7 @@ internal class AttendanceCheck(private val context: Context, private val request
     private val retry = Outcome(androidx.work.ListenableWorker.Result.retry())
 
     suspend fun run(generation: Long, requestedAccount: String?): Outcome =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO + com.xjtu.toolbox.auth.SilentReAuth()) {
             val owner = com.xjtu.toolbox.account.AccountStore().activeAccount() ?: return@withContext done
             if (requestedAccount != null && requestedAccount != owner.accountId) return@withContext done
             HeadlessSessions.manager() ?: return@withContext if (generation != DemoOptions.generation) retry else done

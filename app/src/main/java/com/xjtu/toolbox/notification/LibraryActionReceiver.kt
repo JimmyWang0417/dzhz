@@ -165,7 +165,7 @@ class LibraryActionWorker(
         }
         val site = HeadlessSessions.site(LoginType.LIBRARY)
         if (site == null) Outcome.Failed(AppStrings.current.notifLibNeedAuth(libraryActionVerb(action)))
-        else withContext(Dispatchers.IO) {
+        else withContext(Dispatchers.IO + com.xjtu.toolbox.auth.SilentReAuth()) {
             val api = LibraryApi(AppLibrarySession(site))
             val booking = api.fetchMyBooking().getOrThrow()
             val url = booking?.actionUrls?.get(action)

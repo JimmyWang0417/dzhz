@@ -49,6 +49,7 @@ import com.xjtu.toolbox.agent.agentWelcomePlainHero
 import com.xjtu.toolbox.agent.feedPidaiTouch
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AuthExpiryHandler
+import com.xjtu.toolbox.auth.AutoReopenGuard
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.auth.LoginScreen
@@ -441,18 +442,18 @@ private fun DesktopMainShell(
 @Composable
 private fun rememberDesktopAuthExpiry(auth: DesktopAuth, reopen: (AppRoute) -> Unit): AuthExpiryHandler {
     // 页面判定登录失效：作废该站点的登录、退回首页，再重新打开它（进门时 DesktopSiteGate 重登，
-    // 要短信验证就弹 MFA）。同一页在 AUTH_RETRY_WINDOW_MS 内只自动重开一次，重登后仍失效就停在首页。
+    // 要短信验证就弹 MFA）。同一页短时间内只自动重开一次，重登后仍失效就停在首页，规则见 AutoReopenGuard。
     var retryRoute by remember { mutableStateOf<AppRoute?>(null) }
-    val lastRetryAt = remember { mutableMapOf<String, Long>() }
+    val guard = remember { AutoReopenGuard() }
     val authExpiry = remember(auth) {
         AuthExpiryHandler { route, onBack ->
-            route.loginType?.let { auth.sessionManager.getSiteOrNull(it.siteKey())?.invalidateLogin() }
-            onBack()
-            val now = System.currentTimeMillis()
-            if (now - (lastRetryAt[route.id] ?: 0L) > AUTH_RETRY_WINDOW_MS) {
-                lastRetryAt[route.id] = now
-                retryRoute = route
+            val decision = guard.decide(route.id, System.currentTimeMillis())
+            // 同一次失效的其他请求：重开那边可能已经重登上了，不能再清一次登录
+            if (decision != AutoReopenGuard.Decision.DUPLICATE) {
+                route.loginType?.let { auth.sessionManager.getSiteOrNull(it.siteKey())?.invalidateLogin() }
             }
+            onBack()
+            if (decision == AutoReopenGuard.Decision.REOPEN) retryRoute = route
         }
     }
     LaunchedEffect(retryRoute) {
@@ -580,9 +581,6 @@ internal val DESKTOP_SUPPORTED_ROUTES: List<Pair<AppRoute, String>>
             AppRoute.Match to s.routeMatch,
         )
     }
-
-/** 自动重开登录失效页面的冷却：重登后同一页仍失效就不再来回弹。 */
-private const val AUTH_RETRY_WINDOW_MS = 30_000L
 
 /** 一屏共享页。 */
 

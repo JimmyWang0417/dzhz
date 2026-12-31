@@ -252,6 +252,7 @@ class StoreArchiveMirrorTest {
         // 集合比较（不比较顺序）：`allNames()` 的迭代顺序不是契约，逐字名单才是。
         assertEquals(
             setOf(
+                "cas_gate",
                 "data_cache_meta",
                 "github_community",
                 "serve",

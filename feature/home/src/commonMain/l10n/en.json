@@ -162,5 +162,7 @@
   "tips_show_on_home_summary": "One per day; yields to notices",
   "tips_restore_dismissed": "{count, plural, one {Restore # dismissed tip} other {Restore # dismissed tips}}",
   "tips_history_summary": "Review dismissed announcements",
+  "verification_needed_title": "SMS verification needed",
+  "verification_needed_detail": "Open to verify and update",
   "translation_banner_tbd_sample": "like this"
 }

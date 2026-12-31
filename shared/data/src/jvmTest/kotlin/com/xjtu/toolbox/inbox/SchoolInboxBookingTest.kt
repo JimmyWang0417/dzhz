@@ -9,6 +9,8 @@ class SchoolInboxBookingTest {
     private class Memory : SchoolInboxStorage {
         val todos = mutableMapOf<String, List<InboxItem>>()
         override fun schoolFetchedAt(account: String?) = 0L
+        override fun schoolFailedAt(account: String?) = 0L
+        override fun setSchoolFailedAt(at: Long, account: String?) = Unit
         override fun post(items: List<InboxItem>, account: String?) = Unit
         override fun setSchoolFetchedAt(at: Long, account: String?) = Unit
         override fun setTodos(category: String, items: List<InboxItem>, account: String?) { todos[category] = items }

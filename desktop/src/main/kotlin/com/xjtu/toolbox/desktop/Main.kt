@@ -15,11 +15,13 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.xjtu.toolbox.auth.CasGate
 import com.xjtu.toolbox.desktop.archive.DesktopAutoSyncService
 import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.desktop.media.openWithSystemProgram
 import com.xjtu.toolbox.desktop.notify.DesktopReminderService
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import java.awt.Dimension
@@ -81,6 +83,8 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
     if (!lock.isOwner) StoreWriteGate.goReadOnly(lock.readOnlyReason.orEmpty())
     val readOnlyReason = lock.readOnlyReason
     com.xjtu.toolbox.cache.SavedPagesHost.open = ::desktopAccountCache
+    // 被拒的密码、待短信验证和登录退避，重启后接着算
+    CasGate.persistIn { secureKeyValueStore(CasGate.STORE_NAME) }
 
     // 会话管家 + 凭据存储 + 登录状态：必须活得比任何一屏长（登录、取数、提醒排程共用）。
     val auth = DesktopAuth()

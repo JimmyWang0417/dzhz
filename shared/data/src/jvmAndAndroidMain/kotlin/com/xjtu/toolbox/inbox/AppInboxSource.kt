@@ -11,6 +11,7 @@ class AppInboxSource(
     requeryLibraryBooking: (suspend () -> Unit)? = null,
     silent: Boolean = false,
     publishIfCurrent: (() -> Unit) -> Unit = { it() },
+    online: () -> Boolean = { true },
 ) : InboxSource by SchoolInboxSource(
     connect = { _, interactive ->
         sessionManager?.let {
@@ -21,4 +22,5 @@ class AppInboxSource(
     requeryLibraryBooking = requeryLibraryBooking,
     silent = silent,
     publishIfCurrent = publishIfCurrent,
+    online = online,
 )

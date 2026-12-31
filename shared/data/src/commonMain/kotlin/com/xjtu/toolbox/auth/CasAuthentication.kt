@@ -17,7 +17,8 @@ internal suspend fun XJTULogin.authenticateSite(
     checkSession: suspend () -> Unit,
 ) {
     checkSession()
-    var result = login(username, password)
+    background = silentLogin || mfa == null
+    var result = throughGate(siteName) { login(username, password) }
     loop@ while (true) {
         checkSession()
         when (result.state) {
@@ -54,16 +55,28 @@ internal suspend fun XJTULogin.authenticateSite(
                 }
                 if (!mgr.verifyMfaWithUser(siteKey, siteName, ctx)) throw MfaCancelledException(siteName)
                 checkSession()
-                result = login()
+                result = throughGate(siteName) { login() }
             }
             LoginState.REQUIRE_CAPTCHA -> {
                 throw IOException(SharedDataStrings.current.authCaptchaRequired(siteName))
             }
             LoginState.REQUIRE_ACCOUNT_CHOICE -> {
-                result = login(accountType = accountType)
+                result = throughGate(siteName) { login(accountType = accountType) }
             }
         }
     }
+}
+
+/**
+ * 闸门没放行、密码没有提交的两种情况，换成界面认得的异常：
+ * 这组密码早就被拒过，和刚被拒一样要用户更新密码；账号在等短信验证，和当场撞上一样留给用户处理。
+ */
+internal inline fun <T> throughGate(siteName: String, attempt: () -> T): T = try {
+    attempt()
+} catch (e: CasGate.RejectedException) {
+    throw PasswordInvalidatedException(siteName, e.message.orEmpty())
+} catch (_: CasGate.VerificationRequiredException) {
+    throw MfaRequiredException(siteName)
 }
 
 /**

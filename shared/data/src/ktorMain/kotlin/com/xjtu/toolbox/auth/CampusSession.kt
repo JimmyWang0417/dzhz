@@ -118,6 +118,9 @@ internal class CampusSession(
 
     private val verdicts = CampusVerdicts()
 
+    /** 后台登录失败后的站点冷却，与安卓、桌面同一份规则；随会话重建清空。 */
+    private val loginCooldown = SiteLoginCooldown()
+
     internal val networkChanges: CampusNetworkChanges = CampusNetworkChanges(
         scope = CoroutineScope(lifetime + Dispatchers.IO),
         sessionLock = lock,
@@ -349,6 +352,8 @@ internal class CampusSession(
                 currentCoroutineContext().ensureActive()
                 lifetime.ensureActive()
                 sites[type]?.let { if (!fresh) return@withLock it }
+                // 冷却中连网关都不必去登
+                if (!interactive) loginCooldown.check(type.name, type.label)
                 val auth = buildSiteLogin(type, interactive, fresh)
                 val viaVpn = auth.client.isolatedOrigins?.throughVpn == true
                 preparingRoute({
@@ -565,20 +570,29 @@ internal class CampusSession(
     }
 
     internal suspend fun authenticate(auth: XJTULogin, siteKey: String, siteLabel: String, interactive: Boolean) {
-        auth.client.withCasCaller {
-            auth.authenticateSite(
-                account.accountId,
-                account.password,
-                siteKey,
-                siteLabel,
-                identityType.value.toXjtuLoginAccountType(),
-                !interactive || client.hooks.accessGuard != null,
-                mfa,
-            ) {
-                currentCoroutineContext().ensureActive()
-                lifetime.ensureActive()
+        val silent = !interactive || client.hooks.accessGuard != null
+        if (silent) loginCooldown.check(siteKey, siteLabel)
+        try {
+            auth.client.withCasCaller {
+                auth.authenticateSite(
+                    account.accountId,
+                    account.password,
+                    siteKey,
+                    siteLabel,
+                    identityType.value.toXjtuLoginAccountType(),
+                    silent,
+                    mfa,
+                ) {
+                    currentCoroutineContext().ensureActive()
+                    lifetime.ensureActive()
+                }
             }
+        } catch (e: IOException) {
+            currentCoroutineContext().ensureActive()
+            if (isSiteLoginFailure(e)) loginCooldown.failed(siteKey)
+            throw e
         }
+        loginCooldown.cleared(siteKey)
         currentCoroutineContext().ensureActive()
         key = auth.getRsaPublicKey() ?: key
     }

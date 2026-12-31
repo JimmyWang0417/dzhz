@@ -10,6 +10,7 @@ import com.xjtu.toolbox.account.AccountPreferences
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.account.AccountsController
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.auth.CasGate
 import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.agent.AgentConfigStore
@@ -95,6 +96,8 @@ internal class DesktopAccounts(
             lastUsedAt = nowMs(),
         )
         val probe = runCatching {
+            // 用户亲手填的密码：以前被拒过也放行一次去验，刚验过又被拒的不放行
+            CasGate.confirmByUser(user, password)
             auth.adoptAccount(draft, publishLogin = false)
             auth.sessionManager.ensureSite(DesktopAuth.JWXT_SITE_KEY, userInitiated = true)
             auth.sessionManager.ensureSite(DesktopAuth.YWTB_SITE_KEY, userInitiated = true)

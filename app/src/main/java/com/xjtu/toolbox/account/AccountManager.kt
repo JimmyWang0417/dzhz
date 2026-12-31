@@ -257,6 +257,8 @@ class AccountManager(
         // 新增账号同样是身份切换：先发布清理屏障，避免新账号页面读到上一账号的 WebView 数据。
         clearWebViewStorage(crossAccount = previousActiveId != null)
         sessionManager.reconfigureForAccount(AccountContext.suffixFor(user))
+        // 用户亲手填的密码：以前被拒过也放行一次去验，刚验过又被拒的不放行
+        com.xjtu.toolbox.auth.CasGate.confirmByUser(user, password)
         holder.loadIdentityFromAccount(tempAccount)
         runCatching { holder.ensureCampusDetected() }
             .onFailure { Log.w(TAG, "addAccount campus detect failed: ${it.message}") }

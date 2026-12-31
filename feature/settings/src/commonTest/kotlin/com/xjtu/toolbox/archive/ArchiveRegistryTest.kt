@@ -37,6 +37,7 @@ class ArchiveRegistryTest {
         assertTrue(ArchiveRegistry.isCredential("serve_schedule"))
         assertTrue(ArchiveRegistry.isExcluded("serve_schedule"))
         assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("serve_schedule", "web_schedule_secret"))
+        assertTrue(ArchiveRegistry.isExcluded("cas_gate"))
         assertTrue(ArchiveRegistry.isExcluded("agent_config_fallback"))
         assertFalse(ArchiveRegistry.isExcluded("app_settings"))
     }

@@ -162,5 +162,7 @@
   "tips_show_on_home_summary": "每天一条，有公告时让位",
   "tips_restore_dismissed": "{count, plural, other {恢复已关掉的 # 条}}",
   "tips_history_summary": "回看已关闭的站内公告",
+  "verification_needed_title": "需要短信验证",
+  "verification_needed_detail": "点开完成短信验证后更新",
   "translation_banner_tbd_sample": "待定术语"
 }

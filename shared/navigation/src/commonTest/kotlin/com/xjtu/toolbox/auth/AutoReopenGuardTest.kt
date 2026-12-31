@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.auth.AutoReopenGuard.Decision
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class AutoReopenGuardTest {
     @Test

@@ -100,6 +100,9 @@ internal object IosNetwork {
     private val queue = dispatch_queue_create("com.xjtu.toolbox.network", null)
     private var started = false
 
+    /** 还没回报时当作有网。 */
+    fun isOnline(): Boolean = online.value != false
+
     fun start() {
         if (started) return
         started = true

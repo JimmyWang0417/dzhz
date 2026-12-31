@@ -7,6 +7,7 @@ import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.CampusSession
+import com.xjtu.toolbox.auth.CasGate
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.MfaDialogSource
 import com.xjtu.toolbox.auth.SiteLoginGateResult
@@ -16,6 +17,7 @@ import com.xjtu.toolbox.community.GithubAuthClient
 import com.xjtu.toolbox.community.communityClient
 import com.xjtu.toolbox.feedback.publicFeedbackClient
 import com.xjtu.toolbox.hello.HelloProfile
+import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +68,8 @@ class IosAccounts(
         // 社区、反馈、公告走的都是不带学校 Cookie 的公共连接，用之前要先放好
         communityClient = GithubAuthClient(IosPublicHttp.client.engine)
         publicFeedbackClient = IosPublicHttp.client
+        // 被拒的密码、待短信验证和登录退避，重启后接着算
+        CasGate.persistIn { secureKeyValueStore(CasGate.STORE_NAME) }
         ktor = KtorAccounts(
             clearBrowser = clearBrowser,
             clearMemory = {},

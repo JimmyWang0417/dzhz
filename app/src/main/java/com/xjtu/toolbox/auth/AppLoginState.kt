@@ -2,7 +2,6 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.account.freshRsaPublicKey
-import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -16,9 +15,6 @@ import androidx.compose.runtime.*
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.app.l10n.AppStrings
-
-/** 一次站点登录最多跑这么久（等用户输验证码的时间不算）；页面离开后也按它封顶。 */
-private const val LOGIN_RUN_LIMIT_MS = 60_000L
 
 /** 切网后那轮登录被作废时，隔这么久按新的一边再登。 */
 private const val REBIND_RETRY_MS = 500L
@@ -56,32 +52,22 @@ class AppLoginState internal constructor(
 
     // 页面先进、登录在页内等：登录任务归进程，不归哪个页面或哪个窗口。
     // 用户等不及先返回、甚至关掉一镜到底的独立窗口，它照样跑完；再点开时接上的还是同一份。
-    private val loginScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate,
-    )
-
-    /** 正在跑的站点登录，按「账号 + 站点」一份。切账号可能在后台线程清它，读写都锁住。 */
-    private val siteLogins = HashMap<Pair<String, LoginType>, kotlinx.coroutines.Deferred<SiteLoginGateResult>>()
+    // 按「账号 + 切号代数 + 站点」一份，规则与 iOS 共用。
+    private val siteLogins = SiteLoginTasks<SiteLoginGateResult>()
 
     /**
-     * 登录 [type] 对应的站点：已经有一份在跑就接上它，不叠第二份。一次最多跑 [LOGIN_RUN_LIMIT_MS]；
+     * 登录 [type] 对应的站点：已经有一份在跑就接上它，不叠第二份。一次最多跑一分钟（见 [SiteLoginTasks]）；
      * 页面里等多久、超时怎么说由门禁自己定（见 `LoginGate`）。
      */
-    override fun siteLogin(type: LoginType): kotlinx.coroutines.Deferred<SiteLoginGateResult> {
-        // 账号与切号代数在锁里读：切号清任务表也在这把锁里，登记和清理不会交错
-        return synchronized(siteLogins) {
-            val account = accountId
-            val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
-            val key = account to type
-            val mfaWaiting = awaitingMfaInput ?: kotlinx.coroutines.flow.MutableStateFlow(false)
-            siteLogins[key]?.takeIf { it.isActive } ?: loginScope.async {
-                // 到点连同正在阻塞读的请求一起取消，登录任务和站点锁才放得开
-                withTimeoutPausedWhile(LOGIN_RUN_LIMIT_MS, mfaWaiting) {
-                    com.xjtu.toolbox.network.cancellingCalls { runSiteLogin(type, account, epoch) }
-                }
-                    ?: SiteLoginGateResult(AppStrings.current.authSiteTimeout(type.label))
-            }.also { siteLogins[key] = it }
-        }
+    override fun siteLogin(type: LoginType): kotlinx.coroutines.Deferred<SiteLoginGateResult> = siteLogins.start(
+        type,
+        account = { accountId },
+        epoch = { com.xjtu.toolbox.account.AccountContext.switchEpoch },
+        waiting = { awaitingMfaInput ?: kotlinx.coroutines.flow.MutableStateFlow(false) },
+        timeout = { SiteLoginGateResult(AppStrings.current.authSiteTimeout(type.label)) },
+    ) { account, epoch ->
+        // 到点连同正在阻塞读的请求一起取消，登录任务和站点锁才放得开
+        com.xjtu.toolbox.network.cancellingCalls { runSiteLogin(type, account, epoch) }
     }
 
     /**
@@ -343,13 +329,8 @@ class AppLoginState internal constructor(
         cachedNickname = null
         // 清账号和作废旧账号的站点登录在同一把锁里：门禁按账号重建，不会再等它们；
         // siteLogin 也在这把锁里读账号：旧账号的任务要么已登记（这里取消），要么之后读到的是空账号
-        synchronized(siteLogins) {
-            accountId = ""
-            siteLogins.values.forEach { it.cancel() }
-            siteLogins.clear()
-        }
+        siteLogins.clear { accountId = "" }
         passwordInvalidatedDialogVisible = false
-        rejectedCredentials = null
         com.xjtu.toolbox.home.HomeSignals.clearAccountSignals()
         campusCardCacheVersion++  // 触发首页校园卡卡片重读（切到新账号命名空间缓存）
     }
@@ -400,28 +381,17 @@ class AppLoginState internal constructor(
     /** [prepareCredentialsForLogin] 之前会话层的凭据与账号类型，失败时由 [discardPreparedCredentials] 还原。 */
     private var credentialsBeforeAttempt: Pair<Pair<String, String>?, XJTULogin.AccountType>? = null
 
-    /** 正在尝试的那组凭据；失败且被判密码错时转存到 [rejectedCredentials]。 */
-    private var attemptedCredentials: Pair<String, String>? = null
-
-    /** 最近一次被 CAS 明确拒绝的凭据，见 [prepareCredentialsForLogin]。 */
-    private var rejectedCredentials: Pair<String, String>? = null
-
     /**
      * 把一次登录尝试的凭据交给会话层，但不把 UI 提前切成“已登录”。
      * 认证成功后载入已提交的账号并调用 [finishPreparedLogin]；失败调用 [discardPreparedCredentials]。
      */
     fun prepareCredentialsForLogin(username: String, password: String) {
         sessionManager?.let { credentialsBeforeAttempt = it.credentials to it.accountType }
-        attemptedCredentials = username to password
-        // 用户亲手提交一组密码，就解除密码失效熔断，去统一认证实际验一次（哪怕和原来的一样：
-        // 熔断可能是别的原因误触发的，不给验就只能杀进程）。唯独刚被统一认证明确拒掉的那一组原样重交不放行，
-        // 免得同一个错密码被反复提交、招来限流锁号。
-        val confirmable = (username to password) != rejectedCredentials
-        if (confirmable) passwordInvalidatedDialogVisible = false
-        sessionManager?.let {
-            it.setCredentials(username, password, userConfirmed = confirmable)
-            it.accountType = selectedCasAccountType()
-        }
+        // 用户亲手提交一组密码，就解除密码失效熔断，去统一认证实际验一次；刚被明确拒掉的那一组原样重交不放行，
+        // 见 CasGate.confirmByUser（各端同一条规则）
+        val released = sessionManager?.setCredentials(username, password, userConfirmed = true) ?: true
+        if (released) passwordInvalidatedDialogVisible = false
+        sessionManager?.accountType = selectedCasAccountType()
     }
 
     /**
@@ -431,9 +401,6 @@ class AppLoginState internal constructor(
      * 首页统计都拿会话层凭据自动登录，会反复用错密码撞 CAS，招来限流甚至锁号。
      */
     fun discardPreparedCredentials() {
-        // 这次失败若是 CAS 明确判了密码错（熔断已上），记下这组凭据，原样重试时不解熔断
-        if (passwordInvalidatedLatch) rejectedCredentials = attemptedCredentials
-        attemptedCredentials = null
         val (previous, previousType) = credentialsBeforeAttempt ?: return
         credentialsBeforeAttempt = null
         val sm = sessionManager ?: return
@@ -443,8 +410,6 @@ class AppLoginState internal constructor(
 
     internal fun finishPreparedLogin() {
         credentialsBeforeAttempt = null
-        attemptedCredentials = null
-        rejectedCredentials = null
     }
 
     /** 清除指定子系统的会话（用于 reAuth 失败后强制 full login）。 */

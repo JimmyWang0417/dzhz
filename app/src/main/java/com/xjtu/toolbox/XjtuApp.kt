@@ -120,6 +120,10 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         // 同一件事的 :data 版：会话内核要的密文存储（cookie / 站点快照）按名字从
         // `:data` 的平台缝取，Android 那份 actual 同样需要进程级 Context。
         com.xjtu.toolbox.platform.initDataPlatform(this)
+        // 被拒的密码、待短信验证和登录退避要跨进程记住：后台任务每次都可能是新进程
+        com.xjtu.toolbox.auth.CasGate.persistIn {
+            com.xjtu.toolbox.platform.secureKeyValueStore(com.xjtu.toolbox.auth.CasGate.STORE_NAME)
+        }
         // 反馈后端的凭据：`:data` 的 FeedbackApi 不读 BuildConfig（`:data` 是 JVM/Android
         // 共用的模块）⇒ 宿主在这里注入一次。必须在下面那发 CrashReporter 上传之前。
         com.xjtu.toolbox.feedback.AppFeedback.install(this)
