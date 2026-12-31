@@ -11,13 +11,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * 加载、空、出错、没开放只有 `StateComponents.kt` 那一套，短提示只有 `showBriefMessage` 一个出口。
+ * 加载、空、出错、没开放只用组件库 `io.github.dzhz.ui.feedback` 那一套，短提示只有 `showBriefMessage` 一个出口。
  * 页面自己再写一套，主题的图和颜色就接不上，各页长得也不一样。扫全仓生产源码，拦下面几种写法：
  *
  * - 自己定义 `EmptyState` / `ErrorState` / `LoadingState` 这类组件；
- * - 整块加载自己放 `InfiniteProgressIndicator`、`MorphingLoader` 或不写尺寸的 `CircularProgressIndicator`
+ * - 整块加载自己放 `MorphingLoader` 或不写尺寸的 `LoadingArc`
  *   （按钮里、列表底部的小圈写明 `size` 就行）；
- * - 直接 `Toast.makeText`，或自己弹 MIUIX 的 Snackbar（能撤销的用 `showUndo`）；
+ * - 直接 `Toast.makeText`，或自己挂 `BannerHost`（能撤销的用 `showUndo`）；
  * - 手写「暂无××」「没有找到××」「加载失败」这种文字。这条靠关键词认，换个说法就漏，只能算提醒。
  */
 class PageStateGuardTest {
@@ -26,26 +26,29 @@ class PageStateGuardTest {
 
     private val rules = listOf(
         Rule(
-            "自己定义了状态组件，用 StateComponents.kt 里的",
+            "自己定义了状态组件，用组件库里的",
             Regex("""\bfun\s+(?:\w+\.)?(?:Empty|Error|Loading|Closed|Failed|NoData)(?:State|View|Block|Page|Placeholder|Indicator|Retry)\s*\("""),
             mapOf(),
         ),
         Rule(
             "整块加载用 LoadingState，放不进去的用 ThemedLoader",
-            Regex("""\b(?:InfiniteProgressIndicator|MorphingLoader)\s*\("""),
+            Regex("""\bMorphingLoader\s*\("""),
             mapOf(),
         ),
         Rule(
             "不写尺寸的大转圈：整块加载用 LoadingState，小圈写明 size",
-            Regex("""\bCircularProgressIndicator\s*\("""),
+            Regex("""\bLoadingArc\s*\("""),
             mapOf(),
             ok = { code, at -> Regex("""\bsize\s*[=(]|\.size\(""").containsMatchIn(call(code, at.range.last)) },
         ),
         Rule(
             "短提示走 showBriefMessage / showFailure，能撤销的用 showUndo",
-            Regex("""\bToast\.makeText\s*\(|\bshowSnackbar\s*\(|\bSnackbarHost\s*\("""),
+            Regex("""\bToast\.makeText\s*\(|\bBannerHost\s*\("""),
             mapOf(
                 "platform/Toast.android.kt" to "App 不在前台时的兜底",
+                "main/BriefMessageHost.kt" to "手机外壳",
+                "desktop/ToolboxDesktopApp.kt" to "桌面外壳",
+                "web/ToolboxWebApp.kt" to "网页外壳",
             ),
         ),
         Rule(
@@ -77,11 +80,11 @@ class PageStateGuardTest {
     fun `检查本身认得出违规写法`() {
         val bad = """
             internal fun BoxScope.EmptyState(title: String) { }
-            Box { InfiniteProgressIndicator() }
-            Box { CircularProgressIndicator() }
-            CircularProgressIndicator(strokeWidth = 3.dp)
+            Box { MorphingLoader() }
+            Box { LoadingArc() }
+            LoadingArc(strokeWidth = 3.dp)
             Toast.makeText(context, "好了", Toast.LENGTH_SHORT).show()
-            scope.launch { host.showSnackbar("好了") }
+            BannerHost(state)
             Text(
                 "暂无数据",
             )
@@ -90,11 +93,11 @@ class PageStateGuardTest {
         val good = """
             EmptyState("暂无数据")
             ErrorState(message, onRetry = { load() })
-            CircularProgressIndicator(
+            LoadingArc(
                 size = 18.dp,
                 strokeWidth = 2.dp,
             )
-            CircularProgressIndicator(Modifier.size(16.dp))
+            LoadingArc(Modifier.size(16.dp))
             showBriefMessage("好了")
             showUndo("已删除") { restore() }
             // Text("暂无数据") 写在注释里不算

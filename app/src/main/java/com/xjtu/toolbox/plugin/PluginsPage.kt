@@ -386,7 +386,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
             when {
                 flow.error != null -> Callout(flow.error.orEmpty(), cs.danger)
                 flow.committing || manifest == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    LoadingArc()
+                    LoadingArc(size = 24.dp)
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = when {

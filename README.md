@@ -54,7 +54,7 @@
 | 模块 | 核心能力 |
 |:---|:---|
 | 🏠 首页 | 卡片编排 · 主题定制 · 公告投票 |
-| 🎨 界面 | MIUIX · 动画交互 · 深色模式 |
+| 🎨 界面 | 自有组件库 · 动画交互 · 深色模式 |
 | 📱 适配 | 多端支持 · 平板 · 折叠屏 |
 | 🔐 账号 | CAS · MFA · 多账号隔离 |
 | 📅 日程 | 课表 · 考试 · 日历 · 小组件 |
@@ -115,7 +115,7 @@
 
 ### 🧰 技术栈
 
-**Kotlin** · **Jetpack Compose** · **MIUIX** · **OkHttp** · **Ktor** · **Room** · **Kotlin Coroutines** · **Coil**
+**Kotlin** · **Compose Multiplatform** · **compose-dzhz-ui** · **OkHttp** · **Ktor** · **Room** · **Kotlin Coroutines** · **Coil**
 
 ### 🚀 构建与测试
 

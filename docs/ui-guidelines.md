@@ -35,83 +35,108 @@
 
 ## 视觉刻度
 
-代码里的命名刻度是组件库的 `Corners`、`TextSizes`（`io.github.dzhz.ui.theme`）。
+控件来自独立的组件库 [compose-dzhz-ui](https://github.com/xjtu-dzhz/compose-dzhz-ui)，用法和参数以[官网](https://xjtu-dzhz.github.io/compose-dzhz-ui/)和源码为准，本文只写盒子里怎么选。刻度在 `io.github.dzhz.ui.theme`，页面里不写死数字。
 
 ### 圆角（五档）
 
 | 名字 | 值 | 用在 |
 |---|---|---|
-| `AppCorner.Tag` | 4dp | 标签、徽标、小色块 |
-| `AppCorner.Chip` | 8dp | 小按钮、输入框、列表里的小图 |
-| `AppCorner.Inset` | 12dp | 卡片里再套的一块 |
-| `AppCorner.Card` | 16dp | 普通卡片 |
-| `AppCorner.Sheet` | 24dp | 底部弹窗、头卡、大面板 |
+| `Corners.Block` | 12dp | 卡片里再套的一块、小图、行的按压底 |
+| `Corners.Menu` | 18dp | 菜单、输入框、可以点选的一格 |
+| `Corners.Card` | 26dp | 卡片 |
+| `Corners.Dialog` | 36dp | 对话框 |
+| `Corners.Sheet` | 38dp | 底部面板的上沿 |
 
-首页卡片组的圆角由用户在设置里调，不在此列。
+形状用 `ContinuousRoundedShape`，两头全圆的用 `ContinuousCapsule`。套在里面的圆角用 `Corners.inside(外圆角, 间距)`，里外两条弧才平行。首页卡片组的圆角由用户在设置里调，不在此列。
 
-### 字号（六档，最小 11sp）
+### 字号（六档）
 
 | 名字 | 值 | 用在 |
 |---|---|---|
-| `AppFontSize.Caption` | 11sp | 角标、图注（最小字号） |
-| `AppFontSize.Footnote` | 12sp | 次要说明、时间、计数 |
-| `AppFontSize.Body` | 14sp | 正文、列表主文字 |
-| `AppFontSize.Subtitle` | 16sp | 卡片标题、强调的一行 |
-| `AppFontSize.Title` | 20sp | 区块标题、头卡主角 |
-| `AppFontSize.Display` | 34sp | 大数字（时间、余额、GPA） |
+| `TextSizes.Note` | 12sp | 次要说明、时间、计数 |
+| `TextSizes.Small` | 14sp | 正文里的小字、按钮边上的字 |
+| `TextSizes.Body` | 16sp | 正文、列表主文字、按钮 |
+| `TextSizes.Title` | 20sp | 区块标题 |
+| `TextSizes.Large` | 28sp | 页面大标题 |
+| `TextSizes.Display` | 40sp | 一屏里最大的那个数字 |
 
-能用 miuix 的 `MiuixTheme.textStyles.*` 时优先用它；手写字号只在这六档里选。
+写文字样式优先用 `DzhzTheme.type.note`、`small`、`body` 等，与上表一一对应。
 
-已知例外：课表格子里的紧凑标签（`CompactTypography`，10sp）。格子宽度按 10sp 排过，改成 11sp 要在真机上对过不截断再动。
+已知例外：课表格子里的紧凑标签（`CompactTypography`，10sp）。格子宽度按 10sp 排过，改大要在真机上对过不截断再动。
 
 ### 颜色
 
+- 文字、底色、主题色取 `DzhzTheme.colors`：正文 `ink`、次要文字 `muted`、主题色 `accent`、删除和出错 `danger`。
+- 卡片底色用 `AppCardColor`，卡片里再套的一块用 `AppInsetColor`。
 - **状态**（成功、提醒、危险、信息）一律用 `SemanticColors.current`，不手写色值：深色模式下才配得上对比度。
 - **功能入口的分组色** 用 `serviceColor(key)`。
 - **主题色** 只给关键数字、选中状态和能点的字。并排的数字用 `StatTiles`，最要紧的一两个传 `emphasized = true`。
 - **装饰性调色板**（头像底色、书封渐变、奖牌、小游戏皮肤、海报）可以手写色值，但要集中定义在一个列表里，不散在各处。
 
-### 迁移
+## 页面与控件
 
-按页面逐步迁：改到哪一页，顺手把那一页的手写圆角、字号换成命名刻度。先迁业务页里表示状态的硬编码颜色（已迁：空闲教室「其它使用」、小岱的考勤 / 成绩 / 空闲教室卡、账号页「演示」标签）。
+先在库里找现成的控件，不自己拼一个相近的。不引入 MIUIX、Material 的控件；图标可以用 `androidx.compose.material.icons`，`SoftIcons` 里有的优先用它。
 
-## 页面与 MIUIX 组件
+控件本身的毛病在组件库里修，合入后更新子模块，不在页面里盖一层、改尺寸或写特判绕过去。盒子传错数据、排法不对的，改盒子。
 
-组件库是 MIUIX，版本见 `gradle/libs.versions.toml` 的 `miuix`，API 以 [原仓库](https://github.com/compose-miuix-ui/miuix) 为准。写新页面先照下面的样板页，再查库。
+写新页面先照样板页：
 
 | 样板页 | 看什么 |
 |---|---|
-| `feature/attendance/.../AttendanceScreen.kt` | 列表、下拉刷新、顶栏下的分段胶囊、对话框 |
-| `feature/settings/.../SettingsScreen.kt` | 设置行、底部浮层 |
+| `feature/attendance/.../AttendanceScreen.kt` | 列表、下拉刷新、顶栏下的分段条、对话框 |
+| `feature/settings/.../SettingsScreen.kt` | 设置行、底部面板 |
 | `feature/campus/.../card/CampusCardScreen.kt` | 顶栏菜单（`actions`）、多列表页 |
 
-- 页面一律用 `PageScaffold`（组件库的 `io.github.dzhz.ui.glass.PageScaffold`），不直接用 MIUIX 的 `Scaffold`、`TopAppBar`。大标题要随滚动折叠就传 `scrollBehavior`，不传则钉住。
-- 浮层（`OverlayDialog`、`OverlayBottomSheet`、`OverlayDropdownPreference` 等）写在 `PageScaffold` 的内容作用域里，写在外面可能弹不出来；只想限制在当前页面范围内时传 `renderInRootScaffold = false`。
-- 短确认用 `OverlayDialog`；操作单、改名、编辑表单用 `OverlayBottomSheet`。
-- 设置行用 `SwitchPreference`、`ArrowPreference`、`OverlayDropdownPreference`。主滚动容器加 `overScrollVertical()`，用 `ui/components` 里那个，到边会轻震；MIUIX 的同名函数不震，`OverscrollGuardTest` 会拦。MIUIX 有对应组件时不用 Material 组件。
-- 卡片底色用 `AppCardColor`，卡内嵌块用 `AppInsetColor`，其余取 `MiuixTheme.colorScheme`；状态色、分组色见上文「颜色」。
-- 选色用组件库的 `ColorField`，自带色值输入框，不另写。MIUIX 的 `ColorPalette`、`ColorPicker` 内置透明度滑条且无法关闭，而颜色只存 `#RRGGBB`，拖出半透明色后色块与 Hex 对不上（#311）。
+- 页面一律用 `PageScaffold`，返回键、顶栏、玻璃采样和正文留白都由它管。大标题要随滚动折叠就传 `scrollBehavior`，不传则钉住。贴在底部的常驻操作区放进 `bottomBar`，正文不用自己避让。
+- 列表用 `PageList`；自己放 `LazyColumn`、`LazyVerticalGrid` 的，在旁边调一次 `ReportScrollPosition`，顶栏才知道滚到哪了，`ScrollReportGuardTest` 会查。
+- 设置行放在 `SettingsCard` 里，用 `SwitchPreference`、`ArrowPreference`、`AppDropdownPreference`；一般的列表行用 `ListRow`。
+- 选色用 `ColorField`，色值可以直接填，页面不要另写色值输入框。颜色只存 `#RRGGBB`，不提供透明度。
+
+### 弹层
+
+| 场景 | 用什么 |
+|---|---|
+| 回答是或否、填一两项 | `RoundDialog`，按钮用 `DialogButtons` |
+| 看内容、挑选项、填表单 | `RoundSheet` |
+| 从某张卡片、某一行长出来的面板 | `ElementSheet` |
+| 整屏盖住当前页 | `OverlayLayer` |
+
+- 弹层一直留在组合里，用 `show` 控制开关。写成 `if (open) RoundSheet(show = true, …)`，关闭时整个被移走，看不到收起的过程。关闭后要清数据的放进 `onClosed`。`ElementSheet` 的这两个参数叫 `visible`、`onDismissed`。
+- `RoundDialog`、`RoundSheet` 的说明文字传给 `summary`，不写在内容区里。
+- `RoundSheet` 底部有固定按钮，或一打开就要打字的，传 `halfFirst = false`，否则按钮在屏幕外面。
+- 面板自己会避开键盘和导航条，里面不再加 `navigationBarsPadding`、`imePadding`。
+- 不直接用系统的 `Dialog`、`Popup`。扫码、播放器这类要单独窗口的除外。
 
 ### 按钮
 
 | 场景 | 用什么 |
 |---|---|
-| 整页唯一的主操作 | `Button` + `buttonColorsPrimary()` |
-| 和主按钮并排、同样要占一块的次要按钮 | `TextButton` + `appTonalTextButtonColors()` |
-| 标题行、列表底、卡片里的次要动作（全部、重试、显示更多、翻页） | `TextLink`，只有文字、不画底 |
-| 弹窗的确认键 | `TextButton` + `textButtonColorsPrimary()`；旁边的「取消」用默认灰 |
-| 删除、清除、放弃编辑这类做了回不去的确认键 | `TextButton` + `appDangerTextButtonColors()` |
+| 整页唯一的主操作 | `PillButton(primary = true)` |
+| 和主按钮并排的次要按钮 | `PillButton()`，默认浅灰底 |
+| 次一级的主操作 | `PillButton(tonal = true)` |
+| 重试、上一页、下一页这类要动手的小操作 | `PillButton(small = true)` |
+| 跟在标题或一句话旁边的次要动作（全部、撤回） | `TextLink`，只有文字、不画底 |
+| 弹窗的确认和取消 | `DialogButtons` |
+| 删除、清除、放弃编辑这类做了回不去的 | `DialogButtons(danger = true)` 或 `PillButton(danger = true)`；后果重的用 `PillButton(danger = true, holdToConfirm = true)`，文字写明「按住删除」，`DialogButtons` 没有这个参数 |
 
-- 不单独放默认的灰 `TextButton`：没给颜色、又没撑满宽度时，它是一块孤零零的灰胶囊。`PlainTextButtonGuardTest`（`app` 的单测）会拦；整行灰按钮和弹窗配色看场景，检查不管，写的时候照上表。
-- `TextLink` 自己占一块地方时传 `contentPadding = TextLinkDefaults.TouchPadding`，点按范围才不比 `TextButton` 小；超过四个字的再加 `fillMaxWidth()`。紧挨标题的用默认值。
+- 按钮在等结果时传 `phase = ButtonPhase.Busy`，进行中的字写在 `busyText`，不改按钮文字再禁用。一排有几个按钮时，只有点的那一个显示进行中，其余只禁用。
+- `TextLink` 自己占一块地方时传 `contentPadding = TextLinkDefaults.TouchPadding`，点按范围才够大；紧挨标题的用默认值。
 - 有底色的提示条里，`TextLink` 的 `color` 跟着提示条的文字色走，不用主色。
+
+### 标签
+
+`Tag` 只标状态、数量和分类，不能点；能点的用 `AppFilterChip`。
+
+- 数量和一般的分类不给颜色，是灰底小胶囊。
+- 状态（进行中、已完成）给颜色，默认画成一颗圆点加灰字。
+- 身份，或一列里要靠颜色区分的几个类别，用 `TagStyle.Tint`。
+- `TagStyle.Solid` 留给一屏里最要紧的那一个。
 
 ### 选择与批量操作
 
-- 开关一律用 `SwitchPreference`（设置行）或 组件库的 `Switch`，两者都可以按住拖。要等结果回来才算生效的传 `loading = true`，期间不能再点。
+- 开关一律用 `SwitchPreference`（设置行）或 `Switch`，两者都可以按住拖。要等结果回来才算生效的传 `loading = true`，期间不能再点。
 - 滚轮（时间、节次）用 `AppWheelPicker`，不自己拿列表拼。
 - 列表进入多选后，页面用 `AppSelectionBarHost` 包住：操作条由它画在底部，写法见函数说明。
-- 浮在内容上的按钮出现、消失用 `Modifier.glassScaleVisibility`；`AppSelectionBarHost` 的操作条已经带了。
 
 ## 动效
 
@@ -125,7 +150,7 @@
 | 单行状态（「正在查课表…」） | `StreamingText` | 传目前的全部文字，不是新增部分；只有一行 |
 | 震动 | `rememberHaptics()`、`LocalHapticFeedback` | 都受「触感反馈」开关和静音控制，不直接调系统的；长按自带一次，回调里不再震 |
 | 长按出菜单 | `PreviewMenu` + `Modifier.previewMenuAnchor` | `previewMenuAnchor` 排在点击修饰符前面；长按已经用来多选、排序的页面不挂 |
-| 余额、成绩、证件号 | `PrivateContent`，一页很多个时外面包 `PrivacyGroup` | 余额和成绩用 `PrivacyKind.AMOUNTS`，手机号和证件号用 `IDENTITY`，设置里各有一个开关，默认都关；`color` 传中性色，别把分数档位的颜色漏出来 |
+| 余额、成绩、证件号 | `PrivateContent`，一页很多个时外面包 `PrivacyGroup` | 余额和成绩用 `PrivateThings.Amounts`，手机号和证件号用 `PrivateThings.Identity`，设置里各有一个开关，默认都关；`color` 传中性色，别把分数档位的颜色漏出来 |
 
 ## 没有内容时
 
@@ -133,8 +158,8 @@
 
 | 情况 | 用什么 | 说明 |
 | --- | --- | --- |
-| 在加载 | `LoadingState`；列表首次加载用 `SkeletonList`，过 1.5 秒自动换成加载动画，`slowMessage` 写在做什么 | 按钮里、列表底部的小圈仍用 `CircularProgressIndicator`，写明 `size` |
-| 打开过的页 | `savedPages(source)` 先读上次的、再取新的，副标题用 `savedSubtitle` | 正在更新时副标题不变，没更新成才写是什么时候的数据；只存旧了也不误事的；座位、余量、付款码不存，能操作的按钮等取到新的再让点；演示数据源实现 `DemoData` |
+| 在加载 | `LoadingState`；列表首次加载用 `SkeletonList`，过 1.5 秒自动换成加载动画，`slowMessage` 写在做什么 | 按钮里、列表底部的小圈用 `LoadingArc`，写明 `size` |
+| 打开过的页 | `savedPages(source)` 先读上次的、再取新的，副标题用 `savedSubtitle` | 正在更新时副标题不变，没更新成才写是什么时候的数据；只存旧了也不误事的；座位、余量、付款码不存，能操作的按钮等取到新的再给；演示数据源实现 `DemoData` |
 | 是空的 | `EmptyState` | 是筛选把结果筛没了，就在 `action` 里给「查看全部」 |
 | 出错了 | `ErrorState` | `title` 说哪一步失败，`message` 说原因；第二个操作放 `secondaryAction`，用 `TextLink` |
 | 还没开放 | `ClosedState` | 不用红色、不催重试。学校回的话像「未开放」「未到预约时间」时，`ErrorState` 会自动换成它（见 `isClosedNotice`） |
@@ -142,7 +167,7 @@
 - 整页没有内容时放在页面正中：外面包 `FullPageState`，列表里的一项用 `fillParentMaxSize()`；上面还有筛选、占不满一屏的给 `heightIn(min = 320.dp)`。
 - 弹层、卡片里传 `compact = true`。单独一行的「暂无××」（卡片里某个字段没有值）照常写一行小字。
 - 排版特别、放不进 `LoadingState` 的（如扫码登录）用 `ThemedLoader`，只要那段动画。
-- 短提示一律 `showBriefMessage`，各端都画成底部的小胶囊，不直接弹系统 Toast。要带「撤销」这类按钮时才用 `AppSnackbarHost` 配 `showReplacing`。
+- 短提示一律 `showBriefMessage`，没办成的用 `showFailure`，从顶上出来；能反悔的先把事情做完，再用 `showUndo`，在底部带「撤销」。各端由外壳统一画，页面不自己挂宿主，也不直接弹系统 Toast。
 - `PageStateGuardTest` 会拦住自己再写一套的；确有理由的例外加进它的名单，写清原因。
 
 主题的四张图是 `AppSkin` 的 `loader`、`empty`、`error`、`closed`，都可以不画：`error` 没有就用红色感叹号，`closed` 没有就用 `empty` 那张。
@@ -153,16 +178,16 @@
 
 | 手势 | 键鼠操作 | 页面用什么 |
 | --- | --- | --- |
-| 下拉刷新 | F5、Ctrl+R、顶栏刷新按钮 | `AppPullToRefresh`，外面是 `PageScaffold` |
+| 下拉刷新 | F5、Ctrl+R、顶栏刷新按钮 | `DropRefresh`，外面是 `PageScaffold` |
 | 左右滑切栏 | ← / → | `AppTabPager`；自己放翻页器的调 `HorizontalArrowKeys` |
 | 侧滑行 | 悬停出现的按钮、右键 | `SwipeActionRow`，行内用 `appCombinedClickable` |
 | 双指缩放 | Ctrl+滚轮，拖动平移 | `ZoomableBox`；自己写缩放的加 `Modifier.onWheelZoom` |
 | 长按菜单 | 右键 | `Modifier.appCombinedClickable`；自己写手势的加 `Modifier.onSecondaryClick` |
 | 长按拖动排序 | 按住直接拖 | `detectReorderDragGestures` |
-| 下滑关闭浮层 | Esc、点浮层外 | `MorphSheet` 等现有浮层 |
+| 下滑关闭浮层 | Esc、点浮层外 | `RoundSheet`、`ElementSheet` 等现有浮层 |
 
-- 不直接用 `combinedClickable`、`PressFeedbackType.Sink`、`SinkFeedback()`，换成 `appCombinedClickable`、`appSinkFeedback()`。指针档靠底色变化做反馈，圆角元素要先 `clip`。
-- 快捷键由组件层用 `AppShortcut` 登记，页面不自己加：按键从焦点处往上冒泡，文本框先用，不会被抢走。
+- 不直接用 `combinedClickable`，换成 `appCombinedClickable`；要单独给按压反馈时用 `appSinkFeedback()`。指针档靠底色变化做反馈，圆角元素要先 `clip`。
+- 快捷键由组件库登记，页面不自己加：按键从焦点处往上冒泡，文本框先用，不会被抢走。
 - 转场时长写触屏的值，再过一遍 `LocalInputProfile.current.motionMs(...)`，指针档取一半。
 - 桌面字体由主题带上（`AppFontFamily`，只用系统自带的）；自己写 `TextStyle(...)` 时传 `fontFamily = AppFontFamily`。
 
@@ -171,7 +196,7 @@
 顶栏、底栏、分段条、分类胶囊、菜单、浮层这些玻璃件，安卓、桌面、网页用同一份实现（组件库的 `io.github.dzhz.ui.glass`），由它的浮层渲染器画。
 设备跑不动着色器时（安卓 14 及以下、桌面软件渲染、浏览器没有硬件加速，见 `glassBarSupported`）自动退成简化版，页面不用判断。
 
-桌面、网页的入口要在主题里面包一层 `GlassWindow`：菜单、抽屉画在它的覆盖层里，菜单的毛玻璃也从它取背景。它们的投影画在自身边界外 20–30dp，内部是几层分开合成的（投影、按外扩矩形裁出的 `Src` 材质贴片、焦散），背景从页面采样层取。
+桌面、网页的入口要在主题里面包一层 `GlassWindow`：菜单、抽屉画在它的覆盖层里，菜单的毛玻璃也从它取背景。玻璃件的投影画在自身边界外 20–30dp，背景从页面采样层取，下面两条都由此而来。
 
 ### 外层不做整体效果
 
@@ -182,11 +207,9 @@
 
 常见的踩法：`AnimatedContent` / `AnimatedVisibility` / `Crossfade` 的默认淡入淡出、`Modifier.alpha`、`graphicsLayer { alpha }`。
 
-要整体淡入淡出或缩放，用 `ProvideGlassHostTransform(scale, alpha) { … }` 交给玻璃件，渲染器把它乘进每个主体，在着色器里按同一份透明度画投影、材质和内容；嵌套的几层相乘。`AnimatedContent` 切换玻璃件时，容器用 `EnterTransition.None` + `ExitTransition.None`，透明度和缩放用 `transition.animateFloat` 算出来交给宿主变换，退场那组会留到这些子动画走完才移除（例子：`HomeTopBar` 的 `GlassBarSwap`）。
+要整体淡入淡出或缩放，用 `ProvideGlassHostTransform(scale, alpha) { … }` 交给玻璃件，渲染器把它乘进每个主体，在着色器里按同一份透明度画投影、材质和内容；嵌套的几层相乘。`AnimatedContent` 切换玻璃件时，容器用 `EnterTransition.None` + `ExitTransition.None`，透明度和缩放用 `transition.animateFloat` 算出来交给宿主变换，退场那组会留到这些子动画走完才移除。
 
 整页大小的离屏不受限制：导航转场让底下整页变淡时投影本来就在屏幕内，裁不到。
-
-没有渲染器的兜底件（`…Fallback`）没有画在边界外的投影，用 `Modifier.glassHostLayer(...)` 读同一份宿主变换、整体套图层即可。
 
 自己画投影的普通控件同理：透明度、缩放和投影放在同一个 `graphicsLayer` 里（`shadowElevation` + `alpha`），阴影由父层画在这层外面、跟着一起淡；拆成「外层设透明度 + 里层出投影」两层就会被裁。
 
@@ -194,4 +217,4 @@
 
 ### 采样补底色
 
-页面底色常画在采样层外面、正文自己又不透底时，玻璃件采到透明像素：圆钮发灰、模糊散不开、材质补丁把采样区刷黑（#878、#980）。补法统一是采样源的 `setBase(color)`：只进采样、不上屏。页面采样层（`CouiPageBackdrop`）和底栏采样源（`CouiGlassBarBackdrop`）各自写自己那层采样的底色。页面和底栏默认是两个采样层（各自 `rememberCouiBackdrop()`），要分别调 `setBase`；只有底栏 `asPageBackdrop()` 给出的页面视图和底栏共用一层。
+页面底色常画在采样层外面、正文自己又不透底时，玻璃件采到透明像素：圆钮发灰、模糊散不开、材质补丁把采样区刷黑（#878、#980）。补法统一是采样源的 `setBase(color)`：只进采样、不上屏。页面采样层（`GlassPageBackdrop`）和底栏采样源（`GlassBarBackdrop`）各写各的底色：两者默认是两层（`rememberGlassPageBackdrop()`、`rememberGlassBarBackdrop()`），要分别调 `setBase`；只有底栏 `asPageBackdrop()` 给出的页面视图和底栏共用一层。

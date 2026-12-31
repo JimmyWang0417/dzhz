@@ -3,6 +3,10 @@
 本文件记录 XJTUApp 中并入或参考的第三方代码、素材及其许可证。
 按来源分节，每节写清「用了什么、改了什么、许可证是什么」。
 
+> **源码位置**：下文列在 `shared/designsystem` 的 `ui/glass/coui/`、`ui/effect/`、`ui/overlay/`、`ui/components/`、`ui/theme/ThemeReveal*.kt` 下的控件源码（含 MPL 2.0 部分），
+> 已随控件迁到组件库 [compose-dzhz-ui](https://github.com/xjtu-dzhz/compose-dzhz-ui)，盒子经子模块 `thirdparty/compose-dzhz-ui` 引用。下文是并入时的文件名，
+> 现在的位置见组件库的 [`THIRD_PARTY_NOTICES.md`](https://github.com/xjtu-dzhz/compose-dzhz-ui/blob/main/THIRD_PARTY_NOTICES.md)。
+
 ## 校园天气
 
 天气数据由 [Open-Meteo](https://open-meteo.com/) 提供，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。

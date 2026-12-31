@@ -1,17 +1,13 @@
 package com.xjtu.toolbox.ui.glass
 
-import io.github.dzhz.ui.glass.GlassBottomBar
 import io.github.dzhz.ui.glass.GlassHostTransform
-import io.github.dzhz.ui.glass.GlassPanel
-import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import io.github.dzhz.ui.glass.GlassToolbarTextButton
 import io.github.dzhz.ui.glass.ProvideGlassHostTransform
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * 守住 [GlassHostTransform] 那条规矩（#992）：COUI 玻璃件的祖先上不做透明度、缩放动画、模糊、裁切。
+ * 守住 [GlassHostTransform] 那条规矩（#992）：玻璃件的祖先上不做透明度、缩放动画、模糊、裁切。
  *
  * 玻璃件的投影画在自身边界外，外层一做整体透明度就整层离屏、投影被裁成矩形；改用 ModulateAlpha 又会让
  * 内部几层分别变淡、露出矩形断层。要整体淡入淡出、缩放，就用 [ProvideGlassHostTransform] 交给玻璃件。
@@ -21,18 +17,16 @@ import kotlin.test.assertTrue
  * `AnimatedContent`（缺 `transitionSpec`）/ `AnimatedVisibility`（缺 `enter` 或 `exit`，默认带淡入淡出）、
  * `Modifier.alpha` / `scale`、`graphicsLayer` 里设透明度、缩放、`renderEffect`、`clip`、合成策略、混合模式
  * （块写法和参数写法都看）、`blur`、`clip` / `clipToBounds`。
- * `ui/glass/coui/` 是移植来的渲染器本体，自己管合成，不扫。
+ * 玻璃件本体在组件库里，自己管合成，不扫；这里只看盒子怎么用。
  *
  * 只是源码级的近似检查：同一个函数里的嵌套能看到，跨函数传进来的内容（外层把玻璃件当参数塞进
  * 一个带淡入淡出的容器）、转场写成别处定义的具名值（`Glass…Swap` 之外）都看不到。
  */
 class GlassHostGuardTest {
 
-    /** 玻璃件：画在边界外的投影由 COUI 浮层渲染器画。 */
+    /** 玻璃件：投影画在自身边界外的那些。 */
     private val glassCall = Regex(
-        """\b(GlassToolbarActionButton|GlassToolbarTextButton|GlassTopAppBarButton|TopAppBarSearchButton|GlassIconMenu|""" +
-            """GlassPanel|CountBadge|GlassBottomBar|GlassBottomBar)\s*\(""" +
-            """|\.(glassFloatingSurface|glassFloatingSurfaces|glassFloatingPair)\s*\(""",
+        """\b(${GLASS_PARTS.joinToString("|")})\s*\(""",
     )
 
     private val forbidden = listOf(
@@ -64,6 +58,14 @@ class GlassHostGuardTest {
      * 查过、确认不用改或还没改的几处：（文件, 报的外层效果）→ 为什么。条目对不上实际报出来的就算过时，测试照样失败。
      */
     private val reviewed = emptyMap<Pair<String, String>, String>()
+
+    /** 控件改名、不再使用以后，名单上的旧名字什么都拦不住，要跟着换。 */
+    @Test
+    fun `名单上的玻璃件都还在用`() {
+        val code = productionSources(File("../..").canonicalFile).joinToString("\n") { it.readText() }
+        val gone = GLASS_PARTS.filterNot { Regex("""\b$it\s*\(""").containsMatchIn(code) }
+        assertTrue(gone.isEmpty(), "这几个已经没有地方用了，换成现在的名字或删掉：$gone")
+    }
 
     @Test
     fun `玻璃件的祖先上不做整体透明度、模糊、裁切`() {
@@ -129,6 +131,17 @@ class GlassHostGuardTest {
         """.trimIndent()
         assertTrue(findOffenders(ownModifier).size == 2, findOffenders(ownModifier).toString())
 
+        // 效果写在容器 modifier 的花括号里
+        val braced = """
+            @Composable fun M() {
+                Box(Modifier.let { if (dim) it.alpha(0.5f) else it }) { GlassIconMenu(onClick = {}) { } }
+            }
+            @Composable fun N() {
+                Box(modifier = if (dim) { Modifier.alpha(0.5f) } else { Modifier }) { GlassIconMenu(onClick = {}) { } }
+            }
+        """.trimIndent()
+        assertTrue(findOffenders(braced).size == 2, findOffenders(braced).toString())
+
         // #992 之前的写法：名字叫 GlassBarSwap，里面却淡入淡出
         val oldSwap = """
             private val GlassBarSwap = ContentTransform(
@@ -160,6 +173,18 @@ class GlassHostGuardTest {
             )
             @Composable fun K() {
                 GlassToolbarActionButton(onClick = {}, modifier = Modifier.size(40.dp), content = { Box(Modifier.alpha(a)) { } })
+            }
+            @Composable fun L() {
+                PageScaffold(actions = { Crossfade(on) { Icon(it) } }, bottomContent = {
+                    DockedPageTabs(tabs, 0, {})
+                })
+            }
+            @Composable fun O() {
+                if (searching) {
+                    Crossfade(on) { Icon(it) }
+                } else {
+                    GlassIconMenu(onClick = {}) { }
+                }
             }
             @Composable fun I() {
                 AnimatedVisibility(v, enter = slideInVertically(), exit = slideOutVertically()) {
@@ -213,7 +238,7 @@ class GlassHostGuardTest {
             while (true) {
                 val open = enclosingBrace(code, pos) ?: break
                 val statement = code.substring(statementStart(code, open), open)
-                val hit = violation(statement)
+                val hit = violation(withoutSiblingLambdas(statement))
                 if (hit != null) {
                     result += lineOf(code, call.range.first) to hit
                     break
@@ -261,6 +286,34 @@ class GlassHostGuardTest {
 
     /** [index] 所在的行号（从 1 起）。 */
     private fun lineOf(code: String, index: Int): Int = 1 + code.substring(0, index).count { it == '\n' }
+
+    /** 写着外层效果本身的块，要留着看。 */
+    private val effectBlock = Regex("""(\bgraphicsLayer|\b(transitionSpec|enter|exit)\s*=)\s*$""")
+
+    /** 直接当实参写的 lambda：跟在 `(`、`,` 或 `名字 =` 后面。 */
+    private val lambdaArgument = Regex("""(?:[(,]|\b\w+\s*=)\s*$""")
+
+    /**
+     * 挖掉和玻璃件并排的块：同一个调用里前面别的 lambda 参数（顶栏的 `actions = { … }`），以及 `if … else` 的另一支。
+     * 实参里其余的花括号（`Modifier.let { … }`、`modifier = if (…) { … }`）是容器自己的修饰，照样要看。
+     */
+    private fun withoutSiblingLambdas(statement: String): String = buildString {
+        var depth = 0
+        var i = 0
+        while (i < statement.length) {
+            val c = statement[i]
+            if (c == '{') {
+                val block = balancedBlock(statement, i)
+                val sibling = !effectBlock.containsMatchIn(this) && (depth == 0 || lambdaArgument.containsMatchIn(this))
+                append(if (sibling) "{}" else block)
+                i += block.length
+            } else {
+                if (c == '(' || c == '[') depth++ else if (c == ')' || c == ']') depth--
+                append(c)
+                i++
+            }
+        }
+    }
 
     private fun violation(statement: String): String? {
         forbidden.firstOrNull { (re, _) -> re.containsMatchIn(statement) }?.let { return it.second }
@@ -394,5 +447,12 @@ class GlassHostGuardTest {
             }
         }
         return src.length
+    }
+
+    private companion object {
+        val GLASS_PARTS = listOf(
+            "GlassToolbarActionButton", "GlassToolbarTextButton", "TopAppBarSearchButton", "TopAppBarSearch", "SearchBar",
+            "GlassIconMenu", "GlassPanel", "CountBadge", "GlassBottomTabs", "GlassSideBar", "DockedPageTabs",
+        )
     }
 }
