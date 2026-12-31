@@ -85,6 +85,9 @@ STATES = None
 # 单独放一层的骨头（表情）和这一层的过渡毫秒：身子可以慢慢变，表情要立刻换，不然新旧两张脸叠着。None = 不分层
 FACE = None
 
+# 触发器播的小动作，换掉默认的：{"poke" / "blink" / "kick": (帧数, 轨道)}。每条轨道头尾都要停在静止时的值
+PULSES = {}
+
 
 class Rig:
     def __init__(self):
@@ -309,17 +312,15 @@ def build(breathe) -> bytes:
             out += animation(rig, name + "Face", duration, loop, {k: v for k, v in full.items() if k[0] in FACE[0]}, ease)
     n = len(states)
     anims = n * (2 if FACE else 1)
-    still = {("squash", SX): [(0, 1)], ("squash", SY): [(0, 1)]}
-    out += animation(rig, "pokeIdle", 1, 0, still, ease)
-    out += animation(rig, "poke", 30, 0, {
-        ("squash", SX): [(0, 1), (6, 1.14), (16, 0.95), (30, 1)],
-        ("squash", SY): [(0, 1), (6, 0.82), (16, 1.06), (30, 1)]}, ease)
-    lids = [("lidL", SY), ("lidR", SY)]
-    out += animation(rig, "blinkIdle", 1, 0, {k: [(0, 1)] for k in lids}, ease)
-    out += animation(rig, "blink", 11, 0, {k: [(0, 1), (5, 0.06), (11, 1)] for k in lids}, ease)
-    hop = {("squash", X): [(0, 0)]}
-    out += animation(rig, "kickIdle", 1, 0, hop, ease)
-    out += animation(rig, "kick", 24, 0, {("squash", X): [(0, 0), (5, -16), (12, 14), (18, -6), (24, 0)]}, ease)
+    pulses = {
+        "poke": (30, {("squash", SX): [(0, 1), (6, 1.14), (16, 0.95), (30, 1)], ("squash", SY): [(0, 1), (6, 0.82), (16, 1.06), (30, 1)]}),
+        "blink": (11, {(lid, SY): [(0, 1), (5, 0.06), (11, 1)] for lid in ("lidL", "lidR")}),
+        "kick": (24, {("squash", X): [(0, 0), (5, -16), (12, 14), (18, -6), (24, 0)]}),
+        **PULSES,
+    }
+    for name, (duration, tracks) in pulses.items():
+        out += animation(rig, name + "Idle", 1, 0, {k: [(0, keys[0][1])] for k, keys in tracks.items()}, ease)
+        out += animation(rig, name, duration, 0, tracks, ease)
 
     out += obj(53, (55, s("Pidai")))
     out += layer("beat") + obj(ENTRY) + transition(3) + obj(ANY)

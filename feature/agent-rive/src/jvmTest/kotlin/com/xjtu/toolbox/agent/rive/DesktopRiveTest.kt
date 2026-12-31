@@ -24,7 +24,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.time.TimeSource
 
-/** 随包带的本机运行时能加载，两只角色都按契约画得出来。 */
+/** 随包带的本机运行时能加载，每只角色都按契约画得出来。 */
 class DesktopRiveTest {
 
     private fun check(name: String, sided: Boolean) = runBlocking<Unit> {
@@ -61,6 +61,9 @@ class DesktopRiveTest {
     fun `橘猫`() = check("pidai_cat", sided = true)
 
     @Test
+    fun `早八人`() = check("pidai_sleepy", sided = true)
+
+    @Test
     fun `大肥鱼`() = check("pidai_whale", sided = false)
 
     /**
@@ -69,7 +72,7 @@ class DesktopRiveTest {
      */
     @Test
     fun `底栏和边上之间姿势变得完`() = runBlocking<Unit> {
-        for (name in listOf("pidai_cat", "pidai_whale")) {
+        for (name in listOf("pidai_cat", "pidai_sleepy", "pidai_whale")) {
             val player = DesktopRigPlayer(RigAsset("raw/$name.riv").file())
             fun pose(beat: PidaiBeat, seconds: Float): ByteArray {
                 player.number(PidaiRigContract.BEAT, PidaiRigContract.code(beat).toFloat())

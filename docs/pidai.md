@@ -91,7 +91,7 @@
 - 经典小岱走 `BotEngine` + `BotStates`，换形状、换颜色都由它支持；其他角色继承 `CastCharacter`，登记在 `Cast.kt`。新角色要画全 `Act` 里的每个动作，并给出脚底位置 `floor`。
 - 探头（`PEEK`）会一直挂着，和待命一样降到约 30 帧，动作要慢、多数时候静止。
 - 角色动作的联系表由 `CastPreviewTest` 写到 `app/build/pidai-preview/`。
-- 骨骼角色（`RigCast`，目前有大肥鱼和橘猫）由 `PidaiRigHost` 里登记的渲染器画，见 [pidai-rive.md](pidai-rive.md)。
+- 骨骼角色（`RigCast`，目前有大肥鱼、橘猫和早八人）由 `PidaiRigHost` 里登记的渲染器画，见 [pidai-rive.md](pidai-rive.md)。
 
 ## 输入框
 

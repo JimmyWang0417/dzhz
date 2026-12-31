@@ -10,6 +10,7 @@ val CAST: List<CastCharacter> = listOf(Clawd)
 class RigCast(
     id: String,
     label: String,
+    /** 形象的出处，选中时写在设置页；空 = 本应用自己画的，不写。 */
     val credit: String,
     /** 踱步时一直有脚踩着地，要匀速推着走（见 `PidaiMotion.glide`）；false = 一步一蹦。 */
     val glides: Boolean = false,
@@ -29,8 +30,11 @@ val Whale = RigCast(
 /** 「小猫」主题自带的那只橘猫，和主题里的是同一只；不用这个主题也能单独选。 */
 val Kitten = RigCast("kitten", "橘猫", credit = "长相改自 MeltyCat（viztopia，MIT）；骨架和动作是自己做的", glides = true)
 
+/** 一个永远睡不醒的大学生。旧版是只有一颗头的代码角色（#1149 移除），编号沿用它的，以前选过他的用户更新后还是他。 */
+val Sleepy = RigCast("sleepy", "早八人", credit = "", glides = true)
+
 /** 骨骼角色的名册，排在 [CAST] 后面。 */
-val RIG_CAST: List<RigCast> = listOf(Whale, Kitten)
+val RIG_CAST: List<RigCast> = listOf(Whale, Kitten, Sleepy)
 
 private val CAST_BY_ID = (CAST + RIG_CAST).associateBy { it.id }
 

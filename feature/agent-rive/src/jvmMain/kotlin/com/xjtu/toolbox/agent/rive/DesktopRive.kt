@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.IntSize
 import com.xjtu.toolbox.agent.PidaiRigContract
 import com.xjtu.toolbox.agent.PidaiRigHost
 import com.xjtu.toolbox.agent.bot.cast.Kitten
+import com.xjtu.toolbox.agent.bot.cast.Sleepy
 import com.xjtu.toolbox.agent.bot.cast.Whale
 import com.xjtu.toolbox.agent.rive.l10n.AgentRiveStrings
 import io.github.dzhz.ui.platform.decodeImageFull
@@ -29,7 +30,11 @@ import org.jetbrains.skia.impl.BufferUtil
 
 /** 登记桌面上骨骼角色的画法。运行时和素材等真画到她才加载。 */
 fun installPidaiRive() {
-    PidaiRigHost.renderers = mapOf(Whale.id to desktopRig("pidai_whale"), Kitten.id to desktopRig("pidai_cat"))
+    PidaiRigHost.renderers = mapOf(
+        Whale.id to desktopRig("pidai_whale"),
+        Kitten.id to desktopRig("pidai_cat"),
+        Sleepy.id to desktopRig("pidai_sleepy"),
+    )
 }
 
 private fun desktopRig(name: String): PixelRigRenderer {

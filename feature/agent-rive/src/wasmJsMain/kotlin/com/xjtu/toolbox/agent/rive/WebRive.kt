@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.IntSize
 import com.xjtu.toolbox.agent.PidaiRigContract
 import com.xjtu.toolbox.agent.PidaiRigHost
 import com.xjtu.toolbox.agent.bot.cast.Kitten
+import com.xjtu.toolbox.agent.bot.cast.Sleepy
 import com.xjtu.toolbox.agent.bot.cast.Whale
 import io.github.dzhz.ui.platform.decodeImageFull
 import kotlinx.coroutines.CancellationException
@@ -22,7 +23,11 @@ import kotlin.js.Promise
 
 /** 登记网页上骨骼角色的画法。运行时（约 1 MB）和素材等真画到她才下载，都从本站取。 */
 fun installPidaiRive() {
-    PidaiRigHost.renderers = mapOf(Whale.id to webRig("pidai_whale"), Kitten.id to webRig("pidai_cat"))
+    PidaiRigHost.renderers = mapOf(
+        Whale.id to webRig("pidai_whale"),
+        Kitten.id to webRig("pidai_cat"),
+        Sleepy.id to webRig("pidai_sleepy"),
+    )
 }
 
 private fun webRig(name: String) = PixelRigRenderer(

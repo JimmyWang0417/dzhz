@@ -107,7 +107,7 @@ SOFTWARE.
 
 ### Rive 运行时
 
-绘制「大肥鱼」和「橘猫」用的运行时，三端各一个：
+绘制「大肥鱼」「橘猫」和「早八人」用的运行时，三端各一个：
 
 - **安卓**：[rive-app/rive-android](https://github.com/rive-app/rive-android)，MIT，Copyright (c) 2020-2024 Rive。
 - **网页**：[rive-app/rive-wasm](https://github.com/rive-app/rive-wasm)（npm 包 `@rive-app/canvas-advanced`），MIT，Copyright (c) 2020-2021 Rive。

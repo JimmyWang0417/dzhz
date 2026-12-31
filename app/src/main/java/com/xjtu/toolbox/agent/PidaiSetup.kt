@@ -4,6 +4,7 @@ import android.content.Context
 import app.rive.RiveFileSource
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.agent.bot.cast.Kitten
+import com.xjtu.toolbox.agent.bot.cast.Sleepy
 import com.xjtu.toolbox.agent.bot.cast.Whale
 import com.xjtu.toolbox.agent.rive.PidaiRiveRenderer
 import java.io.File
@@ -16,6 +17,7 @@ fun installPidai(context: Context) {
     PidaiRigHost.renderers = mapOf(
         Whale.id to PidaiRiveRenderer(RiveFileSource.RawRes(R.raw.pidai_whale, resources), R.drawable.pidai_whale),
         Kitten.id to PidaiRiveRenderer(RiveFileSource.RawRes(R.raw.pidai_cat, resources), R.drawable.pidai_cat),
+        Sleepy.id to PidaiRiveRenderer(RiveFileSource.RawRes(R.raw.pidai_sleepy, resources), R.drawable.pidai_sleepy),
     )
     // 已下线的外部皮肤包留下的文件
     File(context.filesDir, "pidai_skins").takeIf { it.exists() }?.deleteRecursively()
