@@ -10,12 +10,27 @@ import com.xjtu.toolbox.util.todayOnCampus
 import io.ktor.http.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.datetime.*
 import kotlin.io.encoding.Base64
 
 private fun HtmlElement.links() = elements().filter { it.tag == "a" && it.hasAttr("href") }
 private fun HtmlElement.ownText() = childNodes().filterIsInstance<HtmlText>().joinToString("") { it.text() }.collapseWhitespace()
 private fun HtmlElement.parents() = generateSequence(parent) { it.parent }
+
+/** 链接就是通知的标识（去重、已读、收纳都按它认），所以要写成唯一的样子：去掉路径里的 `.` 和 `..`。 */
+private fun List<String>.withoutDotSegments(): List<String> = buildList {
+    val segments = this@withoutDotSegments
+    segments.forEachIndexed { index, segment ->
+        if (segment != "." && segment != "..") {
+            add(segment)
+            return@forEachIndexed
+        }
+        // 第一段是根，不能退掉
+        if (segment == ".." && size > 1) removeAt(lastIndex)
+        if (index == segments.lastIndex) add("")
+    }
+}
 
 private fun resolveUrl(base: String, href: String): String? {
     val text = href.trim()
@@ -24,7 +39,7 @@ private fun resolveUrl(base: String, href: String): String? {
         URLBuilder(base).apply {
             parameters.clear()
             fragment = ""
-        }.takeFrom(text).build().takeIf {
+        }.takeFrom(text).apply { encodedPathSegments = encodedPathSegments.withoutDotSegments() }.build().takeIf {
             it.protocol in listOf(URLProtocol.HTTP, URLProtocol.HTTPS) && it.user == null && it.password == null
         }?.toString()
     }.getOrNull()
@@ -55,7 +70,6 @@ private class NoticeListSelector(selector: String) {
 internal class CampusNoticeSite(private val source: NotificationSource) {
     internal data class Cursor(val page: Int, val next: String?, val first: String)
     private val cursor = MutableStateFlow<Cursor?>(null)
-    private val action = MutableStateFlow<String?>(null)
     private val origin = "https://" + Url(source.baseUrl).host
 
     companion object {
@@ -137,6 +151,7 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         private val YEAR_ONLY_RE = Regex("""\b(\d{4})\b""")
         private val SMALL_NUM_RE = Regex("""\b(\d{1,2})\b""")
         private val DIGITS_RE = Regex("""\d+""")
+        private val DATE_CLASS_RE = Regex("date|time", RegexOption.IGNORE_CASE)
         private val HEADINGS = setOf("h3", "h4", "h5")
         /** CMS 详情、相对路径 info/栏/文.htm，以及书院站点外链的微信稿。 */
         private val ARTICLE_HREF_RE = Regex(
@@ -246,7 +261,9 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         FULL_DATE_RE.find(text)?.let {
             parseDateSafe(it.value)?.let { date -> return date }
         }
-        return parseYearMonthDay(text) ?: parseMonthDayYear(text) ?: parseYearThenMonthDay(text)
+        // 写了「年-月」的只按这一种认：再往下会把 2012-11 拆成 12 月 11 日
+        if (YEAR_MONTH_RE.containsMatchIn(text)) return parseYearMonthDay(text)
+        return parseMonthDayYear(text) ?: parseYearThenMonthDay(text)
     }
 
     // YYYY-MM + DD（SOM/MEC/XSC 模式）
@@ -327,7 +344,7 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         }
 
         // ── 3. 日期容器拆分拼接（class 含 date/time 或 <time> 标签） ──
-        for (container in el.elements().filter { it.tag == "time" || "date" in it.attr("class") || "time" in it.attr("class") }) {
+        for (container in el.elements().filter { it.tag == "time" || DATE_CLASS_RE.containsMatchIn(it.attr("class")) }) {
             parseSplitDate(textWithSpaces(container))?.let { return it }
         }
 
@@ -360,28 +377,22 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
     inline fun search(keyword: String, pages: Int, unavailable: () -> Boolean, fetch: (String) -> String): List<Notification> {
         val kw = keyword.trim()
         if (kw.isEmpty()) return emptyList()
-        if (action.value == null) {
-            try {
-                action.value = VsbSearch.action(fetch("$origin/")).orEmpty()
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                // 不要将网络失败缓存为“站点不含搜索表单”。
-            }
-        }
-        var route = action.value?.takeIf { it.isNotEmpty() }
+        var route = VsbSearch.actionOf(origin, fetch)
         val found = linkedMapOf<String, Notification>()
         for (n in 1..pages.coerceAtLeast(1)) {
-            val vsb = route?.let {
-                val url = VsbSearch.url(origin, it, kw, n)
-                VsbSearch.parse(fetch(url), url, source, n)
-            }
-            if (n == 1 && vsb != null && vsb.page.items.isEmpty() && vsb.undatedHits > 0) route = null
-            val result = if (route != null && vsb != null) vsb.page else {
-                val list = page(n, unavailable, fetch)
-                check(!list.failed) { "通知列表暂不可用" }
-                list.copy(items = NoticeResults.filterTitles(list.items, kw))
-            }
+            val result = laterPageOrNull(n) {
+                val vsb = route?.let {
+                    val url = VsbSearch.url(origin, it, kw, n)
+                    VsbSearch.parse(fetch(url), url, source, n)
+                }
+                // 这个站的检索结果不带完整日期（只有「11-14」或没有）：没法按时间排，改用列表本地筛
+                if (n == 1 && vsb != null && vsb.page.items.isEmpty() && vsb.undatedHits > 0) route = null
+                if (route != null && vsb != null) vsb.page else {
+                    val list = page(n, unavailable, fetch)
+                    check(!list.failed) { "通知列表暂不可用" }
+                    list.copy(items = NoticeResults.filterTitles(list.items, kw))
+                }
+            } ?: break
             result.items.forEach { found.getOrPut(it.link) { it } }
             if (!result.hasMore) break
         }
@@ -389,7 +400,36 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
     }
 }
 
+/** 搜索翻到后面断了，前面搜到的照给；第一页就取不到才算这个来源失败。 */
+internal inline fun <T> laterPageOrNull(page: Int, read: () -> T): T? = try {
+    read()
+} catch (cancel: CancellationException) {
+    throw cancel
+} catch (failure: Exception) {
+    if (page == 1) throw failure
+    null
+}
+
+/**
+ * 学院、部门站几乎都是博达 CMS，首页有个全文检索表单，查的是全站索引；本地筛只能在已经抓到的那一两页里找。
+ * 2026-12 看过的 28 个站里有 27 个带这个表单。结果按相关度排，旧通知常在前面，所以取前两页再按日期倒序。
+ */
 internal object VsbSearch {
+    /** 各站的检索入口，空串表示这个站没有。入口不会变，全进程记一份，不必每次搜索都去首页找。 */
+    private val actions = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** 首页打不开时不下结论，下次再找。 */
+    inline fun actionOf(origin: String, fetch: (String) -> String): String? {
+        val known = actions.value[origin] ?: try {
+            action(fetch("$origin/")).orEmpty().also { found -> actions.update { it + (origin to found) } }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            ""
+        }
+        return known.ifEmpty { null }
+    }
+
     private val actionPath = Regex("""[a-zA-Z0-9_]+\.jsp\?wbtreeid=\d+""")
     private val DATE_RE = Regex("""(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})""")
     private val CATEGORY_RE = Regex("""^\s*[\[【]([^\]】]{1,12})[\]】]\s*""")
@@ -398,7 +438,8 @@ internal object VsbSearch {
         .filter { it.tag == "form" }
         .firstNotNullOfOrNull { form ->
             form.attr("action").removePrefix("/").takeIf { path ->
-                actionPath.matches(path) && form.elements().any { it.attr("name") == "lucenenewssearchkey" }
+                // 只认带博达检索字段的表单，别把登录框当成搜索。字段名有 lucenenewssearchkey、lucenenewssearchkeyword 两种
+                actionPath.matches(path) && form.elements().any { it.attr("name").startsWith("lucenenewssearchkey") }
             }
         }
 

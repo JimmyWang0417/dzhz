@@ -4,6 +4,7 @@ package com.xjtu.toolbox.notification
 import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.html.dom.HtmlElement
 import com.xjtu.toolbox.util.encodeUrlComponent
+import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.LocalDate
 
 internal const val NOTICE_USER_AGENT =
@@ -44,8 +45,11 @@ internal object OaNotices {
         val notices = linkedMapOf<String, Notification>()
         for (page in 1..pages.coerceAtLeast(1)) {
             val form = if (page == 1) firstPageForm else "$firstPageForm&strPageNo=$page"
-            val result = parsePage(fetch(OaNoticeRequest(indexUrl, searchHeaders, form)), page, searching = true)
-            if (result.failed) return result
+            val result = laterPageOrNull(page) {
+                parsePage(fetch(OaNoticeRequest(indexUrl, searchHeaders, form)), page, searching = true)
+            } ?: break
+            if (result.failed && page == 1) return result
+            if (result.failed) break
             result.items.forEach { notices.getOrPut(it.link) { it } }
             if (!result.hasMore) break
         }
@@ -59,6 +63,7 @@ internal object OaNotices {
             .mapNotNull(::parseNotice)
             .distinctBy { it.link }
             .toList()
+            .settleUndated()
 
         val pages = pagination.find(body.text())
         if (pages == null) {
@@ -77,17 +82,19 @@ internal object OaNotices {
         val title = anchor.attr("title").ifBlank { anchor.text() }.trim()
         if (title.length < 4) return null
         val id = detailId.find(anchor.attr("onclick"))?.groupValues?.get(1) ?: return null
-        val row = generateSequence(anchor.parent) { it.parent }.firstOrNull { it.tag == "tr" } ?: return null
-        val meta = row.children().firstOrNull { it.tag == "td" && it.hasClass("timedate1") } ?: return null
-        val (department, year, month, day) = metadata.find(meta.text())?.destructured ?: return null
-        val date = runCatching { LocalDate(year.toInt(), month.toInt(), day.toInt()) }.getOrNull() ?: return null
+        // 部门和日期写在同一行的另一格。认不出也留着这条，标成没有日期
+        val meta = generateSequence(anchor.parent) { it.parent }.firstOrNull { it.tag == "tr" }
+            ?.elements()?.firstOrNull { it.tag == "td" && it.hasClass("timedate1") }
+            ?.let { metadata.find(it.text().replace('\u00a0', ' ').trim()) }?.groupValues
+        val date = meta?.let { runCatching { LocalDate(it[2].toInt(), it[3].toInt(), it[4].toInt()) }.getOrNull() }
 
         return Notification(
             title = title,
             link = "$detailUrl?processInsId=" + encodeUrlComponent(id),
             source = NotificationSource.OA,
-            tags = listOfNotNull(department.trim().ifEmpty { null }),
-            date = date,
+            tags = listOfNotNull(meta?.get(1)?.trim()?.ifEmpty { null }),
+            date = date ?: todayOnCampus(),
+            dated = date != null,
         )
     }
 }

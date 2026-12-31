@@ -102,7 +102,7 @@ class NotificationFakeUpstream {
         const val OA_ID_5 = "402881e5906d1a4f01906d4b3a5a0005"
         const val OA_ID_6 = "402881e5906d1a4f01906d4b3a5a0006"
 
-        /** 详情页（`OaNoticeCrawler` 里的 `DETAIL_URL`）：条目链接就是「它 + `processInsId=<id>`」。 */
+        /** 详情页（见 `OaNotices`）：条目链接就是「它 + `processInsId=<id>`」。 */
         const val OA_DETAIL_URL = "https://oa.xjtu.edu.cn/zxgg_infonew.jsp"
 
         /** OA 列表页（= `NotificationSource.OA.baseUrl` 的路径）。 */
@@ -132,7 +132,7 @@ class NotificationFakeUpstream {
 
         // ── 站内检索（博达 CMS 的全文检索表单）──
 
-        /** 首页上的检索表单 action（`SiteSearch.FORM_ACTION_RE` 认的就是这个形状）。 */
+        /** 首页上的检索表单 action（`VsbSearch.action` 认的就是这个形状）。 */
         const val SEARCH_ACTION = "search.jsp?wbtreeid=1002"
 
         const val SEARCH_KEYWORD = "放假"
@@ -200,7 +200,7 @@ class NotificationFakeUpstream {
     val cletListCalls = AtomicInteger()
     val oaListCalls = AtomicInteger()
 
-    /** 教务处的首页被取过几次（检索表单就在它上面 —— `SiteSearch.actionFor` 的那一枪）。 */
+    /** 教务处的首页被取过几次（检索表单就在它上面 —— `VsbSearch.actionOf` 的那一枪）。 */
     val searchFormCalls = AtomicInteger()
 
     /** 最近一次检索：关键词（Base64 解回来）与页码。 */
@@ -361,7 +361,7 @@ class NotificationFakeUpstream {
         </body></html>
     """.trimIndent()
 
-    /** 挑战页：`dynamic_challenge` 这个串 + 一段 JS 常量。 */
+    /** 挑战页：`dynamic_challenge` 这个串 + 一段 JS 常量。正文要超过 50 字：更短的会先被当成空页面，测不出「把验证页当成列表」。 */
     private fun challengePage(): String {
         val id = "demo-challenge-${challengeSeq.incrementAndGet()}"
         answers[id] = CHALLENGE_ANSWER
@@ -379,7 +379,7 @@ class NotificationFakeUpstream {
         }
         return """
             <html><head><title>人机验证</title></head><body>
-              <div id="dynamic_challenge">请稍候，正在校验你的浏览器环境，通过后会自动继续。</div>
+              <div id="dynamic_challenge">请稍候，正在校验你的浏览器环境，通过后会自动继续。校验期间请不要关闭页面；如果长时间没有跳转，请刷新后重试，或检查浏览器是否停用了脚本。</div>
               <script>
             $constants
               </script>

@@ -21,7 +21,7 @@ class SchoolCalendarImageApi(context: Context) {
 
     /** 联网取一遍并存下，新学年在前。 */
     fun refreshImages(): List<SchoolCalendarImage> =
-        SchoolCalendarImages.parse(XjtuSiteFetcher.document(SchoolCalendarImages.PAGE_URL).outerHtml())
+        SchoolCalendarImages.parse(XjtuSiteFetcher.page(SchoolCalendarImages.PAGE_URL))
             .also(SchoolCalendarImages::rememberImages)
 
     /** 这张图已经在本机：读它不用联网，界面可以直接显示、不播加载动画。 */

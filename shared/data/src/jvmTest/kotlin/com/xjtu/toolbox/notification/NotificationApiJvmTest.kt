@@ -52,6 +52,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 
 /** 通知公告取数的字段级口径：两条爬虫族（通用学院 / OA）与动态挑战那一路，对着 `:testkit` 的夹具逐字段读。 */
 class NotificationApiJvmTest {
@@ -195,6 +200,31 @@ class NotificationApiJvmTest {
             assertTrue(fake.notification.oaListCalls.get() >= 2, "两页都被请求过")
         }
 
+
+    /** OA 见到带 charset 的表单会把中文关键词认成乱码，一条都搜不到，也不报错。 */
+    @Test
+    fun `OA 检索：表单类型不带 charset，关键词按 UTF-8 编码`() {
+        val sent = mutableListOf<Pair<String, String>>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val body = chain.request().body!!
+            sent += body.contentType().toString() to Buffer().also(body::writeTo).readUtf8()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("<p>页次:0/0页</p>".toResponseBody()).build()
+        }.build()
+        val result = runBlocking { NotificationApi(client).search(listOf(NotificationSource.OA), "放假") }
+        assertTrue(result.skipped.isEmpty(), "搜不到东西不是来源失败")
+        assertEquals(listOf("application/x-www-form-urlencoded" to "_ggzt=%E6%94%BE%E5%81%87&_fromdeptname="), sent)
+    }
+
+    /** 一直过不了验证：手上只有验证页，不能当成「这个学院没有通知」；整站都取不到，也不去试别的栏目。 */
+    @Test
+    fun `挑战始终过不去：算这个来源没取到`() = withFakeNotification { fake ->
+        fake.notification.rejectNextChallengePosts.set(100)
+        val merged = runBlocking { NotificationApi().getMergedNotificationsWithSkipped(listOf(NotificationSource.CLET)) }
+        assertTrue(merged.items.isEmpty())
+        assertEquals(setOf(NotificationSource.CLET), merged.skipped)
+        assertEquals(2, fake.notification.challengePosts.get(), "只在列表页上试两轮")
+    }
 
     /** 合并按日期倒序；三个源都取得到 ⇒ 没有谁被静默跳过（`skipped` 为空）。 */
     @Test
