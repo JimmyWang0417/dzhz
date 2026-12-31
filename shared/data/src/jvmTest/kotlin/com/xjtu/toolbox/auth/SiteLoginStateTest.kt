@@ -36,10 +36,11 @@ class SiteLoginStateTest {
         }
         var onProbe: () -> Unit = {}
         override suspend fun probe(route: String): Boolean? { probes++; onProbe(); return valid }
-        override suspend fun login(route: String, silent: Boolean) {
+        override suspend fun login(route: String, silent: Boolean): () -> Unit {
             logins += route
-            token = "$route-${logins.size}"
+            val got = "$route-${logins.size}"
             onLogin()
+            return { token = got }
         }
         override fun save(route: String) { saved[route] = checkNotNull(token) }
         override fun clear() { token = null }

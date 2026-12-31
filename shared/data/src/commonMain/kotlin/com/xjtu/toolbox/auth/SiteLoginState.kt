@@ -25,7 +25,8 @@ internal interface SiteLoginPort<R : Any> {
     /** false = 明确失效，null = 本站没有探活手段。网络不通抛 [IOException]。 */
     suspend fun probe(route: R): Boolean? = null
 
-    suspend fun login(route: R, silent: Boolean)
+    /** 登录，返回把凭证装进内存的动作。装入和「已登录」的标记要一起生效，否则途中被清掉会出现登着却没有凭证。 */
+    suspend fun login(route: R, silent: Boolean): () -> Unit
 
     /** 存下 [route] 上现在这份凭证。 */
     fun save(route: R) = Unit
@@ -177,9 +178,8 @@ internal class SiteLoginState<R : Any>(
     }
 
     private suspend fun login(target: R, silent: Boolean): Boolean {
-        try {
-            port.login(target, silent)
-            checkSessionGuard()
+        val adopt = try {
+            port.login(target, silent).also { checkSessionGuard() }
         } catch (e: Throwable) {
             port.clear() // 登到一半写下的凭证不能留
             if (e is IOException) {
@@ -190,6 +190,7 @@ internal class SiteLoginState<R : Any>(
             throw e
         }
         val committed = confirm(target, save = true) {
+            adopt()
             hasLogin = true
             loginEpoch++
         }

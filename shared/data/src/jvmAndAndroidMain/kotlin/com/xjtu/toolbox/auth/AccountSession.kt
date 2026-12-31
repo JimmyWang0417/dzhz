@@ -76,6 +76,17 @@ internal class AccountSession(
         if (cachedRsaKey == null) cachedRsaKey = login.getRsaPublicKey()
     }
 
+    /** 接过验证账号时登好的状态，[verified] 清空。手上已有的 cookie 留着，同名的以新的为准。 */
+    fun takeOver(verified: AccountSession) {
+        backends.forEach { (mode, backend) ->
+            val from = verified.backend(mode)
+            from.cookieJar.exportRaw().takeIf { it.isNotBlank() }?.let(backend.cookieJar::importRaw)
+            from.snapshots.copyTo(backend.snapshots, verified.siteKeys())
+        }
+        logins.liftRejection()
+        verified.clearAuth()
+    }
+
     /** 退出登录：密码、cookie、快照都清掉。 */
     fun clearAuth() {
         credentials = null

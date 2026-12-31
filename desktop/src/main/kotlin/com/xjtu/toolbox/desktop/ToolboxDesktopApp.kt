@@ -226,9 +226,9 @@ internal fun ToolboxDesktopApp(
         target = destination
         backTarget = returnTo
     }
-    LaunchedEffect(activationRoute, auth.loggedIn, demo, auth.addingAccount) {
+    LaunchedEffect(activationRoute, auth.loggedIn, demo, auth.identityChanging) {
         val route = activationRoute ?: return@LaunchedEffect
-        if (demo == null && (!auth.loggedIn || auth.addingAccount)) return@LaunchedEffect
+        if (demo == null && (!auth.loggedIn || auth.identityChanging)) return@LaunchedEffect
         navigate(DesktopTarget.App(route))
         onActivationConsumed()
     }
@@ -292,11 +292,12 @@ internal fun ToolboxDesktopApp(
             desktopSettings.eulaAccepted = true
             eulaAccepted = true
         })
-    } else if (demo == null && auth.addingAccount) {
+    } else if (demo == null && auth.identityChanging) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { io.github.dzhz.ui.feedback.ThemedLoader() }
     } else if (demo == null && !auth.loggedIn) {
         DesktopGuestContent(auth, options, accounts, guestRoute) { appearanceTick++ }
-    } else AccountPageScope(account, demo != null) {
+    // 站点对象跟着会话走：同一个账号重新接回会话（删除没删成）时，页面也要换成新的那批
+    } else AccountPageScope(account to com.xjtu.toolbox.account.AccountContext.switchEpoch, demo != null) {
         DesktopMainShell(auth, options, demo, audience, appearanceTick, target, backTarget,
             bulletins, agent, messageClearance, { appearanceTick++ }, ::navigate, { target = it })
     }
@@ -481,7 +482,7 @@ private fun DesktopShellPage(
             bottomPadding = insets.bottomBarReserve,
             onNavigate = onProfileNavigate,
             onLogout = {
-                if (demo == null) auth.logout()
+                if (demo == null) auth.accountTransactionScope.launch { auth.logout() }
                 else if (!options.leave()) com.xjtu.toolbox.platform.showFailure(DesktopStrings.current.saveFailedRetry)
             },
         )

@@ -14,7 +14,7 @@ import kotlinx.serialization.json.put
 
 internal fun degreeAccount(source: DegreeSource): String? = if (source is DemoData) DEMO_ACCOUNT_ID else {
     AccountContext.activeAccountId?.takeUnless {
-        it.isBlank() || it == DEMO_ACCOUNT_ID || it == AccountContext.unverifiedAccountId
+        it.isBlank() || it == DEMO_ACCOUNT_ID
     }
 }
 

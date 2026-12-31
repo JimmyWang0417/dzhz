@@ -103,7 +103,7 @@ class IosAccounts(
 
     /** 登录一次。验证码弹窗走 [mfa]；失败抛异常。 */
     suspend fun login(username: String, password: String, type: AccountType) {
-        ktor.loginFromProfile(username, password, type)
+        ktor.login(username, password, type)
     }
 
     /** 退出当前账号。账号仍留在本机，可以在账号管理里切回或删除。 */

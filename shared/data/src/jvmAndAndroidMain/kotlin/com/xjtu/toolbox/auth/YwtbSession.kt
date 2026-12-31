@@ -18,8 +18,7 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = Log
     override fun onLoginSuccess(login: XJTULogin) {
         (login as? YwtbLogin)?.idToken?.takeIf { it.isNotEmpty() }?.let {
             localToken["id_token"] = it
-            // 登完时可能已经切了账号，旧账号的令牌不交出去
-            if (owner.logins.isOpen) owner.manager.onYwtbToken?.invoke(it)
+            owner.manager.publishYwtbToken(owner, it)
         }
     }
 

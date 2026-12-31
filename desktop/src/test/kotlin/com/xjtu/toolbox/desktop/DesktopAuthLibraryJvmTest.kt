@@ -700,7 +700,7 @@ class DesktopAuthLibraryJvmTest {
         val suffix = AccountContext.suffixFor(LibraryFakeUpstream.USERNAME)
         assertNotNull(AccountStore().get(LibraryFakeUpstream.USERNAME))
 
-        auth.logout()
+        runBlocking { auth.logout() }
 
         assertTrue(!auth.loggedIn, "退出后应回到登录页")
         assertTrue(AccountStore().list().isEmpty(), "退出登录要把这条账号的记录一并删掉")

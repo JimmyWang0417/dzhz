@@ -410,7 +410,7 @@ private fun CasResponse.casLoginRedirect(): Boolean {
 /** 真登一次教务（及可选一网通办）来验账号密码，返回更新后的设备指纹与公钥。只在刚建的会话上用：它没有任何 cookie，一定要交密码。 */
 internal suspend fun CampusSession.verify(includeYwtb: Boolean): AccountVerification = inSession {
     ensure(LoginType.JWXT, interactive = true)
-    if (includeYwtb) ensure(LoginType.YWTB, interactive = true)
+    if (includeYwtb) warmUpYwtb { ensure(LoginType.YWTB, interactive = true) }
     AccountVerification(fpVisitorId = visitor, rsaPublicKey = key)
 }
 

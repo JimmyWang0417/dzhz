@@ -217,7 +217,7 @@ class DesktopAccountsJvmTest {
 
         val mine = "2210000001"
         val other = "2210000002"
-        val myReport = accountScopedStoreName(DesktopAccounts.LEGACY_SCORE_REPORT_STORE, mine)
+        val myReport = accountScopedStoreName(DesktopAccountHost.LEGACY_SCORE_REPORT_STORE, mine)
         val myQueue = accountScopedStoreName(DesktopDownloadTaskStore.STORE_NAME, mine)
         val myShelf = accountScopedStoreName(DesktopJiaocai1ShelfStore.STORE_NAME, mine)
         keyValueStore(myReport).putString("grades_$mine", """{"at":1,"grades":[]}""")

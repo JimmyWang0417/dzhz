@@ -455,9 +455,6 @@ object CalendarSyncIds {
         store(accountId).getString(termSlotsKey(term))?.let { AppJson.decodeFromString<Map<String, String>>(it) }.orEmpty()
     }
 
-    fun hasStoredIdentity(accountId: String): Boolean =
-        accountId.isNotEmpty() && synchronizedBlock(lock) { store(accountId).contains(NAMESPACE) }
-
     fun knownNamespace(accountId: String): String? =
         accountId.takeIf(String::isNotEmpty)?.let { store(it).getString(NAMESPACE) }
             ?.takeIf(CalendarSyncKey.uuid::matches)

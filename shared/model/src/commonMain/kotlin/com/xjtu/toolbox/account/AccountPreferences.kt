@@ -63,10 +63,9 @@ object AccountPreferences {
         store.keys().filter(mine).forEach { store.putStringDurably(it, null) }
     }
 
-    fun clearSavedData(accountId: String, keep: Set<String> = emptySet(), savedIds: Collection<String>? = null) {
+    fun clearSavedData(accountId: String, savedIds: Collection<String>? = null) {
         val cleanup = AccountCleanup()
         for (name in names) {
-            if ("prefs:$name" in keep) continue
             for (key in cleanupStores(name, accountId, savedIds)) cleanup.step {
                 val retainCorruptCopy = name != "agent_shares"
                 val store = keyValueStore(key, retainCorruptCopy)

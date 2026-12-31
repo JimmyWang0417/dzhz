@@ -185,7 +185,8 @@ internal class CampusSession(
 
     // ── 存续 ────────────────────────────────────────────
     private fun track(isolated: CasClient): CasClient {
-        synchronizedBlock(guard) { clients += isolated }
+        val open = synchronizedBlock(guard) { lifetime.isActive.also { if (it) clients += isolated } }
+        if (!open) isolated.close() // 会话已经关了，没人再来收它
         return isolated
     }
 
@@ -295,10 +296,9 @@ internal class CampusSession(
         val revision = networkChanges.revision()
         val mode = networkMode()
         val onCampus = if (gatewayCodec == null) CampusNetworkCheck.forcedOnCampus(mode) else onCampus(mode)
-        if (onCampus != false) return route(client)
-        val route = openGateway(gatewayClient(type), foreground)
-        // 登网关可能等了很久的验证码，期间换过网就重新选
-        return if (networkChanges.revision() == revision) route else chooseRoute(type, foreground)
+        val chosen = if (onCampus != false) route(client) else openGateway(gatewayClient(type), foreground)
+        // 判校内外、登网关都可能等一阵，期间换过网就重新选
+        return if (networkChanges.revision() == revision) chosen else chooseRoute(type, foreground)
     }
 
     private fun gatewayClient(type: LoginType): CasClient {

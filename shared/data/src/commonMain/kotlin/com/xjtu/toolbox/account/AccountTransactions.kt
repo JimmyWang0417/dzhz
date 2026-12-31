@@ -2,10 +2,13 @@ package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.auth.CasGate
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -21,6 +24,18 @@ class AccountVerification(
     val rsaPublicKey: String? = null,
 )
 
+/** 在单独一份会话里验证账号，正在用的账号不受影响；通过后这份会话直接接着用。 */
+interface AccountVerifier {
+    /** 失败须抛出异常。[withYwtb]：教务登上后顺带登好一网通办，见 [com.xjtu.toolbox.auth.warmUpYwtb]。 */
+    suspend fun verify(account: Account, withYwtb: Boolean): AccountVerification
+
+    /** 账号已存好：把验证用的会话接过来，当作 [account] 的会话。 */
+    fun adopt(account: Account)
+
+    /** 验证用的会话不要了。没有或已经接走时什么都不做。 */
+    fun discard()
+}
+
 /**
  * 由宿主实现会话、网页存储和本地文件操作。回调在事务锁内执行，不能重入账号事务。
  * [reconfigureForAccount] 和 [reconfigureForAnonymous] 负责换绑会话并推进账号代数。
@@ -28,7 +43,9 @@ class AccountVerification(
 interface AccountTransactionHost {
     val loadedAccountId: String?
     fun clearInMemorySessionState()
-    fun clearWebStorage()
+
+    /** [ownerChanged]：真的换了人。首次登录和同一账号重新登录不算。 */
+    fun clearWebStorage(ownerChanged: Boolean)
     fun reconfigureForAccount(suffix: String)
     fun reconfigureForAnonymous()
     fun loadIdentityFromAccount(account: Account)
@@ -36,39 +53,62 @@ interface AccountTransactionHost {
     fun updateActivePassword(accountId: String, newPassword: String)
     suspend fun ensureCampusDetected() {}
 
-    /** 在已切入的临时命名空间里验证，失败须抛出异常。 */
-    suspend fun verifyAccount(account: Account): AccountVerification
+    /**
+     * 要验证另一个账号了：当前账号正在跑的站点登录先停下。它们可能弹短信验证，和新账号的排在一起，
+     * 用户分不清哪个验证码该填给谁。
+     */
+    fun cancelPendingLogins() {}
 
-    /** 重新添加失败时，保留之前删号时选择留下的缓存。 */
-    suspend fun existingAccountData(accountId: String): Set<String>
-    suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean, keep: Set<String>)
+    /** 清掉某账号的登录状态；[cookiesOnly] 为假时连本地数据一起清。没清干净须抛出异常。 */
+    suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean)
 
-    /** 允许宿主在删除已落库后的清理期间阻止后台任务回写缓存。 */
+    /** 允许宿主在清理期间阻止后台任务回写缓存。 */
     suspend fun withAccountRemoval(account: Account, deleteCache: Boolean, remove: suspend () -> Unit) = remove()
 
     fun onIdentityChanging(changing: Boolean) {}
     fun refreshNotifications() {}
     suspend fun onActivated(account: Account, added: Boolean) {}
+    suspend fun onRemoved(account: Account, deleteCache: Boolean) {}
+
+    /** 换身份期间账号页可能已经卸载，失败由宿主提示。 */
     fun onAddFailure(error: Throwable) {}
+    fun onRemoveFailure(error: Throwable) {}
 }
 
-/** 验证使用独立会话。事务落库后才切换当前身份并接管临时会话。 */
-internal interface IsolatedAccountVerificationHost : AccountTransactionHost {
-    fun adoptPreparedAccount()
-    fun discardPreparedAccount()
+/** 重启后恢复哪个账号记在哪里。 */
+interface ActiveAccountPointer {
+    fun set(account: Account)
+    fun clear()
+}
+
+private class StoredPointer(private val store: AccountStore) : ActiveAccountPointer {
+    override fun set(account: Account) = store.setActive(account.accountId)
+    override fun clear() = store.clearActive()
 }
 
 /**
+ * 切换、添加、登录、退出、删除账号的步骤，各端共用一份。
+ *
  * 一个进程内的账号操作共用同一实例。宿主若另有已提交身份的快照读取，应传入同一把 [lock]。
- * 调用者负责事务的生命周期。默认在调用者上下文执行，可指定新增和删除时的 [ioDispatcher]。
+ * 账号页会随账号重建，事务和清理不能跟着页面取消时传入 [scope]，由它持有；默认在调用者上下文执行。
+ * 新增、登录和删除要读写加密存储，可指定 [ioDispatcher]。
+ *
+ * @param switchToRemaining 删掉当前账号后接着用剩下的账号；为假时回到未登录。
  */
 class AccountTransactions(
     private val store: AccountStore,
     private val host: AccountTransactionHost,
+    private val verifier: AccountVerifier,
     private val lock: Mutex = Mutex(),
+    private val scope: CoroutineScope? = null,
     ioDispatcher: CoroutineDispatcher? = null,
+    private val pointer: ActiveAccountPointer = StoredPointer(store),
+    private val switchToRemaining: Boolean = true,
 ) {
     private val io = ioDispatcher ?: EmptyCoroutineContext
+
+    private suspend fun <T> owned(block: suspend () -> T): T =
+        if (scope == null) block() else scope.async { block() }.await()
 
     private inline fun <T> changingIdentity(changing: Boolean = true, block: () -> T): T {
         if (!changing) return block()
@@ -80,10 +120,13 @@ class AccountTransactions(
         }
     }
 
-    suspend fun switchTo(accountId: String): Account? = lock.withLock {
-        changingIdentity {
-            val account = store.get(accountId) ?: return@changingIdentity null
-            switchToLocked(account, AccountContext.activeAccountId?.let(store::get))
+    suspend fun switchTo(accountId: String): Account? = owned {
+        lock.withLock {
+            val account = store.get(accountId) ?: return@withLock null
+            if (AccountContext.activeAccountId == accountId && host.loadedAccountId == accountId) {
+                return@withLock store.update(accountId) { it.copy(lastUsedAt = now()) } ?: account
+            }
+            changingIdentity { switchToLocked(account, AccountContext.activeAccountId?.let(store::get)) }
         }
     }
 
@@ -100,122 +143,100 @@ class AccountTransactions(
     }
 
     private suspend fun switchToLocked(account: Account, previous: Account?): Account {
-        val accountId = account.accountId
-        if (AccountContext.activeAccountId == accountId && host.loadedAccountId == accountId) {
-            store.update(accountId) { it.copy(lastUsedAt = now()) }
-            return account
-        }
-        try {
+        val switched = try {
             enter(account)
-            store.setActive(accountId)
-            checkNotNull(store.update(accountId) { it.copy(lastUsedAt = now()) }) { SharedDataStrings.current.accountInvalidated }
+            pointer.set(account)
+            checkNotNull(store.update(account.accountId) { it.copy(lastUsedAt = now()) }) {
+                SharedDataStrings.current.accountInvalidated
+            }
         } catch (failure: Throwable) {
             rollback(previous, failure)
             throw failure
         }
         host.refreshNotifications()
-        host.onActivated(account, added = false)
-        return account
+        host.onActivated(switched, added = false)
+        return switched
     }
 
+    /** 添加一个还没存过的账号。验证没通过时原账号照常使用，什么都没变。 */
     suspend fun addAccount(username: String, password: String, accountType: AccountType): Result<Account> {
         val user = username.trim()
         if (user.isEmpty() || password.isBlank()) {
             return Result.failure(IllegalArgumentException(SharedDataStrings.current.accountCredentialsRequired))
         }
-        return lock.withLock {
-            if (withContext(io) { store.get(user) } != null) {
-                return@withLock Result.failure(IllegalArgumentException(SharedDataStrings.current.accountAlreadyExists))
-            }
-            changingIdentity {
-                val result = AccountContext.verifying(user) {
-                    withContext(io) { addLocked(Account(user, password, accountType, lastUsedAt = now())) }
+        return owned {
+            lock.withLock {
+                if (withContext(io) { store.get(user) } != null) {
+                    return@withLock Result.failure(IllegalArgumentException(SharedDataStrings.current.accountAlreadyExists))
                 }
-                result.exceptionOrNull()?.let(host::onAddFailure)
-                result
-            }
-        }
-    }
-
-    private suspend fun addLocked(candidate: Account): Result<Account> {
-        val previous = AccountContext.activeAccountId?.let(store::get)
-        val id = candidate.accountId
-        val isolated = host as? IsolatedAccountVerificationHost
-        val retained = if (isolated == null) host.existingAccountData(id) else emptySet()
-        var switching = isolated == null
-        val verified = try {
-            if (isolated == null) enter(candidate)
-            val proof = host.verifyAccount(candidate)
-            currentCoroutineContext().ensureActive()
-            val account = candidate.verified(proof)
-            saveActive(account, existing = null)
-            if (isolated != null) {
-                switching = true
-                host.clearInMemorySessionState()
-                host.clearWebStorage()
-                isolated.adoptPreparedAccount()
-                bind(account)
-            }
-            account
-        } catch (failure: Throwable) {
-            if (isolated != null) failure.recover { isolated.discardPreparedAccount() }
-            if (switching) {
-                rollback(previous, failure) {
-                    if (isolated == null) host.wipeAccountFiles(id, cookiesOnly = false, keep = retained)
+                changingIdentity {
+                    try {
+                        val candidate = Account(user, password, accountType, lastUsedAt = now())
+                        val account = withContext(io) { verifyAndEnter(candidate, existing = null, withYwtb = true) }
+                        host.onActivated(account, added = true)
+                        Result.success(account)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        host.onAddFailure(failure)
+                        Result.failure(failure)
+                    }
                 }
             }
-            if (failure is CancellationException || failure !is Exception ||
-                (isolated != null && failure is SecureStoreUnavailable)
-            ) {
-                throw failure
-            }
-            return Result.failure(failure)
         }
-        host.refreshNotifications()
-        host.onActivated(verified, added = true)
-        return Result.success(verified)
     }
 
     /**
-     * 个人页首登在匿名会话中验证，成功后才发布清理屏障、写账号和迁移会话。
-     * [verify] 负责准备临时凭据及探活；载入身份后由 [onCommitted] 在锁内捕获激活快照。
+     * 在登录页登录。账号可以已经存过（退出后再登、重新登录），昵称和设备指纹沿用存着的。
+     * [onCommitted] 在锁内执行，用来取本次激活的快照。
      */
-    suspend fun <T> loginFromProfile(
-        username: String,
-        password: String,
-        accountType: AccountType,
-        verify: suspend () -> AccountVerification,
-        adoptAnonymousSession: (String) -> Unit,
-        discardPreparedCredentials: () -> Unit,
-        onCommitted: (Account) -> T,
-    ): T = lock.withLock {
-        require(username.isNotBlank() && password.isNotBlank()) { SharedDataStrings.current.accountCredentialsRequired }
+    suspend fun <T> login(account: Account, onCommitted: (Account) -> T): T = lock.withLock {
+        val id = account.accountId.trim()
+        require(id.isNotEmpty() && account.password.isNotBlank()) { SharedDataStrings.current.accountCredentialsRequired }
         val previous = AccountContext.activeAccountId
-        check(previous == null || previous == username) { SharedDataStrings.current.accountSwitchedRetry }
-        try {
-            val proof = verify()
-            currentCoroutineContext().ensureActive()
-            val existing = store.get(username)
-            val account = Account(
-                username, password, accountType,
-                nickname = existing?.nickname,
-                fpVisitorId = existing?.fpVisitorId,
-                rsaPublicKey = existing?.rsaPublicKey,
+        check(previous == null || previous == id) { SharedDataStrings.current.accountSwitchedRetry }
+        withContext(io) {
+            val existing = store.get(id)
+            val candidate = account.copy(
+                accountId = id,
+                nickname = existing?.nickname ?: account.nickname,
+                fpVisitorId = existing?.fpVisitorId ?: account.fpVisitorId,
+                rsaPublicKey = existing?.rsaPublicKey ?: account.rsaPublicKey,
+                rsaKeyTime = if (existing?.rsaPublicKey != null) existing.rsaKeyTime else account.rsaKeyTime,
                 lastUsedAt = now(),
-            ).verified(proof)
-            host.clearWebStorage()
+            )
+            onCommitted(verifyAndEnter(candidate, existing, withYwtb = false))
+        }
+    }
+
+    /** 先在单独一份会话里验证，通过后才存账号、换身份。 */
+    private suspend fun verifyAndEnter(candidate: Account, existing: Account?, withYwtb: Boolean): Account {
+        val previousId = AccountContext.activeAccountId
+        val ownerChanged = previousId != null && previousId != candidate.accountId
+        try {
+            if (ownerChanged) host.cancelPendingLogins()
+            detectCampus()
+            // 用户亲手填的密码：以前被拒过也放行一次去验，刚验过又被拒的不放行
+            CasGate.confirmByUser(candidate.accountId, candidate.password)
+            val account = candidate.verified(verifier.verify(candidate, withYwtb))
+            currentCoroutineContext().ensureActive()
+            // 先发布网页存储的清理屏障再存账号：中途被杀，重启后新账号也不会读到上一个人的网页数据
+            host.clearWebStorage(ownerChanged)
             saveActive(account, existing)
             try {
-                if (previous == null) adoptAnonymousSession(AccountContext.suffixFor(username))
+                if (ownerChanged) host.clearInMemorySessionState()
+                verifier.adopt(account)
                 loadIdentity(account)
             } catch (failure: Throwable) {
-                // 首登迁移失败只撤销激活，已通过验证的记录仍可重新选择。
-                if (previous == null) rollback(null, failure)
+                // 接管会话失败只撤销激活，已通过验证的账号仍可重新选择
+                rollback(previousId?.let(store::get), failure)
                 throw failure
             }
-            onCommitted(account)
+            host.refreshNotifications()
+            if (ownerChanged) detectCampus() // 清内存状态时把探测结果也清了
+            return account
         } catch (failure: Throwable) {
-            failure.recover { discardPreparedCredentials() }
+            failure.recover { verifier.discard() }
             throw failure
         }
     }
@@ -234,56 +255,83 @@ class AccountTransactions(
         }
     }
 
-    suspend fun logoutCurrent() = lock.withLock {
-        changingIdentity {
-            if (AccountContext.activeAccountId == null) return@changingIdentity
-            store.clearActive()
-            clearCurrentIdentity()
-            host.refreshNotifications()
+    suspend fun logoutCurrent() = owned {
+        lock.withLock {
+            if (AccountContext.activeAccountId == null) return@withLock
+            changingIdentity {
+                pointer.clear()
+                clearCurrentIdentity()
+                host.refreshNotifications()
+            }
         }
     }
 
-    suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean = lock.withLock {
-        val active = AccountContext.activeAccountId == accountId
-        changingIdentity(active) {
-            withContext(io) {
-                val account = store.get(accountId) ?: return@withContext false
+    /**
+     * 删除账号。先清数据再删账号表里的记录：没清干净时账号还在，会话接回来，可以再删一次。
+     * [deleteCache] 为假时只清登录状态，本地数据留着，重新添加后接着用。
+     */
+    suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean = owned {
+        lock.withLock {
+            val active = AccountContext.activeAccountId == accountId
+            changingIdentity(active) {
                 try {
-                    store.remove(accountId)
-                } catch (failure: SecureStoreUnavailable) {
-                    // 激活指针删除失败时，账号表可能已经写入。尽力恢复原记录。
-                    failure.recover {
-                        if (store.get(accountId) == null) store.upsert(account)
-                    }
+                    // 一旦开始清理就做完，不能停在半路
+                    withContext(io + NonCancellable) { removeLocked(accountId, active, deleteCache) }
+                } catch (failure: Exception) {
+                    if (active) host.onRemoveFailure(failure)
                     throw failure
                 }
-                try {
-                    withContext(NonCancellable) {
-                        host.withAccountRemoval(account, deleteCache) {
-                            if (active) clearLiveSession()
-                            host.wipeAccountFiles(accountId, cookiesOnly = !deleteCache, keep = emptySet())
-                            if (active) {
-                                val next = store.list().firstOrNull()
-                                if (next == null) becomeAnonymous() else switchToLocked(next, previous = null)
-                            }
-                        }
-                    }
-                } catch (failure: Throwable) {
-                    if (active && AccountContext.activeAccountId == accountId) {
-                        // 删除已提交，后续清理失败也必须卸载已删除的身份。
-                        failure.recover { becomeAnonymous() }
-                    }
-                    throw failure
-                }
-                true
             }
+        }
+    }
+
+    private suspend fun removeLocked(accountId: String, active: Boolean, deleteCache: Boolean): Boolean {
+        val account = store.get(accountId) ?: return false
+        host.withAccountRemoval(account, deleteCache) {
+            try {
+                if (active) {
+                    pointer.clear() // 最先撤：中途被杀，重启后也不会又恢复成清了一半的账号
+                    // 先离开这个账号再清：正在用的会话不关掉，会把旧 cookie 写回刚清掉的文件
+                    clearCurrentIdentity()
+                }
+                host.wipeAccountFiles(accountId, cookiesOnly = !deleteCache)
+                removeRow(account)
+            } catch (failure: Throwable) {
+                if (active) {
+                    failure.recover { enter(account) }
+                    failure.recover { pointer.set(account) }
+                }
+                throw failure
+            }
+        }
+        if (active) {
+            val next = if (switchToRemaining) store.list().firstOrNull() else null
+            if (next != null) {
+                switchToLocked(next, previous = null)
+            } else {
+                host.refreshNotifications()
+            }
+        }
+        host.onRemoved(account, deleteCache)
+        return true
+    }
+
+    private fun removeRow(account: Account) {
+        try {
+            store.remove(account.accountId)
+        } catch (failure: SecureStoreUnavailable) {
+            // 激活指针删除失败时，账号表可能已经写入。尽力恢复原记录。
+            failure.recover {
+                if (store.get(account.accountId) == null) store.upsert(account)
+            }
+            throw failure
         }
     }
 
     private fun clearLiveSession() {
         // 清正在使用的会话，防止异步写盘把旧 cookie 写回。
         runCatching { host.clearCurrentAuth() }
-        host.clearWebStorage()
+        host.clearWebStorage(ownerChanged = true)
     }
 
     private fun clearCurrentIdentity() {
@@ -302,7 +350,7 @@ class AccountTransactions(
 
     private suspend fun enter(account: Account) {
         host.clearInMemorySessionState()
-        host.clearWebStorage()
+        host.clearWebStorage(ownerChanged = true)
         bind(account)
         detectCampus()
     }
@@ -332,13 +380,18 @@ class AccountTransactions(
         nickname = proof.nickname ?: nickname,
         fpVisitorId = proof.fpVisitorId ?: fpVisitorId,
         rsaPublicKey = proof.rsaPublicKey ?: rsaPublicKey,
-        rsaKeyTime = if (proof.rsaPublicKey != null) now() else 0L,
+        rsaKeyTime = if (proof.rsaPublicKey == null || reusesKey(proof)) rsaKeyTime else now(),
     )
+
+    /** 用的还是存着的那把公钥，没有重新取过：有效期不能跟着往后推。 */
+    private fun Account.reusesKey(proof: AccountVerification) =
+        proof.rsaPublicKey == rsaPublicKey && freshRsaPublicKey(now()) != null
 
     /** 账号表和激活指针是两个安全库键。第二笔失败时补偿第一笔，不在首笔被拒时删除原表条目。 */
     private fun saveActive(account: Account, existing: Account?) {
         try {
-            store.upsert(account, setActive = true)
+            store.upsert(account)
+            pointer.set(account)
         } catch (failure: Throwable) {
             failure.recover {
                 if (store.get(account.accountId) == account && existing != account) {
@@ -349,21 +402,20 @@ class AccountTransactions(
         }
     }
 
-    /** 回滚与本次新增产生的文件清理均不能被调用方取消，次生异常不能覆盖原始错误。 */
-    private suspend fun rollback(previous: Account?, failure: Throwable, cleanup: suspend () -> Unit = {}) {
+    /** 回滚不能被调用方取消，次生异常不能覆盖原始错误。 */
+    private suspend fun rollback(previous: Account?, failure: Throwable) {
         withContext(NonCancellable) {
             failure.recover { host.clearInMemorySessionState() }
-            failure.recover { host.clearWebStorage() }
+            failure.recover { host.clearWebStorage(ownerChanged = true) }
             if (previous == null) {
                 AccountContext.activeAccountId = null
                 failure.recover { host.reconfigureForAnonymous() }
-                failure.recover { store.clearActive() }
+                failure.recover { pointer.clear() }
             } else {
                 failure.recover { bind(previous) }
-                failure.recover { store.setActive(previous.accountId) }
+                failure.recover { pointer.set(previous) }
                 failure.recover { detectCampus() }
             }
-            failure.recover { cleanup() }
         }
     }
 

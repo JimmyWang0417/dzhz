@@ -9,8 +9,8 @@ import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.account.AccountTransactions
 import com.xjtu.toolbox.account.freshRsaPublicKey
-import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.CampusCardSession
 import com.xjtu.toolbox.auth.CouponSession
 import com.xjtu.toolbox.auth.DzpzSession
@@ -22,7 +22,6 @@ import com.xjtu.toolbox.auth.JwxtSession
 import com.xjtu.toolbox.auth.LoginUiState
 import com.xjtu.toolbox.auth.LibrarySession
 import com.xjtu.toolbox.auth.QmsSession
-import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SsSession
 import com.xjtu.toolbox.auth.SiteSession
@@ -34,7 +33,6 @@ import com.xjtu.toolbox.auth.LmsSession
 import com.xjtu.toolbox.auth.JwappSession
 import com.xjtu.toolbox.auth.IclassfaceSession
 import com.xjtu.toolbox.auth.JiaocaiSession
-import com.xjtu.toolbox.auth.XJTULogin
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.library.LibrarySource
@@ -187,57 +185,23 @@ class DesktopAuth(
             return false
         }
         loginState = LoginUiState.Submitting
-        val suffix = AccountContext.suffixFor(user)
-        val accountType = loginAccountType.toXjtuLoginAccountType()
-        writeActiveAccountId(user)
-        AccountContext.activeAccountType = accountType.toCoreAccountType()
-        sessionManager.reconfigureForAccount(suffix)
-        // 用户亲手输入的：即使和原来一样也去统一认证实际验一次；刚验过又被拒的那一组闸门不会放行
-        sessionManager.setCredentials(user, pass, userConfirmed = true)
-        sessionManager.accountType = accountType
-        sessionManager.fpVisitorId = credentials.fpVisitorId
-        sessionManager.cachedRsaKey = credentials.rsaPublicKey
         return try {
-            // 已保存的实验开关在首次验证前就生效：开着时验证请求也要等校内外判定落定；关着照旧直连。
-            // （不能等 restore()/prewarmSites()，首次校外登录时它们还没跑）
-            val allViaVpn = allSitesViaWebVpn()
-            sessionManager.setAllSitesViaWebVpn(allViaVpn)
-            if (allViaVpn) detectAccessMode()
-            // 用教务 + 一网通办验证账号，与「添加账号」和安卓同一判据：这两个站校外也能直连。
-            // 图书馆这类只在校内可达的站不能当判据，否则校外永远登不上。userInitiated 豁免 60 秒冷却。
-            VERIFY_SITE_KEYS.forEach { sessionManager.ensureSite(it, userInitiated = true) }
-
-            // 成功才写进账号表。设备指纹换来换去会被当成新设备（多一次短信），RSA 公钥省一次 `GET /cas/jwt/publicKey`。
-            val previous = accountStore.get(user)
-            accountStore.upsert(
-                Account(
-                    accountId = user,
-                    password = pass,
-                    accountType = accountType.toCoreAccountType(),
-                    nickname = previous?.nickname,
-                    fpVisitorId = sessionManager.fpVisitorId ?: previous?.fpVisitorId,
-                    rsaPublicKey = sessionManager.cachedRsaKey ?: previous?.rsaPublicKey,
-                    rsaKeyTime = if (sessionManager.cachedRsaKey != null) {
-                        System.currentTimeMillis()
-                    } else {
-                        previous?.rsaKeyTime ?: 0L
-                    },
-                    lastUsedAt = System.currentTimeMillis(),
-                ),
-                setActive = true,
+            val account = Account(
+                accountId = user,
+                password = pass,
+                accountType = loginAccountType,
+                // 设备指纹换来换去会被当成新设备（多一次短信），公钥省一次往返；账号表里有的以表里的为准
+                fpVisitorId = credentials.fpVisitorId,
+                rsaPublicKey = credentials.rsaPublicKey,
+                rsaKeyTime = System.currentTimeMillis(),
             )
-            username = ""
-            password = ""
-            loginState = LoginUiState.Idle
-            loggedIn = true
+            transactions.login(account) {}
             prewarmSites()
             true
         } catch (e: CancellationException) {
+            loginState = LoginUiState.Idle
             throw e
         } catch (e: Exception) {
-            // 没登上去就别占着命名空间：否则所有按账号分目录的存储会开始写一个不存在的账号
-            writeActiveAccountId(null)
-            sessionManager.reconfigureForAnonymous()
             loginState = LoginUiState.Failed(
                 // 认证异常都实现了 UserFacingFailure，消息本身就是给用户看的中文（「账号或密码无效」）；
                 // 其余异常落到 FriendlyError 的网络/兜底分类。两种都不含学号。
@@ -257,9 +221,8 @@ class DesktopAuth(
      */
     private fun prewarmSites() {
         cancelPrewarm()
-        detectAccessMode()
         prewarmJob = prewarmScope.launch {
-            SESSION_SITE_KEYS.filter { it !in VERIFY_SITE_KEYS }.forEach { key ->
+            SESSION_SITE_KEYS.forEach { key ->
                 launch {
                     runCatching { sessionManager.ensureSite(key, userInitiated = true) }
                         .onFailure {
@@ -292,7 +255,7 @@ class DesktopAuth(
         }
     }
 
-    private fun cancelPrewarm() {
+    internal fun cancelPrewarm() {
         prewarmJob?.cancel()
         prewarmJob = null
     }
@@ -307,25 +270,16 @@ class DesktopAuth(
      * 退出当前账号：它的凭据、cookie、站点快照一起删并移出账号表；还有别的已存账号就切过去，
      * 没有了才回登录页（与账号管理里删当前账号同一语义）。
      */
-    fun logout() {
-        cancelPrewarm()
-        val id = AccountContext.activeAccountId
-        val suffix = AccountContext.suffixFor(id)
-        sessionManager.clearCredentials()
-        // 先离开这个账号的命名空间再删文件，免得 debounce 写盘把 TGC 写回刚删掉的文件
-        sessionManager.reconfigureForAnonymous()
-        writeActiveAccountId(null)
-        runCatching { SessionBackend.wipe(suffix) }
-        if (id != null) accountStore.remove(id)
+    suspend fun logout() {
         // 再抹一次旧的单账号凭据文件：兼容从旧版本升级上来、还没重启过的那一瞬。
         credentials.clear()
-        val next = accountStore.list().firstOrNull()
-        if (next != null) {
-            accountStore.setActive(next.accountId)
-            adoptAccount(next)
-        } else {
-            accountStore.clearActive()
-            dropToAnonymous()
+        val id = AccountContext.activeAccountId ?: return dropToAnonymous()
+        try {
+            transactions.removeAccount(id, deleteCache = false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 没退成，账号还在；失败已由 DesktopAccountHost 提示
         }
     }
 
@@ -336,7 +290,12 @@ class DesktopAuth(
 
     internal val accountTransactionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val accountSwitchLock = kotlinx.coroutines.sync.Mutex()
-    internal var addingAccount by mutableStateOf(false)
+    internal val transactions by lazy {
+        AccountTransactions(accountStore, DesktopAccountHost(this), sessionManager, accountSwitchLock, accountTransactionScope)
+    }
+
+    /** 正在换身份：窗口只显示进度，不组合任何账号的页面。 */
+    internal var identityChanging by mutableStateOf(false)
 
     /** 「当前账号」的可观察镜像。 */
     var activeAccountId by mutableStateOf<String?>(null)
@@ -348,22 +307,22 @@ class DesktopAuth(
         activeAccountId = id
     }
 
-    /** 把一条已保存账号认成「当前身份」：命名空间、凭据、指纹、RSA 公钥、界面状态一起换。 */
-    internal fun adoptAccount(account: Account, publishLogin: Boolean = true) {
-        cancelPrewarm()
-        writeActiveAccountId(account.accountId)
-        AccountContext.activeAccountType = account.accountType
+    /** 冷启动时恢复已保存的账号；平时换账号走 [transactions]。 */
+    private fun adoptAccount(account: Account) {
         sessionManager.reconfigureForAccount(AccountContext.suffixFor(account.accountId))
+        AccountContext.activeAccountType = account.accountType
+        loadAccount(account)
+        detectAccessMode()
+    }
+
+    /** 会话已经换到这个账号名下：填上凭据、指纹、公钥，界面转为已登录。 */
+    internal fun loadAccount(account: Account) {
+        writeActiveAccountId(account.accountId)
         sessionManager.setCredentials(account.accountId, account.password)
         sessionManager.accountType = account.accountType.toXjtuLoginAccountType()
         // 带进来的指纹与公钥省下两次往返（且指纹换了会被学校当成新设备、多一发短信）。
         sessionManager.fpVisitorId = account.fpVisitorId
         sessionManager.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
-        detectAccessMode()
-        if (publishLogin) publishAccountLogin()
-    }
-
-    internal fun publishAccountLogin() {
         username = ""
         password = ""
         loginState = LoginUiState.Idle
@@ -373,7 +332,6 @@ class DesktopAuth(
     /** 回到未登录（匿名命名空间）。删掉最后一条账号、或者新增失败要回滚时用。 */
     internal fun dropToAnonymous() {
         cancelPrewarm()
-        sessionManager.clearCredentials()
         sessionManager.reconfigureForAnonymous()
         writeActiveAccountId(null)
         username = ""
@@ -431,9 +389,6 @@ class DesktopAuth(
 
         /** 学生评教（`qms`）。本科评教那一屏进门时用它。 */
         const val QMS_SITE_KEY = QmsSession.SITE_KEY
-
-        /** 登录时用来验证账号的站点，必须成功。 */
-        private val VERIFY_SITE_KEYS = listOf(JWXT_SITE_KEY, YWTB_SITE_KEY)
 
         /** 登录后后台预热的站点：`:core` 里有屏 + `:data` 里有站点类与取数的那几个。 */
         private val SESSION_SITE_KEYS = listOf(

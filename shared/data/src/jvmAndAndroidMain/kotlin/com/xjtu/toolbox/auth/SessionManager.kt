@@ -2,7 +2,11 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.AccountVerification
+import com.xjtu.toolbox.account.AccountVerifier
+import com.xjtu.toolbox.account.freshRsaPublicKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +24,7 @@ import java.io.IOException
  * - 同一时刻只有一个短信验证在询问，见 [activeMfaRequest]。
  * - 切换网络不清任何一边的 cookie，切回来可以直接用。
  */
-class SessionManager : MfaDialogSource {
+class SessionManager : MfaDialogSource, AccountVerifier {
     // ── 访问方式 ────────────────────────────────────────
     private val _currentAccessMode = MutableStateFlow(AccessMode.NORMAL)
     val currentAccessMode: StateFlow<AccessMode> = _currentAccessMode
@@ -56,6 +60,10 @@ class SessionManager : MfaDialogSource {
     @Volatile
     private var session: AccountSession = AccountSession(this, null)
 
+    /** 正在验证的账号用的会话，和 [session] 各登各的；通过后由 [adopt] 接过去。 */
+    @Volatile
+    private var prepared: AccountSession? = null
+
     // ── MFA 状态机宿主 ──────────────────────────────────
     val mfaCoordinator = MfaCoordinator()
     override val activeMfaRequest get() = mfaCoordinator.activeMfaRequest
@@ -79,6 +87,7 @@ class SessionManager : MfaDialogSource {
     /** 换了网络后，旧网络上的空闲长连接已经不通，复用会卡到读超时才重试；全部丢掉重建。 */
     fun evictConnections() {
         session.evictConnections()
+        prepared?.evictConnections()
         runCatching { com.xjtu.toolbox.network.HttpClients.base.connectionPool.evictAll() }
     }
 
@@ -122,6 +131,7 @@ class SessionManager : MfaDialogSource {
     private inline fun rebindSites(change: () -> Unit) = synchronized(accountLock) {
         change()
         session.rebindSites()
+        prepared?.rebindSites()
     }
 
     /**
@@ -228,6 +238,11 @@ class SessionManager : MfaDialogSource {
         }
     }
 
+    /** 只有当前账号的令牌交给宿主：登完时可能已经切了账号，也可能是还在验证的账号。 */
+    internal fun publishYwtbToken(owner: AccountSession, token: String) = synchronized(accountLock) {
+        if (owner === session) onYwtbToken?.invoke(token)
+    }
+
     /** 站点登录自己会记失败冷却；这两个给测试摆场景用。 */
     fun reportLoginFailure(siteKey: String) = session.logins.failed(siteKey, siteKey, IOException("login failed"))
     fun clearLoginFailure(siteKey: String) = session.logins.succeeded(siteKey)
@@ -304,9 +319,7 @@ class SessionManager : MfaDialogSource {
         val old = synchronized(accountLock) {
             advanceSwitchEpoch()
             val previous = session
-            val next = AccountSession(this, accountSuffix)
-            siteFactories.forEach { next.register(it()) }
-            session = next
+            session = newSession(accountSuffix)
             _passwordInvalidated.value = false
             _passwordInvalidatedSite.value = ""
             previous
@@ -329,21 +342,48 @@ class SessionManager : MfaDialogSource {
         session.clearAuth()
     }
 
-    /** 还没有账号时匿名命名空间里不该有会话。开始登录前清一次，免得早先遗留的 TGC 让新登录直通别人的会话。 */
-    fun purgeAnonymousSession() {
-        if (AccountContext.activeAccountId == null) AccessMode.entries.forEach { backend(it).clearAuth() }
+    private fun newSession(accountSuffix: String): AccountSession {
+        val created = AccountSession(this, accountSuffix)
+        siteFactories.forEach { created.register(it()) }
+        return created
     }
 
-    /**
-     * 首次登录发生在匿名命名空间：把这次产生的 cookie 搬进账号命名空间，匿名罐清空。
-     * 站点快照不搬：各站点凭搬过去的 TGC 免密登一次即可。
-     */
-    fun adoptAnonymousSession(accountSuffix: String) {
-        val cookies = AccessMode.entries.associateWith { mode ->
-            backend(mode).run { cookieJar.exportRaw().also { clearAuth() } }
+    // ── 验证账号 ────────────────────────────────────────
+
+    /** 教务登上就算账号密码有效：它校外也能直连。只在校内可达的站点不能当判据。 */
+    override suspend fun verify(account: Account, withYwtb: Boolean): AccountVerification {
+        val candidate = withContext(Dispatchers.IO) {
+            synchronized(accountLock) { newSession(VERIFYING_SUFFIX).also { prepared = it } }
+                .also { it.clearAuth() } // 上次验证到一半进程就没了的话，会留下别人的登录状态
         }
-        reconfigureForAccount(accountSuffix)
-        cookies.forEach { (mode, raw) -> if (raw.isNotBlank()) backend(mode).cookieJar.importRaw(raw) }
+        candidate.credentials = account.accountId to account.password
+        candidate.accountType = account.accountType.toXjtuLoginAccountType()
+        candidate.fpVisitorId = account.fpVisitorId
+        candidate.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
+        suspend fun login(type: LoginType) {
+            val site = candidate.site(type.siteKey()) ?: error("SiteSession[${type.siteKey()}] not registered")
+            site.ensureLogin(userInitiated = true)
+        }
+        login(LoginType.JWXT)
+        if (withYwtb) warmUpYwtb { login(LoginType.YWTB) }
+        return AccountVerification(fpVisitorId = candidate.fpVisitorId, rsaPublicKey = candidate.cachedRsaKey)
+    }
+
+    /** 同一个账号重新登录时不换会话，开着的页面接着用。 */
+    override fun adopt(account: Account) {
+        val verified = checkNotNull(synchronized(accountLock) { prepared.also { prepared = null } })
+        verified.close() // 先停下，搬的时候不会再有请求往里写
+        val suffix = AccountContext.suffixFor(account.accountId)
+        if (accountSuffix != suffix) reconfigureForAccount(suffix)
+        val token = verified.site(YwtbSession.SITE_KEY)?.localToken?.get("id_token")
+        session.takeOver(verified)
+        token?.let { publishYwtbToken(session, it) }
+    }
+
+    override fun discard() {
+        val dropped = synchronized(accountLock) { prepared.also { prepared = null } } ?: return
+        dropped.close()
+        dropped.clearAuth()
     }
 
     companion object {
@@ -364,6 +404,9 @@ class SessionManager : MfaDialogSource {
 
         /** 未登录时会话所在命名空间。 */
         const val ANONYMOUS_SUFFIX = "_default"
+
+        /** 验证账号时会话所在命名空间，用完即清。 */
+        private const val VERIFYING_SUFFIX = "_verifying"
 
         /** 每轮预热几个常用站点（[warmUp]）。 */
         const val WARM_SITES = 4

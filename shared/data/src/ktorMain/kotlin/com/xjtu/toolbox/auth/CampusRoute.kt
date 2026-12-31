@@ -95,7 +95,7 @@ internal class CampusSite(
 
     override suspend fun probe(route: CampusRoute): Boolean? = credential?.let(probe)
 
-    override suspend fun login(route: CampusRoute, silent: Boolean) {
+    override suspend fun login(route: CampusRoute, silent: Boolean): () -> Unit {
         val login = create(route.client)
         try {
             route.gate.withLock(foreground = !silent) { session.submit(login, key, label, silent) }
@@ -103,7 +103,7 @@ internal class CampusSite(
             session.noteUnreachable(e, route.viaVpn)
             throw e
         }
-        credential = login
+        return { credential = login }
     }
 
     override fun clear() {

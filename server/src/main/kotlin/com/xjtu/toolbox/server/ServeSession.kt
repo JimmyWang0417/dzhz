@@ -5,7 +5,6 @@ import com.xjtu.toolbox.auth.toXjtuLoginAccountType
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.freshRsaPublicKey
-import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AttendanceSession
 import com.xjtu.toolbox.auth.CampusCardSession
 import com.xjtu.toolbox.auth.CampusProbe
@@ -26,7 +25,6 @@ import com.xjtu.toolbox.auth.QmsSession
 import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.VenueSession
-import com.xjtu.toolbox.auth.XJTULogin
 import com.xjtu.toolbox.auth.YwtbSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.error.FriendlyError
@@ -181,7 +179,7 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
             // 后者省掉 `GET https://login.xjtu.edu.cn/cas/jwt/publicKey` 那一枪。
             sessionManager.fpVisitorId = credentials.fpVisitorId
             sessionManager.cachedRsaKey = credentials.rsaPublicKey
-            // 等短信这段时间里，账号管理那头可能已经切到别的账号（见 [adoptAccount]）：之后的收尾都不能再动当前账号
+            // 等短信这段时间里，账号管理那头可能已经切到别的账号（见 [ServeAccountsHost]）：之后的收尾都不能再动当前账号
             val epoch = AccountContext.switchEpoch
             fun replaced() = AccountContext.switchEpoch != epoch || AccountContext.activeAccountId != user
 
@@ -272,31 +270,36 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
     }
 
     /**
-     * 把一条**已保存**的账号认成「当前身份」：命名空间、凭据、指纹、RSA 公钥一起换（与
-     * `:desktop` 的 `DesktopAuth.adoptAccount` 逐条同源）。
+     * 会话已经换到这个**已保存**的账号名下：填上凭据、指纹、公钥。
      *
      * ⚠️ **不联网**：站点会话是懒的（第一次真取数时自己 ensure）—— 切账号这个动作不该等一次 CAS 往返，
      * 密码错会在下一次取数时报 401/502，而不是在这一刻。
-     * ⚠️ **不写** `AccountStore` 的激活指针（`active_account`）：那是桌面端的主键。
      */
-    internal fun adoptAccount(account: Account) {
-        AccountContext.activeAccountId = account.accountId
-        AccountContext.activeAccountType = account.accountType
-        sessionManager.reconfigureForAccount(AccountContext.suffixFor(account.accountId))
+    internal fun loadAccount(account: Account) {
         sessionManager.setCredentials(account.accountId, account.password)
         sessionManager.accountType = account.accountType.toXjtuLoginAccountType()
         // 带进来的指纹与公钥省下两次往返（且指纹换了会被学校当成新设备、多一发短信）
         sessionManager.fpVisitorId = account.fpVisitorId
         sessionManager.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
-        // 落盘那一份也要换：否则重启后冷启动恢复到的是上一个账号
-        credentials.save(account.accountId, account.password)
-        account.fpVisitorId?.let { credentials.fpVisitorId = it }
-        account.rsaPublicKey?.let { credentials.rsaPublicKey = it }
-        credentials.accountType = sessionManager.accountType
         loggedIn = true
         // 校内外重新判：不判的话校外时图书馆这类只在校内可达的站点仍走直连而失败（#1013），与冷启动恢复同一做法
         sessionManager.unsettleAccessMode()
         networkScope.launch { CampusProbe.applyAccessMode(sessionManager) }
+    }
+
+    /** 落盘那一份也要换：否则重启后冷启动恢复到的是上一个账号。 */
+    internal fun rememberAccount(account: Account) {
+        credentials.save(account.accountId, account.password)
+        account.fpVisitorId?.let { credentials.fpVisitorId = it }
+        account.rsaPublicKey?.let { credentials.rsaPublicKey = it }
+        credentials.accountType = account.accountType.toXjtuLoginAccountType()
+    }
+
+    internal fun forgetAccount() = credentials.clear()
+
+    internal fun dropToAnonymous() {
+        sessionManager.reconfigureForAnonymous()
+        loggedIn = false
     }
 
     /**

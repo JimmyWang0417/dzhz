@@ -3,6 +3,9 @@ package com.xjtu.toolbox.server
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.account.AccountTransactionHost
+import com.xjtu.toolbox.account.AccountTransactions
+import com.xjtu.toolbox.account.ActiveAccountPointer
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.CasGate
 import com.xjtu.toolbox.auth.SessionBackend
@@ -74,8 +77,32 @@ internal class ServeAccountsHost(
         session.noteAutoListed(id)
     }
 
-    /** 四条写动作串行：切换会把当前会话整个换掉，删除会清缓存，并发进来分不清谁先谁后。 */
+    /** 四条写动作串行：认打码 id、把当前账号补进表和随后的事务要一口气做完。 */
     private val mutex = Mutex()
+
+    /** 切换、删除、改密的步骤各端共用；[add] 不联网验证，存进表就算完，所以不走它。 */
+    private val transactions = AccountTransactions(
+        store, Host(), session.sessionManager, pointer = CredentialsPointer(), switchToRemaining = false,
+    )
+
+    private inner class Host : AccountTransactionHost {
+        override val loadedAccountId: String? get() = session.sessionManager.credentials?.first
+        override fun clearInMemorySessionState() = Unit
+        override fun clearWebStorage(ownerChanged: Boolean) = Unit
+        override fun reconfigureForAccount(suffix: String) = session.sessionManager.reconfigureForAccount(suffix)
+        override fun reconfigureForAnonymous() = session.dropToAnonymous()
+        override fun loadIdentityFromAccount(account: Account) = session.loadAccount(account)
+        override fun clearCurrentAuth() = session.sessionManager.clearCredentials()
+        override fun updateActivePassword(accountId: String, newPassword: String) = session.rekeyAccount(accountId, newPassword)
+        override suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean) =
+            SessionBackend.wipe(AccountContext.suffixFor(accountId))
+    }
+
+    /** 账号表里的激活指针归桌面版；网页服务端重启后恢复哪个账号，看自己那份凭据。 */
+    private inner class CredentialsPointer : ActiveAccountPointer {
+        override fun set(account: Account) = session.rememberAccount(account)
+        override fun clear() = session.forgetAccount()
+    }
 
     /** 切换当前账号：**只认 id，不收密码**（要新账号请先 [add]）。 */
     suspend fun switchTo(rawId: String): AccountsWriteOutcome = mutex.withLock {
@@ -89,12 +116,8 @@ internal class ServeAccountsHost(
             is AccountRef.Ambiguous -> return@withLock ambiguous(ref.id)
         }
         val already = AccountContext.activeAccountId == account.accountId
-        // 已经是它就不重建会话（切账号会把 cookie / 站点会话清一遍，白切一次 = 全站重新登录）
-        if (!already) {
-            rememberCurrentDevice()
-            session.adoptAccount(store.get(account.accountId) ?: account)
-        }
-        store.update(account.accountId) { it.copy(lastUsedAt = now()) }
+        if (!already) rememberCurrentDevice()
+        transactions.switchTo(account.accountId)
         AccountsWriteOutcome.Done(
             changed = !already,
             message = if (already) {
@@ -147,7 +170,7 @@ internal class ServeAccountsHost(
         CasGate.confirmByUser(id, password)
         if (activate) {
             rememberCurrentDevice()
-            session.adoptAccount(account)
+            transactions.switchTo(id)
         }
         AccountsWriteOutcome.Done(
             changed = true,
@@ -158,8 +181,7 @@ internal class ServeAccountsHost(
     /**
      * 删除账号：**凭据 + 会话缓存 + 账号表那一行**一起清（二次确认由路由层把关 `confirm`）。
      *
-     * 删掉的正是当前账号 ⇒ 走 [ServeSession.logout]（先把会话放掉再删，否则 debounce 的写盘会把 TGC
-     * 写回刚清掉的文件），serve 回到未登录；客户端要接着用别的账号请再发一发 [switchTo]。
+     * 删掉的正是当前账号 ⇒ serve 回到未登录；客户端要接着用别的账号请再发一发 [switchTo]。
      *
      * 删掉的不是当前账号 ⇒ 只清它自己命名空间的 cookie + 站点快照（[SessionBackend.wipe]）。
      *
@@ -175,12 +197,7 @@ internal class ServeAccountsHost(
         }
         val masked = maskedAccountId(account.accountId)
         val wasActive = AccountContext.activeAccountId == account.accountId
-        if (wasActive) {
-            session.logout()
-        } else {
-            runCatching { SessionBackend.wipe(AccountContext.suffixFor(account.accountId)) }
-        }
-        store.remove(account.accountId)
+        transactions.removeAccount(account.accountId, deleteCache = false)
         session.forgetAutoListed(account.accountId)
         AccountsWriteOutcome.Done(
             changed = true,
@@ -214,8 +231,7 @@ internal class ServeAccountsHost(
             return@withLock AccountsWriteOutcome.Done(false, ServerStrings.current.accountPasswordUnchanged(masked))
         }
 
-        store.update(account.accountId) { it.copy(password = newPassword) }
-        if (AccountContext.activeAccountId == account.accountId) session.rekeyAccount(account.accountId, newPassword)
+        transactions.updatePassword(account.accountId, newPassword)
         AccountsWriteOutcome.Done(
             changed = true,
             message = if (AccountContext.activeAccountId == account.accountId) {

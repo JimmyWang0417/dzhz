@@ -81,6 +81,22 @@ internal inline fun <T> throughGate(siteName: String, attempt: () -> T): T = try
     throw MfaRequiredException(siteName)
 }
 
+/**
+ * 添加账号时顺带登好一网通办。教务已经登上，说明账号密码没问题，一网通办自己出错不让添加失败，用到时再登。
+ * 密码被拒、用户取消验证、中途切了账号，仍算添加失败。
+ */
+internal suspend fun warmUpYwtb(login: suspend () -> Unit) {
+    try {
+        login()
+    } catch (e: Exception) {
+        when (e) {
+            is kotlinx.coroutines.CancellationException, is PasswordInvalidatedException,
+            is MfaCancelledException, is AccountSwitchedException -> throw e
+            else -> com.xjtu.toolbox.platform.Log.w("CasAuthentication", "添加账号时一网通办没登上，用到时再登：${e.message}") // l10n-ignore
+        }
+    }
+}
+
 /** 登录流程走完了但没登上，也不是密码的问题；网络不通不在内。 */
 internal class LoginFailedException(message: String) : IOException(message)
 

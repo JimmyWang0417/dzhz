@@ -164,7 +164,7 @@ abstract class SiteSession(
         override suspend fun probe(route: SessionBackend): Boolean? =
             withContext(Dispatchers.IO) { cancellingCalls { validateLogin() } }
 
-        override suspend fun login(route: SessionBackend, silent: Boolean) {
+        override suspend fun login(route: SessionBackend, silent: Boolean): () -> Unit {
             val (username, password) = checkNotNull(account.credentials)
             silentLogin = silent
             try {
@@ -172,6 +172,7 @@ abstract class SiteSession(
             } finally {
                 silentLogin = false
             }
+            return {} // 各站点的 runLogin 自己写 localToken
         }
 
         override fun save(route: SessionBackend) = route.snapshots.save(siteKey, HashMap(localToken))

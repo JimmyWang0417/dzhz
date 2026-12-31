@@ -34,6 +34,11 @@ class SiteSnapshots(private val store: KeyValueStore) {
     fun load(siteKey: String, now: Long = System.currentTimeMillis()): Map<String, String>? =
         io.submit<String?> { store.getString(siteKey) }.get()?.let { decode(it, now) }
 
+    /** 原样搬给另一份会话，确认时间不变。 */
+    internal fun copyTo(target: SiteSnapshots, siteKeys: Collection<String>) {
+        io.execute { siteKeys.forEach { key -> runCatching { store.getString(key)?.let { target.store.putString(key, it) } } } }
+    }
+
     fun remove(siteKey: String) {
         io.execute { runCatching { if (store.contains(siteKey)) store.remove(siteKey) } }
     }

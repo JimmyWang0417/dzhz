@@ -213,12 +213,12 @@ internal fun ProfileTab(
             loginStage = AppStrings.current.profileAuthInProgress
             loginProgress = 0.1f
             try {
-                refreshAfterLogin = accountManager.loginFromProfile(loginState, user, pwd)
+                refreshAfterLogin = accountManager.loginFromProfile(user, pwd, loginState.loginAccountType)
             } catch (e: Exception) {
                 isLoggingIn = false
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                // 熔断已上＝CAS 明确判了密码错（包括原样重试被熔断拦下），直接说人话
-                loginError = if (loginState.passwordInvalidatedLatch) AppStrings.current.profileWrongCredentials
+                // 统一认证明确判了密码错（包括原样重试被拦下），直接说人话
+                loginError = if (e is com.xjtu.toolbox.auth.PasswordInvalidatedException) AppStrings.current.profileWrongCredentials
                 else FriendlyError.of(e, AppStrings.current.profileLoginAction)
                 return@launch
             }

@@ -23,16 +23,15 @@ class RoomSummaryTest {
             val dao = db.customCourseDao()
             val course = CustomCourseEntity(accountId = "A", courseName = "示例", weekBits = "1", dayOfWeek = 1,
                 startSection = 1, endSection = 2, termCode = "T1")
-            assertFalse(dao.existsByAccount("A"))
             dao.insert(course)
             dao.insert(course.copy(termCode = "T2"))
             dao.insert(course.copy(accountId = "B"))
-            assertTrue(dao.existsByAccount("A"))
             assertEquals(1, dao.countByTerm("A", "T1"))
             assertEquals(0, dao.countByTerm("A", "T3"))
             dao.deleteByAccount("A")
-            assertFalse(dao.existsByAccount("A"))
-            assertTrue(dao.existsByAccount("B"))
+            assertEquals(0, dao.countByTerm("A", "T1"))
+            assertEquals(0, dao.countByTerm("A", "T2"))
+            assertEquals(1, dao.countByTerm("B", "T1"))
         } finally {
             db.close()
         }

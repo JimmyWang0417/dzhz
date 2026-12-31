@@ -327,6 +327,8 @@ class AppLoginState internal constructor(
         campusCardCacheVersion++  // 触发首页校园卡卡片重读（切到新账号命名空间缓存）
     }
 
+    override fun cancelSiteLogins() = siteLogins.clear {}
+
     /**
      * 从一个 [com.xjtu.toolbox.account.Account] 载入身份到内存（切换账号或启动恢复时用）。
      * 仅设置内存态；磁盘 cookies 由 SessionManager.reconfigureForAccount 处理。
@@ -345,7 +347,7 @@ class AppLoginState internal constructor(
         cachedNickname = account.nickname
         sessionManager?.let {
             it.setCredentials(account.accountId, account.password)
-            it.accountType = selectedCasAccountType()
+            it.accountType = loginAccountType.toXjtuLoginAccountType()
             it.fpVisitorId = account.fpVisitorId
             it.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
         }
@@ -359,50 +361,9 @@ class AppLoginState internal constructor(
     override val hasCredentials: Boolean get() = savedUsername.isNotEmpty() && savedPassword.isNotEmpty()
     val isLoggedIn: Boolean get() = activeUsername.isNotEmpty()
 
-    private fun selectedCasAccountType(): XJTULogin.AccountType {
-        // 优先用内存中当前账号的 accountType（多账号隔离后每个账号各自持有），
-        // 仅在尚未载入时回退到 CredentialStore 旧单值。
-        val currentAccountType = if (accountId.isNotEmpty()) accountType else (credentialStoreRef?.accountType ?: accountType)
-        return if (currentAccountType == com.xjtu.toolbox.auth.AccountType.POSTGRADUATE) {
-            XJTULogin.AccountType.POSTGRADUATE
-        } else {
-            XJTULogin.AccountType.UNDERGRADUATE
-        }
-    }
-
-    /** [prepareCredentialsForLogin] 之前会话层的凭据与账号类型，失败时由 [discardPreparedCredentials] 还原。 */
-    private var credentialsBeforeAttempt: Pair<Pair<String, String>?, XJTULogin.AccountType>? = null
-
-    /**
-     * 把一次登录尝试的凭据交给会话层，但不把 UI 提前切成“已登录”。
-     * 认证成功后载入已提交的账号并调用 [finishPreparedLogin]；失败调用 [discardPreparedCredentials]。
-     */
-    fun prepareCredentialsForLogin(username: String, password: String) {
-        sessionManager?.let { credentialsBeforeAttempt = it.credentials to it.accountType }
-        // 用户亲手提交一组密码，就解除密码失效熔断，去统一认证实际验一次；刚被明确拒掉的那一组原样重交不放行，
-        // 见 CasGate.confirmByUser（各端同一条规则）
-        val released = sessionManager?.setCredentials(username, password, userConfirmed = true) ?: true
-        if (released) passwordInvalidatedDialogVisible = false
-        sessionManager?.accountType = selectedCasAccountType()
-    }
-
-    /**
-     * 登录失败时撤销 [prepareCredentialsForLogin]：会话层退回尝试之前的凭据（之前没有就清空）。
-     *
-     * 不撤销的话，UI 这边仍是旧身份，会话层却留着这次输错的密码——后台保活、定时刷新、
-     * 首页统计都拿会话层凭据自动登录，会反复用错密码撞 CAS，招来限流甚至锁号。
-     */
-    fun discardPreparedCredentials() {
-        val (previous, previousType) = credentialsBeforeAttempt ?: return
-        credentialsBeforeAttempt = null
-        val sm = sessionManager ?: return
-        if (previous != null) sm.setCredentials(previous.first, previous.second) else sm.clearCredentials()
-        sm.accountType = previousType
-    }
-
-    internal fun finishPreparedLogin() {
-        credentialsBeforeAttempt = null
-    }
+    /** 登录时按哪种身份：每个账号各记各的，还没载入账号时用上次记下的那一个。 */
+    internal val loginAccountType: com.xjtu.toolbox.auth.AccountType
+        get() = if (accountId.isNotEmpty()) accountType else (credentialStoreRef?.accountType ?: accountType)
 
     /** 清除指定子系统的会话（用于 reAuth 失败后强制 full login）。 */
     fun clearLogin(type: LoginType) {

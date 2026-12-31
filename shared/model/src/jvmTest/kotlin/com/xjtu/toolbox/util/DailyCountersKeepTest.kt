@@ -35,16 +35,10 @@ class DailyCountersKeepTest {
         // 冷启动还没认出账号时记的，之后并进来
         AccountContext.activeAccountId = null
         DailyCounters(name, perAccount = true).add("2048", 1, day)
-        // 正在加的账号还没登录成功：失败会清掉它的数据，先不给它
-        AccountContext.verifying("c") {
-            AccountContext.activeAccountId = "c"
-            DailyCounters(name, perAccount = true).add("2048", 1, day)
-        }
-        keyValueStore(name + "_c").clear()
-        assertEquals(9L, total("a"))
+        assertEquals(8L, total("a"))
         // 更新前导出的存档又导回来
         DailyCounters(name).add("2048", 5, day)
-        assertEquals(9L, total("a"))
+        assertEquals(8L, total("a"))
         assertEquals(0L, total("b"))
     }
 
