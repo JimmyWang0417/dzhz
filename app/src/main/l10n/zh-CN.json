@@ -206,7 +206,6 @@
   "main_pr_no_newer_build": "还没有比这个更新的包",
   "main_check_update_action": "检查更新",
   "main_payment_code_title": "付款码",
-  "nav_credentials_not_configured": "未配置凭据",
   "nav_load_action": "加载",
   "update_track_stable_label": "正式版 (Stable)",
   "update_track_stable_desc": "经过完整测试的稳定版本，推荐日常使用",

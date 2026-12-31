@@ -137,13 +137,9 @@ class AppLoginState internal constructor(
         return latched && !before
     }
 
-    // ── WebVPN：唯一真相是 SessionManager 的 WEBVPN backend，业务站点与浏览器路径共用同一份网关会话 ──
+    // ── WebVPN：网关会话在 SessionManager 里，业务站点与浏览器路径共用同一份 ──
 
-    private val webVpnBackend: com.xjtu.toolbox.auth.SessionBackend?
-        get() = sessionManager?.backend(com.xjtu.toolbox.auth.AccessMode.WEBVPN)
-
-    internal val webVpnClientOrNull: okhttp3.OkHttpClient?
-        get() = webVpnBackend?.takeIf { it.webvpnSelfLoggedIn }?.client
+    internal val webVpnClientOrNull: okhttp3.OkHttpClient? get() = sessionManager?.webVpnClientOrNull
 
     /** 网关会话可用（必要时探活、重登，可能弹 MFA）就返回它的 client，否则 null。 */
     suspend fun ensureWebVpnClient(): okhttp3.OkHttpClient? = try {
@@ -258,7 +254,7 @@ class AppLoginState internal constructor(
                 campusDetectTime = System.currentTimeMillis()
                 network = NetworkRevision()
                 if (prev != null && prev != now) {
-                    webVpnBackend?.markWebVpnStale()
+                    manager?.markWebVpnStale()
                     return true
                 }
                 return false
@@ -315,10 +311,6 @@ class AppLoginState internal constructor(
     override fun clearInMemorySessionState() {
         activeUsername = ""
         savedUsername = ""; savedPassword = ""
-        sessionManager?.forgetAllSites()
-        // 网关登录态随 backend 走：切账号时 reconfigureForAccount 会整体换掉 backends，
-        // 这里额外置一次，覆盖「尚未 reconfigure 就先清内存态」的调用顺序。
-        webVpnBackend?.markWebVpnStale()
         synchronized(networkGuard) {
             network = NetworkRevision()
             isOnCampus = null
@@ -495,25 +487,27 @@ class AppLoginStateViewModel(application: android.app.Application) : androidx.li
         com.xjtu.toolbox.auth.SessionManager.active = sessionManager
         // 注册所有业务子系统
         with(sessionManager) {
-            register(com.xjtu.toolbox.auth.JwxtSession())
-            register(com.xjtu.toolbox.auth.JwappSession())
-            register(com.xjtu.toolbox.auth.YwtbSession())
-            register(com.xjtu.toolbox.auth.LibrarySession())
-            register(com.xjtu.toolbox.auth.LmsSession())
-            register(com.xjtu.toolbox.auth.JiaocaiSession())
-            register(com.xjtu.toolbox.auth.CouponSession())
-            register(com.xjtu.toolbox.auth.DzpzSession())
-            register(com.xjtu.toolbox.auth.VenueSession())
-            register(com.xjtu.toolbox.auth.AttendanceSession())
-            register(com.xjtu.toolbox.auth.CampusCardSession())
-            register(com.xjtu.toolbox.auth.FitnessSession())
-            register(com.xjtu.toolbox.auth.IclassfaceSession())
-            register(com.xjtu.toolbox.auth.HelloSession())
-            register(com.xjtu.toolbox.auth.GsteSession())
-            register(com.xjtu.toolbox.auth.GmisSession())
-            register(com.xjtu.toolbox.auth.JsSession())
-            register(com.xjtu.toolbox.auth.QmsSession())
-            register(com.xjtu.toolbox.auth.SsSession())
+            registerSites(
+                ::JwxtSession,
+                ::JwappSession,
+                ::YwtbSession,
+                ::LibrarySession,
+                ::LmsSession,
+                ::JiaocaiSession,
+                ::CouponSession,
+                ::DzpzSession,
+                ::VenueSession,
+                ::AttendanceSession,
+                ::CampusCardSession,
+                ::FitnessSession,
+                ::IclassfaceSession,
+                ::HelloSession,
+                ::GsteSession,
+                ::GmisSession,
+                ::JsSession,
+                ::QmsSession,
+                ::SsSession,
+            )
             // 冷启动还不知道在校内还是校外：跟随全局模式的站点等首次判定，直连站点不等
             unsettleAccessMode()
         }

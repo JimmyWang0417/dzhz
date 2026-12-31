@@ -1,9 +1,6 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -27,13 +24,9 @@ class AppLmsSource private constructor(
 
     /** 活动和公告并行取，这里可能同时进来：多建一个 [LmsApi] 无妨，它只是几张本地缓存表。 */
     private suspend fun api(): LmsApi {
-        // 切号时同一个 SiteSession 可能被重新绑定，不能沿用上个账号缓存的学堂编号。
-        val epoch = AccountContext.switchEpoch
+        // 切号后站点会话是另一个，上个账号缓存的学堂编号不会沿用
         val site = siteProvider()
-        val api = current?.takeIf { it.first === site && it.second.accountEpoch == epoch }?.second
-            ?: LmsApi(site).also { current = site to it }
-        if (AccountContext.switchEpoch != epoch) throw AccountSwitchedException(SharedDataStrings.current.lmsSiteName)
-        return api
+        return current?.takeIf { it.first === site }?.second ?: LmsApi(site).also { current = site to it }
     }
 
     private suspend fun <T> withClassroom(block: suspend (LmsClassroomApi) -> T): T =

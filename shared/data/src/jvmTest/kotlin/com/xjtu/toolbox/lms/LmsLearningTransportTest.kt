@@ -1,11 +1,6 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.FakeCampusProxy
-import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.*
-import com.xjtu.toolbox.network.PersistentCookieJar
-import com.xjtu.toolbox.platform.KeyValueStore
-import java.util.UUID
 import kotlin.test.*
 import kotlinx.coroutines.runBlocking
 import okhttp3.*
@@ -100,21 +95,19 @@ class LmsLearningTransportTest {
             "/api/profile" to """{"id":72}""",
             "/api/course/12/student/72/rollcalls" to "[]",
         )
-        val source = sourceWithReplies(replies)
+        val manager = newTestManager()
+        testSite(manager, answering(replies))
+        val source = AppLmsSource.lazy({ manager.getSite("lms-test") }, LmsDownloadSink.Unsupported)
         source.classroom.rollcalls(12)
-        val stale = LmsApi(testSite { fail("切号后不应发送旧请求") })
-        val epoch = AccountContext.switchEpoch
-        try {
-            AccountContext.advanceSwitchEpoch()
-            assertFailsWith<AccountSwitchedException> { stale.putRollcallAnswer(31, "{}") }
-            replies["/user/index"] = "<html></html>"
-            replies["/api/profile"] = """{"id":73}"""
-            replies["/api/course/12/student/73/rollcalls"] = "[]"
-            source.classroom.rollcalls(12)
-            assertTrue(replies.isEmpty())
-        } finally {
-            AccountContext.switchEpoch = epoch
-        }
+        val stale = LmsApi(manager.getSite("lms-test"))
+        manager.reconfigureForAccount("_lms_other")
+        testSite(manager, answering(replies))
+        assertFailsWith<AccountSwitchedException> { stale.putRollcallAnswer(31, "{}") }
+        replies["/user/index"] = "<html></html>"
+        replies["/api/profile"] = """{"id":73}"""
+        replies["/api/course/12/student/73/rollcalls"] = "[]"
+        source.classroom.rollcalls(12)
+        assertTrue(replies.isEmpty())
     }
 
     @Test fun numberAnswerUsesOneShotPutAndDoesNotFollowRedirects() = runBlocking {
@@ -137,38 +130,19 @@ class LmsLearningTransportTest {
         assertEquals(1, sent)
     }
 
-    private fun sourceWithReplies(replies: MutableMap<String, String>) = AppLmsSource(testSite { chain ->
+    private fun sourceWithReplies(replies: MutableMap<String, String>) = AppLmsSource(testSite(interceptor = answering(replies)))
+
+    private fun answering(replies: MutableMap<String, String>) = Interceptor { chain ->
         val request = chain.request()
         assertEquals("GET", request.method)
         assertEquals(LmsLogin.BASE_URL + request.url.encodedPath, request.url.toString())
         val body = replies.remove(request.url.encodedPath) ?: fail("重复或意外请求 ${request.url}")
         Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
             .header("Content-Type", "application/json").body(body.toResponseBody()).build()
-    })
-
-    private fun testSite(interceptor: Interceptor): SiteSession {
-        FakeCampusProxy.installFakeUpstreams()
-        val site = object : SiteSession("lms-test", "思源", mustUseWebVpn = false) {
-            override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
-        }
-        site.bind(SessionBackend(
-            AccessMode.NORMAL, PersistentCookieJar("lms-test-${UUID.randomUUID()}"),
-            SiteSnapshots(MemoryStore()), webVpnInterceptor = interceptor,
-        ))
-        return site
     }
 
-    private class MemoryStore : KeyValueStore {
-        override fun getString(key: String): String? = null
-        override fun putString(key: String, value: String?) {}
-        override fun getBoolean(key: String, default: Boolean) = default
-        override fun putBoolean(key: String, value: Boolean) {}
-        override fun getInt(key: String, default: Int) = default
-        override fun putInt(key: String, value: Int) {}
-        override fun getStringSet(key: String): Set<String>? = null
-        override fun putStringSet(key: String, value: Set<String>) {}
-        override fun remove(key: String) {}
-        override fun contains(key: String) = false
-        override fun clear() {}
-    }
+    private fun testSite(manager: SessionManager = newTestManager(), interceptor: Interceptor): SiteSession =
+        object : SiteSession("lms-test", "思源", mustUseWebVpn = false) {
+            override suspend fun runLogin(username: String, password: String, backend: SessionBackend) = Unit
+        }.answeredBy(manager, interceptor)
 }

@@ -6,17 +6,13 @@ import com.xjtu.toolbox.FakeUpstreamProxySelector
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
-import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.*
-import com.xjtu.toolbox.network.PersistentCookieJar
-import com.xjtu.toolbox.platform.KeyValueStore
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import okhttp3.*
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Test
 import java.io.IOException
-import java.util.UUID
 import kotlin.test.*
 
 class CampusSportsTransportTest {
@@ -53,15 +49,10 @@ class CampusSportsTransportTest {
         }
         CampusSportsHttp(session).request("extracurricular_activity/getTermScore", mapOf("term_id" to "chosen-term"), true, false)
     }
-    private fun site(handler: (Interceptor.Chain) -> Response): SiteSession {
-        FakeCampusProxy.installFakeUpstreams()
+    private fun site(manager: SessionManager = newTestManager(), handler: (Interceptor.Chain) -> Response): SiteSession {
         val site = object : SiteSession("fitness-test", "校园体育", mustUseWebVpn = false) {
-            override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
-        }
-        site.bind(SessionBackend(
-            AccessMode.NORMAL, PersistentCookieJar("sports-test-${UUID.randomUUID()}"),
-            SiteSnapshots(MemoryStore()), webVpnInterceptor = Interceptor(handler),
-        ))
+            override suspend fun runLogin(username: String, password: String, backend: SessionBackend) = Unit
+        }.answeredBy(manager, Interceptor(handler))
         site.localToken.putAll(mapOf(
             "uid" to "test-user", "token" to "test-token", "school_id" to "test-school", "term_id" to "test-term",
             "student_num" to "test-student", "card_id" to "test-card", "nonce" to "123456", "role" to "1",
@@ -190,36 +181,19 @@ class CampusSportsTransportTest {
     }
 
     @Test fun anOldAccountSourceCannotSendOrReturnDataAfterSwitch() = runBlocking<Unit> {
-        val epoch = AccountContext.switchEpoch
+        val manager = newTestManager()
         var calls = 0
-        try {
-            val session = site { calls++; reply(it, """{"status":1,"data":[]}""") }
-            val old = CampusSportsHttp(session)
-            AccountContext.switchEpoch++
-            assertFailsWith<AccountSwitchedException> { old.request("WpCourse/myCourse", emptyMap(), false, false) }
-            assertEquals(0, calls)
-            val current = CampusSportsHttp(site {
-                calls++
-                AccountContext.switchEpoch++
-                reply(it, """{"status":1,"data":[]}""")
-            })
-            assertFailsWith<AccountSwitchedException> { current.request("WpCourse/myCourse", emptyMap(), false, false) }
-        } finally {
-            AccountContext.switchEpoch = epoch
-        }
-    }
+        val old = CampusSportsHttp(site(manager) { calls++; reply(it, """{"status":1,"data":[]}""") })
+        manager.reconfigureForAccount("_sports_other")
+        assertFailsWith<AccountSwitchedException> { old.request("WpCourse/myCourse", emptyMap(), false, false) }
+        assertEquals(0, calls)
 
-    private class MemoryStore : KeyValueStore {
-        override fun getString(key: String): String? = null
-        override fun putString(key: String, value: String?) {}
-        override fun getBoolean(key: String, default: Boolean) = default
-        override fun putBoolean(key: String, value: Boolean) {}
-        override fun getInt(key: String, default: Int) = default
-        override fun putInt(key: String, value: Int) {}
-        override fun getStringSet(key: String): Set<String>? = null
-        override fun putStringSet(key: String, value: Set<String>) {}
-        override fun remove(key: String) {}
-        override fun contains(key: String) = false
-        override fun clear() {}
+        val midway = CampusSportsHttp(site(manager) {
+            calls++
+            manager.reconfigureForAccount("_sports_third")
+            reply(it, """{"status":1,"data":[]}""")
+        })
+        assertFailsWith<AccountSwitchedException> { midway.request("WpCourse/myCourse", emptyMap(), false, false) }
+        assertEquals(1, calls)
     }
 }

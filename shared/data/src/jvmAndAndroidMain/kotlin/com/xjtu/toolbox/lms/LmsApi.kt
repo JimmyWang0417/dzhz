@@ -8,9 +8,9 @@ import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeStringOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.OneShotBody
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.auth.executeQuery
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -20,8 +20,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 // ════════════════════════════════════════
 
 class LmsApi(private val site: SiteSession) {
-    internal val accountEpoch = AccountContext.switchEpoch
-
     private val baseUrl = LmsLogin.BASE_URL
     private val catalog = LmsCourseCatalog { path -> getJson("$baseUrl/$path") }
 
@@ -106,10 +104,10 @@ class LmsApi(private val site: SiteSession) {
     suspend fun markNotificationsRead(types: Collection<String> = LMS_NOTIFICATION_TYPES) =
         messages.markNotificationsRead(types)
 
-    /** 无请求体的 POST，只要状态码。 */
+    /** 无请求体的 POST，只要状态码。目前只用来标已读，重复一次结果一样，重登后可以再发。 */
     private suspend fun postStatus(url: String): Int {
         val req = authenticatedRequest(url).post("".toRequestBody(null)).build()
-        return site.executeWithReAuth(req).use { it.code }
+        return site.executeQuery(req).use { it.code }
     }
 
     suspend fun getCourseBulletins(courseId: Int) = messages.courseBulletins(courseId)
@@ -218,7 +216,7 @@ class LmsApi(private val site: SiteSession) {
      * 网络异常、会话失效照常往外抛。
      */
     private suspend fun requireJson(req: Request): JsonObject {
-        val resp = site.executeWithReAuth(req)
+        val resp = site.executeQuery(req)
         return resp.use { r ->
             val body = r.body?.string()
             if (!r.isSuccessful) throw LmsBadResponse("思源学堂返回 HTTP ${r.code}")
@@ -258,7 +256,7 @@ class LmsApi(private val site: SiteSession) {
         val request = authenticatedRequest("$baseUrl/${LmsPath.ANSWER_NUMBER_ROLLCALL.path(id)}")
             .put(OneShotBody(json.toRequestBody("application/json".toMediaType()))).build()
         return site.executeWithReAuth(
-            request, followRedirects = false, accountEpoch = accountEpoch, replayOnAuthFailure = false,
+            request, followRedirects = false, replayOnAuthFailure = false,
         ).use { it.code to it.body.string() }
     }
 

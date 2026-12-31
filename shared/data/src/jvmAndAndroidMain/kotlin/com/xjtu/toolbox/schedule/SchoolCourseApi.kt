@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.auth.executeQuery
 import okhttp3.FormBody
 import okhttp3.Request
 import kotlinx.coroutines.Dispatchers
@@ -18,7 +19,7 @@ internal fun jwxtTransport(site: SiteSession) = JwxtTransport { url, form, heade
         }
     }.build()
     withContext(Dispatchers.IO) {
-        site.executeWithReAuth(request).use { response ->
+        site.executeQuery(request).use { response ->
             if (form == null && url.endsWith("/*default/index.do")) "" else response.body?.string().orEmpty()
         }
     }

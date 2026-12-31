@@ -1,7 +1,6 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.coupon
 
-import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.CasRequest
@@ -12,7 +11,6 @@ import kotlinx.coroutines.CancellationException
 
 /** 共享餐券协议的 OkHttp 绑定实现。 */
 class CouponApi(private val site: SiteSession) {
-    private val epoch = AccountContext.switchEpoch
     private val api = CouponApiCore(
         read = { exchange(it, read = true) },
         write = { exchange(it, read = false) },
@@ -29,7 +27,6 @@ class CouponApi(private val site: SiteSession) {
         site.executeWithReAuth(
             request.toOkHttpRequest(oneShot = !read),
             followRedirects = read,
-            accountEpoch = epoch,
             replayOnAuthFailure = read,
         ).use { response ->
             if (!response.isSuccessful) {
@@ -42,7 +39,5 @@ class CouponApi(private val site: SiteSession) {
         }
     } catch (_: AccountSwitchedException) {
         throw CancellationException("加餐券账号已失效")
-    } finally {
-        if (AccountContext.switchEpoch != epoch) throw CancellationException("加餐券账号已失效")
     }
 }

@@ -4,7 +4,6 @@ import com.xjtu.toolbox.auth.AccessMode
 import com.xjtu.toolbox.auth.FitnessSession
 import com.xjtu.toolbox.auth.withSiteLogin
 import com.xjtu.toolbox.auth.withSiteLogins
-import com.xjtu.toolbox.library.LibraryFakeUpstream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -106,12 +105,7 @@ class FitnessApiJvmTest {
             manager.backend(AccessMode.NORMAL).cookieJar.clear()
             val postsBefore = fake.library.credentialPosts.get()
             runBlocking {
-                site.ensureLogin(
-                    LibraryFakeUpstream.USERNAME,
-                    LibraryFakeUpstream.PASSWORD,
-                    force = true,
-                    userInitiated = true,
-                )
+                site.ensureLogin(force = true, userInitiated = true)
             }
             assertEquals(
                 postsBefore + 1,

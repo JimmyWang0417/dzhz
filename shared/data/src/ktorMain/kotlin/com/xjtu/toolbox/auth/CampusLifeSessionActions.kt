@@ -49,7 +49,7 @@ import kotlinx.serialization.json.JsonElement
 
 /** 仅在统一认证扫码授权页与确认页之间执行一次用户主动请求，禁止在后台守卫模式下调用。 */
 internal suspend fun CampusSession.qrCall(call: CasQrLogin.Request): CasQrLogin.Response = inSession {
-    require(!accessGuardActive() && CasQrLogin.acceptsRequest(call.url, call.confirm))
+    requireForeground()
     val type = LoginType.YWTB
     val owner = ensureWebSso(forBrowser = false)
     val token = owner.idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
@@ -60,7 +60,6 @@ internal suspend fun CampusSession.qrCall(call: CasQrLogin.Request): CasQrLogin.
         followRedirects = false,
     )
     currentCoroutineContext().ensureActive()
-    lifetime.ensureActive()
     val expired = response.code == 401 || response.casLoginRedirect() ||
         (owner.client.isolatedOrigins as? RestrictedCasOrigins)?.requiresLogin(response) == true
     CasQrLogin.Response(response.code, if (call.confirm) response.casText() else "", expired)
@@ -68,21 +67,14 @@ internal suspend fun CampusSession.qrCall(call: CasQrLogin.Request): CasQrLogin.
 
 /** 仅向场馆预订网关的初始 OAuth 跳板暴露现有会话票据。 */
 internal suspend fun CampusSession.venueBrowserCookies(url: String): List<String> = inSession {
-    lock.withLock {
-        val login = sites[LoginType.VENUE] as? VenueLogin ?: return@withLock emptyList()
-        val origins = login.client.isolatedOrigins as? VenueOrigins ?: return@withLock emptyList()
-        val target = origins.wire(Url(VenueLogin.VENUE_OAUTH_URL)) ?: return@withLock emptyList()
-        if (target.host != WebVpnUrl.INSTITUTION || url != target.toString()) return@withLock emptyList()
-        val ticket = login.client.officialBrowserCookies(url).singleOrNull()
-        currentCoroutineContext().ensureActive()
-        lifetime.ensureActive()
-        listOfNotNull(ticket)
-    }
+    val login = loginOf(LoginType.VENUE) as? VenueLogin ?: return@inSession emptyList()
+    val target = login.client.isolatedOrigins?.wire(Url(VenueLogin.VENUE_OAUTH_URL)) ?: return@inSession emptyList()
+    if (target.host != WebVpnUrl.INSTITUTION || url != target.toString()) return@inSession emptyList()
+    listOfNotNull(login.client.officialBrowserCookies(url).singleOrNull())
 }
 
 /** 执行一次场馆业务请求；仅在确认会话失效时重登重试一次。 */
 internal suspend fun CampusSession.venueRequest(request: CasRequest): CasResponse = inSession {
-    VenueOrigins.checkBusinessRequest(request)
     repeat(2) { attempt ->
         val auth = ensure(LoginType.VENUE, interactive = true)
         val response = auth.client.exchange(request, followRedirects = false)
@@ -102,17 +94,12 @@ internal suspend fun CampusSession.activityCall(query: SsActivityRequest, intera
 
 /** 仅允许团体活动报名页获取当前学工网关票据。 */
 internal suspend fun CampusSession.activityBrowserCookies(url: String): List<String> = inSession {
-    lock.withLock {
-        val login = sites[LoginType.SS] as? SsLogin ?: return@withLock emptyList()
-        val policy = login.client.isolatedOrigins as? SsOrigins ?: return@withLock emptyList()
-        val index = policy.wire(Url(SsActivityApi.ACTIVITY_INDEX)) ?: return@withLock emptyList()
-        val rawId = url.substringAfter(index.toString() + SsActivityApi.DETAIL_FRAGMENT, "")
-        val id = decodeUrlComponentOrNull(rawId) ?: return@withLock emptyList()
-        if (id.isBlank() || gatewayCodec?.toVpnUrl(SsActivityApi.detailWebUrl(id)) != url) {
-            return@withLock emptyList()
-        }
-        login.client.officialBrowserCookies(url.substringBefore('#')).also { lifetime.ensureActive() }
-    }
+    val login = loginOf(LoginType.SS) as? SsLogin ?: return@inSession emptyList()
+    val index = login.client.isolatedOrigins?.wire(Url(SsActivityApi.ACTIVITY_INDEX)) ?: return@inSession emptyList()
+    val rawId = url.substringAfter(index.toString() + SsActivityApi.DETAIL_FRAGMENT, "")
+    val id = decodeUrlComponentOrNull(rawId) ?: return@inSession emptyList()
+    if (id.isBlank() || gatewayCodec?.toVpnUrl(SsActivityApi.detailWebUrl(id)) != url) return@inSession emptyList()
+    login.client.officialBrowserCookies(url.substringBefore('#'))
 }
 
 /** 读取学工活动封面图字节。 */
@@ -127,7 +114,6 @@ internal suspend fun CampusSession.activityCover(url: String, referer: String): 
         followRedirects = false,
     )
     currentCoroutineContext().ensureActive()
-    lifetime.ensureActive()
     response.casBytes().takeIf {
         response.code in 200..299 && response.casHeader(HttpHeaders.ContentType)?.startsWith("image") == true
     }
@@ -147,7 +133,6 @@ internal suspend fun CampusSession.readSchoolInbox(
 
 /** 读取餐券系统只读接口。 */
 internal suspend fun CampusSession.readCoupon(request: CasRequest, interactive: Boolean): String {
-    require(request.url in setOf(CouponProtocol.LIST_URL, CouponProtocol.DETAIL_URL) && request.json != null)
     return readAuthenticated(LoginType.COUPON, interactive, CouponLogin::isAuthFailureBody) { site ->
         val token = (site as CouponLogin).authToken ?: throw AuthExpiredException("加餐券")
         CasRequest(request.url, CouponProtocol.headers + (HttpHeaders.Authorization to token), json = request.json)
@@ -156,8 +141,8 @@ internal suspend fun CampusSession.readCoupon(request: CasRequest, interactive: 
 
 /** 激活餐券（写操作，失败或过期时绝不自动重发）。 */
 internal suspend fun CampusSession.activateCoupon(request: CasRequest): String = inSession {
-    require(request.url == CouponProtocol.ACTIVATE_URL && request.json != null && !accessGuardActive())
-    val site = lock.withLock { sites[LoginType.COUPON] as? CouponLogin }
+    requireForeground()
+    val site = loginOf(LoginType.COUPON) as? CouponLogin
         ?: throw AuthExpiredException(LoginType.COUPON.label)
     val token = site.authToken ?: throw AuthExpiredException(LoginType.COUPON.label)
     val response = exchangeAtSite(
@@ -179,11 +164,10 @@ internal suspend fun CampusSession.activateCoupon(request: CasRequest): String =
 /** 读取餐券图片资源。 */
 internal suspend fun CampusSession.readCouponImage(url: String): ByteArray? = inSession {
     val target = casUrlOrNull(url)?.takeIf { it.isCasOrigin() } ?: return@inSession null
-    val login = lock.withLock { sites[LoginType.COUPON] }
+    val login = loginOf(LoginType.COUPON)
     val transport = login?.client ?: if (!allSitesViaWebVpn) client else return@inSession null
     val response = transport.exchange(CasRequest(target.toString()), followRedirects = false)
     currentCoroutineContext().ensureActive()
-    lifetime.ensureActive()
     response.casBytes().takeIf { response.code in 200..299 }
 }
 
@@ -251,18 +235,15 @@ private suspend fun CampusSession.fitnessCall(
     request: (KtorFitnessLogin) -> CasRequest,
 ): Pair<Int, String> = inSession {
     for (attempt in 0..1) {
-        val site = ensure(LoginType.FITNESS, interactive = interactive, fresh = attempt != 0) as KtorFitnessLogin
+        val site = ensure(LoginType.FITNESS, interactive = interactive) as KtorFitnessLogin
         val call = request(site)
-        check(casAtSite(call.url, FitnessWire.TARGET_HOST) && call.form != null)
         val response = try {
             exchangeAtSite(LoginType.FITNESS, site, call, followRedirects = false)
         } catch (failure: IOException) {
             currentCoroutineContext().ensureActive()
-            lifetime.ensureActive()
             if (write) throw SportsWriteUncertainException(failure)
             throw failure
         }
-        lifetime.ensureActive()
         currentCoroutineContext().ensureActive()
         val text = response.casText()
         if (!isFitnessExpired(site, response, text)) return@inSession response.code to text
@@ -288,7 +269,7 @@ private fun isFitnessExpired(site: KtorFitnessLogin, response: CasResponse, text
 
 /** 经 WebVPN 网关发送图书馆座位请求。 */
 internal suspend fun CampusSession.libraryRequest(call: LibraryRequest): LibraryResponse = inSession {
-    require(!accessGuardActive() || call.mode == LibraryRequest.Mode.READ)
+    if (call.mode != LibraryRequest.Mode.READ) requireForeground()
     val type = LoginType.LIBRARY
     val proxy = LibraryGateway(CampusSession.LIBRARY_GATEWAY, CampusSession.WEBVPN_HOST)
     val request = proxy.request(call)
@@ -314,7 +295,6 @@ private suspend fun CampusSession.followLibraryRequest(
     for (hop in 0..5) {
         val response = client.exchange(next, followRedirects = false)
         currentCoroutineContext().ensureActive()
-        lifetime.ensureActive()
         val location = response.casHeader(HttpHeaders.Location)
         val redirect = if (response.code in 300..399 && location != null) {
             proxy.resolve(response, location)
@@ -341,7 +321,7 @@ private fun isLibraryExpired(call: LibraryRequest, response: CasResponse, redire
 
 /** 强制丢弃图书馆登录态并重新完成交互式登录。 */
 internal suspend fun CampusSession.refreshLibraryLogin() = inSession {
-    lock.withLock { removeSite(LoginType.LIBRARY) }
+    invalidateSite(LoginType.LIBRARY)
     ensure(LoginType.LIBRARY, interactive = true)
     Unit
 }
@@ -349,8 +329,7 @@ internal suspend fun CampusSession.refreshLibraryLogin() = inSession {
 /** 拉取迎新系统个人档案并观测专业变化。 */
 internal suspend fun CampusSession.helloProfile(): HelloProfile = inSession {
     withContext(Dispatchers.IO) {
-        lock.withLock {
-            lifetime.ensureActive()
+        route(client).gate.withLock(foreground = true) {
             val auth = HelloLogin(client, visitor, key)
             client.withCasCaller {
                 auth.authenticateSite(
@@ -363,7 +342,6 @@ internal suspend fun CampusSession.helloProfile(): HelloProfile = inSession {
                     mfa = mfa,
                 ) {
                     currentCoroutineContext().ensureActive()
-                    lifetime.ensureActive()
                 }
             }
             val response = client.exchange(
@@ -375,7 +353,6 @@ internal suspend fun CampusSession.helloProfile(): HelloProfile = inSession {
             )
             val profile = parseHelloProfile(response.casText(), "个人信息系统")
             currentCoroutineContext().ensureActive()
-            lifetime.ensureActive()
             if (profile.sno.isNotBlank() && profile.sno != account.accountId) throw AuthExpiredException()
             runCatching { MajorHistoryStore.observe(account.accountId, hello.value, profile) }
             hello.value = profile
@@ -406,26 +383,22 @@ internal suspend fun CampusSession.requestPayment(
     json: String?,
     interactive: Boolean,
 ): String = inSession {
-    require((endpoint == PaymentEndpoint.SELECTION) == (json != null))
-    require(!accessGuardActive())
-    require(interactive || endpoint == PaymentEndpoint.CODE)
+    requireForeground()
     requestSite(
         LoginType.CAMPUS_CARD,
         CasRequest(endpoint.url, endpoint.headers, json = json),
         interactive,
+        replayable = true, // 选支付方式重复一次结果一样
         sameOriginOnly = true,
     ).casText()
 }
 
 /** 读取校园卡账户与流水数据。 */
 internal suspend fun CampusSession.readCard(url: String, interactive: Boolean = true): CampusCardReply = inSession {
-    require(url.startsWith(CampusCardLogin.BASE_URL + "/"))
     val type = LoginType.CAMPUS_CARD
     val body = requestSite(type, CasRequest(url), interactive = interactive, sameOriginOnly = true).casText()
-    lock.withLock {
-        val login = sites[type] as? CampusCardLogin ?: throw AuthExpiredException("校园卡")
-        CampusCardReply(body, login.cardAccount.orEmpty(), login.userName.orEmpty(), login.studentNo.orEmpty())
-    }
+    val login = loginOf(type) as? CampusCardLogin ?: throw AuthExpiredException("校园卡")
+    CampusCardReply(body, login.cardAccount.orEmpty(), login.userName.orEmpty(), login.studentNo.orEmpty())
 }
 
 private fun CasResponse.casLoginRedirect(): Boolean {
@@ -434,9 +407,9 @@ private fun CasResponse.casLoginRedirect(): Boolean {
     return dest.isCasOrigin() && XJTULogin.isCasLoginUrl(dest)
 }
 
-/** 校验教务（及可选一网通办）凭据有效性并返回更新后的设备指纹与公钥。 */
+/** 真登一次教务（及可选一网通办）来验账号密码，返回更新后的设备指纹与公钥。只在刚建的会话上用：它没有任何 cookie，一定要交密码。 */
 internal suspend fun CampusSession.verify(includeYwtb: Boolean): AccountVerification = inSession {
-    ensure(LoginType.JWXT, interactive = true, fresh = true)
+    ensure(LoginType.JWXT, interactive = true)
     if (includeYwtb) ensure(LoginType.YWTB, interactive = true)
     AccountVerification(fpVisitorId = visitor, rsaPublicKey = key)
 }

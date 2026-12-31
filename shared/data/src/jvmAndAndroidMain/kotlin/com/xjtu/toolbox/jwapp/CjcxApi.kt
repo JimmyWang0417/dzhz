@@ -2,6 +2,7 @@
 package com.xjtu.toolbox.jwapp
 
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.auth.executeQuery
 import okhttp3.FormBody
 import okhttp3.Request
 
@@ -19,7 +20,7 @@ class CjcxApi(private val site: SiteSession) {
             }
         }.build()
 
-        site.executeWithReAuth(request).use { response ->
+        site.executeQuery(request).use { response ->
             if (form == null) {
                 ""
             } else {

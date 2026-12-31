@@ -47,19 +47,5 @@ internal class VenueOrigins(vpn: WebVpnCodec) : IsolatedOrigins(vpn) {
         private val base = Url(VenueLogin.BASE_URL)
         private fun isVenue(url: Url) =
             url.host == base.host && url.port == base.port && url.protocol == base.protocol
-
-        fun checkBusinessRequest(request: CasRequest) {
-            val url = Url(request.url)
-            require(isVenue(url) && url.user == null && url.password == null && request.json == null)
-            require(VenueEndpoint.accepts(url.encodedPath, post = request.form != null))
-            require(request.headers.all { (key, value) ->
-                when (key) {
-                    "Origin" -> value == VenueLogin.BASE_URL
-                    "Referer" -> value.startsWith(VenueLogin.PAY_BASE_URL + "/")
-                    CasRequest.AJAX_HEADER.first -> CasRequest.isAjaxHeader(key, value)
-                    else -> false
-                }
-            })
-        }
     }
 }

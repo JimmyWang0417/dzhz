@@ -57,35 +57,29 @@ internal object AcademicDomainsSiteHooks : AcademicSiteHooks {
 
 /** 学术域（成绩、考勤、思源学堂、电子凭证、评教）挂载到 [CampusSession] 的站点工厂。 */
 internal object AcademicDomainsExtension : CampusSiteExtension {
-    override suspend fun createLogin(
+    override fun gatewayScope(type: LoginType): GatewayScope? = when (type) {
+        LoginType.JWAPP -> GatewayScope(type) { AcademicOrigins(type, it, AcademicDomainsSiteHooks) }
+        LoginType.LMS, LoginType.DZPZ -> GatewayScope(type) { LearningOrigins(type, it) }
+        LoginType.QMS -> GatewayScope(type, ::QmsOrigins)
+        LoginType.ATTENDANCE, LoginType.ICLASSFACE -> GatewayScope(LoginType.ATTENDANCE, ::AttendanceOrigins)
+        else -> null
+    }
+
+    override fun createLogin(
         type: LoginType,
-        transport: suspend (origins: (WebVpnCodec) -> RestrictedCasOrigins, jar: LoginType) -> CasClient,
+        client: CasClient,
         visitor: String,
         rsaKey: String?,
         identity: XJTULogin.AccountType,
     ): XJTULogin? = when (type) {
-        LoginType.JWAPP -> JwappLogin(transport({ AcademicOrigins(type, it, AcademicDomainsSiteHooks) }, type), visitor, rsaKey)
-        LoginType.LMS -> LmsLogin(transport({ LearningOrigins(type, it) }, type), visitor, rsaKey)
-        LoginType.DZPZ -> DzpzLogin(transport({ LearningOrigins(type, it) }, type), visitor, rsaKey)
+        LoginType.JWAPP -> JwappLogin(client, visitor, rsaKey)
+        LoginType.LMS -> LmsLogin(client, visitor, rsaKey)
+        LoginType.DZPZ -> DzpzLogin(client, visitor, rsaKey)
         LoginType.QMS -> LandingCasLogin(
-            QmsProtocol.LOGIN_URL,
-            QmsProtocol.HOST,
-            transport(::QmsOrigins, type),
-            visitor,
-            rsaKey,
-            requireHttpsCredentials = true,
+            QmsProtocol.LOGIN_URL, QmsProtocol.HOST, client, visitor, rsaKey, requireHttpsCredentials = true,
         )
-        LoginType.ATTENDANCE -> com.xjtu.toolbox.attendance.AttendanceLogin(
-            transport(::AttendanceOrigins, type),
-            visitor,
-            rsaKey,
-            identity,
-        )
-        LoginType.ICLASSFACE -> IclassfaceLogin(
-            transport(::AttendanceOrigins, LoginType.ATTENDANCE),
-            visitor,
-            rsaKey,
-        )
+        LoginType.ATTENDANCE -> com.xjtu.toolbox.attendance.AttendanceLogin(client, visitor, rsaKey, identity)
+        LoginType.ICLASSFACE -> IclassfaceLogin(client, visitor, rsaKey)
         else -> null
     }
 

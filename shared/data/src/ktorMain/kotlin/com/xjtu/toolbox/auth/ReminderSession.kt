@@ -105,8 +105,8 @@ internal class ReminderSessions(
         return try {
             CampusSession(
                 account, MfaCoordinator(), client,
-                classroomClientFactory = { viaVpn ->
-                    CasClient.create(isolatedOrigins = ClassroomOrigins(if (viaVpn) checkNotNull(vpn) else null))
+                classroomClientFactory = { viaVpn, jar ->
+                    CasClient.create(jar, isolatedOrigins = ClassroomOrigins(if (viaVpn) checkNotNull(vpn) else null))
                         .guardedBy(access)
                 },
                 gatewayCodec = vpn,

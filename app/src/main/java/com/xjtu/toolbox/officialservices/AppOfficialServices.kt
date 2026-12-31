@@ -23,6 +23,7 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.YwtbToken
 import com.xjtu.toolbox.auth.ensureYwtbWebSso
+import com.xjtu.toolbox.auth.executeQuery
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.webvpn.WebVpnUtil
@@ -107,7 +108,7 @@ private class AppOfficialServicesSource(
     }
 
     /**
-     * 重认证与重放都绑在 [accountEpoch] 上，中途切号抛 [AccountSwitchedException]，不会拿新账号的令牌配旧账号的学号。
+     * 站点会话属于发起时的账号，中途切号抛 [AccountSwitchedException]，不会拿新账号的令牌配旧账号的学号。
      * 学号头在发送前还会由 YwtbSession.decorateRequest 按实际附上的令牌重写，两个身份头始终出自同一份令牌。
      */
     override suspend fun fetchRaw(accountEpoch: Long): String {
@@ -119,7 +120,7 @@ private class AppOfficialServicesSource(
             }
             .post(OfficialServicesQuery.BODY.toRequestBody(OfficialServicesQuery.CONTENT_TYPE.toMediaType()))
             .build()
-        val response = site.executeWithReAuth(request, accountEpoch = accountEpoch)
+        val response = site.executeQuery(request)
         return withContext(Dispatchers.IO) {
             response.use {
                 val body = it.body.string()

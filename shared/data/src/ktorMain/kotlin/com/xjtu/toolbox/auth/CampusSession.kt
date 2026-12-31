@@ -3,23 +3,24 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.freshRsaPublicKey
-import com.xjtu.toolbox.attendance.AttendanceLogin
 import com.xjtu.toolbox.emptyroom.LiveRoomQuery
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.emptyroom.parseLiveSnapshot
 import com.xjtu.toolbox.jiaocai.JiaocaiLogin
-import com.xjtu.toolbox.jiaocai1.Jiaocai1ApiCore
 import com.xjtu.toolbox.lms.lmsMediaLocation
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.NetworkFailure
 import com.xjtu.toolbox.platform.classifyNetworkFailure
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
 import com.xjtu.toolbox.platform.secureRandomInt
+import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.schedule.JsScheduleCore
 import com.xjtu.toolbox.schedule.JwxtScheduleCore
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnUrl
+import io.ktor.client.plugins.cookies.CookiesStorage
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.URLBuilder
@@ -31,26 +32,28 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.job
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.IOException
+import kotlin.concurrent.Volatile
 import kotlin.time.Clock
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
 
-/** 供后续 PR 扩展额外业务站点（如 LMS、成绩单、校园卡、场馆、图书馆等）的会话钩子。 */
+/** 站点经网关访问时允许到哪些地址，和谁共用同一罐 cookie。 */
+internal class GatewayScope(val jar: LoginType, val origins: (WebVpnCodec) -> RestrictedCasOrigins)
+
+/** 业务站点怎么登录、怎么认失效，按业务域分开写。 */
 internal interface CampusSiteExtension {
-    suspend fun createLogin(
+    fun gatewayScope(type: LoginType): GatewayScope? = null
+    fun createLogin(
         type: LoginType,
-        transport: suspend (origins: (WebVpnCodec) -> RestrictedCasOrigins, jar: LoginType) -> CasClient,
+        client: CasClient,
         visitor: String,
         rsaKey: String?,
         identity: XJTULogin.AccountType,
@@ -61,53 +64,54 @@ internal interface CampusSiteExtension {
     fun prepareRequest(site: XJTULogin, original: CasRequest, sameOriginOnly: Boolean): CasRequest = original
 }
 
-/** 单个已提交账号的 Ktor 会话容器，统一管理 WebVPN 票据、CAS/MFA 登录、课表、实时教室与学术域访问。 */
+/**
+ * 一个账号经 Ktor 直连学校的整份登录会话，切号时由宿主关掉、另建一份。与安卓、桌面的 `AccountSession` 对应：
+ * 每个站点的登录状态、密码熔断、失败冷却和网关登录都是同一份规则，见 [SiteLoginState]、[AccountLogins]、[GatewayLogin]。
+ *
+ * 各站点经网关时 cookie 互相隔离（见 [IsolatedOrigins]），能去哪些地址只在 [CasClient] 逐跳核对，这里不再重复检查。
+ */
 internal class CampusSession(
     val account: Account,
     internal val mfa: MfaCoordinator,
     internal val client: CasClient,
-    private val textbookClientFactory: ((Boolean) -> CasClient)? = null,
-    private val venueClientFactory: (() -> CasClient)? = null,
-    private val classroomClientFactory: ((Boolean) -> CasClient)? = null,
+    private val cookies: AccountCookies = AccountCookies(),
+    private val textbookClientFactory: ((Boolean, CookiesStorage) -> CasClient)? = null,
+    private val venueClientFactory: ((CookiesStorage) -> CasClient)? = null,
+    private val classroomClientFactory: ((Boolean, CookiesStorage) -> CasClient)? = null,
     internal val gatewayCodec: WebVpnCodec? = null,
-    private val gatewayFactory: ((RestrictedCasOrigins) -> CasClient)? = null,
     private val academicHooks: AcademicSiteHooks? = CampusLifeSiteHooks,
     private val siteExtension: CampusSiteExtension? = CampusLifeDomainsExtension,
     internal val allSitesViaWebVpn: Boolean = false,
-    private val validationClock: TimeSource = TimeSource.Monotonic,
     private val networkMode: () -> String = { SettingsStore().networkMode },
 ) {
-    internal val lock = Mutex()
+    internal val logins = AccountLogins()
+    /** 网关票据账号共用，见 [GatewayLogin]。 */
+    internal val gatewayGate = LoginGate()
+    internal val lifetime: Job get() = logins.lifetime
+    private val guard = Any()
+
     private val identityType = MutableStateFlow(account.accountType)
-    internal val sites = mutableMapOf<LoginType, XJTULogin>()
-    private val validatedAt = mutableMapOf<XJTULogin, TimeMark>()
     internal val visitor = account.fpVisitorId ?: ByteArray(16) { secureRandomInt(256).toByte() }.toHex()
-    internal var key = account.freshRsaPublicKey(Clock.System.now().toEpochMilliseconds())
+    @Volatile internal var key = account.freshRsaPublicKey(Clock.System.now().toEpochMilliseconds())
     internal val hello = MutableStateFlow<HelloProfile?>(null)
     val cachedHello = hello.asStateFlow()
-    internal val venueClient by lazy {
-        checkNotNull(venueClientFactory).invoke().also { isolated ->
-            check(isolated.isolatedOrigins is VenueOrigins)
-            lifetime.invokeOnCompletion { isolated.close() }
-        }
-    }
-    internal val lifetime = Job()
-    private val gatewayTickets = AccountGatewayTickets().also { tickets ->
-        lifetime.invokeOnCompletion { tickets.close() }
-    }
-    private val gateways = mutableMapOf<LoginType, Lazy<CasClient>>()
-    private val gatewaySites = MutableStateFlow(emptySet<LoginType>())
+
+    private val gatewayTickets = AccountGatewayTickets(cookies.jar("gateway"))
+    private val clients = mutableListOf<CasClient>()
+    private val routes = mutableMapOf<CasClient, CampusRoute>()
+    private val gateways = mutableMapOf<LoginType, CasClient>()
+    private val venueClient by lazy { track(checkNotNull(venueClientFactory).invoke(cookies.jar("venue"))) }
+
+    private val sites = mutableMapOf<LoginType, CampusSite>()
+    private val textbooks = mutableMapOf<Boolean, CampusSite>()
+    private val classrooms = mutableMapOf<Boolean, CampusSite>()
+
+    /** 自动模式下教材系统该不该走网关，在哪种连接模式下判的。 */
+    private class TextbookRoute(val mode: String, val viaVpn: Boolean)
+    private val textbookRoute = MutableStateFlow<TextbookRoute?>(null)
+
     private val ready = MutableStateFlow(emptySet<LoginType>())
     internal val readySites = ready.asStateFlow()
-
-    private class SiteBinding<T>(val client: CasClient) {
-        var login: T? = null
-    }
-
-    private val textbookSessions = mutableMapOf<Boolean, SiteBinding<JiaocaiLogin>>()
-    private var automaticTextbookVpn: Boolean? = null
-    private var activeTextbookMode: String? = null
-    private val classroomSessions = mutableMapOf<Boolean, SiteBinding<JsGrant>>()
     private val webSso = Mutex()
     internal val lmsWebSso = Mutex()
     internal val pluginCasLock = Mutex()
@@ -118,35 +122,29 @@ internal class CampusSession(
 
     private val verdicts = CampusVerdicts()
 
-    /** 后台登录失败后的站点冷却，与安卓、桌面同一份规则；随会话重建清空。 */
-    private val loginCooldown = SiteLoginCooldown()
-
     internal val networkChanges: CampusNetworkChanges = CampusNetworkChanges(
         scope = CoroutineScope(lifetime + Dispatchers.IO),
-        sessionLock = lock,
+        sessionLock = Mutex(),
         probe = {
             client.hooks.accessGuard?.invoke()
-            readCampusNetwork { lock.withLock { (sites[LoginType.YWTB] as? YwtbLogin)?.idToken } }
+            readCampusNetwork()
         },
         apply = ::applyCampusNetwork,
     )
 
-    /** 只解除走错路径的绑定。已在途的请求仍使用原客户端，下一次访问才按新路径登录。 */
+    /** 只让走错路的站点重新选路。已在途的请求仍使用原客户端，下一次访问才按新路径登录。 */
     private fun applyCampusNetwork(onCampus: Boolean) {
         verdicts.switched(CampusVerdict(
             onCampus, Clock.System.now().toEpochMilliseconds(), networkChanges.revision(),
         ))
-        for (type in sites.keys.toList()) {
-            if (followsChangedRoute(type, allSitesViaWebVpn, type in gatewaySites.value, onCampus)) {
-                removeSite(type)
-            }
+        for ((type, site) in synchronizedBlock(guard) { sites.toMap() }) {
+            val viaVpn = site.currentRoute?.viaVpn ?: continue
+            if (followsChangedRoute(type, allSitesViaWebVpn, viaVpn, onCampus)) site.invalidate()
         }
-        if (activeTextbookMode != null && automaticTextbookVpn == onCampus) {
-            automaticTextbookVpn = !onCampus
-            publishReadySites()
-        }
+        textbookRoute.update { known -> known?.let { TextbookRoute(it.mode, !onCampus) } }
         // 教室按有效授权优先选路，旧路径的授权不能压过刚确认的结果。
-        classroomSessions[onCampus]?.login = null
+        synchronizedBlock(guard) { classrooms[onCampus] }?.invalidate()
+        publishReadySites()
     }
 
     fun applyIdentityType(type: AccountType) {
@@ -157,112 +155,191 @@ internal class CampusSession(
         networkMode() == mode && allSitesViaWebVpn == allSites
 
     internal fun browserUsesGateway(type: LoginType): Boolean =
-        lifetime.isActive && (type == LoginType.LIBRARY || type == LoginType.VENUE || type in gatewaySites.value)
+        lifetime.isActive && (type == LoginType.LIBRARY || type == LoginType.VENUE ||
+            synchronizedBlock(guard) { sites[type] }?.takeIf { it.hasLogin }?.currentRoute?.viaVpn == true)
 
-    fun isSiteReady(type: LoginType): Boolean = checkSite(type) { true }
+    fun isSiteReady(type: LoginType): Boolean = lifetime.isActive && currentSite(type)?.hasLogin == true
 
-    fun recentlyValidated(type: LoginType): Boolean = checkSite(type) { login ->
-        validatedAt[login]?.let { isRecentSiteValidation(it.elapsedNow().inWholeMilliseconds) } == true
+    fun recentlyValidated(type: LoginType): Boolean = currentSite(type)?.recentlyValidated == true
+
+    /** 现在这种连接方式下用着的那一个；还没用过就没有。 */
+    private fun currentSite(type: LoginType): CampusSite? {
+        if (type != LoginType.JIAOCAI) return synchronizedBlock(guard) { sites[type] }
+        val vpn = textbookViaVpn() ?: return null
+        return synchronizedBlock(guard) { textbooks[vpn] }
     }
 
-    internal fun accessGuardActive(): Boolean = client.hooks.accessGuard != null
+    internal fun textbookReady(): Boolean = isSiteReady(LoginType.JIAOCAI)
 
-    private inline fun checkSite(type: LoginType, matches: (XJTULogin) -> Boolean): Boolean {
-        if (!lock.tryLock()) return false
-        return try {
-            val login = if (type == LoginType.JIAOCAI) currentTextbookLogin() else sites[type]
-            lifetime.isActive && login != null && matches(login)
-        } finally {
-            lock.unlock()
-        }
+    /** 登好的凭证；没登过、已失效都是 null，不会去登录。 */
+    internal fun loginOf(type: LoginType): XJTULogin? = synchronizedBlock(guard) { sites[type] }?.login
+
+    // ── 后台提醒 ─────────────────────────────────────────
+    /** 后台提醒的会话随时可能被叫停，只许读，不弹窗、不发短信。 */
+    private val inBackground: Boolean get() = client.hooks.accessGuard != null
+
+    internal fun isSilent(interactive: Boolean): Boolean = !interactive || inBackground
+
+    /** 会改数据的操作先过这里：后台提醒不许写。 */
+    internal fun requireForeground() = check(!inBackground) { "后台提醒只读取数据" }
+
+    // ── 存续 ────────────────────────────────────────────
+    private fun track(isolated: CasClient): CasClient {
+        synchronizedBlock(guard) { clients += isolated }
+        return isolated
     }
-
-    internal fun textbookReady(): Boolean = currentTextbookLogin() != null
-
-    private fun currentTextbookLogin(): JiaocaiLogin? {
-        val mode = networkMode()
-        val vpn = CampusNetworkCheck.forcedOnCampus(mode)?.not() ?: automaticTextbookVpn
-        return if (mode == activeTextbookMode && vpn != null) textbookSessions[vpn]?.login else null
-    }
-
-    private fun textbookSession(vpn: Boolean): SiteBinding<JiaocaiLogin> =
-        textbookSessions.getOrPut(vpn) {
-            val isolated = checkNotNull(textbookClientFactory)(vpn)
-            lifetime.invokeOnCompletion { isolated.close() }
-            check(isolated.isolatedOrigins?.throughVpn == vpn)
-            SiteBinding(isolated)
-        }
 
     fun close() {
-        lifetime.cancel()
+        logins.close()
         ready.value = emptySet()
-        // lifetime.cancel() already triggers close() on every isolated client; tryLock avoids blocking close().
-        if (pluginCasLock.tryLock()) {
-            try {
-                pluginCasSessions.values.forEach { it.client.close() }
-                pluginCasSessions.clear()
-                pluginWebVpnClient?.close()
-                pluginWebVpnClient = null
-            } finally {
-                pluginCasLock.unlock()
-            }
-        }
+        cookies.close()
+        for (isolated in synchronizedBlock(guard) { clients.toList() }) isolated.close()
+        gatewayTickets.close()
         client.close()
     }
 
-    internal fun createPluginIsolatedClient(origins: RestrictedCasOrigins): CasClient {
-        val scoped = gatewayFactory?.invoke(origins)
-            ?: if (origins.throughVpn) {
-                CasClient.create(cookies = gatewayTickets.siteStorage(), isolatedOrigins = origins)
-            } else {
-                CasClient.create(isolatedOrigins = origins)
-            }
-        return scoped.withHooks(client.hooks).also { isolated ->
-            lifetime.invokeOnCompletion { isolated.close() }
-            check(isolated.isolatedOrigins === origins)
-        }
+    /** 账号验证通过、存进账号表之后，登录状态才落盘。 */
+    fun persistTo(store: KeyValueStore) = cookies.persistTo(store)
+
+    /** 退出登录：存着的登录状态一起清掉。 */
+    fun signOut() {
+        cookies.clear()
+        close()
     }
 
-    internal fun cachedOnCampusForPlugin(): Boolean? = cachedOnCampus()
+    internal fun createPluginIsolatedClient(origins: RestrictedCasOrigins): CasClient = track(
+        // 插件站点的登录状态只留在内存，卸载、停用后不留痕迹
+        if (origins.throughVpn) CasClient.create(cookies = gatewayTickets.siteStorage(), isolatedOrigins = origins)
+        else CasClient.create(isolatedOrigins = origins),
+    ).withHooks(client.hooks)
 
-    private fun cachedOnCampus(afterSwitchOnly: Boolean = false): Boolean? {
-        CampusNetworkCheck.forcedOnCampus(networkMode())?.let { return it }
-        val last = verdicts.read(afterSwitchOnly) ?: return null
-        if (last.revision != networkChanges.revision()) return null
-        return last.onCampus.takeIf {
-            campusVerdictFresh(last.checkedAt, Clock.System.now().toEpochMilliseconds())
-        }
+    internal fun closePluginClient(isolated: CasClient) {
+        synchronizedBlock(guard) { routes.remove(isolated) }
+        isolated.close()
     }
 
-    internal suspend fun <T> inSession(block: suspend () -> T): T = coroutineScope {
-        // 保留调用方协程父子关系，同时在会话关闭时联动取消当前操作。
-        val operation = coroutineContext.job
-        val registration = lifetime.invokeOnCompletion { operation.cancel() }
-        try {
-            operation.ensureActive()
-            client.hooks.accessGuard?.invoke()
-            block()
-        } finally {
-            registration.dispose()
-        }
+    internal suspend fun <T> inSession(block: suspend () -> T): T = logins.whileOpen("") {
+        client.hooks.accessGuard?.invoke()
+        block()
     }
 
+    // ── 登录 ────────────────────────────────────────────
     suspend fun loginSite(type: LoginType, interactive: Boolean = true): Unit = inSession {
         ensure(type, interactive)
     }
 
-    /** 校验教务（及可选一网通办）凭据有效性，返回更新后的设备指纹与公钥。 */
-    suspend fun verifyCredentials(includeYwtb: Boolean): Pair<String, String?> = inSession {
-        ensure(LoginType.JWXT, interactive = true, fresh = true)
-        if (includeYwtb) ensure(LoginType.YWTB, interactive = true)
-        visitor to key
+    internal suspend fun ensure(type: LoginType, interactive: Boolean): XJTULogin = site(type).ensure(interactive)
+
+    /** 发现 [used] 这份凭证失效了；别的请求刚登好的新凭证不受影响。 */
+    internal fun invalidateSite(type: LoginType, used: XJTULogin) {
+        synchronizedBlock(guard) { sites[type] }?.invalidate(used)
+    }
+
+    /** 用户点了重试：不管看着还有没有效，下次都重新登录。 */
+    internal fun invalidateSite(type: LoginType) {
+        synchronizedBlock(guard) { sites[type] }?.invalidate()
+    }
+
+    private fun site(type: LoginType): CampusSite = synchronizedBlock(guard) {
+        sites.getOrPut(type) {
+            CampusSite(this, type.name, type.label,
+                route = { foreground -> chooseRoute(type, foreground) },
+                create = { client -> createLogin(type, client) },
+            )
+        }
+    }
+
+    private fun createLogin(type: LoginType, client: CasClient): XJTULogin = when (type) {
+        LoginType.JWXT -> JwxtLogin(client, visitor, key)
+        LoginType.YWTB -> YwtbLogin(client, visitor, key)
+        LoginType.VENUE -> VenueLogin(client, visitor, key, requireHttpsCredentials = true)
+        LoginType.LIBRARY -> LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
+        else -> siteExtension?.createLogin(type, client, visitor, key, identityType.value.toXjtuLoginAccountType())
+            ?: error("${type.label}暂未接入")
+    }
+
+    internal fun route(client: CasClient): CampusRoute =
+        synchronizedBlock(guard) { routes.getOrPut(client) { CampusRoute(this, client) } }
+
+    /** 走网关的路，先把网关登好；连不上时忘掉「该走网关」这个判断，下次重新判校内外。 */
+    private suspend fun openGateway(client: CasClient, foreground: Boolean): CampusRoute = route(client).also {
+        try {
+            it.gateway.ensure(foreground)
+        } catch (failure: IOException) {
+            currentCoroutineContext().ensureActive()
+            noteUnreachable(failure, viaVpn = true)
+            throw failure
+        }
+    }
+
+    internal suspend fun ensureGateway(client: CasClient, interactive: Boolean) {
+        openGateway(client, foreground = !isSilent(interactive))
+    }
+
+    /** 站点自己还登着，只是网关过期了：只续网关。 */
+    internal suspend fun reopenGateway(type: LoginType, interactive: Boolean) {
+        val route = synchronizedBlock(guard) { sites[type] }?.currentRoute?.takeIf { it.viaVpn } ?: return
+        route.gateway.expire()
+        openGateway(route.client, foreground = !isSilent(interactive))
+    }
+
+    /** 插件声明的站点：登录规则和内置站点一样。 */
+    internal fun pluginSite(siteKey: String, label: String, client: CasClient, viaVpn: Boolean, create: (CasClient) -> XJTULogin) =
+        CampusSite(this, siteKey, label, { foreground -> if (viaVpn) openGateway(client, foreground) else route(client) }, create)
+
+    private suspend fun chooseRoute(type: LoginType, foreground: Boolean): CampusRoute {
+        // 场馆、图书馆只走网关。图书馆没登网关时会停在网关自己的登录壳上，不会转去统一认证
+        if (type == LoginType.VENUE) return openGateway(venueClient, foreground)
+        if (type == LoginType.LIBRARY) return openGateway(client, foreground)
+        if (!followsCampusNetwork(type.followsNetworkByDefault, allSitesViaWebVpn)) return route(client)
+        val revision = networkChanges.revision()
+        val mode = networkMode()
+        val onCampus = if (gatewayCodec == null) CampusNetworkCheck.forcedOnCampus(mode) else onCampus(mode)
+        if (onCampus != false) return route(client)
+        val route = openGateway(gatewayClient(type), foreground)
+        // 登网关可能等了很久的验证码，期间换过网就重新选
+        return if (networkChanges.revision() == revision) route else chooseRoute(type, foreground)
+    }
+
+    private fun gatewayClient(type: LoginType): CasClient {
+        val scope = when (type) {
+            LoginType.JWXT, LoginType.YWTB -> GatewayScope(type) { AcademicOrigins(type, it, academicHooks) }
+            else -> siteExtension?.gatewayScope(type) ?: error("${type.label}暂未接入")
+        }
+        val codec = gatewayCodec ?: throw IOException("WebVPN 未配置")
+        return synchronizedBlock(guard) {
+            gateways.getOrPut(scope.jar) {
+                CasClient.create(
+                    cookies = gatewayTickets.siteStorage(cookies.jar("gateway_${scope.jar.name}")),
+                    isolatedOrigins = scope.origins(codec),
+                ).withHooks(client.hooks).also { clients += it }
+            }
+        }
+    }
+
+    /** 提交一次登录。同一条路上的登录要排队，由调用方先过 [CampusRoute.gate]。 */
+    internal suspend fun submit(auth: XJTULogin, siteKey: String, siteLabel: String, silent: Boolean, mfaName: String = siteLabel) {
+        val route = currentCoroutineContext()
+        withContext(Dispatchers.IO) {
+            auth.client.withCasCaller {
+                auth.authenticateSite(
+                    account.accountId, account.password, siteKey, siteLabel,
+                    identityType.value.toXjtuLoginAccountType(), silent, mfa, mfaName,
+                ) { route.ensureActive() }
+            }
+        }
+        key = auth.getRsaPublicKey() ?: key
+    }
+
+    internal fun publishReadySites() {
+        ready.value = if (!lifetime.isActive) emptySet() else buildSet {
+            synchronizedBlock(guard) { sites.toMap() }.forEach { (type, site) -> if (site.hasLogin) add(type) }
+            if (textbookReady()) add(LoginType.JIAOCAI)
+        }
     }
 
     internal suspend fun officialBrowserCookies(url: String): List<String> = inSession {
-        client.officialBrowserCookies(url).also {
-            currentCoroutineContext().ensureActive()
-            lifetime.ensureActive()
-        }
+        client.officialBrowserCookies(url)
     }
 
     /** 前台打开校内网页或服务目录前预热一网通办单点登录态。 */
@@ -294,19 +371,9 @@ internal class CampusSession(
         null
     }
 
-    /** 保持原始请求头与表单顺序（含空表单 POST）向教务系统发送请求。 */
+    /** 保持原始请求头与表单顺序（含空表单 POST）向教务系统发送请求。用到的都是查询，登录过期后可以重发。 */
     suspend fun requestJwxt(request: CasRequest, interactive: Boolean): String = inSession {
-        val prefix = JwxtSite.BASE + "/"
-        require(request.url.startsWith(prefix) && request.json == null)
-        validateJwxtHeaders(request.headers, prefix)
-        requestSite(LoginType.JWXT, request, interactive).casText()
-    }
-
-    private fun validateJwxtHeaders(headers: Map<String, String>, prefix: String) {
-        for ((name, value) in headers) {
-            require(name == "Accept" || name == "X-Requested-With" || (name == "Referer" && value.startsWith(prefix)))
-            require(value.none { it.isISOControl() })
-        }
+        requestSite(LoginType.JWXT, request, interactive, replayable = true).casText()
     }
 
     /** 返回绑定当前会话的教务课表核心实现，供上层课表仓直接调用。 */
@@ -314,234 +381,136 @@ internal class CampusSession(
         requestJwxt(CasRequest(url, headers, form = form), interactive)
     }
 
+    // ── 智慧教室 ─────────────────────────────────────────
     internal suspend fun classroomSchedule(term: String, interactive: Boolean) = inSession {
-        val (binding, grant) = classroomSession(interactive)
-        JsScheduleCore { request -> classroomRead(binding, grant, request) }.getSchedule(term)
+        JsScheduleCore { request -> classroomRead(request, interactive) }.getSchedule(term)
     }
 
     internal suspend fun liveRooms(campus: String, interactive: Boolean) = inSession {
-        require(client.hooks.accessGuard == null)
-        val request = LiveRoomQuery.request(campus)
-        val (binding, grant) = classroomSession(interactive)
-        val (code, body) = classroomRead(binding, grant, request)
+        val (code, body) = classroomRead(LiveRoomQuery.request(campus), interactive)
         if (code !in 200..299) throw IOException("实时状态请求失败：HTTP $code")
         parseLiveSnapshot(campus, body, Clock.System.now().toEpochMilliseconds())
     }
 
-    /** 仅复用已有会话判定是否处于校外，探测过程绝不触发登录或跟随跳转。 */
-    internal suspend fun directoryOffCampus(mode: String, online: () -> Boolean?): Boolean? = inSession {
-        lifetime.ensureActive()
-        CampusNetworkCheck.forcedOnCampus(mode)?.let { return@inSession !it }
-        if (online() == false) return@inSession null
-        probeOnCampus { lock.withLock { (sites[LoginType.YWTB] as? YwtbLogin)?.idToken } }?.not()
-    }
-
-    internal suspend fun isOnCampus(mode: String, online: Boolean?, force: Boolean = false): Boolean? = inSession {
-        if (online == false) {
-            verdicts.clear()
-            return@inSession null
-        }
-        CampusNetworkCheck.forcedOnCampus(mode)?.let { return@inSession it }
-        if (!force) cachedOnCampus()?.let { return@inSession it }
-        directoryOffCampus(mode) { online }?.not()
-    }
-
-    internal suspend fun ensure(type: LoginType, interactive: Boolean, fresh: Boolean = false): XJTULogin =
-        withContext(Dispatchers.IO) {
-            lock.withLock {
-                currentCoroutineContext().ensureActive()
-                lifetime.ensureActive()
-                sites[type]?.let { if (!fresh) return@withLock it }
-                // 冷却中连网关都不必去登
-                if (!interactive) loginCooldown.check(type.name, type.label)
-                val auth = buildSiteLogin(type, interactive, fresh)
-                val viaVpn = auth.client.isolatedOrigins?.throughVpn == true
-                preparingRoute({
-                    if (gatewayCodec != null && type != LoginType.LIBRARY && type != LoginType.VENUE &&
-                        followsCampusNetwork(type.followsNetworkByDefault, allSitesViaWebVpn)
-                    ) forgetFailedRoute(viaVpn)
-                }) {
-                    authenticate(auth, type.name, type.label, interactive)
-                }
-                sites[type] = auth
-                validatedAt[auth] = validationClock.markNow()
-                publishReadySites()
-                if (auth.client.isolatedOrigins?.throughVpn == true) gatewaySites.value += type
-                else gatewaySites.value -= type
-                auth
-            }
-        }
-
-    private suspend fun buildSiteLogin(type: LoginType, interactive: Boolean, fresh: Boolean): XJTULogin {
-        val transport: suspend ((WebVpnCodec) -> RestrictedCasOrigins, LoginType) -> CasClient =
-            { origins, jar -> selectTransport(type, origins, jar, interactive) }
-        val identity = identityType.value.toXjtuLoginAccountType()
-        return when (type) {
-            LoginType.JWXT -> JwxtLogin(
-                transport({ AcademicOrigins(type, it, academicHooks) }, type),
-                visitor,
-                key,
-                allowExistingSession = !fresh,
-            )
-            LoginType.YWTB -> YwtbLogin(
-                transport({ AcademicOrigins(type, it, academicHooks) }, type),
-                visitor,
-                key,
-            )
-            LoginType.VENUE -> {
-                ensureGateway(venueClient, interactive)
-                VenueLogin(venueClient, visitor, key, requireHttpsCredentials = true)
-            }
-            LoginType.LIBRARY -> {
-                // 座位系统只走网关；没登网关时它停在网关自己的登录壳上，不会转去统一认证
-                ensureGateway(client, interactive)
-                LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
-            }
-            else -> siteExtension?.createLogin(type, transport, visitor, key, identity)
-                ?: error("${type.label}暂未接入")
-        }
-    }
-
-    private suspend fun selectTransport(
-        type: LoginType,
-        origins: (WebVpnCodec) -> RestrictedCasOrigins,
-        jar: LoginType,
-        interactive: Boolean,
-    ): CasClient {
-        if (!followsCampusNetwork(type.followsNetworkByDefault, allSitesViaWebVpn)) return client
+    private suspend fun classroomSite(): CampusSite {
         val mode = networkMode()
-        val onCampus = if (gatewayCodec == null) CampusNetworkCheck.forcedOnCampus(mode) else onCampusLocked(mode)
-        if (onCampus != false) return client
-        val scoped = gateways.getOrPut(jar) { createGateway(origins) }.value
-        preparingRoute({ forgetFailedRoute(true) }) { ensureGateway(scoped, interactive) }
-        return scoped
-    }
-
-    private fun createGateway(origins: (WebVpnCodec) -> RestrictedCasOrigins): Lazy<CasClient> = lazy {
-        val policy = origins(gatewayCodec ?: throw IOException("WebVPN 未配置"))
-        val scoped = gatewayFactory?.invoke(policy)
-            ?: CasClient.create(cookies = gatewayTickets.siteStorage(), isolatedOrigins = policy)
-        scoped.withHooks(client.hooks).also { isolated ->
-            lifetime.invokeOnCompletion { isolated.close() }
-            check(isolated.isolatedOrigins === policy)
-        }
-    }
-
-    internal suspend fun ensureGateway(isolated: CasClient, interactive: Boolean) {
-        val landing = isolated.exchange(CasRequest(WebVpnUrl.LOGIN_URL))
-        if (!needsWebVpnLogin(landing.casUrl)) return
-        val gateway = object : XJTULogin(
-            WebVpnUrl.LOGIN_URL,
-            isolated,
-            visitor,
-            key,
-            requireHttpsCredentials = true,
-        ) {
-            override fun postLogin(response: CasResponse) {
-                if (needsWebVpnLogin(response.casUrl)) throw AuthExpiredException("WebVPN")
+        val vpn = CampusNetworkCheck.forcedOnCampus(mode)?.not()
+            ?: synchronizedBlock(guard) { classrooms.entries.singleOrNull { it.value.hasLogin }?.key }
+            ?: (onCampus(mode) != true)
+        return synchronizedBlock(guard) {
+            classrooms.getOrPut(vpn) {
+                val isolated = track(checkNotNull(classroomClientFactory)(vpn, cookies.jar("classroom_$vpn")))
+                CampusSite(this, "js", "智慧教室平台",
+                    route = { foreground -> if (vpn) openGateway(isolated, foreground) else route(isolated) },
+                    create = { JsLogin(it, visitor, key) },
+                    // 令牌寿命服务端直接告诉了我们，留 10 分钟余量，过了就重换
+                    probe = { login -> (login as JsLogin).grantOrNull?.isValidNow() == true },
+                )
             }
         }
-        authenticate(gateway, "webvpn", "WebVPN", interactive)
     }
 
-    private suspend fun ensureTextbook(interactive: Boolean, legacy: Boolean): Pair<CasClient, JiaocaiLogin> =
-        withContext(Dispatchers.IO) {
-            lock.withLock {
-                lifetime.ensureActive()
-                val vpn = resolveTextbookVpn(legacy)
-                val session = textbookSession(vpn)
-                session.login?.let { return@withLock session.client to it }
-                val login = preparingRoute({ if (!legacy) forgetTextbookRoute(session.client) }) {
-                    if (vpn) ensureGateway(session.client, interactive)
-                    JiaocaiLogin(session.client, visitor, key, requireHttpsCredentials = true).also {
-                        authenticate(it, LoginType.JIAOCAI.name, LoginType.JIAOCAI.label, interactive)
-                    }
-                }
-                session.login = login
-                validatedAt[login] = validationClock.markNow()
-                publishReadySites()
-                session.client to login
+    private fun JsGrant.isValidNow(): Boolean =
+        JsLogin.validUntil(obtainedAtMs + timeoutSeconds * 1000L, Clock.System.now().toEpochMilliseconds())
+
+    private suspend fun classroomRead(request: CasRequest, interactive: Boolean): Pair<Int, String> {
+        repeat(2) {
+            val site = classroomSite()
+            val login = site.ensure(interactive) as JsLogin
+            val grant = login.grantOrNull ?: throw AuthExpiredException("智慧教室平台")
+            val headers = request.headers + mapOf(
+                JsLogin.TOKEN_HEADER to grant.token,
+                JsLogin.SYSTEM_HEADER to JsLogin.SYSTEM_VALUE,
+            )
+            val response = try {
+                login.client.exchange(CasRequest(request.url, headers, json = request.json), followRedirects = false)
+            } catch (failure: IOException) {
+                currentCoroutineContext().ensureActive()
+                noteUnreachable(failure, login.client.isolatedOrigins?.throughVpn == true)
+                if (isReachabilityFailure(failure)) site.invalidate(login)
+                throw failure
             }
+            val body = response.text
+            if (!isClassroomExpired(response.code, body)) return response.code to body
+            site.invalidate(login)
         }
+        throw AuthExpiredException("智慧教室平台")
+    }
+
+    private fun isClassroomExpired(code: Int, body: String): Boolean =
+        code in 300..399 || CasLoginPages.isAuthStatus(code) || JsLogin.expiredBody(body) || XJTULogin.isAuthFailureResponse(body)
+
+    // ── 教材 ────────────────────────────────────────────
+    /** 现在该不该走网关；自动模式还没判过时为 null。 */
+    private fun textbookViaVpn(): Boolean? {
+        val mode = networkMode()
+        return CampusNetworkCheck.forcedOnCampus(mode)?.not() ?: textbookRoute.value?.takeIf { it.mode == mode }?.viaVpn
+    }
 
     private suspend fun resolveTextbookVpn(legacy: Boolean): Boolean {
         val mode = networkMode()
-        if (mode != activeTextbookMode) {
-            automaticTextbookVpn = null
-            activeTextbookMode = mode
-            publishReadySites()
+        if (legacy) {
+            if (CampusNetworkCheck.forcedOnCampus(mode) == true) throw IOException("旧版教材仅支持经 WebVPN 访问")
+            return true
         }
-        val forced = CampusNetworkCheck.forcedOnCampus(mode)?.not()
-        if (legacy && forced == false) throw IOException("旧版教材仅支持经 WebVPN 访问")
-        if (legacy) return true
-        return forced ?: automaticTextbookVpn ?: run {
-            val token = (sites[LoginType.YWTB] as? YwtbLogin)?.idToken
-            ((cachedOnCampus(afterSwitchOnly = true) ?: probeOnCampus { token })?.not() ?: textbookNeedsVpn()).also {
-                automaticTextbookVpn = it
-                publishReadySites()
-            }
+        return textbookViaVpn() ?: ((cachedOnCampus(afterSwitchOnly = true) ?: probeOnCampus())?.not() ?: textbookNeedsVpn())
+            .also { textbookRoute.value = TextbookRoute(mode, it) }
+    }
+
+    private fun textbookSite(vpn: Boolean): CampusSite = synchronizedBlock(guard) {
+        textbooks.getOrPut(vpn) {
+            val isolated = textbookClient(vpn)
+            CampusSite(this, LoginType.JIAOCAI.name, LoginType.JIAOCAI.label,
+                route = { foreground -> if (vpn) openGateway(isolated, foreground) else route(isolated) },
+                create = { JiaocaiLogin(it, visitor, key, requireHttpsCredentials = true) },
+            )
         }
+    }
+
+    private val textbookClients = mutableMapOf<Boolean, CasClient>()
+
+    private fun textbookClient(vpn: Boolean): CasClient = synchronizedBlock(guard) {
+        textbookClients.getOrPut(vpn) { track(checkNotNull(textbookClientFactory)(vpn, cookies.jar("textbook_$vpn"))) }
     }
 
     // 匿名可达性探测，绝不重发认证表单。
     private suspend fun textbookNeedsVpn(): Boolean = try {
         withTimeoutOrNull(4500) {
-            textbookSession(false).client.exchange(CasRequest(JiaocaiLogin.ENTRY), followRedirects = false).code >= 500
+            textbookClient(false).exchange(CasRequest(JiaocaiLogin.ENTRY), followRedirects = false).code >= 500
         } ?: true
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        if (failure !is CasOriginRejected && isReachabilityFailure(failure)) true else throw failure
+    } catch (failure: IOException) {
+        currentCoroutineContext().ensureActive()
+        if (isReachabilityFailure(failure)) true else throw failure
     }
-
-    private fun isReachabilityFailure(failure: Exception): Boolean =
-        classifyNetworkFailure(failure) in setOf(
-            NetworkFailure.NO_HOST,
-            NetworkFailure.TIMEOUT,
-            NetworkFailure.REFUSED,
-            NetworkFailure.IO,
-        )
 
     internal suspend fun textbookRequest(
         request: CasRequest,
         followRedirects: Boolean = true,
         sameOriginOnly: Boolean = false,
     ): CasResponse = inSession {
-        // 仅允许只读检索表单在重登后重试。
-        require(request.json == null && (request.form == null || request.url == Jiaocai1ApiCore.SEARCH_URL))
+        // 表单只用来检索，重登后可以再发一次
         val legacy = casUrlOrNull(request.url)?.protocol == URLProtocol.HTTP
         repeat(2) {
-            val (isolated, login) = ensureTextbook(interactive = true, legacy = legacy)
-            val response = exchangeTextbook(isolated, request, followRedirects, sameOriginOnly)
-            currentCoroutineContext().ensureActive()
-            if (!isTextbookExpired(isolated, response, followRedirects, sameOriginOnly)) return@inSession response
-            dropTextbookLogin(isolated, login)
+            val vpn = resolveTextbookVpn(legacy)
+            val site = textbookSite(vpn)
+            val response = try {
+                val login = site.ensure(interactive = true)
+                login to login.client.exchange(request, followRedirects = followRedirects, sameOriginOnly = sameOriginOnly)
+            } catch (failure: IOException) {
+                currentCoroutineContext().ensureActive()
+                // 这条路不通：下次重新判该走哪条
+                if (!legacy && isReachabilityFailure(failure)) {
+                    forgetFailedRoute(vpn)
+                    textbookRoute.value = null
+                    publishReadySites()
+                }
+                throw failure
+            }
+            val (login, answer) = response
+            if (!isTextbookExpired(login.client, answer, followRedirects, sameOriginOnly)) return@inSession answer
+            site.invalidate(login)
         }
         throw AuthExpiredException(LoginType.JIAOCAI.label)
-    }
-
-    private suspend fun exchangeTextbook(
-        isolated: CasClient,
-        request: CasRequest,
-        followRedirects: Boolean,
-        sameOriginOnly: Boolean,
-    ): CasResponse = try {
-        isolated.exchange(request, followRedirects = followRedirects, sameOriginOnly = sameOriginOnly)
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        if (failure !is CasOriginRejected && isReachabilityFailure(failure)) {
-            lock.withLock { forgetTextbookRoute(isolated) }
-        }
-        throw failure
-    }
-
-    private fun forgetTextbookRoute(isolated: CasClient) {
-        val vpn = automaticTextbookVpn ?: return
-        if (textbookSessions[vpn]?.client !== isolated) return
-        forgetFailedRoute(vpn)
-        automaticTextbookVpn = null
-        publishReadySites()
     }
 
     private fun isTextbookExpired(
@@ -563,156 +532,47 @@ internal class CampusSession(
             (html.trimStart().startsWith('<') && CasLoginPages.isAuthFailureResponse(html))
     }
 
-    private suspend fun dropTextbookLogin(isolated: CasClient, login: JiaocaiLogin) = lock.withLock {
-        validatedAt.remove(login)
-        textbookSessions.values.firstOrNull { it.client === isolated && it.login === login }?.login = null
-        publishReadySites()
-    }
-
-    internal suspend fun authenticate(auth: XJTULogin, siteKey: String, siteLabel: String, interactive: Boolean) {
-        val silent = !interactive || client.hooks.accessGuard != null
-        if (silent) loginCooldown.check(siteKey, siteLabel)
-        try {
-            auth.client.withCasCaller {
-                auth.authenticateSite(
-                    account.accountId,
-                    account.password,
-                    siteKey,
-                    siteLabel,
-                    identityType.value.toXjtuLoginAccountType(),
-                    silent,
-                    mfa,
-                ) {
-                    currentCoroutineContext().ensureActive()
-                    lifetime.ensureActive()
-                }
-            }
-        } catch (e: IOException) {
-            currentCoroutineContext().ensureActive()
-            if (isSiteLoginFailure(e)) loginCooldown.failed(siteKey)
-            throw e
-        }
-        loginCooldown.cleared(siteKey)
-        currentCoroutineContext().ensureActive()
-        key = auth.getRsaPublicKey() ?: key
-    }
-
-    private suspend fun classroomSession(interactive: Boolean): Pair<SiteBinding<JsGrant>, JsGrant> =
-        withContext(Dispatchers.IO) {
-            lock.withLock {
-                lifetime.ensureActive()
-                val vpn = resolveClassroomVpn()
-                val binding = classroomSessions.getOrPut(vpn) {
-                    val isolated = checkNotNull(classroomClientFactory)(vpn)
-                    lifetime.invokeOnCompletion { isolated.close() }
-                    check(isolated.isolatedOrigins?.throughVpn == vpn)
-                    SiteBinding(isolated)
-                }
-                check(binding.client.isolatedOrigins is ClassroomOrigins)
-                val now = Clock.System.now().toEpochMilliseconds()
-                val grant = binding.login?.takeIf { it.isValidAt(now) } ?: preparingRoute({ forgetFailedRoute(vpn) }) {
-                    if (vpn) ensureGateway(binding.client, interactive)
-                    val login = JsLogin(binding.client, visitor, key)
-                    authenticate(login, "js", "智慧教室平台", interactive)
-                    checkNotNull(login.grantOrNull).also { binding.login = it }
-                }
-                binding to grant
-            }
-        }
-
-    private suspend fun resolveClassroomVpn(): Boolean {
-        val mode = networkMode()
-        val now = Clock.System.now().toEpochMilliseconds()
-        CampusNetworkCheck.forcedOnCampus(mode)?.let { return !it }
-        val active = classroomSessions.entries.singleOrNull { it.value.login?.isValidAt(now) == true }
-        return active?.key ?: (onCampusLocked(mode) != true)
-    }
-
-    private fun JsGrant.isValidAt(nowMs: Long): Boolean =
-        JsLogin.validUntil(obtainedAtMs + timeoutSeconds * 1000L, nowMs)
-
-    private suspend fun classroomRead(
-        binding: SiteBinding<JsGrant>,
-        grant: JsGrant,
-        request: CasRequest,
-    ): Pair<Int, String> {
-        val allowed = request.form == null &&
-            if (request.json == null) request.url in LiveRoomQuery.urls else request.url == JsLogin.SCHEDULE_URL
-        require(allowed)
-        val headers = request.headers + mapOf(
-            JsLogin.TOKEN_HEADER to grant.token,
-            JsLogin.SYSTEM_HEADER to JsLogin.SYSTEM_VALUE,
-        )
-        val response = try {
-            binding.client.exchange(CasRequest(request.url, headers, json = request.json), followRedirects = false)
-        } catch (failure: IOException) {
-            currentCoroutineContext().ensureActive()
-            if (failure !is CasOriginRejected && failure !is AccountSwitchedException) invalidateClassroom(binding, grant)
-            throw failure
-        }
-        val body = response.text
-        if (isClassroomExpired(response.code, body)) {
-            invalidateClassroom(binding, grant)
-            throw AuthExpiredException("智慧教室平台")
-        }
-        return response.code to body
-    }
-
-    private suspend fun invalidateClassroom(binding: SiteBinding<JsGrant>, grant: JsGrant) = lock.withLock {
-        if (binding.login === grant) {
-            forgetFailedRoute(binding.client.isolatedOrigins?.throughVpn == true)
-            binding.login = null
-        }
-    }
-
-    private fun isClassroomExpired(code: Int, body: String): Boolean =
-        code in 300..399 || code == 401 || code == 403 ||
-            JsLogin.expiredBody(body) || XJTULogin.isAuthFailureResponse(body)
-
+    // ── 业务请求 ─────────────────────────────────────────
+    /**
+     * 发一次业务请求；响应表示登录失效时重登，[replayable] 的再发一次。
+     *
+     * @param replayable 重登后能不能再发。默认只有 GET；用 POST 做的查询由调用方说明，会改数据的提交不重发，
+     * 抛 [AuthExpiredException] 交回页面。
+     */
     internal suspend fun requestSite(
         type: LoginType,
         original: CasRequest,
         interactive: Boolean,
-        retried: Boolean = false,
+        replayable: Boolean = original.form == null && original.json == null,
         sameOriginOnly: Boolean = false,
         allowMediaRedirect: Boolean = false,
         streamHook: CasStreamHook? = null,
     ): CasResponse {
         val target = Url(original.url)
-        val site = ensure(type, interactive)
         val isGet = original.form == null && original.json == null
-        val request = siteExtension?.prepareRequest(site, original, sameOriginOnly) ?: original
-        lifetime.ensureActive()
-        val response = exchangeAtSite(
-            type,
-            site,
-            request,
-            followRedirects = isGet || (!sameOriginOnly && site.client.isolatedOrigins == null),
-            sameOriginOnly = sameOriginOnly,
-            streamHook = streamHook,
-        )
-        currentCoroutineContext().ensureActive()
-        lifetime.ensureActive()
-        val sameHost = response.casUrl.host.equals(target.host, ignoreCase = true)
-        if (isSiteExpired(type, site, response, sameOriginOnly, sameHost)) {
-            invalidateSite(type, site)
-            if (isGet && !retried) {
-                return requestSite(
-                    type,
-                    original,
-                    interactive,
-                    retried = true,
-                    sameOriginOnly = sameOriginOnly,
-                    allowMediaRedirect = allowMediaRedirect,
-                    streamHook = streamHook,
-                )
+        repeat(if (replayable) 2 else 1) {
+            val site = ensure(type, interactive)
+            val request = siteExtension?.prepareRequest(site, original, sameOriginOnly) ?: original
+            val response = exchangeAtSite(
+                type,
+                site,
+                request,
+                followRedirects = isGet || (!sameOriginOnly && site.client.isolatedOrigins == null),
+                sameOriginOnly = sameOriginOnly,
+                streamHook = streamHook,
+            )
+            currentCoroutineContext().ensureActive()
+            val sameHost = response.casUrl.host.equals(target.host, ignoreCase = true)
+            if (isSiteExpired(type, site, response, sameOriginOnly, sameHost)) {
+                invalidateSite(type, site)
+                return@repeat
             }
-            throw AuthExpiredException(type.label)
+            if (!sameHost) throw IOException("校园请求跳转到非预期站点")
+            if (allowMediaRedirect && lmsMediaLocation(response) != null) return response
+            if (response.code !in 200..299) throw CampusHttpError(response.code)
+            return response
         }
-        if (!sameHost) throw IOException("校园请求跳转到非预期站点")
-        if (allowMediaRedirect && lmsMediaLocation(response) != null) return response
-        if (response.code !in 200..299) throw CampusHttpError(response.code)
-        return response
+        throw AuthExpiredException(type.label)
     }
 
     private fun isSiteExpired(
@@ -765,11 +625,9 @@ internal class CampusSession(
         )
     } catch (failure: IOException) {
         currentCoroutineContext().ensureActive()
-        if (shouldDropSiteOnFailure(type, failure)) lock.withLock {
-            if (sites[type] === site) {
-                forgetFailedRoute(type in gatewaySites.value)
-                removeSite(type)
-            }
+        if (shouldDropSiteOnFailure(type, failure)) {
+            forgetFailedRoute(site.client.isolatedOrigins?.throughVpn == true)
+            invalidateSite(type, site)
         }
         throw failure
     }
@@ -779,16 +637,9 @@ internal class CampusSession(
         if (CampusNetworkCheck.forcedOnCampus(networkMode()) == null) verdicts.failed(viaVpn)
     }
 
-    // 首次登录失败时尚未发布站点绑定，业务请求的清理逻辑不会运行。
-    private inline fun <T> preparingRoute(onFailure: () -> Unit, prepare: () -> T): T = try {
-        prepare()
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        if (failure !is CasOriginRejected && failure !is AccountSwitchedException &&
-            isReachabilityFailure(failure)
-        ) onFailure()
-        throw failure
+    /** 登录时就连不上：忘掉这条路的判断，下次重新选。 */
+    internal fun noteUnreachable(failure: IOException, viaVpn: Boolean) {
+        if (isReachabilityFailure(failure)) forgetFailedRoute(viaVpn)
     }
 
     private fun shouldDropSiteOnFailure(type: LoginType, failure: IOException): Boolean =
@@ -797,15 +648,50 @@ internal class CampusSession(
             failure !is AccountSwitchedException &&
             CampusNetworkCheck.forcedOnCampus(networkMode()) == null
 
-    private suspend fun onCampusLocked(mode: String): Boolean? =
-        CampusNetworkCheck.forcedOnCampus(mode) ?: cachedOnCampus(afterSwitchOnly = true) ?: probeOnCampus {
-            (sites[LoginType.YWTB] as? YwtbLogin)?.idToken
-        }
+    private fun isReachabilityFailure(failure: Exception): Boolean =
+        failure !is CasOriginRejected && failure !is AccountSwitchedException &&
+            classifyNetworkFailure(failure) in setOf(
+                NetworkFailure.NO_HOST,
+                NetworkFailure.TIMEOUT,
+                NetworkFailure.REFUSED,
+                NetworkFailure.IO,
+            )
 
-    private suspend fun probeOnCampus(currentToken: suspend () -> String?): Boolean? {
+    // ── 校内外 ───────────────────────────────────────────
+    internal fun cachedOnCampus(afterSwitchOnly: Boolean = false): Boolean? {
+        CampusNetworkCheck.forcedOnCampus(networkMode())?.let { return it }
+        val last = verdicts.read(afterSwitchOnly) ?: return null
+        if (last.revision != networkChanges.revision()) return null
+        return last.onCampus.takeIf {
+            campusVerdictFresh(last.checkedAt, Clock.System.now().toEpochMilliseconds())
+        }
+    }
+
+    /** 仅复用已有会话判定是否处于校外，探测过程绝不触发登录或跟随跳转。 */
+    internal suspend fun directoryOffCampus(mode: String, online: () -> Boolean?): Boolean? = inSession {
+        CampusNetworkCheck.forcedOnCampus(mode)?.let { return@inSession !it }
+        if (online() == false) return@inSession null
+        probeOnCampus()?.not()
+    }
+
+    internal suspend fun isOnCampus(mode: String, online: Boolean?, force: Boolean = false): Boolean? = inSession {
+        if (online == false) {
+            verdicts.clear()
+            return@inSession null
+        }
+        CampusNetworkCheck.forcedOnCampus(mode)?.let { return@inSession it }
+        if (!force) cachedOnCampus()?.let { return@inSession it }
+        directoryOffCampus(mode) { online }?.not()
+    }
+
+    /** 登录选路用。缓存只认切网后确认过的那一次。 */
+    private suspend fun onCampus(mode: String): Boolean? =
+        CampusNetworkCheck.forcedOnCampus(mode) ?: cachedOnCampus(afterSwitchOnly = true) ?: probeOnCampus()
+
+    private suspend fun probeOnCampus(): Boolean? {
         val revision = networkChanges.revision()
         val previous = verdicts.read(false)
-        val result = readCampusNetwork(currentToken)
+        val result = readCampusNetwork()
         networkChanges.commit(revision) {
             verdicts.probed(previous, result?.let {
                 CampusVerdict(it, Clock.System.now().toEpochMilliseconds(), revision)
@@ -814,40 +700,19 @@ internal class CampusSession(
         return result.takeIf { networkChanges.revision() == revision }
     }
 
-    private suspend fun readCampusNetwork(currentToken: suspend () -> String?): Boolean? {
-        val result = try {
-            withTimeoutOrNull(CampusNetworkCheck.TIMEOUT_MS) {
-                val token = currentToken()
-                val headers = if (token.isNullOrBlank()) emptyMap() else mapOf(YwtbToken.HEADER to token)
-                val response = client.exchange(CasRequest(CampusNetworkCheck.URL, headers), followRedirects = false)
-                if (response.code != 200 || response.casUrl != Url(CampusNetworkCheck.URL)) return@withTimeoutOrNull null
-                CampusNetworkCheck.onCampus(response.casText())
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            currentCoroutineContext().ensureActive()
-            null
+    private suspend fun readCampusNetwork(): Boolean? = try {
+        withTimeoutOrNull(CampusNetworkCheck.TIMEOUT_MS) {
+            val token = (loginOf(LoginType.YWTB) as? YwtbLogin)?.idToken
+            val headers = if (token.isNullOrBlank()) emptyMap() else mapOf(YwtbToken.HEADER to token)
+            val response = client.exchange(CasRequest(CampusNetworkCheck.URL, headers), followRedirects = false)
+            if (response.code != 200 || response.casUrl != Url(CampusNetworkCheck.URL)) return@withTimeoutOrNull null
+            CampusNetworkCheck.onCampus(response.casText())
         }
-        lifetime.ensureActive()
-        return result
-    }
-
-    internal suspend fun invalidateSite(type: LoginType, site: XJTULogin) = lock.withLock {
-        if (sites[type] === site) removeSite(type)
-    }
-
-    internal fun removeSite(type: LoginType) {
-        sites.remove(type)?.let { validatedAt.remove(it) }
-        gatewaySites.value -= type
-        publishReadySites()
-    }
-
-    private fun publishReadySites() {
-        ready.value = if (!lifetime.isActive) emptySet() else buildSet {
-            addAll(sites.keys)
-            if (activeTextbookMode != null && textbookReady()) add(LoginType.JIAOCAI)
-        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        null
     }
 
     companion object {

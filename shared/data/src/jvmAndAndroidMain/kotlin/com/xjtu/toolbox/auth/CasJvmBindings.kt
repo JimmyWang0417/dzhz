@@ -63,22 +63,23 @@ internal actual fun CasClient.casCall(request: CasAuthRequest): CasResponse = ne
 @Suppress("UNUSED_PARAMETER")
 internal actual fun casAuthRequest(request: CasRequest, host: String): CasAuthRequest = request.toOkHttpRequest()
 
+/** 查询：发 POST 也只是读数据（学校的查询接口大多如此），重登后可以再发一次。 */
+suspend fun SiteSession.executeQuery(request: Request, followRedirects: Boolean = true): Response =
+    executeWithReAuth(request, followRedirects, replayOnAuthFailure = true)
+
 /**
  * 已知查询保留原有续登。提交只执行一次，禁用连接重试、自动跳转和鉴权重放。
  *
  * [replayOnExpired]：提交被登录拦下（学校没有执行）时，重登后补发一次。只给重复一次结果也一样的，如取消、签到。
- * 途中切了账号就不补发：提交总是记着发起时的账号。
  */
 internal suspend fun SiteSession.executeBusinessRequest(
     request: CasRequest,
     readOnly: Boolean,
-    accountEpoch: Long? = null,
     replayOnExpired: Boolean = readOnly,
 ): CasResponse = executeWithReAuth(
     request.toOkHttpRequest(oneShot = !readOnly),
     followRedirects = readOnly,
     replayOnAuthFailure = replayOnExpired,
-    accountEpoch = accountEpoch ?: com.xjtu.toolbox.account.AccountContext.switchEpoch.takeIf { !readOnly },
 )
 
 /** 写请求不跟随跳转，仍须从 Location 识别登录失效。 */
@@ -188,7 +189,7 @@ internal actual fun casClient(
 actual typealias IclassfaceSite = SiteSession
 
 internal actual suspend fun IclassfaceSite.checkinCall(request: CasRequest): CasResponse =
-    executeWithReAuth(request.toOkHttpRequest())
+    executeQuery(request.toOkHttpRequest())
 
 internal actual fun CasResponse.casLandingUrls(): Sequence<CasUrl> =
     generateSequence(this) { it.priorResponse }.flatMap {

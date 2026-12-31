@@ -3,6 +3,7 @@ package com.xjtu.toolbox.fitness
 
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.auth.executeQuery
 import com.xjtu.toolbox.auth.casCall
 import com.xjtu.toolbox.auth.toOkHttpRequest
 import kotlinx.serialization.json.JsonObject
@@ -59,7 +60,7 @@ object FitnessProtocol {
     suspend fun postEncrypted(site: SiteSession, path: String, extra: Map<String, Any>, referer: String): String {
         val session = sessionFromTokens(site.localToken) ?: throw RuntimeException("体测会话未初始化")
         val call = FitnessWire.encryptedRequest(path, buildApiPayload(session, extra), referer)
-        return site.executeWithReAuth(call.toFitnessRequest()).use {
+        return site.executeQuery(call.toFitnessRequest()).use {
             checkNotServerError(it.code)
             if (!it.isSuccessful) throw RuntimeException("体测服务响应 ${it.code}")
             it.body.string()

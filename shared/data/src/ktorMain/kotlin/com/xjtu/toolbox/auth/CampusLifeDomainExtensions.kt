@@ -44,25 +44,23 @@ internal object CampusLifeSiteHooks : AcademicSiteHooks {
 
 /** 校园生活域（校园卡、餐券、场馆、学工、图书馆、体育体测）挂载到 [CampusSession] 的站点工厂。 */
 internal object CampusLifeDomainsExtension : CampusSiteExtension {
-    override suspend fun createLogin(
+    override fun gatewayScope(type: LoginType): GatewayScope? = AcademicDomainsExtension.gatewayScope(type) ?: when (type) {
+        LoginType.CAMPUS_CARD, LoginType.COUPON, LoginType.FITNESS -> GatewayScope(type) { CampusLifeOrigins(type, it) }
+        LoginType.SS -> GatewayScope(type, ::SsOrigins)
+        else -> null
+    }
+
+    override fun createLogin(
         type: LoginType,
-        transport: suspend (origins: (WebVpnCodec) -> RestrictedCasOrigins, jar: LoginType) -> CasClient,
+        client: CasClient,
         visitor: String,
         rsaKey: String?,
         identity: XJTULogin.AccountType,
-    ): XJTULogin? = AcademicDomainsExtension.createLogin(type, transport, visitor, rsaKey, identity)
-        ?: createCampusLifeLogin(type, transport, visitor, rsaKey)
-
-    private suspend fun createCampusLifeLogin(
-        type: LoginType,
-        transport: suspend (origins: (WebVpnCodec) -> RestrictedCasOrigins, jar: LoginType) -> CasClient,
-        visitor: String,
-        rsaKey: String?,
-    ): XJTULogin? = when (type) {
-        LoginType.CAMPUS_CARD -> CampusCardLogin(transport({ CampusLifeOrigins(type, it) }, type), visitor)
-        LoginType.COUPON -> CouponLogin(transport({ CampusLifeOrigins(type, it) }, type), visitor, rsaKey)
-        LoginType.SS -> SsLogin(transport(::SsOrigins, type), visitor, rsaKey)
-        LoginType.FITNESS -> KtorFitnessLogin(transport({ CampusLifeOrigins(type, it) }, type), visitor, rsaKey)
+    ): XJTULogin? = AcademicDomainsExtension.createLogin(type, client, visitor, rsaKey, identity) ?: when (type) {
+        LoginType.CAMPUS_CARD -> CampusCardLogin(client, visitor)
+        LoginType.COUPON -> CouponLogin(client, visitor, rsaKey)
+        LoginType.SS -> SsLogin(client, visitor, rsaKey)
+        LoginType.FITNESS -> KtorFitnessLogin(client, visitor, rsaKey)
         else -> null
     }
 
@@ -75,14 +73,9 @@ internal object CampusLifeDomainsExtension : CampusSiteExtension {
 
     override fun prepareRequest(site: XJTULogin, original: CasRequest, sameOriginOnly: Boolean): CasRequest {
         if (site !is CampusCardLogin) return original
-        val isGet = original.form == null && original.json == null
         val payment = PaymentEndpoint.entries.firstOrNull { it.url == original.url }
-        require(isGet || payment == PaymentEndpoint.SELECTION)
         val auth = site.makeAuthRequest(original.url).request
-        return if (payment == null) auth else {
-            require(sameOriginOnly)
-            CasRequest(payment.url, auth.headers + payment.headers, json = original.json)
-        }
+        return if (payment == null) auth else CasRequest(payment.url, auth.headers + payment.headers, json = original.json)
     }
 }
 

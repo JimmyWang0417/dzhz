@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.FakeCampusProxy
-import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.library.CasSafetyVerifyPage
 import com.xjtu.toolbox.library.TestRsaKey
 import com.xjtu.toolbox.platform.dataRootOverride
@@ -136,25 +135,13 @@ class CasLoginGuardTest {
     }
 
     @Test
-    fun `切号后才返回的密码被拒，不算到新账号头上`() {
-        val manager = SessionManager()
-        val before = AccountContext.switchEpoch
-        AccountContext.advanceSwitchEpoch()
-        manager.reportPasswordInvalidated("webvpn", "WebVPN", before)
-        manager.checkPasswordValid()
-
-        manager.reportPasswordInvalidated("webvpn", "WebVPN", AccountContext.switchEpoch)
-        assertFailsWith<PasswordInvalidatedException> { manager.checkPasswordValid() }
-    }
-
-    @Test
     fun `预热撞上短信验证就停，不再逐个站点登录`() {
         val root = Files.createTempDirectory("warm-up-mfa").toFile()
         dataRootOverride = root
         try {
             val logins = AtomicInteger()
             class NeedsSms(key: String) : SiteSession(key, key, mustUseWebVpn = false) {
-                override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) {
+                override suspend fun runLogin(username: String, password: String, backend: SessionBackend) {
                     logins.incrementAndGet()
                     throw MfaRequiredException(siteName)
                 }

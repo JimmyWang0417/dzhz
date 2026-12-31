@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.jwapp
 
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.auth.executeQuery
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -22,7 +23,7 @@ class JwappApi(private val site: SiteSession) {
         Request.Builder().url(url)
 
     internal suspend fun execute(request: Request.Builder): String =
-        site.executeWithReAuth(request.build()).use { response ->
+        site.executeQuery(request.build()).use { response ->
             response.body.string()
         }
 

@@ -62,40 +62,42 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
     val sessionManager: SessionManager = SessionManager().apply {
         // 只注册 serve 模式**能取数**的站点（与 `:desktop` 的 `DesktopAuth` 同一个清单）：
         // 其余站点的类与它们的 `*Login` 还在 `:app`，搬一个注册一个。
-        register(LibrarySession())
-        register(FitnessSession())
-        // 教务：全校课表 / 成绩报表共用的站点。
-        register(JwxtSession())
-        // 研究生评教要的两个站点：gste（问卷）与 gmis（课程详情）。它们**只**服务研究生，
-        // 本科账号登它们会失败 —— 所以登录那一步只是「尽力预热」（失败只记不抛）。
-        register(GsteSession())
-        register(GmisSession())
-        register(CampusCardSession())
-        // 智慧教室平台（`js`）：空闲教室的「实时状态」那一档进门时自己 ensure。
-        // 它**不在** [SESSION_SITE_KEYS] 里（只有那一屏的一档要它，登录时没必要为它多走一趟 CAS）。
-        register(JsSession())
-        register(VenueSession())
-        register(YwtbSession())
-        // 成绩单（dzpz）有自己的独立登录（CAS OAuth2 `client_id=new9940`），登录时只尽力预热。
-        register(DzpzSession())
-        // 加餐券（`coupon`）：`/api/coupon/{list,detail}` 要它。同样是独立登录页
-        // （`CouponLogin`：CAS OAuth2 `client_id=1596` → 开放平台 → 回 egc 换 `auth_token`）。
-        register(CouponSession())
-        // 考勤（`new_attendance`）：`/api/attendance/{terms,records}` 要它。它直连本科生业务站登录
-        // （`AttendanceLogin`：入口 → CAS → 换业务令牌），不借别的站点会话。
-        register(AttendanceSession())
-        // 思源学堂（`lms`）：`/api/lms/{courses,activities,activity}` 要它。identity1 的 PKCE 授权码流程
-        // 经统一认证换学堂会话（见 `LmsLogin`），不借别的站点会话。
-        register(LmsSession())
-        register(JiaocaiSession())
-        // 移动教务（`jwapp`）：`/api/jwapp/scores` 要它；同一族的 `/api/jwapp/precise-scores` 要的是
-        // **教务**（`jwxt`，上面的站点已经注册过）。它的登录链走开放平台 `appId=1370` 那一跳。
-        register(JwappSession())
-        // 人脸识别签到（`iclassface`）：`/api/iclassface/records` 要它。走 CAS OAuth2 `client_id=1543`
-        // → 开放平台 `authorizesw` → 回本站种下 `PHPSESSID`（`mustUseWebVpn = true`，同上）。
-        register(IclassfaceSession())
-        // 学生评教（QMS）：`/api/jwxt/evaluations*` 要它；公网直连，不走 WebVPN。
-        register(QmsSession())
+        registerSites(
+            ::LibrarySession,
+            ::FitnessSession,
+            // 教务：全校课表 / 成绩报表共用的站点。
+            ::JwxtSession,
+            // 研究生评教要的两个站点：gste（问卷）与 gmis（课程详情）。它们**只**服务研究生，
+            // 本科账号登它们会失败 —— 所以登录那一步只是「尽力预热」（失败只记不抛）。
+            ::GsteSession,
+            ::GmisSession,
+            ::CampusCardSession,
+            // 智慧教室平台（`js`）：空闲教室的「实时状态」那一档进门时自己 ensure。
+            // 它**不在** [SESSION_SITE_KEYS] 里（只有那一屏的一档要它，登录时没必要为它多走一趟 CAS）。
+            ::JsSession,
+            ::VenueSession,
+            ::YwtbSession,
+            // 成绩单（dzpz）有自己的独立登录（CAS OAuth2 `client_id=new9940`），登录时只尽力预热。
+            ::DzpzSession,
+            // 加餐券（`coupon`）：`/api/coupon/{list,detail}` 要它。同样是独立登录页
+            // （`CouponLogin`：CAS OAuth2 `client_id=1596` → 开放平台 → 回 egc 换 `auth_token`）。
+            ::CouponSession,
+            // 考勤（`new_attendance`）：`/api/attendance/{terms,records}` 要它。它直连本科生业务站登录
+            // （`AttendanceLogin`：入口 → CAS → 换业务令牌），不借别的站点会话。
+            ::AttendanceSession,
+            // 思源学堂（`lms`）：`/api/lms/{courses,activities,activity}` 要它。identity1 的 PKCE 授权码流程
+            // 经统一认证换学堂会话（见 `LmsLogin`），不借别的站点会话。
+            ::LmsSession,
+            ::JiaocaiSession,
+            // 移动教务（`jwapp`）：`/api/jwapp/scores` 要它；同一族的 `/api/jwapp/precise-scores` 要的是
+            // **教务**（`jwxt`，上面的站点已经注册过）。它的登录链走开放平台 `appId=1370` 那一跳。
+            ::JwappSession,
+            // 人脸识别签到（`iclassface`）：`/api/iclassface/records` 要它。走 CAS OAuth2 `client_id=1543`
+            // → 开放平台 `authorizesw` → 回本站种下 `PHPSESSID`（`mustUseWebVpn = true`，同上）。
+            ::IclassfaceSession,
+            // 学生评教（QMS）：`/api/jwxt/evaluations*` 要它；公网直连，不走 WebVPN。
+            ::QmsSession,
+        )
         CampusProbe.attach(this)
     }
 
@@ -236,7 +238,6 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
             listedStore.putStringSet(KEY_AUTO_LISTED, autoListed() - id)
         }
         sessionManager.clearCredentials()
-        sessionManager.forgetAllSites()
         sessionManager.reconfigureForAnonymous()
         AccountContext.activeAccountId = null
         runCatching { SessionBackend.wipe(suffix) }

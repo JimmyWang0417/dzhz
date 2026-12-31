@@ -55,7 +55,7 @@ class HomeLoginRestTest {
     private lateinit var sessions: SessionManager
 
     private class FakeSite(key: String, private val login: () -> Unit) : SiteSession(key, key, mustUseWebVpn = false) {
-        override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = login()
+        override suspend fun runLogin(username: String, password: String, backend: SessionBackend) = login()
     }
 
     @Before fun setUp() {
@@ -141,10 +141,12 @@ class HomeLoginRestTest {
     @Test fun profileFailureRestsHomeRoundsButNotTheUser() = runBlocking {
         val logins = AtomicInteger()
         var failure: IOException = MfaRequiredException("hello")
-        listOf(LoginType.JWXT, LoginType.YWTB).forEach { sessions.register(FakeSite(it.siteKey()) {}) }
-        sessions.register(FakeSite("hello") {
-            logins.incrementAndGet()
-            throw failure
+        listOf(LoginType.JWXT, LoginType.YWTB).forEach { sessions.registerSites({ FakeSite(it.siteKey()) {} }) }
+        sessions.registerSites({
+            FakeSite("hello") {
+                logins.incrementAndGet()
+                throw failure
+            }
         })
         val accounts = AccountManager(app, AccountStore(), {}, {}).also {
             it.sessionManager = sessions

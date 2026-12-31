@@ -8,7 +8,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
@@ -20,11 +19,8 @@ internal class PluginCasBinding(
     val site: PluginCasSite,
     val throughVpn: Boolean,
     val client: CasClient,
-    var login: LandingCasLogin? = null,
-) {
-    // 独立于 pluginCasLock，避免登录/MFA 阻塞其它插件注销或 Cookie 快照，同时防止同客户端并发 withCasCaller。
-    val authLock = Mutex()
-}
+    val campus: CampusSite,
+)
 
 internal fun pluginSiteKey(pluginId: String, siteId: String): String = "plugin:$pluginId:$siteId"
 
@@ -38,8 +34,7 @@ internal suspend fun CampusSession.ensurePluginWebVpn(interactive: Boolean = tru
         inSession {
             pluginWebVpnLock.withLock {
                 val isolated = pluginCasLock.withLock {
-                    lifetime.ensureActive()
-                    pluginWebVpnClient ?: run {
+                                pluginWebVpnClient ?: run {
                         val codec = gatewayCodec ?: throw IOException("WebVPN 未配置")
                         val created = createPluginIsolatedClient(PluginWebVpnOrigins(codec))
                         pluginWebVpnClient = created
@@ -70,33 +65,12 @@ internal suspend fun CampusSession.preparePluginWebSession(
             ensurePluginWebVpn(interactive)
         }
         for (site in sites) {
-            val siteViaVpn = throughVpn || (site.mustUseWebVpn && cachedOnCampusForPlugin() != true)
+            val siteViaVpn = throughVpn || (site.mustUseWebVpn && cachedOnCampus() != true)
             try {
-                val binding = getOrCreatePluginBinding(pluginId, versionCode, site, siteViaVpn)
-                val keyName = pluginSiteKey(pluginId, site.id)
-                binding.authLock.withLock {
-                    currentCoroutineContext().ensureActive()
-                    lifetime.ensureActive()
-                    val stillRegistered = pluginCasLock.withLock { pluginCasSessions[keyName] === binding }
-                    if (!stillRegistered) return@withLock
-                    if (siteViaVpn) ensureGateway(binding.client, interactive)
-                    val entryHost = (binding.client.isolatedOrigins as? PluginCasSiteOrigins)?.entryHost
-                        ?: throw IOException("插件站点入口地址无效")
-                    val login = LandingCasLogin(
-                        site.entryUrl,
-                        entryHost,
-                        binding.client,
-                        visitor,
-                        key,
-                        requireHttpsCredentials = true,
-                    )
-                    authenticate(login, keyName, site.id, interactive)
-                    pluginCasLock.withLock {
-                        if (lifetime.isActive && pluginCasSessions[keyName] === binding) {
-                            binding.login = login
-                        }
-                    }
-                }
+                val campus = getOrCreatePluginBinding(pluginId, versionCode, site, siteViaVpn).campus
+                // 网页拿到的是 cookie，过期了自己发现不了：不是刚确认过的就重新进一次站
+                if (!campus.recentlyValidated) campus.invalidate()
+                campus.ensure(interactive)
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
@@ -113,9 +87,8 @@ private suspend fun CampusSession.getOrCreatePluginBinding(
     throughVpn: Boolean,
 ): PluginCasBinding {
     val key = pluginSiteKey(pluginId, site.id)
-    var oldToClose: CasClient? = null
+    var oldToClose: PluginCasBinding? = null
     val binding = pluginCasLock.withLock {
-        lifetime.ensureActive()
         val existing = pluginCasSessions[key]
         if (existing != null &&
             existing.versionCode == versionCode &&
@@ -127,11 +100,14 @@ private suspend fun CampusSession.getOrCreatePluginBinding(
         val codec = if (throughVpn) gatewayCodec ?: throw IOException("WebVPN 未配置") else null
         val origins = PluginCasSiteOrigins(site, codec)
         val isolated = createPluginIsolatedClient(origins)
-        val created = PluginCasBinding(pluginId, versionCode, site, throughVpn, isolated)
-        oldToClose = pluginCasSessions.put(key, created)?.client
+        val campus = pluginSite(key, site.id, isolated, throughVpn) { client ->
+            LandingCasLogin(site.entryUrl, origins.entryHost, client, visitor, this.key, requireHttpsCredentials = true)
+        }
+        val created = PluginCasBinding(pluginId, versionCode, site, throughVpn, isolated, campus)
+        oldToClose = pluginCasSessions.put(key, created)
         created
     }
-    oldToClose?.close()
+    oldToClose?.let(::closePluginSite)
     return binding
 }
 
@@ -155,7 +131,6 @@ internal suspend fun CampusSession.pluginWebBrowserCookies(
         }
         if (!ok) return@inSession emptyList()
         currentCoroutineContext().ensureActive()
-        lifetime.ensureActive()
         result.values.toList()
     }
 }
@@ -241,7 +216,12 @@ internal suspend fun CampusSession.unregisterPluginSites(pluginId: String) {
         val keys = pluginCasSessions.entries
             .filter { it.value.pluginId == pluginId }
             .map { it.key }
-        keys.mapNotNull { pluginCasSessions.remove(it)?.client }
+        keys.mapNotNull { pluginCasSessions.remove(it) }
     }
-    removed.forEach { it.close() }
+    removed.forEach(::closePluginSite)
+}
+
+private fun CampusSession.closePluginSite(binding: PluginCasBinding) {
+    binding.campus.close()
+    closePluginClient(binding.client)
 }

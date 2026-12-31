@@ -36,13 +36,8 @@ class AppJwappScoreSource(
 
     /** 错误页「重试」时先强制重登一次。 */
     override suspend fun reAuthenticate() {
-        val creds = sessionManager.credentials ?: return
-        sessionManager.getSiteOrNull(JWAPP_SITE_KEY)?.ensureLogin(
-            creds.first,
-            creds.second,
-            force = true,
-            userInitiated = true,
-        )
+        if (sessionManager.credentials == null) return
+        sessionManager.getSiteOrNull(JWAPP_SITE_KEY)?.ensureLogin(force = true, userInitiated = true)
     }
 
     // ── 教务（jwxt）那半 ─────────────────────────────────────────────

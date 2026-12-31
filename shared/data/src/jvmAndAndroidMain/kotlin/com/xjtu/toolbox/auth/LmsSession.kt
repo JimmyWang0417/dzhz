@@ -27,11 +27,11 @@ class LmsSession : CasSiteSession(SITE_KEY, "思源学堂", mustUseWebVpn = Logi
      * 探活网络出错时不硬登，交给网页自己处理。
      */
     @Throws(IOException::class)
-    suspend fun ensureWebSso(username: String, password: String) {
-        ensureLogin(username, password, userInitiated = true)
+    suspend fun ensureWebSso() {
+        ensureLogin(userInitiated = true)
         if (withContext(Dispatchers.IO) { webSsoAlive() }) return
         Log.d(TAG, "web SSO expired, re-login")
-        ensureLogin(username, password, force = true, userInitiated = true)
+        ensureLogin(force = true, userInitiated = true)
     }
 
     private fun webSsoAlive(): Boolean = try {

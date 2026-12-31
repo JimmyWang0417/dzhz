@@ -8,7 +8,6 @@ import com.xjtu.toolbox.account.degree
 import com.xjtu.toolbox.attendance.AttendanceSource
 import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.CampusHttpError
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.LoginType
@@ -48,7 +47,6 @@ import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
 import io.ktor.utils.io.readRemaining
-import kotlinx.coroutines.sync.withLock
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 import kotlin.time.Clock
@@ -58,19 +56,13 @@ import kotlin.time.Clock
 /**
  * 教务的课表、考试、学期、教材。[interactive] 为 false 时撞上短信验证直接抛错，不弹窗也不发短信。
  *
- * 教务会话放久了会过期，而它的查询全是 POST，会话层不敢替人重发。这里都是只读查询，过期就重登一次再查；
- * 重登失败抛的不是 [AuthExpiredException]，不会再来第二次。
+ * 教务会话放久了会过期，过期时会话层重登一次再查。
  */
 fun IosCampusSession.timetable(interactive: Boolean): JwxtScheduleSource =
     JwxtScheduleCore(transport = teachingTransport(interactive))
 
 private fun IosCampusSession.teachingTransport(interactive: Boolean) = JwxtTransport { url, form, headers ->
-    val request = CasRequest(url, headers, form)
-    try {
-        call { it.requestJwxt(request, interactive) }
-    } catch (_: AuthExpiredException) {
-        call { it.requestJwxt(request, interactive) }
-    }
+    call { it.requestJwxt(CasRequest(url, headers, form), interactive) }
 }
 
 /** 登上教务；已经登着就直接返回。 */
@@ -78,10 +70,8 @@ suspend fun IosCampusSession.openTeaching(interactive: Boolean) = call { it.logi
 
 /** 用户点「重试」：扔掉旧的教务会话重登一次。 */
 suspend fun IosCampusSession.reopenTeaching(interactive: Boolean) = call { owner ->
-    owner.inSession {
-        owner.lock.withLock { owner.removeSite(LoginType.JWXT) }
-        owner.loginSite(LoginType.JWXT, interactive)
-    }
+    owner.invalidateSite(LoginType.JWXT)
+    owner.loginSite(LoginType.JWXT, interactive)
 }
 
 fun IosCampusSession.scheduleChanges(termCode: String) =

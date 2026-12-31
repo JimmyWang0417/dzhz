@@ -17,15 +17,14 @@ class AllSitesViaWebVpnTest {
     init { com.xjtu.toolbox.FakeCampusProxy.installFakeUpstreams() }
 
     private class Site(key: String, mustUseWebVpn: Boolean) : SiteSession(key, key, mustUseWebVpn) {
-        override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
+        override suspend fun runLogin(username: String, password: String, backend: SessionBackend) = Unit
     }
 
-    private fun managerWithSites(): Triple<SessionManager, Site, Site> {
+    private fun managerWithSites(): Triple<SessionManager, SiteSession, SiteSession> {
         val mgr = SessionManager()
         mgr.reconfigureForAccount("_all_via_webvpn_test")
-        val pinned = mgr.register(Site("pinned_direct", mustUseWebVpn = false))
-        val follower = mgr.register(Site("follows_mode", mustUseWebVpn = true))
-        return Triple(mgr, pinned, follower)
+        mgr.registerSites({ Site("pinned_direct", mustUseWebVpn = false) }, { Site("follows_mode", mustUseWebVpn = true) })
+        return Triple(mgr, mgr.getSite("pinned_direct"), mgr.getSite("follows_mode"))
     }
 
     @Test
@@ -71,12 +70,12 @@ class AllSitesViaWebVpnTest {
     }
 
     @Test
-    fun `切账号重绑时沿用开关`() {
-        val (mgr, pinned, _) = managerWithSites()
+    fun `切账号后新会话沿用开关`() {
+        val (mgr, _, _) = managerWithSites()
         mgr.setAllSitesViaWebVpn(true)
         mgr.onNetworkChanged(AccessMode.WEBVPN)
         mgr.reconfigureForAccount("_all_via_webvpn_other")
-        assertEquals(AccessMode.WEBVPN, pinned.currentAccessMode)
+        assertEquals(AccessMode.WEBVPN, mgr.getSite("pinned_direct").currentAccessMode)
     }
 
     @Test

@@ -3,9 +3,7 @@ package com.xjtu.toolbox.auth
 import com.xjtu.toolbox.attendance.AttendanceLogin
 import com.xjtu.toolbox.attendance.AttendanceRead
 import com.xjtu.toolbox.attendance.KqPortalProtocol
-import com.xjtu.toolbox.iclassface.IclassfaceLogin
 import com.xjtu.toolbox.judge.QmsRequest
-import com.xjtu.toolbox.jwapp.JwappEndpoints
 import com.xjtu.toolbox.lms.LmsAttachment
 import com.xjtu.toolbox.lms.LmsDownloadBody
 import com.xjtu.toolbox.lms.LmsLogin
@@ -21,7 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
-import kotlinx.datetime.LocalDate
+import com.xjtu.toolbox.dzpz.TranscriptApiCore
 import kotlinx.io.IOException
 
 /** 考勤门户学期与课表行查询；遇到网关过期时只续登一次并重发只读请求。 */
@@ -36,7 +34,7 @@ internal suspend fun CampusSession.portalSchedule(interactive: Boolean) = inSess
             (portal.isolatedOrigins as? AttendanceOrigins)?.requiresLogin(result) == true
         ) {
             renewed = true
-            lock.withLock { ensureGateway(portal, interactive) }
+            reopenGateway(LoginType.ATTENDANCE, interactive)
             exchangeAtSite(LoginType.ATTENDANCE, site, request, follow)
         } else result
     }
@@ -48,7 +46,6 @@ internal suspend fun CampusSession.attendanceRead(
     json: String?,
     interactive: Boolean = true,
 ): Pair<Int, String> {
-    require(endpoint.paged == (json != null))
     val response = readAuthenticated(LoginType.ATTENDANCE, interactive, AttendanceLogin::isExpired) { auth ->
         val site = auth as AttendanceLogin
         val token = site.authToken ?: throw AuthExpiredException(LoginType.ATTENDANCE.label)
@@ -67,10 +64,6 @@ internal suspend fun CampusSession.attendanceRead(
 
 /** 快速考勤人脸识别刷卡流水查询。 */
 internal suspend fun CampusSession.checkinRecords(request: CasRequest, interactive: Boolean): CasResponse {
-    val url = IclassfaceLogin.CHECKIN_URL
-    require(request.url == url && request.headers == mapOf("Referer" to url))
-    val field = requireNotNull(request.form?.singleOrNull())
-    require(field.first == "date" && LocalDate.parse(field.second).toString() == field.second)
     return readAuthenticated(LoginType.ICLASSFACE, interactive, XJTULogin::isAuthFailureResponse) { request }
 }
 
@@ -80,7 +73,6 @@ internal suspend fun CampusSession.qms(query: QmsRequest, interactive: Boolean):
 
 /** 移动教务成绩与分项详情读取。 */
 internal suspend fun CampusSession.readScores(url: String, json: String?, interactive: Boolean): String {
-    require(JwappEndpoints.matches(url, json != null))
     return readAuthenticated(LoginType.JWAPP, interactive, JwappLogin::isAuthFailureBody) { site ->
         val token = (site as JwappLogin).authToken ?: throw AuthExpiredException()
         CasRequest(url, mapOf(JwappLogin.TOKEN_HEADER to token), json = json)
@@ -89,7 +81,7 @@ internal suspend fun CampusSession.readScores(url: String, json: String?, intera
 
 /** 强制丢弃移动教务旧令牌并重新完成一次交互式登录。 */
 internal suspend fun CampusSession.refreshScoreLogin() = inSession {
-    lock.withLock { removeSite(LoginType.JWAPP) }
+    invalidateSite(LoginType.JWAPP)
     ensure(LoginType.JWAPP, interactive = true)
     Unit
 }
@@ -102,8 +94,11 @@ internal suspend fun CampusSession.transcriptUserId(): String = inSession {
 
 /** 向电子凭证系统发起同源请求（支持成绩单 PDF 响应上限）。 */
 internal suspend fun CampusSession.requestTranscript(request: CasRequest): CasResponse = inSession {
-    require(casAtSite(request.url, DzpzLogin.HOST) && request.json == null)
-    requestSite(LoginType.DZPZ, request, interactive = true, sameOriginOnly = true)
+    // 表单接口大多只是查询，登录过期后可以重发；只有建单、提交这一个接口不重发
+    requestSite(
+        LoginType.DZPZ, request, interactive = true,
+        replayable = !request.url.endsWith(TranscriptApiCore.OPERATION), sameOriginOnly = true,
+    )
 }
 
 /** 思源学堂使用独立的 identity1 PKCE 浏览器会话，不能复用一网通办探活。 */
@@ -114,11 +109,9 @@ internal suspend fun CampusSession.prepareLmsBrowserSso(): Unit = inSession {
         if (!alive) {
             invalidateSite(LoginType.LMS, site)
             currentCoroutineContext().ensureActive()
-            lifetime.ensureActive()
             ensure(LoginType.LMS, interactive = true)
         }
         currentCoroutineContext().ensureActive()
-        lifetime.ensureActive()
     }
 }
 
@@ -128,22 +121,19 @@ private suspend fun CampusSession.probeLmsBrowserSso(site: XJTULogin): Boolean? 
         followRedirects = true,
     )
     currentCoroutineContext().ensureActive()
-    lifetime.ensureActive()
     response.casUrl.host.equals(LmsLogin.HOST, ignoreCase = true)
 } catch (cancelled: CancellationException) {
     throw cancelled
 } catch (_: IOException) {
     currentCoroutineContext().ensureActive()
-    lifetime.ensureActive()
     // 探活失败无法断定会话失效，留给浏览器自行完成跳转登录。
     null
 }
 
-/** 仅思源学堂使用原始 JSON 读取通道；body 为 null 表示 GET，为空串表示零字节 POST。 */
+/** 思源学堂的原始 JSON 读取通道，只用来查询；body 为 null 表示 GET，为空串表示零字节 POST。 */
 internal suspend fun CampusSession.requestLms(url: String, body: String?, interactive: Boolean): String = inSession {
-    require(url.startsWith(LmsLogin.BASE_URL + "/") && casAtSite(url, LmsLogin.HOST))
     val request = CasRequest(url, LmsLogin.API_HEADERS, json = body)
-    requestSite(LoginType.LMS, request, interactive).casText()
+    requestSite(LoginType.LMS, request, interactive, replayable = true).casText()
 }
 
 /** 读取思源学堂附件字节，跳往签名媒体域时切换至匿名禁跳转客户端。 */
@@ -199,9 +189,10 @@ internal suspend fun CampusSession.saveLmsAttachment(
 
 /** 发送思源学堂已读回执，禁止在后台提醒守卫模式下调用。 */
 internal suspend fun CampusSession.markLmsRead(receipt: LmsMessageApi.Receipt): Int = inSession {
-    require(!accessGuardActive())
+    requireForeground()
     val request = CasRequest("${LmsLogin.BASE_URL}/${receipt.path}", LmsLogin.API_HEADERS, form = emptyList())
-    requestSite(LoginType.LMS, request, interactive = false, sameOriginOnly = true).code
+    // 标已读重复一次结果一样，登录过期后可以再发
+    requestSite(LoginType.LMS, request, interactive = false, replayable = true, sameOriginOnly = true).code
 }
 
 // 仅已知只读请求允许在确认会话失效后重登重试一次，每次重试均重建身份请求头。

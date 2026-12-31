@@ -61,38 +61,33 @@ class DesktopAuth(
     val sessionManager: SessionManager = SessionManager().apply {
         // 只注册桌面端**能取数**的站点。其余站点的类与它们的 `*Login` 还在 :app，
         // 搬一个注册一个（`:data:commonMain` 的 `Sites.kt` 那一批）。
-        register(LibrarySession())
-        register(FitnessSession())
-        // 教务：全校课表 / 成绩报表共用的站点（`:data` 的 `JwxtSession` + `JwxtLogin`）。
-        register(JwxtSession())
-        // 研究生评教要的两个站点：gste（问卷）与 gmis（课程详情 + 学位课）。它们**只**服务研究生，
-        // 本科账号登它们会失败 —— 所以登录页那一步只是「尽力预热」，失败只记不抛（见 `login()`）。
-        register(GsteSession())
-        register(GmisSession())
-        register(CampusCardSession())
-        register(JsSession())
-        register(VenueSession())
-        register(YwtbSession())
-        register(CouponSession())
-        register(DzpzSession())
-
-        // 考勤会话有自己的独立登录入口（`AttendanceLogin`），登录页只尽力预热。
-        register(AttendanceSession())
-
-        // 移动教务有自己的独立登录链（开放平台 appId=1370 → 统一认证 → 回调 URL 里的 token）；⚠️ 成绩屏的第二条上游是 jwxt。
-        register(JwappSession())
-
-        register(IclassfaceSession())
-
-        register(JiaocaiSession())
-
-        register(LmsSession())
-
-        // 智慧社区（活动报名）：进门时才登录，不进预热名单
-        register(SsSession())
-
-        // 学生评教（QMS）：本科评教走它；公网直连，不走 WebVPN。
-        register(QmsSession())
+        registerSites(
+            ::LibrarySession,
+            ::FitnessSession,
+            // 教务：全校课表 / 成绩报表共用的站点（`:data` 的 `JwxtSession` + `JwxtLogin`）。
+            ::JwxtSession,
+            // 研究生评教要的两个站点：gste（问卷）与 gmis（课程详情 + 学位课）。它们**只**服务研究生，
+            // 本科账号登它们会失败 —— 所以登录页那一步只是「尽力预热」，失败只记不抛（见 `login()`）。
+            ::GsteSession,
+            ::GmisSession,
+            ::CampusCardSession,
+            ::JsSession,
+            ::VenueSession,
+            ::YwtbSession,
+            ::CouponSession,
+            ::DzpzSession,
+            // 考勤会话有自己的独立登录入口（`AttendanceLogin`），登录页只尽力预热。
+            ::AttendanceSession,
+            // 移动教务有自己的独立登录链（开放平台 appId=1370 → 统一认证 → 回调 URL 里的 token）；⚠️ 成绩屏的第二条上游是 jwxt。
+            ::JwappSession,
+            ::IclassfaceSession,
+            ::JiaocaiSession,
+            ::LmsSession,
+            // 智慧社区（活动报名）：进门时才登录，不进预热名单
+            ::SsSession,
+            // 学生评教（QMS）：本科评教走它；公网直连，不走 WebVPN。
+            ::QmsSession,
+        )
         CampusProbe.attach(this)
     }
 
@@ -122,7 +117,7 @@ class DesktopAuth(
     }
 
     /** 图书馆端口到 `:data`（`LibraryApi`）的适配，给 `:feature:library` 的 `LibraryScreen` 用。 */
-    val librarySource: LibrarySource by lazy { DesktopLibrarySource(librarySite) }
+    val librarySource: LibrarySource get() = DesktopLibrarySource(librarySite)
 
     // ── 登录页的可观察状态（屏只读它，见 :feature:account 的 LoginScreen）────────────────
 
@@ -317,7 +312,6 @@ class DesktopAuth(
         val id = AccountContext.activeAccountId
         val suffix = AccountContext.suffixFor(id)
         sessionManager.clearCredentials()
-        sessionManager.forgetAllSites()
         // 先离开这个账号的命名空间再删文件，免得 debounce 写盘把 TGC 写回刚删掉的文件
         sessionManager.reconfigureForAnonymous()
         writeActiveAccountId(null)
@@ -380,7 +374,6 @@ class DesktopAuth(
     internal fun dropToAnonymous() {
         cancelPrewarm()
         sessionManager.clearCredentials()
-        sessionManager.forgetAllSites()
         sessionManager.reconfigureForAnonymous()
         writeActiveAccountId(null)
         username = ""

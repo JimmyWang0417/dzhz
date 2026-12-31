@@ -471,10 +471,7 @@ private class PageEnv(
                         com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
                     },
                     reAuthenticate = {
-                        val creds = loginState.sessionManager?.credentials ?: error(AppStrings.current.navCredentialsNotConfigured)
-                        withContext(Dispatchers.IO) {
-                            site.ensureLogin(creds.first, creds.second, force = true, userInitiated = true)
-                        }
+                        site.ensureLogin(force = true, userInitiated = true)
                     },
                     showFirstUseHint = !hintPrefs.getBoolean("library_hint_shown", false),
                     onFirstUseHintRead = { hintPrefs.edit().putBoolean("library_hint_shown", true).apply() },
@@ -845,9 +842,7 @@ private class PageEnv(
             val account = loginState.accountId.takeIf { it.isNotEmpty() }
             val sportsEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
             val sportsCalendar = remember(account, sportsEpoch) {
-                val session = com.xjtu.toolbox.schedule.DataScheduleSession(
-                    { loginState.sessionManager }, { loginState.sessionManager?.credentials },
-                )
+                val session = com.xjtu.toolbox.schedule.DataScheduleSession({ loginState.sessionManager })
                 com.xjtu.toolbox.sports.SportsScheduleCalendar(
                     com.xjtu.toolbox.data.DataCache(fitnessContext, account),
                     { session.ensureLogin(userInitiated = false) },

@@ -14,6 +14,8 @@ internal suspend fun XJTULogin.authenticateSite(
     accountType: XJTULogin.AccountType,
     silentLogin: Boolean,
     mfa: MfaCoordinator?,
+    /** 短信验证弹窗里显示的名字。 */
+    mfaName: String = siteName,
     checkSession: suspend () -> Unit,
 ) {
     checkSession()
@@ -31,7 +33,7 @@ internal suspend fun XJTULogin.authenticateSite(
                 if (result.credentialRejected) {
                     throw PasswordInvalidatedException(siteName, msg)
                 }
-                throw IOException(SharedDataStrings.current.authLoginFailedDetail(siteName, msg.ifBlank { SharedDataStrings.current.commonUnknownError }))
+                throw LoginFailedException(SharedDataStrings.current.authLoginFailedDetail(siteName, msg.ifBlank { SharedDataStrings.current.commonUnknownError }))
             }
             LoginState.REQUIRE_MFA -> {
                 val ctx = result.mfaContext
@@ -53,7 +55,7 @@ internal suspend fun XJTULogin.authenticateSite(
                         throw IOException(SharedDataStrings.current.authSendCodeFailed(siteName, e.message.orEmpty()), e)
                     }
                 }
-                if (!mgr.verifyMfaWithUser(siteKey, siteName, ctx)) throw MfaCancelledException(siteName)
+                if (!mgr.verifyMfaWithUser(siteKey, mfaName, ctx)) throw MfaCancelledException(siteName)
                 checkSession()
                 result = throughGate(siteName) { login() }
             }
@@ -78,6 +80,9 @@ internal inline fun <T> throughGate(siteName: String, attempt: () -> T): T = try
 } catch (_: CasGate.VerificationRequiredException) {
     throw MfaRequiredException(siteName)
 }
+
+/** 登录流程走完了但没登上，也不是密码的问题；网络不通不在内。 */
+internal class LoginFailedException(message: String) : IOException(message)
 
 /**
  * 本账号凭据明确无效时抛出。

@@ -3,6 +3,7 @@ package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.auth.JwxtEndpoint
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.auth.executeQuery
 import com.xjtu.toolbox.core.net.ScheduleRow
 import com.xjtu.toolbox.core.net.TermStartData
 import com.xjtu.toolbox.util.arr
@@ -51,7 +52,7 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
 
     /** 取数（`executeWithReAuth`：会话过期时站点层会先重认一次，与 `:app` 同一条缝）。 */
     private suspend fun execute(request: Request): String =
-        site.executeWithReAuth(request).use { response ->
+        site.executeQuery(request).use { response ->
             response.body?.string() ?: throw RuntimeException("空响应")
         }
 

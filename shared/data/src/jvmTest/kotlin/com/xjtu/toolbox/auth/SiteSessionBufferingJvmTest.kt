@@ -16,7 +16,7 @@ class SiteSessionBufferingJvmTest {
     init { FakeCampusProxy.installFakeUpstreams() }
 
     private class PlainSite : SiteSession("buffering-test", "缓冲测试站") {
-        override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
+        override suspend fun runLogin(username: String, password: String, backend: SessionBackend) = Unit
     }
 
     private fun fetch(contentType: String, body: String): Long {

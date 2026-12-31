@@ -41,7 +41,7 @@ class AccountAddYwtbWarmupTest {
     private lateinit var manager: AccountManager
 
     private class FakeSite(key: String, private val error: Throwable? = null) : SiteSession(key, key, mustUseWebVpn = false) {
-        override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) {
+        override suspend fun runLogin(username: String, password: String, backend: SessionBackend) {
             error?.let { throw it }
         }
     }
@@ -90,8 +90,8 @@ class AccountAddYwtbWarmupTest {
     }
 
     @Test fun addAccountSucceedsWhenYwtbHasNonCredentialError() = runTest {
-        sessions.register(FakeSite(LoginType.JWXT.siteKey()))
-        sessions.register(FakeSite(LoginType.YWTB.siteKey(), IOException("登录失败：无法获取 YWTB ticket")))
+        sessions.registerSites({ FakeSite(LoginType.JWXT.siteKey()) })
+        sessions.registerSites({ FakeSite(LoginType.YWTB.siteKey(), IOException("登录失败：无法获取 YWTB ticket")) })
 
         val result = manager.addAccount("first-user", "synthetic-pwd", AccountType.UNDERGRADUATE)
         assertTrue(result.isSuccess)
@@ -104,8 +104,8 @@ class AccountAddYwtbWarmupTest {
             "pwd" to PasswordInvalidatedException("一网通办", "密码错误"),
             "mfa" to MfaCancelledException("一网通办"),
         )) {
-            sessions.register(FakeSite(LoginType.JWXT.siteKey()))
-            sessions.register(FakeSite(LoginType.YWTB.siteKey(), error))
+            sessions.registerSites({ FakeSite(LoginType.JWXT.siteKey()) })
+            sessions.registerSites({ FakeSite(LoginType.YWTB.siteKey(), error) })
 
             val id = "rollback-$suffix"
             val result = manager.addAccount(id, "synthetic-pwd", AccountType.UNDERGRADUATE)

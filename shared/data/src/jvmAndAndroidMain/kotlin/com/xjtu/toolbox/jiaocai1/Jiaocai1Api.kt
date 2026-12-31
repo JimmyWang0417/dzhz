@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.jiaocai1
 
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.auth.executeQuery
 import com.xjtu.toolbox.auth.TextbookRequest
 import okhttp3.FormBody
 import okhttp3.Request
@@ -14,7 +15,7 @@ class Jiaocai1Api(site: SiteSession) {
                 form.forEach { (name, value) -> add(name, value) }
             }.build())
         }.build()
-        site.executeWithReAuth(request).use { it.body?.bytes()?.decodeSmart().orEmpty() }
+        site.executeQuery(request).use { it.body?.bytes()?.decodeSmart().orEmpty() }
     }, legacyReaderBase = Jiaocai1ApiCore.LEGACY_BASE, session = site)
 
     suspend fun classifyTree(): List<Jiaocai1Category> = core.classifyTree()

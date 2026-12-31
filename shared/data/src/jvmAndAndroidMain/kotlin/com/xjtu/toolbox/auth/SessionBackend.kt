@@ -2,7 +2,6 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.network.PersistentCookieJar
-import com.xjtu.toolbox.platform.elapsedRealtimeMs
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.wipeSecureStore
 import com.xjtu.toolbox.webvpn.WebVpnInterceptor
@@ -55,36 +54,19 @@ class SessionBackend(
     /** 本 backend 上网关认证与各站点 CAS 登录的闸门，见 [LoginGate]。 */
     val loginGate = LoginGate()
 
-    /**
-     * backend 自身的认证状态（特指 WebVPN 网关）。
-     * NORMAL backend 永为 true（直连无需网关认证）。
-     *
-     * 不能当成永生旗标：进程挂很久后 wengine ticket 会过期，必须靠
-     * [webvpnValidatedAt] + 探活再决定要不要重登。
-     */
-    @Volatile var webvpnSelfLoggedIn: Boolean = accessMode == AccessMode.NORMAL
+    /** 手上有没有网关票据；没有就说明没经网关登录过，或已经清掉。读不出来按没有算。 */
+    internal fun hasGatewayTicket(): Boolean =
+        runCatching { cookieJar.findCookieByName(WEBVPN_TICKET_COOKIE) }.getOrNull() != null
 
-    /** 上次确认网关仍有效的 elapsedRealtime；0 表示从未确认。 */
-    @Volatile var webvpnValidatedAt: Long = 0L
-
-    fun markWebVpnReady() {
-        webvpnSelfLoggedIn = true
-        webvpnValidatedAt = elapsedRealtimeMs()
-    }
-
-    fun markWebVpnStale() {
-        webvpnSelfLoggedIn = accessMode == AccessMode.NORMAL
-        webvpnValidatedAt = 0L
-    }
-
-    /** 清空会话（cookie + 站点快照）并重置网关认证态：登出、清凭据、匿名命名空间清理时用，切网不用。 */
+    /** 清空会话（cookie + 站点快照）：登出、清凭据、匿名命名空间清理时用，切网不用。 */
     fun clearAuth() {
         cookieJar.clear()
         snapshots.clear()
-        markWebVpnStale()
     }
 
     companion object {
+        private const val WEBVPN_TICKET_COOKIE = "wengine_vpn_ticketwebvpn_xjtu_edu_cn"
+
         /** 建一套 backend（cookie + 快照 + WebVPN 拦截器）。 */
         fun create(mode: AccessMode, accountSuffix: String): SessionBackend =
             SessionBackend(

@@ -13,7 +13,9 @@ import com.xjtu.toolbox.dzpz.TranscriptSource
 import com.xjtu.toolbox.inbox.InboxSource
 import com.xjtu.toolbox.inbox.SchoolInboxSource
 import com.xjtu.toolbox.inbox.SchoolInboxTransport
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
+import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.plugin.PluginRecord
 import com.xjtu.toolbox.schedule.AppSchoolCourseSourceCore
@@ -22,6 +24,7 @@ import com.xjtu.toolbox.schedule.JwxtTransport
 import com.xjtu.toolbox.schedule.JwxtScheduleCore
 import com.xjtu.toolbox.schedule.SchoolCourseSource
 import com.xjtu.toolbox.settings.SettingsStore
+import io.ktor.client.plugins.cookies.CookiesStorage
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,7 +51,9 @@ internal class KtorAccounts(
     private val hasAgentConfig: (String) -> Boolean = SecureAgentConfig()::contains,
     private val clearAgentConfig: (String) -> Unit = SecureAgentConfig()::clear,
     private val onOwnerChanged: () -> Unit = {},
-    private val clientFactory: () -> CasClient = { CasClient.create(hooks = academicCasClientHooks()) },
+    private val clientFactory: (CookiesStorage) -> CasClient = { CasClient.create(it, hooks = academicCasClientHooks()) },
+    /** 每个账号的登录状态各存一处。 */
+    private val cookieStore: (String) -> KeyValueStore = { secureKeyValueStore("cookies_normal" + AccountContext.suffixFor(it)) },
 ) : AccountsController {
     val mfa = MfaCoordinator()
     private val updates = MutableStateFlow(AccountSnapshot())
@@ -127,12 +132,15 @@ internal class KtorAccounts(
             }
         }
 
-    private fun closeSession() {
+    private fun savedCookies(accountId: String) = AccountCookies(cookieStore(accountId))
+
+    /** [signOut]：退出登录，存着的登录状态一起清掉；否则留着，切回来接着用。 */
+    private fun closeSession(signOut: Boolean = false) {
         visibleEpoch.value = null
         siteLogins.clear { committed.value = null }
         val previous = session
         session = null
-        previous?.close()
+        if (signOut) previous?.signOut() else previous?.close()
     }
 
     private val identityGuard = Any()
@@ -144,18 +152,20 @@ internal class KtorAccounts(
         clearMemory()
     }
 
+    /** [cookies]：已经存进账号表的账号接着用上次的登录状态；正在验证的从空的开始，验证通过才落盘。 */
     private fun newSession(
         account: Account,
+        cookies: AccountCookies,
         mode: String = networkMode(),
         allSites: Boolean = allSitesViaWebVpn(),
     ) = CampusSession(
-        account, mfa, clientFactory(),
-        textbookClientFactory = { viaVpn ->
-            CasClient.create(isolatedOrigins = TextbookOrigins(if (viaVpn) checkNotNull(vpn) else null))
+        account, mfa, clientFactory(cookies.jar("direct")), cookies,
+        textbookClientFactory = { viaVpn, jar ->
+            CasClient.create(jar, isolatedOrigins = TextbookOrigins(if (viaVpn) checkNotNull(vpn) else null))
         },
-        venueClientFactory = { CasClient.create(isolatedOrigins = VenueOrigins(checkNotNull(vpn))) },
-        classroomClientFactory = { viaVpn ->
-            CasClient.create(isolatedOrigins = ClassroomOrigins(if (viaVpn) checkNotNull(vpn) else null))
+        venueClientFactory = { jar -> CasClient.create(jar, isolatedOrigins = VenueOrigins(checkNotNull(vpn))) },
+        classroomClientFactory = { viaVpn, jar ->
+            CasClient.create(jar, isolatedOrigins = ClassroomOrigins(if (viaVpn) checkNotNull(vpn) else null))
         },
         gatewayCodec = vpn,
         allSitesViaWebVpn = allSites,
@@ -179,10 +189,9 @@ internal class KtorAccounts(
         val mode = networkMode()
         val allSites = allSitesViaWebVpn()
         if (previous.usesNetworkMode(mode, allSites)) return@change
-        val replacement = newSession(previous.account, mode, allSites)
-        replacement.applyIdentityType(AccountContext.activeAccountType)
         detach()
-        session = replacement
+        session = newSession(previous.account, savedCookies(previous.account.accountId), mode, allSites)
+            .apply { applyIdentityType(AccountContext.activeAccountType) }
     }
 
     internal fun existingAccountData(accountId: String): Set<String> =
@@ -194,29 +203,29 @@ internal class KtorAccounts(
         override val loadedAccountId get() = session?.account?.accountId
         override fun clearInMemorySessionState() = detach()
         override fun clearWebStorage() = clearBrowser()
-        override fun reconfigureForAccount(suffix: String) = Unit // No disk-backed cookie jars.
+        override fun reconfigureForAccount(suffix: String) = Unit // 会话在 loadIdentityFromAccount 里建，存储跟着账号走
         override fun reconfigureForAnonymous() { AccountContext.activeAccountType = AccountType.UNDERGRADUATE }
         override fun loadIdentityFromAccount(account: Account) {
             if (session?.account?.accountId != account.accountId) {
                 closeSession()
-                session = newSession(account)
+                session = newSession(account, savedCookies(account.accountId))
             }
         }
-        override fun clearCurrentAuth() = closeSession()
+        override fun clearCurrentAuth() = closeSession(signOut = true)
         override fun updateActivePassword(accountId: String, newPassword: String) {
             val previous = checkNotNull(session).account
             check(previous.accountId == accountId)
             detach()
-            session = newSession(previous.copy(password = newPassword))
+            session = newSession(previous.copy(password = newPassword), savedCookies(accountId))
         }
         override suspend fun verifyAccount(account: Account): AccountVerification {
             // 用户亲手填的：刚验过又被拒的同一组闸门不会放行，见 CasGate.confirmByUser
             CasGate.confirmByUser(account.accountId, account.password)
             // 与安卓端一致，新增账号需同时通过教务与一网通办校验。
-            return newSession(account).also { pending = it }.verify(includeYwtb = true)
+            return newSession(account, AccountCookies()).also { pending = it }.verify(includeYwtb = true)
         }
         override fun adoptPreparedAccount() {
-            session = checkNotNull(pending)
+            session = checkNotNull(pending).also { it.persistTo(cookieStore(it.account.accountId)) }
             pending = null
         }
         override fun discardPreparedAccount() {
@@ -229,6 +238,7 @@ internal class KtorAccounts(
             this@KtorAccounts.existingAccountData(accountId)
         override suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean, keep: Set<String>) {
             CasGate.eraseSaved(AccountContext.suffixFor(accountId))
+            cookieStore(accountId).clear()
             if (!cookiesOnly) {
                 val savedIds = runCatching { store.list().map { it.accountId } }.getOrNull()
                 AccountPreferences.clearSavedData(accountId, keep, savedIds)
@@ -298,6 +308,12 @@ internal class KtorAccounts(
 
     override fun accountList(): List<Account> = state.value.accounts
 
+    private fun adopt(verified: CampusSession) {
+        detach()
+        session = verified
+        verified.persistTo(cookieStore(verified.account.accountId))
+    }
+
     suspend fun loginFromProfile(user: String, password: String, type: AccountType) = change {
         val id = user.trim()
         val saved = store.get(id)
@@ -307,20 +323,14 @@ internal class KtorAccounts(
             verify = {
                 CasGate.confirmByUser(id, password)
                 val candidate = (saved ?: Account(id, accountType = accountType)).copy(password = password)
-                newSession(candidate).also { pending = it }.verify(includeYwtb = false)
+                newSession(candidate, AccountCookies()).also { pending = it }.verify(includeYwtb = false)
             },
             adoptAnonymousSession = {
-                detach()
-                session = pending
+                adopt(checkNotNull(pending))
                 pending = null
             },
             discardPreparedCredentials = { pending?.close() },
-            onCommitted = {
-                pending?.let { verified ->
-                    detach()
-                    session = verified
-                }
-            },
+            onCommitted = { pending?.let(::adopt) },
         )
     }
 

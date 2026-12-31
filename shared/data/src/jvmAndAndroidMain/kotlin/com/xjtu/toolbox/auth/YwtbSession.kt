@@ -1,7 +1,6 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.auth
 
-import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
 import kotlinx.coroutines.Dispatchers
@@ -19,20 +18,16 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = Log
     override fun onLoginSuccess(login: XJTULogin) {
         (login as? YwtbLogin)?.idToken?.takeIf { it.isNotEmpty() }?.let {
             localToken["id_token"] = it
-            manager?.onYwtbToken?.invoke(it)
+            // 登完时可能已经切了账号，旧账号的令牌不交出去
+            if (owner.logins.isOpen) owner.manager.onYwtbToken?.invoke(it)
         }
     }
 
-    /** 一次「统一认证登录态（TGC）有效」的确认：属于哪个账号代数、哪一套 backend、什么时候。 */
-    private class WebSsoMark(val epoch: Long, val backend: SessionBackend, val at: Long)
+    /** 最近一次确认统一认证登录态（TGC）有效：在哪条路上、什么时候。换了路就当没确认过。 */
+    @Volatile private var webSsoMark: Pair<SessionBackend, Long>? = null
 
-    /** 最近一次确认；切号、切网后归属对不上就当没确认过（切号不会清这个字段，所以读时校验）。 */
-    @Volatile private var webSsoMark: WebSsoMark? = null
-
-    private fun webSsoFresh(epoch: Long, owner: SessionBackend): Boolean {
-        val mark = webSsoMark ?: return false
-        return mark.epoch == epoch && mark.backend === owner && YwtbLogin.webSsoFresh(mark.at, elapsedRealtimeMs())
-    }
+    private fun webSsoFresh(route: SessionBackend): Boolean =
+        webSsoMark?.let { (at, time) -> at === route && YwtbLogin.webSsoFresh(time, elapsedRealtimeMs()) } == true
 
     /**
      * 打开「官方服务」页时：把统一认证的登录态（TGC）补到可用，内置浏览器注进去才能免密进各项服务。
@@ -41,27 +36,24 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = Log
      * （与 [LmsSession.ensureWebSso] 同一个坑，#454）。所以探一次 [YwtbLogin.YWTB_LOGIN_URL]：
      * 带票回到一网通办 = TGC 有效（顺带续期）；停在统一认证页 = 过期，用存下的密码前台登一次（可能弹短信）。
      *
-     * - 同一账号、同一 backend 上 [YwtbLogin.webSsoFresh] 内确认过就不再探；网络出错不硬登、也不记成确认，下次进页再探。
+     * - 同一条路上 [YwtbLogin.webSsoFresh] 内确认过就不再探；网络出错不硬登、也不记成确认，下次进页再探。
      * - 返回 true = 确认登录态可用；false = 网络出错、结论不明（登录失败照旧抛异常）。
-     * - 探活排在本 backend 的登录闸门后面：同一份统一认证会话上并发走免密跳转会互相串线（实测）。
+     * - 探活排在这条路的登录闸门后面：同一份统一认证会话上并发走免密跳转会互相串线（实测）。
      */
     @Throws(IOException::class)
-    suspend fun ensureWebSso(username: String, password: String, accountEpoch: Long? = null): Boolean {
-        // 归属在进门这一刻定下：确认结果只记给这个账号、这套 backend
-        val epoch = accountEpoch ?: AccountContext.switchEpoch
-        val owner = backend ?: return false
-        if (webSsoFresh(epoch, owner)) return true
-        val alive = owner.loginGate.withLock(foreground = true) { withContext(Dispatchers.IO) { webSsoAlive(owner) } }
-            ?: return false // 网络出错：这次不硬登、也不记成确认，交给网页自己处理
+    suspend fun ensureWebSso(): Boolean = whileOpen {
+        val route = backend ?: return@whileOpen false
+        if (webSsoFresh(route)) return@whileOpen true
+        val alive = route.loginGate.withLock(foreground = true) { withContext(Dispatchers.IO) { webSsoAlive(route) } }
+            ?: return@whileOpen false // 网络出错：这次不硬登、也不记成确认，交给网页自己处理
         if (!alive) {
             Log.d(TAG, "web SSO expired, re-login")
-            ensureLogin(username, password, force = true, userInitiated = true, accountEpoch = epoch)
+            ensureLogin(force = true, userInitiated = true)
         }
-        if (AccountContext.switchEpoch == epoch && backend === owner) {
-            webSsoMark = WebSsoMark(epoch, owner, elapsedRealtimeMs())
-            return true
-        }
-        return false
+        // 途中换了路，确认的是另一边的登录态
+        if (backend !== route) return@whileOpen false
+        webSsoMark = route to elapsedRealtimeMs()
+        true
     }
 
     /** true = TGC 有效；false = 停在统一认证页（过期）；null = 网络出错，结论不明。 */

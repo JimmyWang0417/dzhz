@@ -1,26 +1,22 @@
 package com.xjtu.toolbox.ss
 
 import com.xjtu.toolbox.FakeCampusProxy
-import com.xjtu.toolbox.auth.AccessMode
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.auth.SiteSnapshots
 import com.xjtu.toolbox.auth.SsSession
 import com.xjtu.toolbox.auth.XJTULogin
-import com.xjtu.toolbox.network.PersistentCookieJar
-import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.auth.answeredBy
+import com.xjtu.toolbox.auth.newTestManager
 import com.xjtu.toolbox.profile.loadStudentInfo
 import com.xjtu.toolbox.webvpn.WebVpnUtil
-import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.IOException
 import okhttp3.HttpUrl
-import okhttp3.Interceptor
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -33,7 +29,7 @@ class SsProfileApiJvmTest {
     private class RecordingSite : SiteSession(SsSession.SITE_KEY, "智慧社区", mustUseWebVpn = false) {
         val logins = mutableListOf<Boolean>()
 
-        override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) {
+        override suspend fun runLogin(username: String, password: String, backend: SessionBackend) {
             logins += silentLogin
         }
     }
@@ -117,27 +113,16 @@ class SsProfileApiJvmTest {
     }
 
     /** 让站点的请求都由 [reply] 应答。 */
-    private fun <T : SiteSession> T.answering(reply: (HttpUrl) -> Reply): T {
-        FakeCampusProxy.installFakeUpstreams()
-        val namespace = "ss-profile-test-${UUID.randomUUID()}"
-        bind(
-            SessionBackend(
-                AccessMode.NORMAL,
-                PersistentCookieJar(namespace),
-                SiteSnapshots(secureKeyValueStore(namespace)),
-                webVpnInterceptor = Interceptor { chain ->
-                    val answer = reply(chain.request().url)
-                    val landing = answer.landing ?: chain.request().url.toString()
-                    Response.Builder()
-                        .request(chain.request().newBuilder().url(landing).build())
-                        .protocol(Protocol.HTTP_1_1)
-                        .code(answer.status)
-                        .message("Test response")
-                        .body(answer.body.toResponseBody())
-                        .build()
-                },
-            ),
-        )
-        return this
-    }
+    private fun <T : SiteSession> T.answering(reply: (HttpUrl) -> Reply): T =
+        answeredBy(manager ?: newTestManager()) { chain ->
+            val answer = reply(chain.request().url)
+            val landing = answer.landing ?: chain.request().url.toString()
+            Response.Builder()
+                .request(chain.request().newBuilder().url(landing).build())
+                .protocol(Protocol.HTTP_1_1)
+                .code(answer.status)
+                .message("Test response")
+                .body(answer.body.toResponseBody())
+                .build()
+        }
 }

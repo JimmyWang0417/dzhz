@@ -206,7 +206,6 @@
   "main_pr_no_newer_build": "No newer build available yet",
   "main_check_update_action": "check for updates",
   "main_payment_code_title": "Payment Code",
-  "nav_credentials_not_configured": "Credentials not configured",
   "nav_load_action": "load",
   "update_track_stable_label": "Stable",
   "update_track_stable_desc": "Fully tested stable release, recommended for daily use",

@@ -56,7 +56,9 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
         val raw = extractLocation(headers) ?: return headers
         val path = raw.substringBefore('?').substringBefore('#')
         val base = redirectBase(path, source, wireSource)
-        val next = resolveRedirectTarget(base, path, raw) ?: throw CasOriginRejected(rejectedAddress(base, raw))
+        val next = resolveRedirectTarget(base, path, raw) ?: throw CasOriginRejected(
+            rejectedAddress(base, raw), base.casResolve(raw)?.let(::isProxiedPage) == true,
+        )
         return replaceLocation(headers, next.toString())
     }
 
@@ -106,9 +108,11 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
     protected fun acceptsCasPath(path: String) = CasEndpoint.accepts(path, post = false)
     protected fun canPostCasPath(path: String) = CasEndpoint.accepts(path, post = true)
 
-    private companion object {
-        val gatewayPath = Regex("^/https?(?:-[0-9]+)?/")
-        val unsafePathEscape = Regex("%(?:00|2e|2f|5c|25)", RegexOption.IGNORE_CASE)
+    companion object {
+        private val gatewayPath = Regex("^/https?(?:-[0-9]+)?/")
+        /** 是不是网关代理某个站点的地址，不是网关自己的页面。 */
+        fun isProxiedPage(url: Url): Boolean = url.host == WebVpnUrl.INSTITUTION && gatewayPath.containsMatchIn(url.encodedPath)
+        private val unsafePathEscape = Regex("%(?:00|2e|2f|5c|25)", RegexOption.IGNORE_CASE)
     }
 }
 

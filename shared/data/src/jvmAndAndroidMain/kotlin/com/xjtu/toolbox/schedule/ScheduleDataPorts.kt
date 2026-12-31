@@ -60,7 +60,6 @@ class DataCourseLinkAccess(
 /** 教务会话那一格：取数口、登录态、登录/重认证、按来源取课表。 */
 class DataScheduleSession(
     private val manager: () -> SessionManager?,
-    private val credentials: () -> Pair<String, String>?,
     private val siteKey: String = LoginType.JWXT.siteKey(),
 ) : ScheduleSession {
 
@@ -96,18 +95,7 @@ class DataScheduleSession(
         val mgr = requireNotNull(manager())
         val site = mgr.getSiteOrNull(siteKey)
         if (site == null) return ensureLogin(userInitiated = true)
-        val creds = credentials()
-        if (creds != null) {
-            site.ensureLogin(
-                creds.first,
-                creds.second,
-                force = true,
-                userInitiated = userInitiated,
-                silent = !userInitiated,
-            )
-        } else {
-            mgr.ensureSite(siteKey, userInitiated = true, silent = false)
-        }
+        site.ensureLogin(force = true, userInitiated = userInitiated, silent = !userInitiated)
         return bind(site)
     }
 

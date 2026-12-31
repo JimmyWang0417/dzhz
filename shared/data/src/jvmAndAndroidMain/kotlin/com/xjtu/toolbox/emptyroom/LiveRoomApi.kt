@@ -2,6 +2,7 @@
 package com.xjtu.toolbox.emptyroom
 
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.auth.executeQuery
 import com.xjtu.toolbox.auth.toOkHttpRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,7 +21,7 @@ class LiveRoomApi(private val site: SiteSession, private val cache: EmptyRoomSto
         val request = LiveRoomQuery.request(campus)
         if (maxAgeMs > 0) readCached(campus, maxAgeMs)?.let { return it }
 
-        val body = site.executeWithReAuth(request.toOkHttpRequest()).use { resp ->
+        val body = site.executeQuery(request.toOkHttpRequest()).use { resp ->
             withContext(Dispatchers.IO) {
                 val text = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) throw java.io.IOException("实时状态请求失败：HTTP ${resp.code}")

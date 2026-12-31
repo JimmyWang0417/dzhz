@@ -28,6 +28,7 @@ import com.xjtu.toolbox.auth.ProcessLoginState
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.checkSessionGuard
+import com.xjtu.toolbox.auth.executeQuery
 import com.xjtu.toolbox.auth.withSessionGuard
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.jiaocai1.TextbookPluginBridge
@@ -198,6 +199,7 @@ internal class PluginRuntime(
         }
 
         val mgr = loginState.sessionManager ?: return siteErrorJson("unavailable")
+        if (mgr.credentials == null) return siteErrorJson("not_logged_in")
         val silent = PluginManager.get(appContext).inAgentToolCall()
         return try {
             runBlocking { withSessionGuard(current) { siteCall(site, request, mgr, silent) } }
@@ -219,30 +221,19 @@ internal class PluginRuntime(
         val session = PluginManager.get(appContext).siteSession(mgr, pluginId, versionCode, site)
             ?: return siteErrorJson("plugin_disabled")
         return session.requestMutex.withLock {
-            // 排队等锁期间可能切了号：读凭据前再确认一次，旧账号发起的请求不能以新账号身份发出
-            checkSessionGuard()
             session.reAuthSilent = silent
             try {
-                // 凭据与代数取原子快照（CodeRabbit 五轮）：必然同属一个账号。整个
-                // 「登录 → 请求 → 失效重认证 → 重放」都绑定在这份代数上，中途切号立即报错
-                val (creds, accountEpoch) = mgr.credentialsWithEpoch()
-                    ?: return siteErrorJson("not_logged_in")
-                session.ensureLogin(
-                    creds.first, creds.second,
-                    silent = silent, userInitiated = !silent,
-                    accountEpoch = accountEpoch,
-                )
-                // 不跟随重定向：声明站点的 302 能把请求带到未声明主机，3xx 原样回给插件自己判（CodeRabbit #195）
-                val response = session.executeWithReAuth(request, followRedirects = false, accountEpoch = accountEpoch)
-                val (status, responseBody) = response.use { resp ->
-                    val source = resp.body.source()
-                    source.request(SITE_RESPONSE_MAX_BYTES + 1)
-                    val bytes = source.readByteArray(minOf(source.buffer.size, SITE_RESPONSE_MAX_BYTES.toLong()))
-                    resp.code to String(bytes, Charsets.UTF_8)
-                }
-                // 正文读取也可能横跨切号：返回前最后校验一次，旧账号的响应绝不交给插件（CodeRabbit 七轮）
-                if (com.xjtu.toolbox.account.AccountContext.switchEpoch != accountEpoch) {
-                    throw AccountSwitchedException(site.id)
+                // 站点会话属于发起时的账号：登录、请求、重登、读正文途中切了号，整段取消并报 account_switched
+                val (status, responseBody) = session.whileOpen {
+                    session.ensureLogin(silent = silent, userInitiated = !silent)
+                    // 不跟随重定向：声明站点的 302 能把请求带到未声明主机，3xx 原样回给插件自己判。
+                    // 失效重登后写请求也会再发一次，这是给插件的约定，见 docs/plugins.md
+                    session.executeQuery(request, followRedirects = false).use { resp ->
+                        val source = resp.body.source()
+                        source.request(SITE_RESPONSE_MAX_BYTES + 1)
+                        val bytes = source.readByteArray(minOf(source.buffer.size, SITE_RESPONSE_MAX_BYTES.toLong()))
+                        resp.code to String(bytes, Charsets.UTF_8)
+                    }
                 }
                 buildJsonObject {
                     put("ok", true)

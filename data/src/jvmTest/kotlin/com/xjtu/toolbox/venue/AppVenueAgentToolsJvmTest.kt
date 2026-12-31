@@ -44,7 +44,7 @@ class AppVenueAgentToolsJvmTest {
         /** 每次重登是否静默（不含夹具建立会话的首次登录）。 */
         val reLogins = mutableListOf<Boolean>()
         private var loggedIn = false
-        override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) {
+        override suspend fun runLogin(username: String, password: String, backend: SessionBackend) {
             if (!loggedIn) { loggedIn = true; return }
             reLogins += silentLogin
             throw if (silentLogin) MfaRequiredException(siteName) else MfaCancelledException(siteName)

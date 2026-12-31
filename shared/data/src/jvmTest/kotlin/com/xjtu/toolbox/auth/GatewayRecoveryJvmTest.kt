@@ -15,7 +15,7 @@ import kotlin.test.fail
 import java.util.concurrent.TimeUnit
 
 /**
- * CodeRabbit 八轮要求的网关恢复与重放行为验证：
+ * 网关恢复与重放：
  * 1. [isGatewayLanding] 纯判据——相对 Location（先按请求 URL resolve 成绝对）与
  *    绝对 Location 都能命中网关登录页；普通业务 Location 不会误判；
  * 2. 集成：认证失效 + Location 指向网关登录页 → 网关标记过期 + 自动重登 + 重放，
@@ -28,12 +28,12 @@ class GatewayRecoveryJvmTest {
     init { com.xjtu.toolbox.FakeCampusProxy.installFakeUpstreams() }
 
     private class AlwaysFailSite : SiteSession("gateway-test", "网关测试站") {
-        override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
+        override suspend fun runLogin(username: String, password: String, backend: SessionBackend) = Unit
         override fun isAuthFailureResponse(response: okhttp3.Response, bodyPreview: String?) = true
     }
 
     private class PlainSite : SiteSession("gateway-plain", "网关测试站") {
-        override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
+        override suspend fun runLogin(username: String, password: String, backend: SessionBackend) = Unit
     }
 
     /** 统一显式绑 127.0.0.1 并改写请求 host：`server.url()` 的 host 是 localhost，Linux 解析成 ::1 连不上。 */

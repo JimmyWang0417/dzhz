@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.attendance
 
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.auth.executeQuery
 import java.net.URLEncoder
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -13,7 +14,7 @@ internal actual suspend fun AttendanceSite.readAttendance(
 ): Pair<Int, String> {
     val request = Request.Builder().url(KqHttp.buildUrl(this, endpoint.path))
     if (jsonBody != null) request.post(jsonBody.toRequestBody("application/json".toMediaType()))
-    return executeWithReAuth(request.build()).use { it.code to it.body.string() }
+    return executeQuery(request.build()).use { it.code to it.body.string() }
 }
 
 /** 当前会话所属考勤站的根地址。本科和研究生是两套域名，不能写死。 */

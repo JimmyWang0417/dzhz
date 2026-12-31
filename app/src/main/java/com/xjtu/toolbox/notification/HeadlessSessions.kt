@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.auth.CampusCardSession
+import com.xjtu.toolbox.auth.AttendanceSession
+import com.xjtu.toolbox.auth.LmsSession
+import com.xjtu.toolbox.auth.LibrarySession
+import com.xjtu.toolbox.auth.JwappSession
+import com.xjtu.toolbox.auth.JwxtSession
 import android.content.Context
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
@@ -71,12 +77,14 @@ internal object HeadlessSessions {
             // 与前台那份同一个钩子：真换了账号就丢掉一网通办令牌（见 AppLoginState 里的同名赋值）。
             CampusProbe.attach(manager)
             with(manager) {
-                register(com.xjtu.toolbox.auth.JwxtSession())
-                register(com.xjtu.toolbox.auth.JwappSession())
-                register(com.xjtu.toolbox.auth.LibrarySession())
-                register(com.xjtu.toolbox.auth.LmsSession())
-                register(com.xjtu.toolbox.auth.AttendanceSession())
-                register(com.xjtu.toolbox.auth.CampusCardSession())
+                registerSites(
+                    ::JwxtSession,
+                    ::JwappSession,
+                    ::LibrarySession,
+                    ::LmsSession,
+                    ::AttendanceSession,
+                    ::CampusCardSession,
+                )
             }
             manager.reconfigureForAccount(AccountContext.suffixFor(account.accountId))
             manager.setCredentials(account.accountId, account.password)

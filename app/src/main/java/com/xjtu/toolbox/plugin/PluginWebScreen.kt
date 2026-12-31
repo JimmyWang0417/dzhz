@@ -128,16 +128,15 @@ private suspend fun prepareCasSites(manager: PluginManager, record: PluginRecord
     if (sites.isEmpty()) return SiteCookies()
     return withContext(Dispatchers.IO) {
         val sm = loginState.sessionManager
-        // 凭据与代数取原子快照：必然同属一个账号。BrowserScreen 的存储屏障用这份代数做校验，
-        // 收集之后到屏障完成之间切了账号，旧账号的 cookie 不许进新账号的存储
-        val snapshot = sm?.credentialsWithEpoch()
-        val epoch = snapshot?.second ?: com.xjtu.toolbox.account.AccountContext.switchEpoch
+        // BrowserScreen 的存储屏障用这份代数做校验：收集之后到屏障完成之间切了账号，
+        // 旧账号的 cookie 不许进新账号的存储。先记代数再取站点会话，途中切号时对不上，不会错配
+        val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
         val sessions = sites.mapNotNull { site ->
             val session = sm?.let { runCatching { manager.siteSession(it, record.id, record.versionCode, site) }.getOrNull() }
                 ?: return@mapNotNull null
-            snapshot?.first?.let { creds ->
+            if (sm?.credentials != null) {
                 try {
-                    session.ensureLogin(creds.first, creds.second, userInitiated = true, accountEpoch = epoch)
+                    session.ensureLogin(userInitiated = true)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {

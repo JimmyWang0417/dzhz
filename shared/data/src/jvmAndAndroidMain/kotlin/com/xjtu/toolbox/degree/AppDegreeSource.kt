@@ -5,6 +5,7 @@ import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.AuthTrace
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.ensureSite
+import com.xjtu.toolbox.auth.executeQuery
 import com.xjtu.toolbox.jwapp.JwappApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +45,8 @@ class AppDegreeSource(
                     }.build())
                 }
             }.build()
-            site.executeWithReAuth(request).use { response ->
+            // 除了查询只有「重新计算学业进度」，多算一次结果一样
+            site.executeQuery(request).use { response ->
                 val text = response.body.string()
                 // 业务 POST（带应用 Referer）沿用原来的 HTTP 检查。首页切身份和预热保持原会话行为。
                 if (form != null && "Referer" in headers && !response.isSuccessful) {

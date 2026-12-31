@@ -52,10 +52,7 @@ internal class AppScheduleHost(
         override val hasCredentials: Boolean get() = loginState.hasCredentials
     }
 
-    override val session: ScheduleSession = DataScheduleSession(
-        manager = { loginState.sessionManager },
-        credentials = { loginState.savedUsername.takeIf { it.isNotEmpty() }?.let { it to loginState.savedPassword } },
-    )
+    override val session: ScheduleSession = DataScheduleSession(manager = { loginState.sessionManager })
 
     override val holidays: HolidaySource = DataHolidaySource()
 

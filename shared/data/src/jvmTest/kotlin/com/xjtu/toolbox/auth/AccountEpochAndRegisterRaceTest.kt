@@ -11,13 +11,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * CodeRabbit 八轮的两个可控并发覆盖：
+ * 切号的两个并发场景：
  * 1. [AccountContext.advanceSwitchEpoch] 跨实例原子——前台与 headless 两个 SessionManager
  *    实例都会经 reconfigureForAccount 推进全局代数，丢一次递增等于代数回退，
  *    旧账号快照会重新通过等值校验。这里用多线程并发递增验证不丢增量（不回退）。
- * 2. [SessionManager.register] 的「bind + 入表」与 [SessionManager.reconfigureForAccount]
- *    的重绑遍历共锁（sitesLock）——并发交错后每个站点必须绑在当前账号的 backend 上，
- *    不允许出现「绑着旧账号 backend 又漏掉重绑」的站点。
+ * 2. 登记站点与切号同时进行：不论谁先谁后，换上的新会话里站点一个不少，而且都用新账号的 cookie。
  */
 class AccountEpochAndRegisterRaceTest {
 
@@ -25,7 +23,7 @@ class AccountEpochAndRegisterRaceTest {
     init { com.xjtu.toolbox.FakeCampusProxy.installFakeUpstreams() }
 
     private class EmptySite(key: String) : SiteSession(key, "并发测试站") {
-        override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
+        override suspend fun runLogin(username: String, password: String, backend: SessionBackend) = Unit
     }
 
     @Test
@@ -67,7 +65,7 @@ class AccountEpochAndRegisterRaceTest {
                     try { mgr.reconfigureForAccount(suffixA) } catch (e: Throwable) { synchronized(errors) { errors += e } }
                 }
                 val t2 = pool.submit {
-                    try { mgr.register(EmptySite("s$round")) } catch (e: Throwable) { synchronized(errors) { errors += e } }
+                    try { mgr.registerSites({ EmptySite("s$round") }) } catch (e: Throwable) { synchronized(errors) { errors += e } }
                 }
                 val t3 = pool.submit {
                     try { mgr.reconfigureForAccount(suffixB) } catch (e: Throwable) { synchronized(errors) { errors += e } }
@@ -77,8 +75,9 @@ class AccountEpochAndRegisterRaceTest {
                 // 不论交错顺序如何，最终每个已注册站点都必须绑在「当前账号命名空间」的 backend 上；
                 // register 若晚于最后一次切号，bind 拿到的也是新 backend——两种顺序都满足同一断言
                 val expected = mgr.backend(AccessMode.NORMAL)
+                assertEquals("round=$round 换账号后漏了站点", (0..round).map { "s$it" }.toSet(), mgr.registeredSiteKeys())
                 for (key in mgr.registeredSiteKeys()) {
-                    val site = mgr.getSiteOrNull(key) ?: continue
+                    val site = mgr.getSite(key)
                     assertSame("round=$round site=$key 绑着旧账号 backend", expected, site.backend)
                 }
             }

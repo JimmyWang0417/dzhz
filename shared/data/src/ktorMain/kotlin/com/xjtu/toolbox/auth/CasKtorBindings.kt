@@ -49,7 +49,11 @@ actual typealias CasUrl = Url
 actual typealias CasCookieJar = CookiesStorage
 
 /** 认证请求或跳转目标越出允许域名时抛出。带上被拦下的地址方便排查，参数里可能有票据，只留到路径。 */
-internal class CasOriginRejected(target: String? = null) : IOException(
+internal class CasOriginRejected(
+    target: String? = null,
+    /** 网关要跳去它代理的另一个站点；说明网关自己是登着的。 */
+    val toProxiedSite: Boolean = false,
+) : IOException(
     if (target == null) "认证跳转地址无效" else "认证跳转地址无效：${target.substringBefore('?').substringBefore('#').take(160)}",
 )
 
@@ -393,12 +397,12 @@ private fun String.isBrowserCookieValue(): Boolean =
 /**
  * 同一账号可跨站点复用网关票据，但业务站点和 CAS 自身的 Cookie 仍隔离在各自存储中。
  */
-internal class AccountGatewayTickets {
-    private val tickets = MutableStateFlow<CookiesStorage?>(AcceptAllCookiesStorage())
+internal class AccountGatewayTickets(storage: CookiesStorage) {
+    private val tickets = MutableStateFlow<CookiesStorage?>(storage)
     private val ticketName = defaultOfficialLoginCookie(WebVpnUrl.INSTITUTION)
 
-    fun siteStorage(): CookiesStorage = object : CookiesStorage {
-        private val local = AcceptAllCookiesStorage()
+    /** [local] 存站点自己的 cookie，网关票据存在账号共用的那一份里。 */
+    fun siteStorage(local: CookiesStorage = AcceptAllCookiesStorage()): CookiesStorage = object : CookiesStorage {
 
         override suspend fun addCookie(requestUrl: Url, cookie: Cookie) {
             if (requestUrl.host != WebVpnUrl.INSTITUTION || cookie.name != ticketName) {
@@ -833,7 +837,7 @@ actual class CasClient internal constructor(
         if (isTerminalHttpLanding(next)) {
             return HopOutcome.Done(CasResponse(next, 200, byteArrayOf(), Headers.Empty))
         }
-        if (nextLogical == null) throw CasOriginRejected(next.toString())
+        if (nextLogical == null) throw CasOriginRejected(next.toString(), IsolatedOrigins.isProxiedPage(next))
         val keepBody = state.forwardBody && (response.code == 307 || response.code == 308)
         if (!sameOrigin && keepBody) throw IOException("认证请求不能跨站重发")
         return HopOutcome.Follow(HopState(next, keepBody, state.forwardHeaders && sameOrigin))
