@@ -3,6 +3,7 @@ package com.xjtu.toolbox.game.board
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -50,6 +51,20 @@ class LeaderboardApiTest {
         val e = assertFailsWith<LeaderboardError> { LeaderboardApi.submit("hop", "u", "甲", 10) }
         assertEquals("这个名字已被占用", e.message)
         assertTrue(e.nameProblem)
+        LeaderboardApi.install("")
+    }
+
+    @Test
+    fun onlyScoreReportsAskToKeepTheName() = runTest {
+        val sent = mutableListOf<String>()
+        LeaderboardApi.install("https://example.test/games", MockEngine { req ->
+            sent += (req.body as TextContent).text
+            respond("""{"ok":true}""", HttpStatusCode.OK, json)
+        })
+        LeaderboardApi.submit("hop", "u", null, 10, keepName = true)
+        LeaderboardApi.submit("hop", "u", "甲", 10)
+        assertTrue(""""keepName":true""" in sent[0], sent[0])
+        assertFalse("keepName" in sent[1], "起名、改名要生效，不能带上")
         LeaderboardApi.install("")
     }
 

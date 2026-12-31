@@ -54,6 +54,10 @@ class LaunchNotices(
         fetch = { BulletinApi.fetch(BuildConfig.VERSION_NAME)?.rawJson },
         vote = { pollId, selected -> FeedbackApi.vote(pollId = pollId, selected = selected, anonId = FeedbackStore.anonId()) },
         openUrl = { openUrl(it) },
+        votesOf = { ids ->
+            // 外层只等三秒，到点要能真的断开
+            com.xjtu.toolbox.network.cancellingCalls { FeedbackApi.pollResults(ids, FeedbackStore.anonId()) }.mapNotNull { (id, poll) -> poll.mine?.let { id to it } }.toMap()
+        },
     )
 
     /** 上一次运行的版本；全新安装为 null。 */

@@ -145,6 +145,10 @@ class FeedbackApiJvmTest {
         val results = runBlocking { FeedbackApi.pollResults(listOf("2026-11-27-d10")) }
         assertEquals(3, results.getValue("2026-11-27-d10").voters)
         assertEquals(2, results.getValue("2026-11-27-d10").counts["面"])
+        assertEquals(null, results.getValue("2026-11-27-d10").mine, "没问就不知道投过什么")
+        fun mine(anonId: String) = runBlocking { FeedbackApi.pollResults(listOf("2026-11-27-d10"), anonId) }.getValue("2026-11-27-d10").mine
+        assertEquals(listOf("饭"), mine("anon01"))
+        assertEquals(emptyList(), mine("anon02"), "问过了，没投")
     }
 
     @Test

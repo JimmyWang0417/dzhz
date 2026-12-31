@@ -143,6 +143,23 @@ class BulletinStore internal constructor(private val prefs: KeyValueStore) {
         ack(id)
     }
 
+    /**
+     * 按服务端说的对一遍：同一台手机的另一个盒子可能投过、改投过。[selected] 是空的表示服务端没有这台设备的票，
+     * 本机那份作废；截止以后票会被清理，那时只更新、不作废。
+     *
+     * [was] 是发请求时本机记的那份：等结果的时候又投了一次的，结果已经旧了，不用。
+     */
+    fun syncVote(id: String, selected: List<String>, was: List<String>?, closed: Boolean) {
+        if (myVote(id) != was) return
+        if (selected.isNotEmpty()) recordVote(id, selected)
+        else if (!closed) prefs.remove(KEY_VOTE_PREFIX + id)
+    }
+
+    /** 首页提示之前问过服务端的投票：每个只问一次。 */
+    var askedVotes: Set<String>
+        get() = prefs.getStringSet(KEY_ASKED_VOTES).orEmpty()
+        set(value) = prefs.putStringSet(KEY_ASKED_VOTES, value)
+
     companion object {
         private const val PREFS = "bulletin_store"
         private val historyLock = Any()
@@ -153,6 +170,7 @@ class BulletinStore internal constructor(private val prefs: KeyValueStore) {
         private const val KEY_DISMISSED = "dismissed_ids"
         private const val KEY_ACKED = "acked_ids"
         private const val KEY_VOTE_PREFIX = "vote_"
+        private const val KEY_ASKED_VOTES = "asked_votes"
         private const val VOTE_SEP = "\u001F"
 
         private val snoozedIds: MutableSet<String> = mutableSetOf()

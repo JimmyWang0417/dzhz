@@ -61,8 +61,8 @@ object Leaderboard {
         data class Ranking(val game: String, val stamp: Int = 0) : Sheet
     }
 
-    /** 够上榜时该问玩家一次。交给**发起这一局的那个游戏页面**自己持有并渲染，见 [report]。 */
-    data class PendingAsk(val game: String, val score: Int)
+    /** 够上榜时该问玩家一次，[name] 是榜上现在的名字，先填进输入框。交给**发起这一局的那个游戏页面**自己持有并渲染，见 [report]。 */
+    data class PendingAsk(val game: String, val score: Int, val name: String? = null)
 
     /** 正在改名的现场。[score] 用榜单上那一行的分数——改名只换名字，分数不动。 */
     data class Renaming(val game: String, val current: String?, val score: Int)
@@ -132,9 +132,11 @@ object Leaderboard {
         val identity = LeaderboardStore.identity(game)
         return if (identity == null || !identity.silent) {
             // 账留到玩家答完：他可能直接按返回退出去，下次进这个游戏还得能问一句
-            PendingAsk(game, score)
+            // 榜上已经是匿名的就留空，不拿本机记着的旧名字填回去
+            val onBoard = snapshot?.me
+            PendingAsk(game, score, if (onBoard == null) identity?.name else onBoard.name.takeIf { it != LeaderboardStore.ANONYMOUS })
         } else {
-            val error = runCatching { LeaderboardApi.submit(game, uid, identity.name, score) }
+            val error = runCatching { LeaderboardApi.submit(game, uid, identity.name, score, keepName = true) }
                 .onFailure { Log.w(TAG, "静默上报失败：$game", it) }
                 .exceptionOrNull()
             when {
@@ -169,7 +171,7 @@ object Leaderboard {
         val uid = LeaderboardStore.uid()
         val identity = LeaderboardStore.identity(game)
         background.launch {
-            val error = runCatching { LeaderboardApi.submit(game, uid, identity?.name, score) }
+            val error = runCatching { LeaderboardApi.submit(game, uid, identity?.name, score, keepName = true) }
                 .onFailure { Log.w(TAG, "后台上报失败，留档待补：$game", it) }
                 .exceptionOrNull()
             if (error == null) {

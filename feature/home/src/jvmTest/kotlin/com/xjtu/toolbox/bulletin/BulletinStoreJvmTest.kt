@@ -64,6 +64,25 @@ class BulletinStoreJvmTest {
     }
 
     @Test
+    fun `投过的选项以服务端为准：改投过的更新，没有票的作废，截止以后不作废`() {
+        val store = BulletinStore()
+        store.recordVote("p1", listOf("甲"))
+        store.syncVote("p1", listOf("乙"), was = listOf("甲"), closed = false)
+        assertEquals(listOf("乙"), store.myVote("p1"))
+
+        store.syncVote("p1", emptyList(), was = listOf("乙"), closed = true)
+        assertEquals(listOf("乙"), store.myVote("p1"), "截止以后票会被清理，不能当成没投过")
+        store.syncVote("p1", emptyList(), was = null, closed = false)
+        assertEquals(listOf("乙"), store.myVote("p1"), "等结果时刚投的，不能被旧结果盖掉")
+        store.syncVote("p1", emptyList(), was = listOf("乙"), closed = false)
+        assertEquals(null, store.myVote("p1"))
+
+        // 在另一个盒子里投的：这边也算答过，首页不再提示
+        store.syncVote("p2", listOf("甲"), was = null, closed = false)
+        assertTrue("p2" in store.ackedIds)
+    }
+
+    @Test
     fun `force_update 的稍后：只在进程内，不落盘`() {
         val store = BulletinStore()
         assertTrue(!store.peekCached().any { it.id == "snoozed" })

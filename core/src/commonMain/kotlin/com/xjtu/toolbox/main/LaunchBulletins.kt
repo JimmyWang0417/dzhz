@@ -21,6 +21,7 @@ import com.xjtu.toolbox.platform.showFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Clock
 
 /** 公告和应用更新交界的那几件事，由各端给。 */
@@ -47,6 +48,8 @@ class LaunchBulletins(
     /** 提交投票；失败抛异常。 */
     private val vote: suspend (pollId: String, selected: List<String>) -> Unit,
     private val openUrl: (String) -> Unit,
+    /** 问服务端这台设备在这些投票里投过什么（投票 id → 选项，没投过是空的）；没有固定设备号的端不给。 */
+    private val votesOf: (suspend (pollIds: List<String>) -> Map<String, List<String>>)? = null,
 ) {
     private val store = BulletinStore()
 
@@ -73,8 +76,28 @@ class LaunchBulletins(
             null
         }
         val items = fetched?.items ?: store.peekCached()
+        askOwnVotes(items)
         syncInbox(items)
         return items
+    }
+
+    /** 同一台手机的另一个盒子可能已经投过，提示之前先问一次；问不到就照常提示，下次再问。 */
+    private suspend fun askOwnVotes(items: List<Bulletin>) {
+        val ask = votesOf ?: return
+        val now = Clock.System.now()
+        val open = items.filter { it.isPoll && it.id !in store.askedVotes && it.id !in store.ackedIds && BulletinRules.isActive(it, now, versionName, versionCode) }
+        if (open.isEmpty()) return
+        val before = open.associate { it.id to store.myVote(it.id) }
+        val votes = try {
+            // 只是为了少问一次，等太久就不等了
+            withTimeoutOrNull(3_000) { ask(open.map { it.id }) } ?: return
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        votes.forEach { (id, selected) -> store.syncVote(id, selected, before[id], closed = false) }
+        store.askedVotes += votes.keys
     }
 
     /** 查完更新以后换上首页公告条，并挑出要弹框的那一条；有就弹并返回 true。 */
@@ -149,16 +172,18 @@ class LaunchBulletins(
         }
     }
 
-    /** 投票：本地先标记已答免得反复重弹，提交结果用短提示告知。 */
-    private fun submitPoll(bulletin: Bulletin, selected: List<String>) {
+    /** 投票：服务端收下才记成已答；没发出去的，首页那条还在，可以再投。 */
+    internal fun submitPoll(bulletin: Bulletin, selected: List<String>) {
+        closeDialog()
         scope.launch {
             val ok = runCatching { vote(bulletin.id, selected) }.isSuccess
             val strings = CoreStrings.current
-            if (ok) showBriefMessage(strings.pollVotedToast) else showFailure(strings.pollVoteFailed)
+            if (ok) {
+                store.recordVote(bulletin.id, selected)
+                refreshHero()
+                showBriefMessage(strings.pollVotedToast)
+            } else showFailure(strings.pollVoteFailed)
         }
-        store.recordVote(bulletin.id, selected)
-        refreshHero()
-        closeDialog()
     }
 
     private fun show(bulletin: Bulletin) {

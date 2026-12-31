@@ -91,14 +91,18 @@ object LeaderboardApi {
      *
      * 服务端按「游戏 + uid」去重，同一个人同一款游戏只有一行，分数只增不减，
      * 所以重复调用是安全的，不用先查再写。
+     *
+     * [keepName]：只报成绩，榜上已有这台设备的一行就不动名字——名字可能是在同一台手机的另一个盒子里起的，
+     * 本机记的不一定是最新的。玩家亲手起名、改名时不给。
      */
-    suspend fun submit(game: String, uid: String, name: String?, score: Int) {
+    suspend fun submit(game: String, uid: String, name: String?, score: Int, keepName: Boolean = false) {
         val http = client ?: throw LeaderboardError("榜单暂时不可用")
         val body = buildJsonObject {
             put("game", game)
             put("uid", uid)
             put("name", name?.takeIf { it.isNotBlank() } ?: LeaderboardStore.ANONYMOUS)
             put("score", score)
+            if (keepName) put("keepName", true)
         }.toString()
         call(
             http.post("$host/score") {

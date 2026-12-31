@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** 反馈后端（Cloudflare Workers + D1）的客户端。 */
@@ -36,6 +37,8 @@ object FeedbackApi {
         val voters: Int,
         val counts: Map<String, Int>,
         val updatedAt: Long,
+        /** 这台设备投的选项，没投过是空的；没问、或服务端没说时为 null。 */
+        val mine: List<String>? = null,
     )
 
     /** 宿主注入的配置；没注入（或 baseUrl 为空串）时整条链降级回外链，见 [isConfigured]。 */
@@ -148,16 +151,17 @@ object FeedbackApi {
         executeJson("${baseUrl(cfg)}/polls/vote", "提交投票失败", body)
     }
 
-    /** 拉取多个投票的实时计数与参与人数。 */
-    suspend fun pollResults(pollIds: List<String>): Map<String, PollLiveSummary> =
+    /** 拉取多个投票的实时计数与参与人数。给了 [anonId] 时顺带问这台设备投的是哪个。 */
+    suspend fun pollResults(pollIds: List<String>, anonId: String? = null): Map<String, PollLiveSummary> =
         withContext(Dispatchers.IO) {
             val cfg = requireConfig()
             val wanted = pollIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             if (wanted.isEmpty()) return@withContext emptyMap()
             val out = linkedMapOf<String, PollLiveSummary>()
+            val who = anonId?.let { "&anonId=" + encodeUrlComponent(it) }.orEmpty()
             wanted.chunked(20).forEach { batch ->
                 val encoded = encodeUrlComponent(batch.joinToString(","))
-                val json = executeJson("${baseUrl(cfg)}/polls/results?ids=$encoded", "投票结果拉取失败")
+                val json = executeJson("${baseUrl(cfg)}/polls/results?ids=$encoded$who", "投票结果拉取失败")
                 val polls = json["polls"] as? JsonObject ?: return@forEach
                 for (id in polls.keys) {
                     val obj = polls[id] as? JsonObject ?: continue
@@ -169,7 +173,8 @@ object FeedbackApi {
                             put(opt, countsObj.intOr(opt, 0))
                         }
                     }
-                    out[id] = PollLiveSummary(voters = voters, counts = counts, updatedAt = updatedAt)
+                    val mine = if ("mine" in obj) (obj["mine"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content } else null
+                    out[id] = PollLiveSummary(voters = voters, counts = counts, updatedAt = updatedAt, mine = mine)
                 }
             }
             out

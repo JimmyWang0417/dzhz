@@ -106,8 +106,14 @@ class FeedbackFakeUpstream {
             path == "/feedback/polls/results" && exchange.requestMethod == "GET" -> {
                 pollResultsCalls.incrementAndGet()
                 val ids = parseCsvParam(query, "ids")
+                // 和真的一样：带了设备标识才说它投过什么
+                val mine = when (parseCsvParam(query, "anonId").singleOrNull()) {
+                    null -> ""
+                    "anon01" -> ""","mine":["饭"]"""
+                    else -> ""","mine":null"""
+                }
                 val entries = ids.joinToString(",") { id ->
-                    """"$id":{"voters":3,"counts":{"面":2,"饭":1},"updatedAt":1700000000000}"""
+                    """"$id":{"voters":3,"counts":{"面":2,"饭":1},"updatedAt":1700000000000$mine}"""
                 }
                 respondJson(exchange, """{"polls":{$entries}}""")
             }

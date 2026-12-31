@@ -92,7 +92,7 @@ fun LeaderboardHost() {
 fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
     if (pending == null) return
     val scope = rememberCoroutineScope()
-    var name by remember(pending) { mutableStateOf("") }
+    var name by remember(pending) { mutableStateOf(pending.name.orEmpty()) }
     var silent by remember(pending) { mutableStateOf(true) }
     var busy by remember(pending) { mutableStateOf(false) }
     // 出错时留在弹窗里显示的话；非空即说明上一次提交没成

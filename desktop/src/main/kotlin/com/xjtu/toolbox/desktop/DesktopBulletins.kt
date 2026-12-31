@@ -90,19 +90,21 @@ internal class DesktopBulletins(
     }
 
     /**
-     * 投票答完：本地记下选项并标为已答（免得反复重弹），票交反馈后端的投票接口
+     * 投票答完：服务端收下才记成已答，没发出去的公告条还在、可以再投。票交反馈后端的投票接口
      * （与 `:app` 的 `LaunchNotices.submitPoll` 同一个接口、同一个匿名标识，结果才算进同一份票数）。
      */
     fun submitPoll(bulletin: Bulletin, selected: List<String>) {
+        closeDialog()
         scope.launch {
             val ok = runCatching {
                 FeedbackApi.vote(pollId = bulletin.id, selected = selected, anonId = FeedbackStore.anonId())
             }.isSuccess
-            if (ok) showBriefMessage(DesktopStrings.current.pollVoted) else showFailure(DesktopStrings.current.pollVoteFailed)
+            if (ok) {
+                store.recordVote(bulletin.id, selected)
+                refreshHero()
+                showBriefMessage(DesktopStrings.current.pollVoted)
+            } else showFailure(DesktopStrings.current.pollVoteFailed)
         }
-        store.recordVote(bulletin.id, selected)
-        refreshHero()
-        closeDialog()
     }
 
     private fun closeDialog() {

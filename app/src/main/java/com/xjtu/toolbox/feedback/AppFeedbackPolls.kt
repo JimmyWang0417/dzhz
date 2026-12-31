@@ -36,11 +36,14 @@ object AppFeedbackPolls : FeedbackPolls {
         }.getOrNull() ?: return null
         val selected = select(fetched.items)
         val ids = selected.map { it.id }
+        val before = ids.associateWith(store::myVote)
         val live = if (FeedbackApi.isConfigured && ids.isNotEmpty()) {
-            runCatching { FeedbackApi.pollResults(ids) }.getOrDefault(emptyMap())
+            runCatching { FeedbackApi.pollResults(ids, FeedbackStore.anonId()) }.getOrDefault(emptyMap())
         } else {
             emptyMap()
         }
+        val now = Clock.System.now()
+        selected.forEach { poll -> live[poll.id]?.mine?.let { store.syncVote(poll.id, it, before[poll.id], poll.isClosedAt(now)) } }
         return overlayLiveResults(selected, live)
     }
 
