@@ -48,10 +48,8 @@ import com.xjtu.toolbox.zyxf.ZyxfBrowseHost
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
 import com.xjtu.toolbox.zyxf.ZyxfLocalFile
-import com.xjtu.toolbox.zyxf.ZyxfSaved
-import com.xjtu.toolbox.zyxf.ZyxfSaver
 import com.xjtu.toolbox.zyxf.ZyxfTransfer
-import com.xjtu.toolbox.zyxf.zyxfTransfer
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
@@ -213,7 +211,6 @@ internal fun IosTextbookReaderPage(context: IosPageContext, route: AppRoute.Jiao
 private fun rememberZyxfModel(workspace: IosWorkspace, key: String): ZyxfBrowseViewModel {
     val study = remember(workspace) { workspace.study }
     return viewModel(key = key) {
-        if (zyxfTransfer == null) zyxfTransfer = ZyxfTransfer(IosPublicHttp.client)
         ZyxfBrowseViewModel(IosZyxfHost(study.files))
     }
 }
@@ -285,13 +282,16 @@ private fun IosZyxfContent(context: IosPageContext, vm: ZyxfBrowseViewModel, fra
 }
 
 private class IosZyxfHost(private val files: IosFiles) : ZyxfBrowseHost {
-    override val saver = ZyxfSaver { fileId ->
-        val transfer = ZyxfTransfer(IosPublicHttp.client)
-        val saved = files.download(DownloadedFile.CATEGORY_ZYXF, zyxfFileId = fileId) { write ->
-            transfer.download(fileId, write).let { IosReceived(it.name, it.mime, it.size) }
-        }
-        ZyxfSaved(saved.uri)
-    }
+    /** 不带 Cookie、不跟跳转的公共连接。 */
+    private val transfer = ZyxfTransfer(IosPublicHttp.client)
+
+    override val io: CoroutineDispatcher = Dispatchers.IO
+    override suspend fun list(folderId: Int, sort: ZyxfApi.Sort, desc: Boolean) = transfer.list(folderId, sort, desc)
+    override suspend fun search(keyword: String) = transfer.search(keyword)
+    override suspend fun download(entry: ZyxfApi.Entry): String =
+        files.download(DownloadedFile.CATEGORY_ZYXF, zyxfFileId = entry.id) { write ->
+            transfer.download(entry.id, write).let { IosReceived(it.name, it.mime, it.size) }
+        }.uri
 
     override fun downloadedFiles(): List<ZyxfLocalFile> =
         files.records().filter { it.category == DownloadedFile.CATEGORY_ZYXF }

@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.ios
 
+import kotlinx.coroutines.CancellationException
+import com.xjtu.toolbox.schedule.ensureScheduleCache
+import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.campus.IosCampusSession
 import com.xjtu.toolbox.campus.courseLinks
@@ -173,4 +177,39 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
 
     /** 首页的下一项和小组件也显示系统日历，跟着重读。 */
     override fun onSystemCalendarChanged() = IosSignals.scheduleChanged()
+}
+
+/** 缺哪学期（[term] 为空是本学期）的课表就补哪学期；[studentId] 给了才补教材。小岱、手账和首页共用。 */
+internal suspend fun ensureIosSchedule(
+    workspace: IosWorkspace,
+    session: IosCampusSession,
+    cache: ScheduleCacheStore = workspace.cache,
+    timetable: JwxtScheduleSource = session.timetable(interactive = false),
+    term: String? = null,
+    studentId: String? = session.accountId,
+    isCurrent: () -> Boolean = workspace::isCurrent,
+) = ensureScheduleCache(
+    cache, timetable, term, studentId, isCurrent,
+    fetchCourses = { session.fetchSchedule(timetable, it, userInitiated = false).courses },
+    holidays = { workspace.schedule.holidays.peekCached(cache) },
+)
+
+/**
+ * 换了版本会清掉课表缓存：首页、小组件和提醒要靠它，不等用户进日程页。
+ * 静默登录，登不上、取不到就留着现有的。返回 false 表示这次没补上，下次回到首页再试。
+ */
+internal suspend fun fillIosSchedule(workspace: IosWorkspace): Boolean {
+    if (ScheduleCache.isComplete(workspace.cache)) return true
+    val session = workspace.session?.takeIf { it.isCurrent() && it.canRefreshSilently() } ?: return false
+    return try {
+        session.loginSilently(LoginType.JWXT)
+        ensureIosSchedule(workspace, session)
+        if (workspace.isCurrent()) IosSignals.scheduleChanged()
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        Log.w("IosSchedule", "补课表缓存失败", failure) // l10n-ignore
+        false
+    }
 }

@@ -65,7 +65,8 @@ class TextbookAgentQueryTest {
             TextbookAgentQuery.load(null, "old", cache, "fixture", { throw Expired() }, { active })
         }
         val failed = TextbookAgentQuery.load(null, "other", cache, "fixture", { error("private") }, { active })
-        assertEquals(ToolReply.failed("get_textbooks", "request_failed"), failed)
+        assertTrue(failed.startsWith("error: failed; action: get_textbooks"), failed)
+        assertFalse("private" in failed)
     }
 
     @Test fun switchedAccountRejectsLateWrite() = runTest {

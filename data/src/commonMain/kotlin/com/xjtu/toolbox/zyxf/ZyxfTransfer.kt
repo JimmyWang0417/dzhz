@@ -15,8 +15,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.io.readByteArray
 
 /** Anonymous Ktor transport. Supply a cookie-free client with redirects disabled. */
-internal class ZyxfTransfer(private val client: HttpClient) {
-    suspend fun <T> fetch(query: ZyxfApi.Query<T>): T = client.prepareGet(query.url) {
+class ZyxfTransfer(private val client: HttpClient) {
+    suspend fun list(folderId: Int, sort: ZyxfApi.Sort, desc: Boolean): List<ZyxfApi.Entry> = fetch(ZyxfApi.folderQuery(folderId, sort, desc))
+
+    suspend fun search(keyword: String): ZyxfApi.SearchResult = fetch(ZyxfApi.searchQuery(keyword))
+
+    internal suspend fun <T> fetch(query: ZyxfApi.Query<T>): T = client.prepareGet(query.url) {
         query.headers.forEach { (key, value) -> header(key, value) }
     }.execute { response ->
         val body = response.bodyAsChannel().readRemaining(MAX_JSON + 1).readByteArray()

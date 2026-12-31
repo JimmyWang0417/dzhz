@@ -14,7 +14,7 @@ import com.xjtu.toolbox.zyxf.ZyxfSaver
 
 /**
  * 小岱工具层（[AgentToolRegistry]）要的「这一端有什么」：会话、缓存、存储与那几处只能各端自己做的事
- * （读文档、存文件、系统分享以外的落盘、小组件刷新）。取数与格式化都在 [AgentToolRegistry]，两端共用。
+ * （读文档、存文件、系统分享以外的落盘、小组件刷新）。查什么、怎么排版在 `:feature:agent` 的公共查询里。
  */
 interface AgentToolEnv {
 

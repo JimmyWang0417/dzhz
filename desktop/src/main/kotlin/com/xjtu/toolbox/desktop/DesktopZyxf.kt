@@ -7,7 +7,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.desktop.media.openWithSystemProgram
 import com.xjtu.toolbox.zyxf.ZyxfApi
-import com.xjtu.toolbox.zyxf.ZyxfBrowseHost
+import com.xjtu.toolbox.zyxf.JvmZyxfBrowseHost
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
 import com.xjtu.toolbox.zyxf.ZyxfSaver
@@ -77,7 +77,7 @@ internal fun uniqueFile(dir: File, fileName: String): File {
     return candidate
 }
 
-private object DesktopZyxfHost : ZyxfBrowseHost {
+private object DesktopZyxfHost : JvmZyxfBrowseHost() {
     override val saver: ZyxfSaver = DesktopZyxfSaver()
 
     /** 点一份已经下好的资料：交给系统里关联的程序打开（[ref] 是 [DesktopZyxfSaver] 返回的绝对路径）。 */

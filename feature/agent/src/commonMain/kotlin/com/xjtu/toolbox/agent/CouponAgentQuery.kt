@@ -1,16 +1,9 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.auth.StaleSessionOperation
-import com.xjtu.toolbox.auth.checkSessionGuard
 import com.xjtu.toolbox.coupon.CouponFilter
 import com.xjtu.toolbox.coupon.CouponPage
-import com.xjtu.toolbox.error.AccountSwitchedFailure
-import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.util.formatFixed
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -42,27 +35,19 @@ object CouponAgentQuery {
         query: suspend (CouponFilter, Int, Int) -> CouponPage,
         isCurrent: () -> Boolean = { true },
     ): String {
-        suspend fun checkOwner() {
-            currentCoroutineContext().ensureActive()
-            checkSessionGuard()
-            if (!isCurrent()) throw StaleSessionOperation()
-        }
-        checkOwner()
         val filters = filtersFor(status) ?: return invalidStatus()
         val scope = filters.joinToString(",") { it.name }
-        val pages = try {
-            filters.associateWith { filter ->
-                checkOwner()
-                query(filter, 1, 20).also { checkOwner() }
-            }
-        } catch (e: Exception) {
-            if (e is CancellationException || e is AccountSwitchedFailure || e is SessionExpiredFailure) throw e
-            checkOwner()
-            val stale = cache.previousAgentReply(CACHE_KEY, scope, "get_coupons")
-            checkOwner()
-            return stale
+        return agentLiveQuery(
+            isCurrent,
+            read = { filters.associateWith { filter -> query(filter, 1, 20) } },
+            onFailure = { cache.previousAgentReply(CACHE_KEY, scope, "get_coupons", it) },
+        ) { pages ->
+            couponText(pages).also { cache.saveAgentReply(CACHE_KEY, scope, it) }
         }
-        val text = buildString {
+    }
+
+    private fun couponText(pages: Map<CouponFilter, CouponPage>): String {
+        return buildString {
             pages[CouponFilter.AVAILABLE]?.records?.takeIf { it.isNotEmpty() }?.let { records ->
                 append("可领取加餐券（${records.size}张）：\n")
                 records.take(20).forEach { c ->
@@ -77,9 +62,5 @@ object CouponAgentQuery {
                 }
             }
         }.ifEmpty { ToolReply.empty("coupons") }
-        checkOwner()
-        cache.saveAgentReply(CACHE_KEY, scope, text)
-        checkOwner()
-        return text
     }
 }

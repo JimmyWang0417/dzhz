@@ -31,6 +31,15 @@
 
 系统提示和工具描述只写事实，不写「优先用」「别再查」这类话。常用工具的名单在 `AgentToolDeck.RESIDENT`，加一件之前先想清楚是不是天天会问。
 
+## 查询工具
+
+安卓、桌面、网页服务端和 iOS 用同一份查询，在 `:feature:agent`：每个工具一个 `*AgentQuery`，只写取数和排版，由 `AcademicQueries` 按工具名分发。各端的工具层继承 `AgentToolBase`，只负责把会话、缓存接进去，以及自己的动作（存文件、加日程、改设置）。
+
+- 取消、登录失效、切换账号只在 `agentLiveQuery` 里处理：取完数、写缓存之前核对一次账号。新查询用它，不要自己写 `try/catch`。
+- 失败原因用 `agentFailure`，和界面上同一套说法。接口原文里可能带着地址和令牌，不给模型。
+- 考勤、成绩、校园卡、加餐券、通知和考试查不到时，退回同一条件上次的结果，并写明时间；条件不同不顶替。
+- 改查询的返回格式只改一处，测试也在 `:feature:agent`。
+
 ## 读文档
 
 `get_lms_activity`（带 `file`）和 `read_zyxf_file` 共用 `AgentDocReader`。

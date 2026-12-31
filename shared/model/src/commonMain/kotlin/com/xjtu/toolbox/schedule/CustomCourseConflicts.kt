@@ -1,8 +1,5 @@
 package com.xjtu.toolbox.schedule
 
-import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
-import com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable
-
 /**
  * 自定义日程的冲突判定。
  *
@@ -24,9 +21,9 @@ object CustomCourseConflicts {
             sharedWeeks(a.weekBits, b.weekBits).isNotEmpty() &&
             timeOverlaps(a, b)
 
-    internal data class BatchOverlap(val firstIndex: Int, val secondIndex: Int, val weeks: List<Int>)
+    data class BatchOverlap(val firstIndex: Int, val secondIndex: Int, val weeks: List<Int>)
 
-    internal fun withinBatch(courses: List<CustomCourse>): List<BatchOverlap> {
+    fun withinBatch(courses: List<CustomCourse>): List<BatchOverlap> {
         val items = courses.map { it.toCourseItem() }
         return buildList {
             for (first in courses.indices) {
@@ -54,12 +51,5 @@ object CustomCourseConflicts {
         val (aStart, aEnd) = a.clockMinutes(summer = true)
         val (bStart, bEnd) = b.clockMinutes(summer = true)
         return aStart < bEnd && bStart < aEnd
-    }
-
-    /** 冲突提示里用的周次描述：连续的周合并成区间，如「第 3–5、8 周」。 */
-    fun describeWeeks(weeks: List<Int>, strings: ScheduleStringsTable = ScheduleStrings.current): String {
-        if (weeks.isEmpty()) return ""
-        val ranges = TermWeeks.formatRanges(weeks, sep = strings.weeksListSep, dash = "–")
-        return if (weeks.size == 1) strings.weekSingle(ranges) else strings.weeksList(ranges)
     }
 }

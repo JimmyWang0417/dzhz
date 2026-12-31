@@ -1,16 +1,11 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.auth.StaleSessionOperation
-import com.xjtu.toolbox.error.AccountSwitchedFailure
-import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.schedule.SCHOOL_COURSE_CAMPUSES
 import com.xjtu.toolbox.schedule.SCHOOL_COURSE_ELECTIVE_CATEGORIES
 import com.xjtu.toolbox.schedule.SchoolCourse
 import com.xjtu.toolbox.schedule.SchoolCourseQuery
+import com.xjtu.toolbox.schedule.SchoolCourseResult
 import com.xjtu.toolbox.schedule.SchoolCourseSource
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
 
 /** 共用全校开课筛选、代码转换和首屏摘要。无筛选条件时不触发教务登录。 */
@@ -18,16 +13,9 @@ object SchoolCourseAgentQuery {
     suspend fun search(
         args: JsonObject,
         open: suspend () -> SchoolCourseSource?,
-        isCurrent: () -> Boolean,
+        isCurrent: () -> Boolean = { true },
         unavailable: suspend () -> String = { ToolReply.failed("search_school_courses", "unavailable") },
-        failure: (Exception) -> String = { ToolReply.failed("search_school_courses", "request_failed") },
     ): String {
-        val context = currentCoroutineContext()
-        fun checkOwner() {
-            context.ensureActive()
-            if (!isCurrent()) throw StaleSessionOperation()
-        }
-        checkOwner()
         val courseName = args.argStr("course_name")
         val teacher = args.argStr("teacher")
         val courseCode = args.argStr("course_code")
@@ -50,59 +38,60 @@ object SchoolCourseAgentQuery {
         if (section != null && section !in 1..11) return ToolReply.outOfRange("section", "1-11")
         if (startSection != null && startSection !in 1..11) return ToolReply.outOfRange("start_section", "1-11")
         if (endSection != null && endSection !in 1..11) return ToolReply.outOfRange("end_section", "1-11")
-        return try {
-            val source = open()
-            checkOwner()
-            if (source == null) return unavailable()
-            val termCode = term?.takeIf { it.isNotBlank() } ?: source.currentTerm()
-            checkOwner()
-            if (termCode.isBlank()) return ToolReply.missing("term")
-            val departmentCode = department?.takeIf { it.isNotBlank() }?.let { name ->
-                source.departments().also { checkOwner() }.firstOrNull {
-                    namesMatch(it.name, name)
-                }?.code ?: return ToolReply.notFound("department", name)
+        // 名称对不上、没登录这些在取数途中就能作答：[Answer.reply] 非空时直接回它
+        return agentLiveQuery<Answer, String>(
+            isCurrent,
+            read = read@{
+                val source = open() ?: return@read Answer(reply = unavailable())
+                val termCode = term?.takeIf { it.isNotBlank() } ?: source.currentTerm()
+                if (termCode.isBlank()) return@read Answer(reply = ToolReply.missing("term"))
+                val departmentCode = department?.takeIf { it.isNotBlank() }?.let { name ->
+                    source.departments().firstOrNull { namesMatch(it.name, name) }?.code
+                        ?: return@read Answer(reply = ToolReply.notFound("department", name))
+                }
+                val campusCode = campus?.takeIf { it.isNotBlank() }?.let { name ->
+                    SCHOOL_COURSE_CAMPUSES.firstOrNull { namesMatch(it.name, name) }?.code
+                        ?: return@read Answer(reply = ToolReply.notFound("campus", name, SCHOOL_COURSE_CAMPUSES.map { it.name }))
+                }
+                val electiveCategoryCode = electiveCategory?.takeIf { it.isNotBlank() }?.let { name ->
+                    SCHOOL_COURSE_ELECTIVE_CATEGORIES.firstOrNull { namesMatch(it.name, name) }?.code
+                        ?: return@read Answer(reply = ToolReply.notFound("elective_category", name, SCHOOL_COURSE_ELECTIVE_CATEGORIES.map { it.name }))
+                }
+                Answer(source.query(
+                    SchoolCourseQuery(
+                        termCode = termCode,
+                        courseName = courseName.orEmpty(),
+                        courseCode = courseCode.orEmpty(),
+                        teacher = teacher.orEmpty(),
+                        departmentCode = departmentCode.orEmpty(),
+                        className = className.orEmpty(),
+                        campusCode = campusCode.orEmpty(),
+                        isPublicElective = publicElective,
+                        electiveCategoryCode = electiveCategoryCode.orEmpty(),
+                        weekday = weekday ?: 0,
+                        startSection = startSection ?: section ?: 0,
+                        endSection = endSection ?: section ?: 0,
+                    ),
+                    page = 1,
+                    pageSize = limit.coerceIn(1, 20),
+                ))
+            },
+            onFailure = { agentFailure("search_school_courses", it) },
+        ) { answer ->
+            val result = answer.result
+            when {
+                result == null -> answer.reply
+                result.courses.isEmpty() -> ToolReply.empty("school_courses")
+                else -> buildString {
+                    append("全校课程查询：共找到${result.totalSize}条，展示${result.courses.size}条：\n")
+                    result.courses.forEach { appendSchoolCourse(it) }
+                    if (result.totalSize > result.courses.size) append("shown: ${result.courses.size}/${result.totalSize}")
+                }.trimEnd()
             }
-            val campusCode = campus?.takeIf { it.isNotBlank() }?.let { name ->
-                SCHOOL_COURSE_CAMPUSES.firstOrNull {
-                    namesMatch(it.name, name)
-                }?.code ?: return ToolReply.notFound("campus", name, SCHOOL_COURSE_CAMPUSES.map { it.name })
-            }
-            val electiveCategoryCode = electiveCategory?.takeIf { it.isNotBlank() }?.let { name ->
-                SCHOOL_COURSE_ELECTIVE_CATEGORIES.firstOrNull {
-                    namesMatch(it.name, name)
-                }?.code ?: return ToolReply.notFound("elective_category", name, SCHOOL_COURSE_ELECTIVE_CATEGORIES.map { it.name })
-            }
-            val result = source.query(
-                SchoolCourseQuery(
-                    termCode = termCode,
-                    courseName = courseName.orEmpty(),
-                    courseCode = courseCode.orEmpty(),
-                    teacher = teacher.orEmpty(),
-                    departmentCode = departmentCode.orEmpty(),
-                    className = className.orEmpty(),
-                    campusCode = campusCode.orEmpty(),
-                    isPublicElective = publicElective,
-                    electiveCategoryCode = electiveCategoryCode.orEmpty(),
-                    weekday = weekday ?: 0,
-                    startSection = startSection ?: section ?: 0,
-                    endSection = endSection ?: section ?: 0,
-                ),
-                page = 1,
-                pageSize = limit.coerceIn(1, 20),
-            )
-            checkOwner()
-            if (result.courses.isEmpty()) return ToolReply.empty("school_courses")
-            buildString {
-                append("全校课程查询：共找到${result.totalSize}条，展示${result.courses.size}条：\n")
-                result.courses.forEach { appendSchoolCourse(it) }
-                if (result.totalSize > result.courses.size) append("shown: ${result.courses.size}/${result.totalSize}")
-            }.trimEnd()
-        } catch (e: Exception) {
-            if (e is CancellationException || e is AccountSwitchedFailure || e is SessionExpiredFailure) throw e
-            checkOwner()
-            failure(e)
         }
     }
+
+    private class Answer(val result: SchoolCourseResult? = null, val reply: String = "")
 
     /** 模型给的名称和列表里的名称互相包含就算对上。 */
     private fun namesMatch(listed: String, name: String) = listed == name || listed.contains(name) || name.contains(listed)

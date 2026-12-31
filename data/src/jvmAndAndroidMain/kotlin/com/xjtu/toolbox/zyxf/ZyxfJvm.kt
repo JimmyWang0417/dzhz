@@ -2,6 +2,8 @@ package com.xjtu.toolbox.zyxf
 
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.platform.Log
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -75,4 +77,16 @@ fun ZyxfApi.readBytes(fileId: Int, maxBytes: Long = 40L * 1024 * 1024): Pair<Str
             link.name to source.readByteArray()
         }
     }.onFailure { Log.w(TAG, "readBytes failed: $fileId", it) }.getOrNull()
+}
+
+/** 安卓和桌面的学辅页：走 OkHttp，下载交给 [saverFor] 落盘。 */
+abstract class JvmZyxfBrowseHost : ZyxfBrowseHost {
+    abstract val saver: ZyxfSaver
+    open fun saverFor(entry: ZyxfApi.Entry): ZyxfSaver = saver
+
+    final override val io: CoroutineDispatcher = Dispatchers.IO
+    final override suspend fun list(folderId: Int, sort: ZyxfApi.Sort, desc: Boolean): List<ZyxfApi.Entry> =
+        ZyxfApi.listFolder(folderId, sort, desc)
+    final override suspend fun search(keyword: String): ZyxfApi.SearchResult = ZyxfApi.search(keyword)
+    final override suspend fun download(entry: ZyxfApi.Entry): String? = ZyxfApi.download(saverFor(entry), entry.id)?.ref
 }

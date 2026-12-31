@@ -82,6 +82,10 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
     val lock = InstanceLock.acquire("desktop")
     if (!lock.isOwner) StoreWriteGate.goReadOnly(lock.readOnlyReason.orEmpty())
     val readOnlyReason = lock.readOnlyReason
+    // 换了版本先清旧缓存：要在读任何缓存、导入存档之前。只读实例写不了盘，留给写者清
+    if (lock.isOwner) {
+        com.xjtu.toolbox.cache.UpgradeCaches.sweepStores(DesktopBuildConfig.VERSION_NAME) { secureKeyValueStore(it) }
+    }
     com.xjtu.toolbox.cache.SavedPagesHost.open = ::desktopAccountCache
     // 被拒的密码、待短信验证和登录退避，重启后接着算
     CasGate.persistIn { secureKeyValueStore(CasGate.STORE_NAME) }

@@ -11,29 +11,27 @@ import com.xjtu.toolbox.agent.CalendarAgentQueries
 import com.xjtu.toolbox.agent.CardAgentQuery
 import com.xjtu.toolbox.agent.CouponAgentQuery
 import com.xjtu.toolbox.agent.FacultyAgentQuery
+import com.xjtu.toolbox.agent.GradesAgentQuery
 import com.xjtu.toolbox.agent.LibraryAgentQuery
 import com.xjtu.toolbox.agent.LmsAgentQueries
 import com.xjtu.toolbox.agent.RoomAgentQueries
-import com.xjtu.toolbox.agent.RoomWidget
 import com.xjtu.toolbox.agent.ScheduleAgentQueries
 import com.xjtu.toolbox.agent.ScheduleAgentResult
 import com.xjtu.toolbox.agent.SchoolCourseAgentQuery
 import com.xjtu.toolbox.agent.TextbookAgentQuery
 import com.xjtu.toolbox.agent.ToolReply
-import com.xjtu.toolbox.agent.WidgetDisplay
 import com.xjtu.toolbox.agent.advisorContactText
-import com.xjtu.toolbox.agent.agentGrades
-import com.xjtu.toolbox.agent.agentRoomRequest
+import com.xjtu.toolbox.agent.agentSeatLine
 import com.xjtu.toolbox.agent.argStr
 import com.xjtu.toolbox.agent.cachedScheduleLmsLinks
 import com.xjtu.toolbox.agent.fitnessAgentQuery
+import com.xjtu.toolbox.agent.preferredCampus
 import com.xjtu.toolbox.agent.systemCalendarNote
 import com.xjtu.toolbox.agent.yellowPageAgentQuery
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.campus.IosAgentCampus
 import com.xjtu.toolbox.campus.IosCampusSession
 import com.xjtu.toolbox.campus.IosPublicHttp
-import com.xjtu.toolbox.campus.fetchSchedule
 import com.xjtu.toolbox.campus.fitnessScores
 import com.xjtu.toolbox.campus.iosFacultySearch
 import com.xjtu.toolbox.campus.iosLatestNotices
@@ -42,32 +40,15 @@ import com.xjtu.toolbox.campus.iosSchoolCalendar
 import com.xjtu.toolbox.campus.iosYellowPages
 import com.xjtu.toolbox.campus.schoolCourses
 import com.xjtu.toolbox.campus.timetable
-import com.xjtu.toolbox.campusmap.CampusMaps
-import com.xjtu.toolbox.demo.DemoScheduleHost
-import com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS
-import com.xjtu.toolbox.emptyroom.EmptyRoomSource
-import com.xjtu.toolbox.emptyroom.RoomStay
-import com.xjtu.toolbox.emptyroom.StudySeatStore
 import com.xjtu.toolbox.emptyroom.text
-import com.xjtu.toolbox.error.AccountSwitchedFailure
-import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.library.LibraryService
 import com.xjtu.toolbox.lms.LmsDeadlineCache
 import com.xjtu.toolbox.schedule.JwxtScheduleSource
-import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.SystemCalendarRules
-import com.xjtu.toolbox.schedule.ensureScheduleCache
-import com.xjtu.toolbox.util.minuteOfDayText
-import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.zyxf.ZyxfAgentQuery
 import com.xjtu.toolbox.zyxf.ZyxfTransfer
-import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonObject
-
-/** 偏好里记的校区（键名含「校区」的那条）。 */
-private fun AgentMemory.preferredCampus(): String? =
-    all().firstOrNull { (key, _) -> "校区" in key }?.second?.takeIf { it.isNotBlank() } // l10n-ignore
 
 /** 真实账号的课表读写，工具「查课表」和「加日程」共用。 */
 internal class IosAgentSchedule(
@@ -80,19 +61,8 @@ internal class IosAgentSchedule(
     /** 缺哪学期的课表就静默补哪学期；返回给模型看的原因，null 表示已经就绪。 */
     suspend fun load(term: String?): String? {
         campus.loginProblem(LoginType.JWXT)?.let { return ToolReply.noCache(it) }
-        return try {
-            ensureScheduleCache(
-                workspace.cache, timetable, term,
-                studentId = session.accountId,
-                isCurrent = workspace::isCurrent,
-                fetchCourses = { session.fetchSchedule(timetable, it, userInitiated = false).courses },
-                holidays = { workspace.schedule.holidays.peekCached(workspace.cache) },
-            )
-            null
-        } catch (e: Exception) {
-            if (e is CancellationException || e is AccountSwitchedFailure) throw e
-            ToolReply.failed("get_schedule", FriendlyError.of(e, "同步课表")) // l10n-ignore
-        }
+        ensureIosSchedule(workspace, session, timetable = timetable, term = term)
+        return null
     }
 
     suspend fun query(name: String, args: JsonObject): ScheduleAgentResult = ScheduleAgentQueries(
@@ -146,7 +116,8 @@ internal fun iosAgentQueries(
     return AcademicQueries(
         schedule = schedule::query,
         grades = { term ->
-            campus.loginProblem(LoginType.JWXT)?.let { AgentGradesResult(it) } ?: campus.grades(term)
+            campus.loginProblem(LoginType.JWXT)?.let { AgentGradesResult(it) }
+                ?: GradesAgentQuery.query(term, cache, current) { campus.reportedGrades() }
         },
         calendar = { args -> CalendarAgentQueries(cache, iosSchoolCalendar()).query(args) },
         textbooks = { course, term ->
@@ -161,7 +132,12 @@ internal fun iosAgentQueries(
             )
         },
         notices = notices::query,
-        rooms = { args -> rooms(campus.rooms, args, session.accountId, memory.preferredCampus(), session.cachedProfile()?.campusName) },
+        rooms = { args ->
+            RoomAgentQueries.query(
+                campus.rooms, args, memory.preferredCampus(), session.cachedProfile()?.campusName,
+                mySeatLine = { agentSeatLine(session.accountId) },
+            ).let { ScheduleAgentResult(it.text, it.widget) }
+        },
         yellowPage = { query, category, limit -> yellowPageAgentQuery(iosYellowPages(cache), query, category, limit) },
         schoolCourses = { args ->
             SchoolCourseAgentQuery.search(
@@ -208,104 +184,4 @@ private suspend fun library(campus: IosAgentCampus, args: JsonObject): ScheduleA
         seats = { reader.getSeats(it) },
         plan = { campus.libraryPlan(reader, it) },
     ).readOnly(args, reader.getCurrentCampus(interactive = false), reader.fetchMyBooking())
-}
-
-private suspend fun rooms(
-    source: EmptyRoomSource,
-    args: JsonObject,
-    accountId: String,
-    preferred: String?,
-    profile: String?,
-): ScheduleAgentResult {
-    val seat = { StudySeatStore.current(accountId)?.let { "my_seat: ${it.room}（${it.stay.text}）" }.orEmpty() }
-    val request = agentRoomRequest(args)
-    if (request.room != null) return oneRoom(source, request.room!!, args.argStr("campus"), request.until, seat())
-    return RoomAgentQueries.query(source, args, preferred, profile, mySeatLine = seat).let { ScheduleAgentResult(it.text, it.widget) }
-}
-
-/** 只问一间今天能坐到几点，正在上课的也照实说。「主楼A403」「主楼A-403教室」都认。 */
-private suspend fun oneRoom(
-    source: EmptyRoomSource,
-    name: String,
-    campus: String?,
-    until: Int?,
-    seatLine: String,
-): ScheduleAgentResult {
-    fun key(text: String) = text.filterNot { it == '-' || it == '－' || it.isWhitespace() }.removeSuffix("教室").lowercase() // l10n-ignore
-    fun reply(text: String) = ScheduleAgentResult(if (seatLine.isEmpty()) text else "$seatLine\n$text")
-    val wanted = key(name)
-    val given = campus?.trim()?.removeSuffix("校区")?.takeIf { it.isNotEmpty() } // l10n-ignore
-    // 创新港的楼在课表里写作「1-2050」，楼栋表里是「1号巨构」
-    val building = CampusMaps.buildingOf(name).let { if (it.isNotEmpty() && it.all(Char::isDigit)) "${it}号巨构" else it } // l10n-ignore
-    val places = CAMPUS_BUILDINGS.filterKeys { given == null || it.startsWith(given) }
-        .flatMap { (area, buildings) -> buildings.map { area to it } }
-    val (area, found) = places.firstOrNull { it.second == building }
-        ?: places.filter { wanted.startsWith(key(it.second)) }.maxByOrNull { it.second.length }
-        ?: return reply(ToolReply.notFound("building", building))
-    val now = nowOnCampus()
-    val rows = source.rooms(area, setOf(found), now.date.toString(), false, false) { _, _ -> }
-    val room = rows.firstOrNull { key(it.name) == wanted }
-        ?: return reply(ToolReply.notFound("room", name, rows.take(20).map { it.name }))
-    val stay = RoomStay.of(room.status, now)
-    val free = room.status.mapIndexedNotNull { index, status -> if (status == 0) index + 1 else null }
-    val asked = until?.let {
-        val enough = stay == RoomStay.RestOfDay || (stay as? RoomStay.Until)?.let { next -> next.minute >= it } == true
-        "｜${if (enough) "能" else "不能"}一直坐到 ${minuteOfDayText(it)}" // l10n-ignore
-    }.orEmpty()
-    val text = "${room.name}｜${room.size} 座｜今天空闲节次 ${free.joinToString(",").ifEmpty { "无" }}｜${stay.text}$asked" // l10n-ignore
-    return reply(text).copy(
-        widget = RoomWidget("${room.name} ${now.date}", listOf(room), -1, display = WidgetDisplay(view = "slots")),
-    )
-}
-
-/** 演示账号能用的查询，全部读内置的演示数据，不联网。 */
-internal val DEMO_AGENT_TOOLS = setOf(
-    "get_calendar", "get_schedule", "get_exam_schedule", "search_school_courses", "get_empty_rooms", "get_attendance",
-    "get_grades", "get_card_info", "get_library", "get_textbooks", "get_lms", "get_lms_activity",
-    "preference", "open_page", "calculate", "app_guide", "search_campus_guide",
-)
-
-internal fun demoAgentQueries(demo: DemoScheduleHost, memory: AgentMemory): AcademicQueries {
-    val account = demo.login.accountId
-    val cache = demo.cache(account)
-    val source = checkNotNull(demo.session.source)
-    val calendar = CalendarAgentQueries(cache, demo.schoolCalendar, demoWeeks = demo.schoolCalendar.currentTerm.totalWeeks)
-    val schedule = ScheduleAgentQueries(
-        cache = cache,
-        custom = { term -> demo.customCourses.getByTerm(account, term) },
-        readHolidays = { demo.holidays.peekCached(cache) },
-        nextTermNote = calendar::nextTermNote,
-        loadMissing = { term ->
-            if (term == null || term !in source.termList()) ToolReply.notFound("term", term.orEmpty())
-            else {
-                ScheduleCache.writeRawCourses(cache, term, source.schedule(term).courses)
-                ScheduleCache.writeStartDate(cache, term, source.termStartDate(term), source.termWeeksOf(term) ?: 0)
-                null
-            }
-        },
-    )
-    val lms = LmsAgentQueries(demo.lms, cache, storedDues = { emptyList() })
-    val library = demo.library
-    return AcademicQueries(
-        schedule = { name, args -> schedule.query(name, args, examSource = source, isCurrent = { true }) },
-        grades = { term -> agentGrades(demo.student.gradeReport(), term) },
-        calendar = { args -> calendar.query(args) },
-        textbooks = { course, term ->
-            ScheduleAgentResult(TextbookAgentQuery.load(course, term, cache, account, source = { source }, isCurrent = { true }))
-        },
-        rooms = { args -> rooms(demo.emptyRooms, args, account, memory.preferredCampus(), demo.student.campus) },
-        schoolCourses = { args -> SchoolCourseAgentQuery.search(args, open = { demo.student.schoolCourses }, isCurrent = { true }) },
-        attendance = { limit -> AttendanceAgentQuery.query(demo.student.attendance, cache, limit) },
-        library = { args ->
-            LibraryAgentQuery(
-                floorAreas = { floor -> library.areas(floor) },
-                areaStats = { library.areaStats() },
-                fallbackAreas = emptyMap(),
-                seats = { library.seats(it) },
-            ).readOnly(args, library.campus(), library.myBooking())
-        },
-        card = { days, detail -> CardAgentQuery.query(demo.student.campusCard, cache, days, detail) },
-        lms = lms::query,
-        appGuide = { APP_GUIDE },
-    )
 }

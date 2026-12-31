@@ -56,7 +56,7 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
     }
 
     // 学堂消息是否接管截止通知取决于两路开关，本地作业提醒只取决于自身。
-    internal fun lmsCurrent(kind: ReminderKind, due: Int, messages: Int): Boolean = access {
+    fun lmsCurrent(kind: ReminderKind, due: Int, messages: Int): Boolean = access {
         enabled(kind) && readGeneration(ReminderKind.LMS) == due &&
             (kind == ReminderKind.LMS || readGeneration(ReminderKind.LMS_MESSAGE) == messages)
     }

@@ -7,7 +7,6 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.campus.IosCampusSession
 import com.xjtu.toolbox.campus.attendanceApi
 import com.xjtu.toolbox.campus.campusCard
-import com.xjtu.toolbox.campus.fetchSchedule
 import com.xjtu.toolbox.campus.fitnessScores
 import com.xjtu.toolbox.campus.iosAccountSuffix
 import com.xjtu.toolbox.campus.scores
@@ -22,7 +21,6 @@ import com.xjtu.toolbox.jwapp.withPreciseScores
 import com.xjtu.toolbox.platform.keyValueStoreRootPath
 import com.xjtu.toolbox.schedule.JwxtScheduleSource
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
-import com.xjtu.toolbox.schedule.ensureScheduleCache
 import com.xjtu.toolbox.schedule.readAs
 import com.xjtu.toolbox.schedule.writeAs
 import com.xjtu.toolbox.termreport.ReportFiles
@@ -128,11 +126,7 @@ private class IosTermReportEnv(private val workspace: IosWorkspace) : TermReport
         isCurrent: () -> Boolean,
     ) {
         val current = session ?: return
-        ensureScheduleCache(
-            cache, jwxt, termCode, studentId = null, isCurrent,
-            fetchCourses = { current.fetchSchedule(jwxt, it, userInitiated = false).courses },
-            holidays = { workspace.schedule.holidays.peekCached(cache) },
-        )
+        ensureIosSchedule(workspace, current, cache, jwxt, termCode, studentId = null, isCurrent)
     }
 
     override suspend fun attendance(): AttendanceApi? = opened(LoginType.ATTENDANCE)?.attendanceApi()

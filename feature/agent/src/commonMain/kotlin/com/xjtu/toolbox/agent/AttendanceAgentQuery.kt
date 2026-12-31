@@ -2,15 +2,9 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.attendance.AttendanceSource
 import com.xjtu.toolbox.attendance.AttendanceWaterRecord
-import com.xjtu.toolbox.auth.StaleSessionOperation
-import com.xjtu.toolbox.error.AccountSwitchedFailure
-import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 
-/** 只读考勤流水。学期信息允许缺失，取消、会话过期及切号均不可继续或读取旧缓存。 */
+/** 只读考勤流水。学期信息允许缺失。 */
 object AttendanceAgentQuery {
     private const val CACHE = "agent_attendance"
 
@@ -20,47 +14,21 @@ object AttendanceAgentQuery {
         limit: Int,
         current: () -> Boolean = { true },
     ): ScheduleAgentResult {
-        val context = currentCoroutineContext()
-        fun checkOwner() {
-            context.ensureActive()
-            if (!current()) throw StaleSessionOperation()
-        }
-        fun checkFailure(e: Exception) {
-            if (e is CancellationException || e is AccountSwitchedFailure || e is SessionExpiredFailure) throw e
-            checkOwner()
-        }
-        checkOwner()
         val count = limit.coerceIn(1, 200)
-        var scope = "limit=$count"
-        return try {
-            val term = try {
-                source.getTermBh()
-            } catch (e: Exception) {
-                checkFailure(e)
-                null
-            }
-            checkOwner()
-            if (term != null) scope += ";term=$term"
-            val start = if (term == null) null else try {
-                source.getTermList().firstOrNull { it.bh == term }?.startDate
-            } catch (e: Exception) {
-                checkFailure(e)
-                null
-            }
-            checkOwner()
-            val all = source.getWaterRecords(termBh = term, startDate = start.orEmpty())
-            checkOwner()
+        val scope = "limit=$count"
+        return agentLiveQuery(
+            current,
+            read = {
+                val term = optionalRead { source.getTermBh() }
+                val start = term?.let { bh -> optionalRead { source.getTermList().firstOrNull { it.bh == bh }?.startDate } }
+                source.getWaterRecords(termBh = term, startDate = start.orEmpty())
+            },
+            onFailure = { ScheduleAgentResult(cache.previousAgentReply(CACHE, scope, "get_attendance", it)) },
+        ) { all ->
             val records = all.take(count)
             val text = if (records.isEmpty()) ToolReply.empty("attendance") else attendanceText(all, records)
-            checkOwner()
             cache.saveAgentReply(CACHE, scope, text)
-            checkOwner()
             ScheduleAgentResult(text, if (records.isEmpty()) null else AttendanceWidget(records))
-        } catch (e: Exception) {
-            checkFailure(e)
-            val text = cache.previousAgentReply(CACHE, scope, "get_attendance")
-            checkOwner()
-            ScheduleAgentResult(text)
         }
     }
 

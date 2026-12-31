@@ -9,8 +9,14 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 class AgentSessionLifecycleTest {
-    @BeforeTest fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
-    @AfterTest fun tearDown() = Dispatchers.resetMain()
+    private val main = StandardTestDispatcher()
+
+    @BeforeTest fun setUp() = Dispatchers.setMain(main)
+
+    @AfterTest fun tearDown() {
+        awaitAgentDisk(main.scheduler::runCurrent)
+        Dispatchers.resetMain()
+    }
 
     /** 删空会话、写盘都在后台队列里跑：等它落地。 */
     private fun awaitUntil(check: () -> Boolean) {
@@ -91,6 +97,7 @@ class AgentSessionLifecycleTest {
     }
 
     private fun runningChat(store: Sessions, transport: AgentTransport = Hanging()): AgentViewModel {
+        awaitAgentDisk(main.scheduler::runCurrent)
         Dispatchers.setMain(kotlinx.coroutines.test.UnconfinedTestDispatcher())
         val vm = AgentViewModel(object : AgentHost { override fun transport(): AgentTransport = transport })
         vm.bind(store)
@@ -167,6 +174,7 @@ class AgentSessionLifecycleTest {
                 onDelta: suspend (String) -> Unit, onReasoningDelta: suspend (String) -> Unit,
             ) = AgentStreamResult("", "", listOf(AgentToolCall("c1", "add_schedule_event", "{}"), AgentToolCall("c2", "get_grades", "{}")), "tool_calls", null)
         }
+        awaitAgentDisk(main.scheduler::runCurrent)
         Dispatchers.setMain(kotlinx.coroutines.test.UnconfinedTestDispatcher())
         val vm = AgentViewModel(object : AgentHost {
             override fun transport(): AgentTransport = transport

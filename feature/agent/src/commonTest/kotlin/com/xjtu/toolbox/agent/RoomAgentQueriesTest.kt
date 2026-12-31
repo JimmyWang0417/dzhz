@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.demo.DemoEmptyRoomSource
+import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.emptyroom.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
@@ -24,8 +25,10 @@ class RoomAgentQueriesTest {
         var liveCalls = 0
         val requests = mutableListOf<Triple<String, Set<String>, String>>()
         var failure: Exception? = null
+        var liveFailure: Exception? = null
         override suspend fun liveSnapshot(campus: String, force: Boolean): LiveSnapshot {
             liveCalls++
+            liveFailure?.let { throw it }
             return LiveSnapshot(campus, listOf("主楼A"), listOf(
                 LiveRoom("主楼A-101", "主楼A", LiveRoomStatus.FREE, seats = 36),
                 LiveRoom("主楼A-102", "主楼A", LiveRoomStatus.IN_CLASS),
@@ -40,6 +43,15 @@ class RoomAgentQueriesTest {
             failure?.let { throw it }
             return roomRows
         }
+    }
+
+    @Test fun expiredLiveSessionStillAnswersFromTimetable() = runTest {
+        val source = Source(supportsLive = true)
+        source.liveFailure = object : Exception("expired"), SessionExpiredFailure {}
+        val result = RoomAgentQueries.query(source, args, now = now)
+        assertContains(result.text, "basis: timetable; live: unavailable")
+        assertContains(result.text, "主楼A-101")
+        assertEquals(1, source.liveCalls)
     }
 
     @Test fun unavailableLiveUsesTimetableAndLabelsIt() = runTest {

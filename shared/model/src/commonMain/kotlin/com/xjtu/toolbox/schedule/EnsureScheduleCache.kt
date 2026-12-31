@@ -30,9 +30,15 @@ suspend fun ensureScheduleCache(
     if (!current()) return
     val code = term ?: ScheduleCache.readCurrentTerm(cache) ?: api.currentTerm()
     if (!current()) return
-    if (term == null && ScheduleCache.readCurrentTerm(cache) == null) ScheduleCache.writeCurrentTerm(cache, code)
+    if (ScheduleCache.readCurrentTerm(cache) == null) {
+        // 点名补历史学期时也得知道本学期是哪个，不然小岱答不了，首页会把历史学期当成本学期
+        val now = if (term == null) code else optionalSchedulePart { api.currentTerm() }
+        if (!current()) return
+        if (now != null) ScheduleCache.writeCurrentTerm(cache, now)
+    }
     if (!current()) return
-    if (ScheduleCache.readTermList(cache).isEmpty()) ScheduleCache.writeTermList(cache, listOf(code))
+    // 点名补某个学期时不写学期列表：列表第一个会被当成本学期
+    if (term == null && ScheduleCache.readTermList(cache).isEmpty()) ScheduleCache.writeTermList(cache, listOf(code))
     optionalSchedulePart<Unit> {
         if (ScheduleTermStore.read(cache).isEmpty()) api.termList()
         if (!current()) return

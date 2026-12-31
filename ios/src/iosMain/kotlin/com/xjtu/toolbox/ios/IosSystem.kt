@@ -12,7 +12,9 @@ import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.notification.withExamReminderCacheCleared
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.schedule.ScheduleCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -25,6 +27,10 @@ import com.xjtu.toolbox.ios.l10n.IosStrings
 internal object IosSystem {
     private const val TAG = "IosSystem"
     private val lock = Mutex()
+
+    /** 现在排着的提醒和小组件是哪个账号的。升级上来的没有记，换账号时都清过，算本账号的。 */
+    private const val PLANNED_OWNER = "owner"
+    private fun planned() = keyValueStore("ios_schedule_plan")
 
     /** 此刻是不是停在演示账号上。每次现读：真实账号的会话这时还在，单看会话分不出来。 */
     fun inDemo(): Boolean = LocalDemoAccountSettings().demo
@@ -63,14 +69,26 @@ internal object IosSystem {
         if (demo) clearOwner()
         val term = IosWidgets.loadTerm(workspace)
         val allowed = IosNotify.refreshStatus()
-        val planned = if (demo || !allowed) IosScheduledNotices() else IosReminderPlan.build(workspace.accountId, term, workspace.cache)
-        val widget = IosWidgets.schedule(term)
+        val notices = if (demo || !allowed) IosScheduledNotices() else IosReminderPlan.build(workspace.accountId, term, workspace.cache)
+        // 升级会清掉课表缓存。课程、考试各自没取回来之前（没网、教务要短信验证），排好的提醒和小组件都照旧
+        val owner = if (demo) DEMO_ACCOUNT_ID else workspace.accountId
+        val ours = !demo && planned().getString(PLANNED_OWNER).let { it == null || it == owner }
+        // 没有课表时考试也不会重排，算没取回来
+        val noExams = term == null || ScheduleCache.readCurrentTerm(workspace.cache)?.let { ScheduleCache.readExams(workspace.cache, it) } == null
+        val saved = if (ours && noExams) IosWidgets.saved() else null
+        val widget = when {
+            saved == null -> IosWidgets.schedule(term)
+            term == null -> saved
+            else -> IosWidgets.schedule(term).withExamsOf(saved)
+        }
+        val keep = if (ours && allowed) IosReminderPlan.missingKinds(noCourses = term == null, noExams = noExams) else emptyList()
         val card = if (demo) null else IosWidgets.card(workspace.accountId)
         val previous = IosNotify.plannedIds()
         workspace.publishIfCurrent {
             if (demo != inDemo()) return@publishIfCurrent
-            IosNotify.replacePlan(previous, planned)
+            IosNotify.replacePlan(previous, notices, keep)
             IosWidgets.publish(widget, card)
+            planned().putString(PLANNED_OWNER, owner)
         }
     }
 

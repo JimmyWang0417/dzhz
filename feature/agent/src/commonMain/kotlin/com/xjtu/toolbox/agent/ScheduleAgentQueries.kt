@@ -1,8 +1,6 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.auth.StaleSessionOperation
-import com.xjtu.toolbox.auth.checkSessionGuard
-import com.xjtu.toolbox.error.AccountSwitchedFailure
+import com.xjtu.toolbox.agent.l10n.AgentStrings
 import com.xjtu.toolbox.lms.LmsDeadlineCache
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.StoreLmsCache
@@ -11,9 +9,6 @@ import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.util.weekdayZh
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.datetime.*
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
@@ -35,23 +30,12 @@ suspend fun cachedScheduleLmsLinks(
     now: Instant = Clock.System.now(),
     loadDues: (String) -> List<LmsDue> = LmsDeadlineCache::load,
 ): ScheduleAgentQueries.LmsLinks? {
-    suspend fun checkOwner() {
-        currentCoroutineContext().ensureActive()
-        checkSessionGuard()
-        if (!current()) throw StaleSessionOperation()
-    }
-    checkOwner()
+    checkAgentTurn(current)
     if (accountId.isBlank()) return null
-    val courses = try {
-        StoreLmsCache(cache).readCourses()
-    } catch (e: Exception) {
-        e.checkAgentSessionFailure()
-        null
-    }
-    checkOwner()
+    val courses = optionalRead { StoreLmsCache(cache).readCourses() }
     if (courses.isNullOrEmpty()) return null
     val dues = loadDues(accountId)
-    checkOwner()
+    checkAgentTurn(current)
     val asOf = dues.maxOfOrNull { it.fetchedAt }?.takeIf { it > 0 }?.let(::agentAsOf)
     // Keep unparseable deadlines in the count, but never treat one as the earliest instant.
     val open = dues.filterNot { it.submitted }.groupBy({ it.courseId }, { lmsInstant(it.deadline) })
@@ -87,53 +71,49 @@ class ScheduleAgentQueries(
 ) {
     class LmsLinks(val asOf: String?, val of: (CourseItem) -> String?)
 
-    /** 课表缓存不完整时调用宿主的补查接口。考试优先查询教务默认学期，普通失败才回退到本账号的缓存。 */
+    /**
+     * 课表缓存不完整时调用宿主的补查接口。考试优先查教务默认学期；查不到（[examProblem] 是登录这一步的原因）
+     * 才退回本账号的缓存，并写明原因和采集时刻。
+     */
     suspend fun query(
         name: String,
         args: JsonObject,
         examSource: JwxtScheduleSource? = null,
         isOnline: () -> Boolean = { true },
-        isCurrent: () -> Boolean,
-    ): ScheduleAgentResult {
-        val context = currentCoroutineContext()
-        fun checkOwner() {
-            context.ensureActive()
-            if (!isCurrent()) throw StaleSessionOperation()
+        examProblem: suspend () -> String? = { null },
+        isCurrent: () -> Boolean = { true },
+    ): ScheduleAgentResult = when (name) {
+        "get_schedule" -> {
+            checkAgentTurn(isCurrent)
+            schedule(args.argStr("date"), args.argStr("term")).also { checkAgentTurn(isCurrent) }
         }
-        checkOwner()
-        val result = when (name) {
-            "get_schedule" -> schedule(args.argStr("date"), args.argStr("term"))
-            "get_exam_schedule" -> {
-                val live = optional { if (examSource != null && isOnline()) loadExams(examSource) else null }
-                checkOwner()
-                live ?: cachedExams()
-            }
-            else -> ScheduleAgentResult(ToolReply.notFound("tool", name))
+        "get_exam_schedule" -> agentLiveQuery(
+            isCurrent,
+            read = { if (examSource != null && isOnline()) examSource.examSchedule() else null },
+            onFailure = { cachedExams(agentFailure("get_exam_schedule", it)) },
+        ) { found ->
+            if (found != null) exams(found).also { if (it.widget != null) cache.saveAgentReply(EXAM_CACHE, "", it.text) }
+            else cachedExams(examProblem())
         }
-        checkOwner()
-        return result
+        else -> ScheduleAgentResult(ToolReply.notFound("tool", name))
     }
 
-    suspend fun loadExams(source: JwxtScheduleSource): ScheduleAgentResult = exams(source.examSchedule())
-
-    private fun cachedExams(): ScheduleAgentResult {
+    /** 日程页存的考试表，和小岱上次查到的那份，哪份新用哪份。过期记录只返回带时间的文字，不给卡片，免得丢了来源标记。 */
+    private fun cachedExams(problem: String?): ScheduleAgentResult {
         val term = ScheduleCache.readCurrentTerm(cache)
         val rows = term?.let { ScheduleCache.readExams(cache, it) }
-        if (term == null || rows == null) {
-            val error = ToolReply.failed("get_exam_schedule", if (term == null) "no_term_code" else "bad_cache")
-            return ScheduleAgentResult(ToolReply.noCache(error))
+        val age = term?.let { cache.ageMsOfJson(ScheduleCache.examsKey(it)) }
+        val asked = cache.ageMsOfJson(EXAM_CACHE)
+        val error = problem ?: ToolReply.failed("get_exam_schedule", if (term == null) "no_term_code" else "bad_cache")
+        if (rows == null || (asked != null && age != null && asked < age)) {
+            return ScheduleAgentResult(cache.previousAgentReply(EXAM_CACHE, "", error))
         }
-        val age = cache.ageMsOfJson(ScheduleCache.examsKey(term))
         val asOf = age?.let { agentAsOf(Clock.System.now().toEpochMilliseconds() - it) } ?: "unknown"
-        // 和 APK 一样，过期记录只返回带时间的文字，避免卡片丢掉来源标记。
         return ScheduleAgentResult(ToolReply.stale(asOf, exams(rows).text))
     }
 
-    private inline fun <T> optional(read: () -> T): T? = try {
-        read()
-    } catch (e: Exception) {
-        if (e is CancellationException || e is AccountSwitchedFailure) throw e
-        null
+    private companion object {
+        const val EXAM_CACHE = "agent_exam"
     }
 
     suspend fun ensureScheduleLoaded(targetTerm: String?): String? {
@@ -158,16 +138,14 @@ class ScheduleAgentQueries(
         val cachedCourses = ScheduleCache.readCourses(cache, termCode, rememberCourseNames)
             ?: return ToolReply.failed("get_schedule", "bad_cache")
         // 合并该学期用户手动添加的日程（历史学期同样按该学期读取）
-        val customCourses = optional {
-            custom(termCode).map { it.toCourseItem() }
-        }.orEmpty()
+        val customCourses = optionalRead { custom(termCode).map { it.toCourseItem() } }.orEmpty()
         val courses = cachedCourses + customCourses
         val changeNote = scheduleChangeNote(termCode, courses)
 
         // 指定历史学期且未指定日期：给整学期总览（"本周"对历史学期无意义）
         if (isHistorical && dateStr == null) {
             if (courses.isEmpty()) return "${termCode}学期没有课程记录。"
-            emit(ScheduleWidget("${termCode}学期课表", courses))
+            emit(ScheduleWidget(AgentStrings.current.widgetScheduleTerm(termCode), courses))
             return buildString {
                 // 一门课一周上几次、临时换过教室，都会是好几条；"共几门"按课程数，不按条数
                 val courseCount = courses.map { it.courseCode.ifBlank { it.courseName } }.distinct().size
@@ -179,9 +157,9 @@ class ScheduleAgentQueries(
             }.withAgentChangeNote(changeNote)
         }
 
-        val startDate = optional { ScheduleCache.readStartDate(cache, termCode) }
+        val startDate = ScheduleCache.readStartDate(cache, termCode)
             ?: return ToolReply.failed("get_schedule", "no_term_start_date")
-        val holidays = optional { readHolidays() }.orEmpty()
+        val holidays = optionalRead { readHolidays() }.orEmpty()
 
         if (dateStr != null) {
             val targetDate = runCatching { LocalDate.parse(dateStr) }.getOrElse { return ToolReply.badFormat("date", "yyyy-MM-dd") }
@@ -195,7 +173,7 @@ class ScheduleAgentQueries(
                 return "${targetDate} 第${weekNum}周${weekdayZh(targetDate.dayOfWeek.isoDayNumber)}｜无课" +
                     (holiday?.let { "｜法定假日 $it" } ?: "") + calendarNote.takeIf { it.isNotEmpty() }?.let { "\n$it" }.orEmpty()
             }
-            emit(ScheduleWidget("${targetDate} 第${weekNum}周${weekdayZh(targetDate.dayOfWeek.isoDayNumber)}", dayCourses))
+            emit(ScheduleWidget(AgentStrings.current.widgetScheduleDay(targetDate, weekNum, weekdayZh(targetDate.dayOfWeek.isoDayNumber)), dayCourses))
             return buildString {
                 append("${targetDate} 第${weekNum}周${weekdayZh(targetDate.dayOfWeek.isoDayNumber)}")
                 holiday?.let { h ->
@@ -224,7 +202,7 @@ class ScheduleAgentQueries(
                 }))
             val calendarNote = systemCalendarNote(monday, 7, termCode, startDate)
             if (weekCourses.isEmpty()) return "第${weekNum}周没有课。" + calendarNote.takeIf { it.isNotEmpty() }?.let { "\n$it" }.orEmpty()
-            emit(ScheduleWidget("第${weekNum}周课表", weekCourses))
+            emit(ScheduleWidget(AgentStrings.current.widgetScheduleWeek(weekNum), weekCourses))
             val lms = if (weekCourses.all { it.isUserCreated }) null else lmsLinks()
             return buildString {
                 append("第${weekNum}周（${monday} 至 ${monday.plus(6, DateTimeUnit.DAY)}，今天 $today ${weekdayZh(today.dayOfWeek.isoDayNumber)}）：\n")

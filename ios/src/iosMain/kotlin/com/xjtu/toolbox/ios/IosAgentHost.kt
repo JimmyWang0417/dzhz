@@ -191,9 +191,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
     }
 
     private fun demoTools(demo: DemoScheduleHost, interactive: Boolean): AgentTools = CompositeAgentTools(
-        primary = IosDemoAgentTools(
-            demoAgentQueries(demo, memory), memory, demo.student.profileLines().joinToString("\n"), interactive,
-        ),
+        primary = IosDemoAgentTools(demo, memory, interactive),
         extras = listOf(BusAgentTools(DemoBusSource), DegreeAgentTools(demo.degree)),
     )
 

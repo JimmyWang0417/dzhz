@@ -98,6 +98,12 @@ internal object IosReminderPlan {
         return IosScheduledNotices(notices, reservation)
     }
 
+    /** 课表、考试还没取回来时照旧保留的那几类；用户关掉的不留。 */
+    fun missingKinds(noCourses: Boolean, noExams: Boolean): List<String> = buildList {
+        if (noCourses && IosReminderOptions.classAheadMinutes > 0) add("class:")
+        if (noExams && ReminderState().isEnabled(ReminderKind.SCHEDULE)) add("exam:")
+    }
+
     /** 课前提醒。节假日的教务课 [ScheduleCards.TermSchedule.coursesOn] 已经滤掉，自建日程照常。 */
     private fun classes(term: ScheduleCards.TermSchedule, now: Long, ahead: Int, weather: CampusWeather?): List<IosNotice> {
         // 没有开学日期算不出是第几周，宁可不提醒，也不把别的周的课报出来

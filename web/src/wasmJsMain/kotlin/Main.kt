@@ -18,6 +18,7 @@ import com.xjtu.toolbox.web.ToolboxWebApp
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
     com.xjtu.toolbox.ui.connectUiStore()
+    com.xjtu.toolbox.cache.UpgradeCaches.sweepStores(com.xjtu.toolbox.web.WebBuildConfig.VERSION_NAME)
     com.xjtu.toolbox.cache.SavedPagesHost.open = {
         com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore(com.xjtu.toolbox.platform.keyValueStore("schedule_cache"))
     }

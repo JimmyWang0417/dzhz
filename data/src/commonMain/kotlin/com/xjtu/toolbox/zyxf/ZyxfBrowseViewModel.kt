@@ -14,7 +14,7 @@ import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.ZyxfUsage
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,17 +26,23 @@ internal const val ZYXF_DOWNLOAD_FAILED = "failed"
 const val ZYXF_DOWNLOADED = "downloaded"
 private const val TAG = "ZyxfBrowse"
 
-/** 学辅页在各端的差异：下载落哪儿、有没有系统分享。 */
+/** 学辅页在各端的差异：用什么取数、下载落哪儿、有没有系统分享。 */
 interface ZyxfBrowseHost {
 
-    val saver: ZyxfSaver
-    fun saverFor(entry: ZyxfApi.Entry): ZyxfSaver = saver
+    /** 读写本机文件用的调度器。 */
+    val io: CoroutineDispatcher
+    suspend fun list(folderId: Int, sort: ZyxfApi.Sort, desc: Boolean): List<ZyxfApi.Entry>
+    suspend fun search(keyword: String): ZyxfApi.SearchResult
+
+    /** 下载到本机并登记，返回再次打开、分享要用的引用（手机 uri，桌面路径）；没存成返回 null。 */
+    suspend fun download(entry: ZyxfApi.Entry): String?
+
     /** null 表示无法读取下载列表。 */
     fun downloadedFiles(): List<ZyxfLocalFile>? = emptyList()
     fun openDownloaded(ref: String): Boolean = false
     fun notifyDownloadComplete() = Unit
 
-    /** 把一份已下载的资料（[ref] 见 [ZyxfSaver.save]）交给系统分享；null = 这一端没有「分享」。 */
+    /** 把一份已下载的资料（[ref] 见 [download]）交给系统分享；null = 这一端没有「分享」。 */
     val share: ((entry: ZyxfApi.Entry, ref: String) -> Unit)?
 }
 
@@ -76,7 +82,7 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
 
     suspend fun refreshDownloadedFiles() {
         val beforeRefresh = savedInSession.toMap()
-        localFiles = withContext(Dispatchers.IO) { host.downloadedFiles() } ?: return
+        localFiles = withContext(host.io) { host.downloadedFiles() } ?: return
         for ((id, ref) in beforeRefresh) {
             if (savedInSession[id] == ref) savedInSession.remove(id)
         }
@@ -105,7 +111,7 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
     private fun recordUse(entry: ZyxfApi.Entry, kind: String) {
         val top = entry.path.ifBlank { location() }.substringBefore('/').trim()
         val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(host.io) {
             runCatching {
                 ZyxfUsage.add(kind, account = account)
                 if (top.isNotEmpty()) ZyxfUsage.add("course:$top", account = account)
@@ -138,7 +144,7 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
         val folder = stack.last().id
         val sort = sort
         val desc = desc
-        load(folder) { ZyxfApi.listFolder(folder, sort, desc) to false }
+        load(folder) { host.list(folder, sort, desc) to false }
     }
 
     private fun load(folder: Int? = null, fetch: suspend () -> Pair<List<ZyxfApi.Entry>, Boolean>) {
@@ -147,7 +153,7 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
         error = null
         job = viewModelScope.launch {
             try {
-                val (list, cut) = withContext(Dispatchers.IO) { fetch() }
+                val (list, cut) = withContext(host.io) { fetch() }
                 entries = list
                 truncated = cut
                 if (folder != null) listings[folder] = list
@@ -207,7 +213,7 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
         if (!force && searching && searchedQuery == q && error == null) return
         searching = true
         searchedQuery = q
-        load { ZyxfApi.search(q).let { it.entries to it.truncated } }
+        load { host.search(q).let { it.entries to it.truncated } }
     }
 
     fun clearSearch() {
@@ -250,8 +256,8 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
         viewModelScope.launch {
             if (downloadState[entry.id] == DOWNLOADING) return@launch
             downloadState[entry.id] = DOWNLOADING
-            val saved = try {
-                withContext(Dispatchers.IO) { ZyxfApi.download(host.saverFor(entry), entry.id) }
+            val ref = try {
+                withContext(host.io) { host.download(entry) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -260,13 +266,13 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
             } finally {
                 downloadState.remove(entry.id)
             }
-            if (saved == null) {
+            if (ref == null) {
                 downloadState[entry.id] = ZYXF_DOWNLOAD_FAILED
             } else {
-                savedInSession[entry.id] = saved.ref
+                savedInSession[entry.id] = ref
                 recordUse(entry, "download")
                 host.notifyDownloadComplete()
-                then?.invoke(saved.ref)
+                then?.invoke(ref)
             }
         }
     }

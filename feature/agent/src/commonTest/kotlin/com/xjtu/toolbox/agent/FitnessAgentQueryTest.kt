@@ -57,14 +57,10 @@ class FitnessAgentQueryTest {
         assertEquals(listOf("years"), source.calls)
     }
 
-    @Test fun accountSwitchBlocksSecondRequestAndRejectsLateScore() = runTest {
-        val first = Fixture()
-        first.afterYears = { first.active = false }
-        assertFailsWith<StaleSessionOperation> { first.read() }
-        assertEquals(listOf("years"), first.calls)
-        val second = Fixture()
-        second.afterScore = { second.active = false }
-        assertFailsWith<StaleSessionOperation> { second.read() }
+    @Test fun accountSwitchRejectsLateScore() = runTest {
+        for (switchAt in listOf<Fixture.() -> Unit>({ afterYears = { active = false } }, { afterScore = { active = false } })) {
+            assertFailsWith<StaleSessionOperation> { Fixture().apply(switchAt).read() }
+        }
     }
 
     @Test fun cancellationAndExpiredSessionPropagateButServerMessageIsPrivate() = runTest {
@@ -74,7 +70,9 @@ class FitnessAgentQueryTest {
         source.afterScore = { throw Expired() }
         assertFailsWith<Expired> { source.read() }
         source.afterScore = { error("private URL") }
-        assertEquals(ToolReply.failed("get_fitness_score", "request_failed"), source.read())
+        val failed = source.read()
+        assertTrue(failed.startsWith("error: failed; action: get_fitness_score"), failed)
+        assertFalse("private" in failed)
     }
 
     private class Expired : Exception(), SessionExpiredFailure

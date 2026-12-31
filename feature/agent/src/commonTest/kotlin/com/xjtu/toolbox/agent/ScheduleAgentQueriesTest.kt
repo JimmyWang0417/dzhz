@@ -233,6 +233,15 @@ class ScheduleAgentQueriesTest {
         }
     }
 
+    @Test fun failedExamQuerySaysWhyAndPrefersWhateverWasSeenLast() = runTest {
+        suspend fun offline() = queries.query("get_exam_schedule", noArgs, null, examProblem = { "error: not_logged_in; system: 教务" }).text
+        assertEquals("error: not_logged_in; system: 教务; cache: none", offline())
+        // 日程页没存过考试表时，小岱上次查到的那份能顶上
+        queries.query("get_exam_schedule", noArgs, source { listOf(ExamItem("小岱查过的")) })
+        assertContains(offline(), "小岱查过的")
+        assertTrue(offline().startsWith("warning: live_fetch_failed; as_of: "))
+    }
+
     @Test fun cancellationAndAccountChangeDoNotFallBackToCachedExams() = runTest {
         ScheduleCache.writeExams(cache, term, listOf(ExamItem("本账号考试")))
         val switched = object : Exception(), AccountSwitchedFailure {}

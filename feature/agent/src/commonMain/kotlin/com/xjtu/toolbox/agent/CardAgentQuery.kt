@@ -1,13 +1,12 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.auth.StaleSessionOperation
+import com.xjtu.toolbox.agent.l10n.AgentStrings
 import com.xjtu.toolbox.card.CampusCardSource
 import com.xjtu.toolbox.card.allTransactions
-import com.xjtu.toolbox.error.AccountSwitchedFailure
-import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.util.todayOnCampus
-import kotlinx.coroutines.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
@@ -25,47 +24,36 @@ object CardAgentQuery {
         source: CampusCardSource, cache: ScheduleCacheStore, requestedDays: Int?, detail: Boolean,
         current: () -> Boolean = { true }, today: LocalDate = todayOnCampus(),
     ): ScheduleAgentResult {
-        val context = currentCoroutineContext()
-        fun checkOwner() {
-            context.ensureActive()
-            if (!current()) throw StaleSessionOperation()
-        }
-        fun checkFailure(e: Exception) {
-            if (e is CancellationException || e is AccountSwitchedFailure || e is SessionExpiredFailure) throw e
-            checkOwner()
-        }
-        checkOwner()
         val days = requestedDays?.coerceIn(1, 180)
         val scope = "v1:${days ?: 0}:${days != null && detail}"
-        val card = try {
-            coroutineScope {
-                val flow = days?.let { count ->
-                    async {
-                        checkOwner()
-                        try {
-                            source.allTransactions(today.minus(count, DateTimeUnit.DAY), today,
-                                maxPages = 80, allowIncomplete = false)
-                        } catch (e: Exception) {
-                            checkFailure(e)
-                            null
+        return agentLiveQuery(
+            current,
+            read = {
+                // 余额和流水是两个接口、互不依赖，一起取；流水取不到时余额照给
+                coroutineScope {
+                    val flow = days?.let { count ->
+                        async {
+                            try {
+                                Result.success(source.allTransactions(today.minus(count, DateTimeUnit.DAY), today, maxPages = 80, allowIncomplete = false))
+                            } catch (e: Exception) {
+                                e.rethrowIfTurnEnds()
+                                Result.failure(e)
+                            }
                         }
                     }
+                    val info = source.card()
+                    val rows = flow?.await()
+                    val card = agentCardWidget(info, rows?.getOrNull(), days)
+                        .copy(rangeLabel = days?.let { AgentStrings.current.widgetCardRecentDays(it) }.orEmpty())
+                    card to rows?.exceptionOrNull()?.let(::agentFailureReason)
                 }
-                val info = source.card()
-                checkOwner()
-                agentCardWidget(info, flow?.await(), days)
-            }
-        } catch (e: Exception) {
-            checkFailure(e)
-            val text = cache.previousAgentReply(CACHE, scope, "get_card_info")
-            checkOwner()
-            return ScheduleAgentResult(text)
+            },
+            onFailure = { ScheduleAgentResult(cache.previousAgentReply(CACHE, scope, "get_card_info", it)) },
+        ) { (card, flowProblem) ->
+            val text = agentCardText(card, days, detail, flowProblem)
+            // 流水没取到的这份不完整，不拿它盖掉上次的
+            if (flowProblem == null) cache.saveAgentReply(CACHE, scope, text)
+            ScheduleAgentResult(text, card)
         }
-        checkOwner()
-        val text = agentCardText(card, days, detail)
-        checkOwner()
-        cache.saveAgentReply(CACHE, scope, text)
-        checkOwner()
-        return ScheduleAgentResult(text, card)
     }
 }

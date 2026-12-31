@@ -21,7 +21,7 @@ class ZyxfLocalDownloadTest {
 
     @Test
     fun looksUpByIdAndDropsAReferenceThatFailsToOpen() = runBlocking {
-        val viewModel = ZyxfBrowseViewModel(object : ZyxfBrowseHost {
+        val viewModel = ZyxfBrowseViewModel(object : JvmZyxfBrowseHost() {
             override val saver: ZyxfSaver get() = error("Download must not start")
             override val share = null
             override fun downloadedFiles() = listOf(
@@ -44,7 +44,7 @@ class ZyxfLocalDownloadTest {
     fun keepsLocationsAfterFailedScanAndNeverOpensAnUnverifiedLegacyFile() = runBlocking {
         val verified = ZyxfLocalFile(entry.id, "讲义 (1).pdf", entry.sizeBytes, "verified")
         var scan: List<ZyxfLocalFile>? = listOf(verified, legacy)
-        val viewModel = ZyxfBrowseViewModel(object : ZyxfBrowseHost {
+        val viewModel = ZyxfBrowseViewModel(object : JvmZyxfBrowseHost() {
             override val saver: ZyxfSaver get() = error("Download must not start")
             override val share = null
             override fun downloadedFiles() = scan
@@ -77,7 +77,7 @@ class ZyxfLocalDownloadTest {
         try {
             val attempts = AtomicInteger()
             val shares = AtomicInteger()
-            val viewModel = ZyxfBrowseViewModel(object : ZyxfBrowseHost {
+            val viewModel = ZyxfBrowseViewModel(object : JvmZyxfBrowseHost() {
                 override val saver: ZyxfSaver
                     get() {
                         attempts.incrementAndGet()

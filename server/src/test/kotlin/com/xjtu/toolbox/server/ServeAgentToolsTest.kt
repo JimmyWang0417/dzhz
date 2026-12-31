@@ -2,6 +2,7 @@ package com.xjtu.toolbox.server
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.AgentMemory
+import com.xjtu.toolbox.agent.ToolCallContext
 import com.xjtu.toolbox.calendar.SchoolCalendarApi
 import com.xjtu.toolbox.calendar.SchoolCalendarFakeUpstream
 import com.xjtu.toolbox.emptyroom.EmptyRoomFakeUpstream
@@ -15,6 +16,7 @@ import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.yellowpage.YellowPageApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
@@ -88,6 +90,8 @@ class ServeAgentToolsTest {
             val canteen = tools.execute("search_campus_guide", """{"query":"兴庆食堂"}""")
             assertTrue(canteen.contains("梧桐苑"), "校园指南没查到兴庆食堂：$canteen")
 
+            // 网页对话没有确认这一步，要求确认就等于永远不执行
+            assertNull(tools.approvalFor("preference", """{"key":"常在","value":"兴庆"}""", ToolCallContext()))
             // preference：给 value 是记下，不给是删掉（与 :app 同一条判据）
             assertEquals("记住了：常在 = 兴庆\n当前偏好：常在 = 兴庆", tools.execute("preference", """{"key":"常在","value":"兴庆"}"""))
             assertTrue(tools.memoryBlock().contains("- 常在：兴庆"), "偏好没进系统提示：${tools.memoryBlock()}")

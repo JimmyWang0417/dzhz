@@ -6,7 +6,7 @@ import com.xjtu.toolbox.util.formatHalfUp
 
 private const val CARD_DETAIL_ROWS = 60
 private val timestamp = Regex("""[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T][0-9]{2}:[0-9]{2}(?::[0-9]{2})?)?""")
-private val privateField = Regex("""(?i)https?://|[?&=#]|[0-9]{6,}|token|signature|付款码|支付码|二维码|签名|\p{Cc}""")
+private val privateField = Regex("""(?i)https?://|[?&]\w+=|[0-9]{6,}|token|signature|付款码|支付码|二维码|签名|\p{Cc}""")
 
 /** 工具只暴露展示所需字段。卡面标识、原始流水摘要和服务端错误不进入卡片、缓存或模型。 */
 fun agentCardWidget(info: CardInfo, rows: List<Transaction>?, days: Int?): CardWidget {
@@ -32,7 +32,8 @@ fun agentCardWidget(info: CardInfo, rows: List<Transaction>?, days: Int?): CardW
 
 private fun money(value: Double) = formatHalfUp(value, 2)
 
-fun agentCardText(card: CardWidget, days: Int?, detail: Boolean): String = buildString {
+/** [flowProblem]：流水没取到的原因；带着私密内容的不写。 */
+fun agentCardText(card: CardWidget, days: Int?, detail: Boolean, flowProblem: String? = null): String = buildString {
     val info = card.info
     append("校园卡余额：¥${money(info.balance)}")
     if (info.pendingAmount > 0) append("，待入账¥${money(info.pendingAmount)}")
@@ -40,7 +41,7 @@ fun agentCardText(card: CardWidget, days: Int?, detail: Boolean): String = build
     if (info.frozenFlag) append("（已冻结）")
     if (days == null) return@buildString
     if (!card.transactionsLoaded) {
-        append("\n" + ToolReply.failed("transactions_${days}d", null))
+        append("\n" + ToolReply.failed("transactions_${days}d", flowProblem?.takeUnless(privateField::containsMatchIn) ?: "unavailable"))
         return@buildString
     }
     val txs = card.transactions

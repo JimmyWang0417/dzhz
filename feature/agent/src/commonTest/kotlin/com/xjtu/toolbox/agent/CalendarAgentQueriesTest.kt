@@ -77,7 +77,8 @@ class CalendarAgentQueriesTest {
         assertFailsWith<CancellationException> {
             queries { throw CancellationException() }.schoolCalendar(null, monday)
         }
-        assertEquals(ToolReply.failed("get_calendar", null),
-            queries { error("private transport details") }.schoolCalendar(null, monday))
+        val failed = queries { error("private transport details") }.schoolCalendar(null, monday)
+        assertTrue(failed.startsWith("error: failed; action: get_calendar"), failed)
+        assertFalse("private" in failed)
     }
 }

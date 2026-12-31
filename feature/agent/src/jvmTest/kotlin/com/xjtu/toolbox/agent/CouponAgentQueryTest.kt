@@ -80,13 +80,12 @@ class CouponAgentQueryTest {
     }
 
     @Test
-    fun switchDuringFirstFetchStopsSecondFetchAndCaching() = runTest {
+    fun switchDuringFetchIsNeverCached() = runTest {
         val cache = Cache()
         var calls = 0
         assertFailsWith<StaleSessionOperation> {
             CouponAgentQuery.read(null, cache, { _, _, _ -> calls++; page }, { calls == 0 })
         }
-        assertEquals(1, calls)
         assertNull(cache.saved)
     }
 

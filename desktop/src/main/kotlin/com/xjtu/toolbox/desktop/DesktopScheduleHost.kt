@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.desktop
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import com.xjtu.toolbox.schedule.ScheduleSourceRouter
+import com.xjtu.toolbox.schedule.JwxtScheduleApi
+import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.desktop.l10n.DesktopStrings
@@ -177,3 +182,23 @@ internal fun desktopAccountCache(accountId: String?): ScheduleCacheStore =
     KeyValueScheduleCacheStore(
         secureKeyValueStore(accountScopedStoreName(DesktopScheduleHost.SCHEDULE_CACHE_STORE, accountId)),
     )
+
+/** 缺的课表、考试、教材静默补一次；登不上、取不到就留着现有的。不弹登录，也不发短信。返回课表补上没有。 */
+internal suspend fun fillDesktopSchedule(auth: DesktopAuth): Boolean = withContext(Dispatchers.IO) {
+    val accountId = AccountContext.activeAccountId
+    try {
+        val site = auth.sessionManager.ensureSite(DesktopAuth.JWXT_SITE_KEY, silent = true)
+        ScheduleSourceRouter.ensureCached(
+            desktopAccountCache(accountId), JwxtScheduleApi(site), auth.sessionManager, studentId = accountId,
+            // 补课表期间切了账号：这份结果（可能已经用新账号会话取的）不写进旧账号缓存
+            isCurrent = { AccountContext.activeAccountId == accountId },
+        )
+        DesktopHomeSignals.onScheduleSynced()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w("DesktopSchedule", "补课表缓存失败", e) // l10n-ignore
+        false
+    }
+}

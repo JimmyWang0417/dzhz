@@ -48,7 +48,7 @@ class CardAgentQueryTest {
     }
 
     @Test fun dateRangeTotalsAndPrivateFields() = runTest {
-        source.rows += listOf("studentName", "student123", "card123", "付款码", "https://private/?token=private").map {
+        source.rows += listOf("studentName", "student123", "card123", "付款码", "https://private/?token=private", "private.com/p?sn=12").map {
             Transaction("invalid?token=private", it, 0.0, 5.0)
         }
         val result = read()
@@ -61,6 +61,13 @@ class CardAgentQueryTest {
         for (value in listOf("studentName", "student123", "card123", "付款码", "private", "secretType", "secretDescription")) {
             assertFalse(value in payload, value)
         }
+    }
+
+    @Test fun ordinarySymbolsInMerchantNamesAreKept() = runTest {
+        source.rows = listOf(Transaction("2026-10-04", "3#楼超市", -2.0, 5.0), Transaction("2026-10-04", "茶&咖啡", -3.0, 5.0))
+        val text = read().text
+        assertContains(text, "3#楼超市")
+        assertContains(text, "茶&咖啡")
     }
 
     @Test fun pagedAggregateAndExplicitDetail() = runTest {
@@ -91,8 +98,17 @@ class CardAgentQueryTest {
         source.flowFailure = IllegalStateException("private-url")
         val result = read()
         assertContains(result.text, "transactions_3d")
+        assertFalse("network" in result.text, "不是网络问题，不能说成网络问题")
         assertFalse("private-url" in result.text)
         assertFalse(assertIs<CardWidget>(result.widget).transactionsLoaded)
+    }
+
+    @Test fun missingFlowDoesNotReplaceTheLastCompleteAnswer() = runTest {
+        read()
+        source.flowFailure = IllegalStateException()
+        read()
+        source.cardFailure = IllegalStateException()
+        assertContains(read().text, "餐厅")
     }
 
     @Test fun cancellationAndAccountChangeDoNotCache() = runTest {

@@ -1,12 +1,7 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.auth.checkSessionGuard
-import com.xjtu.toolbox.error.AccountSwitchedFailure
-import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.agent.l10n.AgentStrings
 import com.xjtu.toolbox.library.*
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
 
 /** 查询仅接收读接口。区域编号取自本次楼层响应，不允许模型指定操作 URL。 */
@@ -33,23 +28,12 @@ class LibraryAgentQuery(
         }
     }
 
-    private suspend fun <T> optional(read: suspend () -> T): T? {
-        currentCoroutineContext().ensureActive()
-        checkSessionGuard()
-        return try {
-            read()
-        } catch (e: Exception) {
-            if (e is CancellationException || e is AccountSwitchedFailure || e is SessionExpiredFailure) throw e
-            null
-        }
-    }
-
     suspend fun readOnly(
         args: JsonObject, current: LibraryCampus?, booking: Result<MyBookingInfo?>,
     ): ScheduleAgentResult {
         val reservation = booking.fold(::bookingText) {
-            if (it is CancellationException || it is AccountSwitchedFailure || it is SessionExpiredFailure) throw it
-            ToolReply.failed("get_library.booking", null)
+            it.rethrowIfTurnEnds()
+            agentFailure("get_library.booking", it as? Exception)
         }
         fun message(reason: String) = ScheduleAgentResult("$reservation\n\n$reason")
         val arg = args.argStr("campus")?.trim()?.takeIf { it.isNotEmpty() }
@@ -65,7 +49,7 @@ class LibraryAgentQuery(
     suspend fun inCampus(campus: LibraryCampus, area: String?, booking: String?): ScheduleAgentResult {
         var widget: LibraryWidget? = null
         val reply = describe(campus, area) { widget = it.copy(booking = booking) }
-        checkSessionGuard()
+        checkAgentTurn()
         return ScheduleAgentResult(reply, widget)
     }
 
@@ -75,7 +59,7 @@ class LibraryAgentQuery(
         val discovered = linkedMapOf<String, String>()   // 中文名 → 区域码
         val stats = mutableMapOf<String, AreaStats>()
         campus.floorCodes.forEach { floorCode ->
-            optional { floorAreas(floorCode) }?.let { areas ->
+            optionalRead { floorAreas(floorCode) }?.let { areas ->
                 areas.forEach { (code, name) -> discovered[name] = code }
                 stats += areaStats().filterKeys { it in areas }
             }
@@ -85,7 +69,7 @@ class LibraryAgentQuery(
         val where = "${campus.displayName}校区"
         if (area.isNullOrBlank()) {
             present(LibraryWidget(
-                campusId = campus.id, campusName = campus.displayName, areaName = "图书馆空座",
+                campusId = campus.id, campusName = campus.displayName, areaName = AgentStrings.current.widgetLibraryEmptySeats,
                 display = WidgetDisplay(view = "summary"),
                 areas = areaMap.map { (name, code) -> LibraryAreaRef(code, name, stats[code]?.available, stats[code]?.total) },
             ))
@@ -106,7 +90,7 @@ class LibraryAgentQuery(
             is SeatResult.Success -> {
                 val free = r.seats.filter { it.available }
                 // 平面图卡片：坐标这一枪失败不影响文字答复
-                optional { plan(entry.value) }?.let { (imageName, layout) ->
+                optionalRead { plan(entry.value) }?.let { (imageName, layout) ->
                     if (layout.seats.isNotEmpty()) present(LibraryWidget(
                         campusId = campus.id, campusName = campus.displayName,
                         areaCode = entry.value, areaName = entry.key, imageName = imageName, seats = layout.seats,
@@ -118,7 +102,7 @@ class LibraryAgentQuery(
                 }
             }
             is SeatResult.AuthError -> "登录失效：图书馆"
-            is SeatResult.Error -> ToolReply.failed("get_library.seats", null)
+            is SeatResult.Error -> ToolReply.failed("get_library.seats", r.message)
         }
     }
 }

@@ -44,23 +44,19 @@ class FacultyAgentQueryTest {
     }
 
     @Test
-    fun defaultCountAndArgumentParsingAreIndependentOfFailureFormatting() = runTest {
+    fun defaultCountIsThree() = runTest {
         val candidates = List(6) { FacultyMember(it.toLong(), "测试", clickTimes = it.toLong()) }
-        val mobile = FacultyAgentQuery.query(args()) { _, _ -> candidates }
-        val withDetails = FacultyAgentQuery.query(args(), failure = { it.message.orEmpty() }) { _, _ -> candidates }
-        assertEquals(mobile, withDetails)
-        assertEquals(3, mobile.lines().count { it.startsWith("【") })
-        assertEquals("fixture", FacultyAgentQuery.query(args(), failure = { it.message.orEmpty() }) { _, _ ->
-            error("fixture")
-        })
+        val text = FacultyAgentQuery.query(args()) { _, _ -> candidates }
+        assertEquals(3, text.lines().count { it.startsWith("【") })
     }
 
     @Test
     fun missingNameEmptyAndFailureAreDistinct() = runTest {
         assertEquals(ToolReply.missing("name"), FacultyAgentQuery.query(args("{}")) { _, _ -> error("must not fetch") })
         assertEquals(ToolReply.empty("name: 测试"), FacultyAgentQuery.query(args()) { _, _ -> emptyList() })
-        assertEquals(ToolReply.failed("find_faculty", null),
-            FacultyAgentQuery.query(args()) { _, _ -> error("internal request details") })
+        val failed = FacultyAgentQuery.query(args()) { _, _ -> error("internal request details") }
+        assertTrue(failed.startsWith("error: failed; action: find_faculty"), failed)
+        assertTrue("internal" !in failed)
     }
 
     @Test

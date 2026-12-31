@@ -62,12 +62,6 @@ class AgentCallSink : kotlin.coroutines.AbstractCoroutineContextElement(AgentCal
     val widgets: MutableList<AgentWidget> = mutableListOf()
     val images: MutableList<String> = mutableListOf()
 
-    /**
-     * 这次调用自己的零碎状态（如最近一次登录失败的原因）。工具集里原本按「一次只跑一个调用」写成字段的东西，
-     * 并行时放这里，免得同时在跑的调用互相覆盖。
-     */
-    val state: MutableMap<String, Any?> = HashMap()
-
     companion object Key : kotlin.coroutines.CoroutineContext.Key<AgentCallSink>
 }
 

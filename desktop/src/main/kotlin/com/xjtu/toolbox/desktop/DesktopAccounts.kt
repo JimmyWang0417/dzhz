@@ -201,6 +201,7 @@ internal class DesktopAccounts(
 
     /** 删掉这个账号在本端的本地缓存（`deleteCache = true` 那一档）。 */
     private suspend fun wipeDesktopCaches(accountId: String) {
+        DesktopHomeSignals.filledAccounts -= accountId
         val cleanup = AccountCleanup()
         // 放在最前面：后面任何一步没删成，也不会把这个账号的内容从云端一起删掉
         cleanup.step { com.xjtu.toolbox.desktop.archive.DesktopArchiveHost.forgetSyncBaseline() }

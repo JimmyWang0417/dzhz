@@ -92,6 +92,14 @@ internal fun DesktopHomeScreen(
         state.isLoaded = true
     }
 
+    // 换了版本会清掉课表缓存：登录好了就静默补一次，不等用户进日程页
+    if (demo == null) LaunchedEffect(accountId, auth.loggedIn) {
+        if (!auth.loggedIn || accountId in DesktopHomeSignals.filledAccounts) return@LaunchedEffect
+        if (withContext(Dispatchers.IO) { ScheduleCache.isComplete(cache) } || fillDesktopSchedule(auth)) {
+            DesktopHomeSignals.filledAccounts += accountId
+        }
+    }
+
     val inboxVersion = InboxStore.version
     val inbox = if (demo == null) remember(inboxVersion, accountId) {
         HomeCards.inboxSummary(InboxStore.load(accountId), Clock.System.now().toEpochMilliseconds())
@@ -271,6 +279,9 @@ internal object DesktopHomeSignals {
 
     var scheduleVersion by singletonState { mutableIntStateOf(0) }
         private set
+
+    /** 这次启动已经替哪些账号补过课表：有一项一直取不到时，不必每次回首页都再查。 */
+    val filledAccounts = mutableSetOf<String?>()
 
     fun onScheduleSynced() {
         scheduleVersion++

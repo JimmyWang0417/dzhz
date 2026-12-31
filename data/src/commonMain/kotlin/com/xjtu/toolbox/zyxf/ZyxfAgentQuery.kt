@@ -5,54 +5,33 @@ import com.xjtu.toolbox.agent.ScheduleAgentResult
 import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.agent.ZyxfEntryRef
 import com.xjtu.toolbox.agent.ZyxfWidget
+import com.xjtu.toolbox.agent.agentFailure
+import com.xjtu.toolbox.agent.agentLiveQuery
 import com.xjtu.toolbox.agent.argInt
 import com.xjtu.toolbox.agent.argStr
-import com.xjtu.toolbox.auth.checkSessionGuard
-import com.xjtu.toolbox.error.AccountSwitchedFailure
-import com.xjtu.toolbox.error.SessionExpiredFailure
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import com.xjtu.toolbox.agent.optionalRead
 import kotlinx.serialization.json.JsonObject
 
 /** 学辅目录和搜索仅接收匿名元数据接口，不持有下载或文件读取能力。 */
-internal class ZyxfAgentQuery(
+class ZyxfAgentQuery(
     private val search: suspend (String) -> ZyxfApi.SearchResult,
     private val folder: suspend (Int, ZyxfApi.Sort, Boolean) -> List<ZyxfApi.Entry>,
     private val breadcrumb: suspend (Int) -> String,
 ) {
     /** The same anonymous transport as the materials browser, without exposing its download callback. */
     constructor(transfer: ZyxfTransfer) : this(
-        search = { transfer.fetch(ZyxfApi.searchQuery(it)) },
-        folder = { id, sort, desc -> transfer.fetch(ZyxfApi.folderQuery(id, sort, desc)) },
+        search = transfer::search,
+        folder = transfer::list,
         breadcrumb = { transfer.fetch(ZyxfApi.breadcrumbQuery(it)) },
     )
 
-    private suspend fun checkCurrent() {
-        currentCoroutineContext().ensureActive()
-        checkSessionGuard()
-    }
-
-    suspend fun query(
-        args: JsonObject,
-        canSave: Boolean = false,
-        failure: (Exception) -> String = { ToolReply.failed("list_zyxf", "request_failed") },
-    ): ScheduleAgentResult {
-        checkCurrent()
+    suspend fun query(args: JsonObject, canSave: Boolean = false): ScheduleAgentResult {
         val keyword = args.argStr("keyword").orEmpty()
-        val result = try {
-            if (keyword.isNotBlank()) {
-                searchResult(keyword, search(keyword), canSave)
-            } else {
-                browse((args.argInt("folder_id") ?: 0).coerceAtLeast(0), canSave)
-            }
-        } catch (e: Exception) {
-            if (e is CancellationException || e is AccountSwitchedFailure || e is SessionExpiredFailure) throw e
-            checkCurrent()
-            ScheduleAgentResult(failure(e))
-        }
-        checkCurrent()
-        return result
+        val folderId = (args.argInt("folder_id") ?: 0).coerceAtLeast(0)
+        return agentLiveQuery(
+            read = { if (keyword.isNotBlank()) searchResult(keyword, search(keyword), canSave) else browse(folderId, canSave) },
+            onFailure = { ScheduleAgentResult(agentFailure("list_zyxf", it)) },
+        ) { it }
     }
 
     private fun searchResult(keyword: String, r: ZyxfApi.SearchResult, canSave: Boolean): ScheduleAgentResult {
@@ -69,13 +48,8 @@ internal class ZyxfAgentQuery(
 
     private suspend fun browse(folderId: Int, canSave: Boolean): ScheduleAgentResult {
         val entries = folder(folderId, ZyxfApi.Sort.MANUAL, false)
-        checkCurrent()
-        val where = if (folderId == 0) "根目录" else try {
-            breadcrumb(folderId).ifBlank { "目录 $folderId" }
-        } catch (e: Exception) {
-            if (e is CancellationException || e is AccountSwitchedFailure || e is SessionExpiredFailure) throw e
-            "目录 $folderId"
-        }
+        val where = if (folderId == 0) "根目录"
+            else optionalRead { breadcrumb(folderId) }.orEmpty().ifBlank { "目录 $folderId" }
         if (entries.isEmpty()) return ScheduleAgentResult("仲英学辅资料站 $where 是空的。")
         val text = buildString {
             append("仲英学辅资料站 · $where（${entries.size} 项）：\n")

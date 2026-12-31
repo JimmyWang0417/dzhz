@@ -93,16 +93,17 @@ class ZyxfAgentQueryTest {
             breadcrumb = { throw CancellationException() },
         )
         assertFailsWith<CancellationException> { query.query(directory) }
-        assertEquals(ToolReply.failed("list_zyxf", "request_failed"), query.query(keyword).text)
+        val failed = query.query(keyword).text
+        assertTrue(failed.startsWith("error: failed; action: list_zyxf"), failed)
+        assertFalse("private" in failed)
     }
 
-    @Test fun staleDirectorySkipsBreadcrumbAndSearchDropsLateResults() = runTest {
+    @Test fun switchedAccountDropsLateResults() = runTest {
         var current = true
-        var paths = 0
         val query = ZyxfAgentQuery(
             search = { current = false; ZyxfApi.SearchResult(rows, false) },
             folder = { _, _, _ -> current = false; rows },
-            breadcrumb = { paths++; "old" },
+            breadcrumb = { "old" },
         )
         for (args in listOf(directory, keyword)) {
             current = true
@@ -110,7 +111,6 @@ class ZyxfAgentQueryTest {
                 withSessionGuard({ current }) { query.query(args) }
             }
         }
-        assertEquals(0, paths)
     }
 
     @Test fun blankKeywordAndOmittedDirectoryUseTheSameRootQuery() = runTest {

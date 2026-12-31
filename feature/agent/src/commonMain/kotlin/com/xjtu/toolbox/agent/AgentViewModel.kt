@@ -112,8 +112,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         /** 只发图没打字时，发给模型的那一句。 */
         private const val IMAGE_ONLY_TEXT = "（见图）"
 
-        /** 所有对话页共用一条写盘队列：同一批文件，一个接一个写。 */
-        private val diskScope = kotlinx.coroutines.CoroutineScope(
+        /** 所有对话页共用一条写盘队列：同一批文件，一个接一个写。测试换主线程调度器之前要等它做完。 */
+        internal val diskScope = kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default.limitedParallelism(1),
         )
 
@@ -166,7 +166,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     // 保持历史稳定以利用 provider 端 prefix cache：system prompt 只在首轮写入一次。
     private var llmHistory: MutableList<JsonElement> = mutableListOf()
 
-    // AgentToolRegistry 保持在 ViewModel 级别，使 loginFailedAt 冷却状态跨消息保留
+    // 工具层保持在 ViewModel 级别，读过的文档缓存跨消息保留
     private var tools: AgentTools? = null
     /** 搜索 Key 变了（含开关搜索）就重建：web_search / web_fetch 是否进工具表看它。 */
     private var toolsSearchKey: String? = null
@@ -602,7 +602,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     }
 
     private fun toolsFor(config: AgentConfig): AgentTools {
-        // 首次调用时初始化，此后复用（loginFailedAt 冷却状态得以保留）
+        // 首次调用时初始化，此后复用
         val accountNow = com.xjtu.toolbox.account.AccountContext.activeAccountId
         val mcpServers = config.activeMcpServers
         if (toolsSearchKey != config.webSearchKey || toolsAccountId != accountNow || toolsMcpServers != mcpServers) {

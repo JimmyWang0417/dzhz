@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.agent.l10n.AgentStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.settings.SettingsStore
@@ -25,7 +26,7 @@ class AgentAppSettings(
             val key = args.argStr("key").orEmpty().trim()
             val value = args.argStr("value").orEmpty().trim()
             if (key.isEmpty() || value.isEmpty()) return null
-            return ToolApproval("允许小岱修改设置？", "$key 改为 $value", ToolApproval.Kind.PERSISTENT)
+            return ToolApproval(AgentStrings.current.approveSettingTitle, AgentStrings.current.approveSettingDetail(key, value), ToolApproval.Kind.PERSISTENT)
         }
     }
 

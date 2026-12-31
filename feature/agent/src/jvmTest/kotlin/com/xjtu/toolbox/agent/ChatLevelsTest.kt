@@ -31,7 +31,10 @@ import kotlinx.coroutines.test.setMain
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class ChatLevelsTest {
     @BeforeTest fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
-    @AfterTest fun tearDown() = Dispatchers.resetMain()
+    @AfterTest fun tearDown() {
+        awaitAgentDisk()
+        Dispatchers.resetMain()
+    }
 
     /** 卡片展开了，对话就要画出来：不能等界面碰巧重画才知道（语音开新对话时整页空白）。 */
     @Test fun panelKnowsItIsOpenWithoutBeingRedrawn() = runTest {
@@ -64,7 +67,8 @@ class ChatLevelsTest {
             }
         }
         var time = 0L
-        fun run() = repeat(60) { scene.render(time).close(); time += 16_000_000 }
+        // 写盘队列会在后台线程改会话列表，先等它做完再画
+        fun run() { awaitAgentDisk(); repeat(60) { scene.render(time).close(); time += 16_000_000 } }
         fun all(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::all)
         fun find(text: String, click: Boolean = false) = scene.semanticsOwners.flatMap { all(it.rootSemanticsNode) }.firstOrNull { n ->
             (!click || n.config.getOrNull(SemanticsActions.OnClick) != null) && n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { text in it.text }

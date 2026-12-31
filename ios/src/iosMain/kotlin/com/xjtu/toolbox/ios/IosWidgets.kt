@@ -88,7 +88,16 @@ internal data class IosWidgetSchedule(
     val synced: Boolean,
     val days: List<IosWidgetDay>,
     val exams: List<IosWidgetExam>,
-)
+) {
+    /** 考试沿用 [old] 里的。 */
+    fun withExamsOf(old: IosWidgetSchedule): IosWidgetSchedule = copy(
+        exams = old.exams,
+        days = days.map { day ->
+            val kept = old.days.firstOrNull { it.start == day.start }?.items.orEmpty().filter { it.exam }
+            day.copy(items = (day.items + kept).sortedBy { it.start })
+        },
+    )
+}
 
 @Serializable
 internal data class IosWidgetCard(
@@ -142,6 +151,12 @@ internal object IosWidgets {
         val (from, to) = SystemCalendarRules.queryWindow(todayOnCampus(), DAYS)
         val saved = workspace.schedule.customCourses.getByTerm(account, agenda.termCode)
         return IosCalendar.events(from, to).withoutSaved(saved, agenda.start)
+    }
+
+    /** 主屏上现有的课表；没同步过是 null。 */
+    fun saved(): IosWidgetSchedule? {
+        val text = directory?.let { readIosText("$it/$SCHEDULE_FILE") } ?: return null
+        return runCatching { json.decodeFromString<IosWidgetSchedule>(text) }.getOrNull()?.takeIf { it.synced }
     }
 
     fun schedule(term: ScheduleCards.TermSchedule?): IosWidgetSchedule {

@@ -44,7 +44,7 @@ class AndroidZyxfSaver(
 /** 学辅页在 Android 上的差异：下载进公共 Downloads，分享走系统分享面板。 */
 fun androidZyxfHost(context: Context, demo: Boolean = false): ZyxfBrowseHost {
     val app = context.applicationContext
-    return object : ZyxfBrowseHost {
+    return object : JvmZyxfBrowseHost() {
         override val saver: ZyxfSaver = AndroidZyxfSaver(app)
         private val downloadedFilesHost = AppDownloadedFilesHost(app)
 

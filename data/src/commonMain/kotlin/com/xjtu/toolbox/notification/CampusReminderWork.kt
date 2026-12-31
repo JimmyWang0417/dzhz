@@ -240,7 +240,7 @@ typealias LearningQuery = suspend (
 ) -> CampusReminderWork.LearningReading
 
 /** 普通单项错误仍可尝试下一项。认证已失效时不让同一后台任务再次登录或发布部分结果。 */
-internal suspend fun <T> optionalReminderRead(label: String? = null, read: suspend () -> T): T? = try {
+suspend fun <T> optionalReminderRead(label: String? = null, read: suspend () -> T): T? = try {
     read().also { currentCoroutineContext().ensureActive() }
 } catch (failure: Exception) {
     if (failure is CancellationException || failure is AccountSwitchedFailure ||

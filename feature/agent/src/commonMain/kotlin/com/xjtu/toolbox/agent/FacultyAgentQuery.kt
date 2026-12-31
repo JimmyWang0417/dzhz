@@ -1,14 +1,8 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.auth.checkSessionGuard
-import com.xjtu.toolbox.error.AccountSwitchedFailure
-import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.faculty.FacultyMember
 import com.xjtu.toolbox.faculty.FacultySearchQuery
 import com.xjtu.toolbox.util.collapseWhitespace
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
 
 object FacultyAgentQuery {
@@ -26,26 +20,19 @@ object FacultyAgentQuery {
      */
     suspend fun query(
         args: JsonObject,
-        failure: (Exception) -> String = { ToolReply.failed("find_faculty", null) },
         search: suspend (FacultySearchQuery, Int) -> List<FacultyMember>,
     ): String {
-        currentCoroutineContext().ensureActive()
-        checkSessionGuard()
         val name = args.argStr("name").orEmpty()
         val college = args.argStr("college")
         val limit = args.argInt("limit") ?: 3
         if (name.isBlank()) return ToolReply.missing("name")
-        val n = limit.coerceIn(1, 8)
-        val all = try {
-            search(FacultySearchQuery(name = name), 60)
-        } catch (e: Exception) {
-            if (e is CancellationException || e is AccountSwitchedFailure || e is SessionExpiredFailure) throw e
-            currentCoroutineContext().ensureActive()
-            checkSessionGuard()
-            return failure(e)
-        }
-        currentCoroutineContext().ensureActive()
-        checkSessionGuard()
+        return agentLiveQuery(
+            read = { search(FacultySearchQuery(name = name), 60) },
+            onFailure = { agentFailure("find_faculty", it) },
+        ) { facultyText(name, college, limit.coerceIn(1, 8), it) }
+    }
+
+    private fun facultyText(name: String, college: String?, count: Int, all: List<FacultyMember>): String {
         val members = college?.takeIf { it.isNotBlank() }
             ?.let { c -> all.filter { it.collegeName.contains(c) }.ifEmpty { all } }
             ?: all
@@ -54,7 +41,7 @@ object FacultyAgentQuery {
         val exact = members.filter { it.name == name }
         val picked = (if (exact.isNotEmpty()) exact else members)
             .sortedByDescending { it.clickTimes }
-            .take(n)
+            .take(count)
 
         return buildString {
             if (exact.isEmpty()) {

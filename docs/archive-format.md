@@ -85,6 +85,8 @@
 
 凭据与会话（`xjtu_credentials`、`xjtu_accounts`、`xjtu_cookies`、`cookies_*`、`sites_*`、`agent_config_secure*`、`github_community`、`community_images_*`）、serve 访问令牌（`serve`）、WebDAV 同步凭据与状态（`webdav_credentials`、`webdav_sync`，永不进档案也不进 `redacted`，镜像档红线永不清空）、`*_fallback` 迁移残留、`data_cache_meta`（换包判据），以及 Android `data_cache*` 目录本身（换包即清空，不是用户数据）。
 
+升级后清哪些缓存、什么时候算换了版本，各端同一份规则，见 `UpgradeCaches`：安卓清 `data_cache*` 目录，iOS、桌面、网页清 `schedule_cache*`。启动时先清理，再导入存档，刚导入的内容不会被清掉。
+
 ## 导入
 
 默认合并：

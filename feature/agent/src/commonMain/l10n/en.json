@@ -1,0 +1,23 @@
+{
+  "approve_forget_pref_title": "Allow Xiaodai to forget this preference?",
+  "approve_forget_pref_detail": "Forget: {key}",
+  "approve_remember_pref_title": "Allow Xiaodai to remember this preference?",
+  "approve_remember_pref_detail": "{key}: {value}\nThis will be included in future conversations.",
+  "approve_setting_title": "Allow Xiaodai to change setting?",
+  "approve_setting_detail": "Change {key} to {value}",
+  "approve_seat_set_title": "Allow Xiaodai to save your current study room?",
+  "approve_seat_set_replace": "\nReplaces current {room}.",
+  "approve_seat_clear_title": "Allow Xiaodai to clear \"I'm sitting here\"?",
+  "widget_schedule_term": "{term} Schedule",
+  "widget_schedule_day": "{date} Week {week} {weekday}",
+  "widget_schedule_week": "Week {week} Schedule",
+  "widget_card_recent_days": "{days, plural, one {Last # day} other {Last # days}}",
+  "widget_library_empty_seats": "Library Available Seats",
+  "error_action_query": "query",
+  "approve_add_event_title": "Allow Xiaodai to add this event?",
+  "approve_one_hour_later": "1 hour later",
+  "approve_repeat_weeks": "\nRepeats weekly: week {weeks}",
+  "approve_save_file_title": "Allow Xiaodai to save this file?",
+  "approve_save_lms_file": "LMS attachment: {file}",
+  "approve_save_zyxf_file": "Study archive file, ID {fileId}"
+}

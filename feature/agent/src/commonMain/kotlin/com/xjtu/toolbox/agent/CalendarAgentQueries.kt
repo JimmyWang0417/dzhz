@@ -2,7 +2,6 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
 import com.xjtu.toolbox.calendar.SchoolTerm
-import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.XjtuTime
@@ -83,60 +82,53 @@ class CalendarAgentQueries(
         terms.filter { it.startDate > today }.minByOrNull { it.startDate }
             ?.let { "下学期 ${it.termName} ${it.startDate} 开始" }
 
-    suspend fun nextTermNote(today: LocalDate): String = try {
-        nextTerm(calendar.terms(), today)?.let { "$it。" }.orEmpty()
-    } catch (e: Exception) {
-        if (e is kotlinx.coroutines.CancellationException || e is AccountSwitchedFailure) throw e
-        ""
-    }
+    suspend fun nextTermNote(today: LocalDate): String =
+        optionalRead { calendar.terms() }?.let { nextTerm(it, today) }?.let { "$it。" }.orEmpty()
 
-    suspend fun schoolCalendar(term: String?, today: LocalDate = nowOnCampus().date): String {
-        return try {
-            val terms = calendar.terms()
-            if (terms.isEmpty()) return ToolReply.empty("school_calendar")
-            val selected = if (term.isNullOrBlank()) {
-                if (demoWeeks != null) {
-                    terms[com.xjtu.toolbox.calendar.defaultTermIndex(terms, today)]
-                } else {
-                    terms.firstOrNull { today in it.startDate..it.endDate }
-                        ?: terms.lastOrNull { it.startDate <= today }
-                        ?: terms.last()
-                }
+    suspend fun schoolCalendar(term: String?, today: LocalDate = nowOnCampus().date): String = agentLiveQuery(
+        read = { calendar.terms() },
+        onFailure = { agentFailure("get_calendar", it) },
+    ) { calendarText(it, term, today) }
+
+    private fun calendarText(terms: List<SchoolTerm>, term: String?, today: LocalDate): String {
+        if (terms.isEmpty()) return ToolReply.empty("school_calendar")
+        val selected = if (term.isNullOrBlank()) {
+            if (demoWeeks != null) {
+                terms[com.xjtu.toolbox.calendar.defaultTermIndex(terms, today)]
             } else {
-                terms.firstOrNull {
-                    it.id.contains(term, ignoreCase = true) ||
-                        it.termName.contains(term, ignoreCase = true) ||
-                        it.yearName.contains(term, ignoreCase = true)
-                } ?: return ToolReply.notFound("term", term, terms.takeLast(6).map { it.termName })
+                terms.firstOrNull { today in it.startDate..it.endDate }
+                    ?: terms.lastOrNull { it.startDate <= today }
+                    ?: terms.last()
             }
-            val week = selected.currentWeek(today)
-            buildString {
-                append("${selected.termName}校历：\n")
-                append("• 学期：${selected.startDate} 至 ${selected.endDate}，共${selected.totalWeeks}周")
-                if (week > 0) append("；今天是第${week}周")
-                else if (term.isNullOrBlank()) {
-                    append("；今天（$today）不在学期内")
-                    nextTerm(terms, today)?.let { append("；$it") }
-                }
-                append("\n")
-                if (selected.events.isEmpty()) {
-                    append("重要事件：无")
-                } else {
-                    append("重要事件：\n")
-                    selected.events.forEach { event ->
-                        append("• ${event.name}：${event.startDate}")
-                        if (event.endDate != event.startDate) append(" 至 ${event.endDate}")
-                        if (event.days > 0) append("（${event.days}天）")
-                        if (event.remark.isNotBlank()) append("；${event.remark}")
-                        append("\n")
-                    }
-                }
-            }.trimEnd()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (e is AccountSwitchedFailure) throw e
-            ToolReply.failed("get_calendar", null)
+        } else {
+            terms.firstOrNull {
+                it.id.contains(term, ignoreCase = true) ||
+                    it.termName.contains(term, ignoreCase = true) ||
+                    it.yearName.contains(term, ignoreCase = true)
+            } ?: return ToolReply.notFound("term", term, terms.takeLast(6).map { it.termName })
         }
+        val week = selected.currentWeek(today)
+        return buildString {
+            append("${selected.termName}校历：\n")
+            append("• 学期：${selected.startDate} 至 ${selected.endDate}，共${selected.totalWeeks}周")
+            if (week > 0) append("；今天是第${week}周")
+            else if (term.isNullOrBlank()) {
+                append("；今天（$today）不在学期内")
+                nextTerm(terms, today)?.let { append("；$it") }
+            }
+            append("\n")
+            if (selected.events.isEmpty()) {
+                append("重要事件：无")
+            } else {
+                append("重要事件：\n")
+                selected.events.forEach { event ->
+                    append("• ${event.name}：${event.startDate}")
+                    if (event.endDate != event.startDate) append(" 至 ${event.endDate}")
+                    if (event.days > 0) append("（${event.days}天）")
+                    if (event.remark.isNotBlank()) append("；${event.remark}")
+                    append("\n")
+                }
+            }
+        }.trimEnd()
     }
 }
