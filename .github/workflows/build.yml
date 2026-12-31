@@ -145,7 +145,9 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           # 未配签名时产物名是 app-release-unsigned.apk
-          test -f app/build/outputs/apk/release/app-release.apk             || { echo "::error::app-release.apk 不存在——签名配置未生效，请检查 keystore secrets"; ls -la app/build/outputs/apk/release/ || true; exit 1; }
+          test -f app/build/outputs/apk/release/app-release.apk \
+            || { echo "::error::app-release.apk 不存在——签名配置未生效，请检查 keystore secrets"; ls -la app/build/outputs/apk/release/ || true; exit 1; }
+          bash .github/scripts/verify_apk_signature.sh app/build/outputs/apk/release/app-release.apk
 
       - name: Upload artifact
         if: github.ref == 'refs/heads/main'
@@ -309,6 +311,7 @@ jobs:
         run: |
           APK=app/build/outputs/apk/$VARIANT/app-$VARIANT.apk
           test -f "$APK" || { echo "::error::app-$VARIANT.apk 不存在"; ls -la app/build/outputs/apk/$VARIANT/ || true; exit 1; }
+          bash .github/scripts/verify_apk_signature.sh "$APK"
           # 必须是正式签名（未签名时文件名会带 -unsigned，上面已拦）
           BT=$ANDROID_HOME/build-tools/37.0.0
           $BT/aapt dump badging "$APK" | grep -E "package:|application-debuggable" || true
@@ -447,6 +450,7 @@ jobs:
             || { echo "::error::过渡版必须沿用旧包名 com.xjtu.toolbox"; exit 1; }
           $BT/aapt dump badging "$APK" | grep -q "versionName='$VERSION'" \
             || { echo "::error::APK 内 versionName 与预期 $VERSION 不一致"; exit 1; }
+          bash .github/scripts/verify_apk_signature.sh "$APK"
           cp "$APK" "xjtu-toolbox-$VERSION.apk"
 
       - name: Create legacy dev transition release
@@ -485,6 +489,7 @@ jobs:
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -f "$APK" || { echo "::error::app-debug.apk 不存在"; ls -la app/build/outputs/apk/debug/ || true; exit 1; }
+          bash .github/scripts/verify_apk_signature.sh "$APK"
           BT=$ANDROID_HOME/build-tools/37.0.0
           $BT/aapt dump badging "$APK" | grep -q "package: name='com.xjtu.toolbox.dev' " \
             || { echo "::error::开发版应是独立应用 com.xjtu.toolbox.dev"; exit 1; }
@@ -587,3 +592,61 @@ jobs:
     with:
       release_tag: ${{ needs.build.outputs.tag }}
     secrets: inherit
+
+  # ── 正式版发布收尾：生成全平台资产的 SHA256SUMS.txt 与 GitHub Artifact Attestations ──
+  release-provenance:
+    needs: [build, desktop-linux, desktop-windows, desktop-macos]
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && needs.build.outputs.released == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      # 桌面端没重建成功时，Release 里留着的可能是上一次提交的安装包，不能给它出校验和与溯源证明
+      - name: Verify desktop release jobs succeeded
+        env:
+          LINUX: ${{ needs.desktop-linux.result }}
+          WINDOWS: ${{ needs.desktop-windows.result }}
+          MACOS: ${{ needs.desktop-macos.result }}
+        run: |
+          if [ "$LINUX" != "success" ] || [ "$WINDOWS" != "success" ] || [ "$MACOS" != "success" ]; then
+            echo "::error::One or more desktop release jobs did not succeed (linux=$LINUX, windows=$WINDOWS, macos=$MACOS); failing release-provenance so Re-run failed jobs regenerates SHA256SUMS.txt and attestations once desktop jobs recover."
+            exit 1
+          fi
+
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --clobber
+          rm -f release-assets/SHA256SUMS.txt
+          shopt -s nullglob
+          files=(release-assets/*)
+          (( ${#files[@]} > 0 )) || { echo "::error::No release assets found for $TAG"; exit 1; }
+
+      - name: Generate and verify SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          (cd release-assets && LC_ALL=C sha256sum -- *) > SHA256SUMS.txt
+          (cd release-assets && sha256sum -c ../SHA256SUMS.txt)
+          cat SHA256SUMS.txt
+
+      - name: Upload SHA256SUMS.txt to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Generate build provenance attestations
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            release-assets/*
+            SHA256SUMS.txt
