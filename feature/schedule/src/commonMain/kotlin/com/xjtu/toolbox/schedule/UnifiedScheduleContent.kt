@@ -864,6 +864,10 @@ fun SemesterCourseList(
     // 排好序的考试：未结束在前、已结束折叠。与考试倒计时横幅点开的弹窗共用同一套排序，见 ExamList.kt。
     val examData = remember(exams) { sortExamsForList(exams) }
     var examsEndedExpanded by rememberSaveable { mutableStateOf(false) }
+    // 可保存状态都放在下面的 return 之前：同一函数里的几份共用一个存储键、按调用顺序取回，
+    // 空课表时少取一份，剩下的滚动位置下次会被当成折叠开关取走，类型不符而闪退（#1478）。
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var expanded by rememberSaveable(term) { mutableStateOf(false) }
 
     if (merged.isEmpty() && examData.total == 0 && changes.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding)) {
@@ -874,9 +878,7 @@ fun SemesterCourseList(
         }
         return
     }
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     io.github.dzhz.ui.glass.ReportScrollPosition(listState)
-    var expanded by rememberSaveable(term) { mutableStateOf(false) }
     LaunchedEffect(focus, changes) {
         if (!focus || changes.isEmpty()) return@LaunchedEffect
         expanded = true

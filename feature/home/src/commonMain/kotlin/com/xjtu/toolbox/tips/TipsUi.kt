@@ -115,12 +115,12 @@ fun TipsScreen(
     history: BulletinHistorySource? = null,
 ) {
     var showingHistory by rememberSaveable { mutableStateOf(false) }
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     if (history != null && showingHistory) {
         BulletinHistoryScreen(history, onBack = { showingHistory = false }, onRoute)
         return
     }
     val strings = HomeStrings.current
-    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val revision = TipsStore.revision
     val enabled = remember(revision) { TipsStore.enabled }
     val dismissed = remember(revision) { TipsStore.dismissedCount }
