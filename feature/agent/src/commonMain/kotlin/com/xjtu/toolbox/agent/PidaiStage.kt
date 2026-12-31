@@ -61,6 +61,7 @@ import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.ui.components.PidaiPageContext
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -160,6 +161,8 @@ class PidaiStage(
     /** 主界面此刻被上面的页盖住多少（0 = 没盖，1 = 盖满），跟着转场和返回手势逐帧变。 */
     var mainDepth: () -> Float by mutableStateOf({ 0f })
 
+    /** 返回手势进行中：从手指开始划，到松手后页面收完尾。没有这种手势的端不用给。 */
+    var mainPulled: () -> Boolean by mutableStateOf({ false })
 
     /** 一份「属于哪一页」的东西：页面身份变了就作废。 */
     private class PageBound<T>(val key: Any?, val value: T)
@@ -316,6 +319,42 @@ private class OrbRouteTrack(var last: AppRoute?) {
 private fun orbCurve(t: Float): Float = smoother(t)
 
 /**
+ * 悬浮球从底栏走向边上走了几成：0 站在底栏，1 扒在边上。平时和页面转场同一拍（见 [orbCurve]）。
+ *
+ * 返回手势拖着时它留在边上：底栏这时只露出一截，先走过去就站空了。松手确认返回，才跟着升上来的底栏落回去；反悔就不动。
+ */
+@Stable
+internal class OrbTravel(
+    private val depth: () -> Float,
+    private val pulled: () -> Boolean,
+    /** 栈顶已经是主界面。 */
+    private val home: () -> Boolean,
+) {
+    /** 手势接管之后自己走，不看页面缩了多少；落定了再交还。 */
+    private val own = Animatable(0f)
+    private var detached by mutableStateOf(false)
+
+    val value: Float get() = if (detached) own.value else orbCurve(depth().coerceIn(0f, 1f))
+
+    suspend fun follow() = androidx.compose.runtime.snapshotFlow {
+        val back = home()
+        // 松手确认后先出栈，页面收完尾手势才算结束：出了栈就不再当作拖着
+        (pulled() && !back) to back
+    }.collectLatest { (pulling, back) ->
+        if (pulling && !detached) {
+            own.snapTo(value)
+            detached = true
+        }
+        if (!detached) return@collectLatest
+        own.animateTo(if (back) 0f else 1f, spring(dampingRatio = 1f, stiffness = 220f, visibilityThreshold = 0.001f))
+        if (pulling) return@collectLatest
+        // 页面可能比它晚到，这时交还会往回跳
+        androidx.compose.runtime.snapshotFlow(depth).first { if (back) it <= 0.001f else it >= 0.999f }
+        detached = false
+    }
+}
+
+/**
  * 在底栏和边上之间走的时候，是朝哪头去的。跟手的返回手势会来回拖：往回走过 [TURN] 才算掉头，手抖不会来回换姿势。
  */
 internal class PidaiBound(toEdge: Boolean) {
@@ -387,8 +426,8 @@ fun PidaiStageHost(
     chat: @Composable (onNavigate: (AppRoute) -> Unit, onBack: () -> Unit) -> Unit,
 ) {
     val bottomClearance = barClearance + (PidaiPageContext.current()?.orbBottomClearance() ?: 0.dp)
-    // 小岱球只有一颗：主界面被子页盖住多少，悬浮球就从底栏那颗球的位置往自己的停靠点走多少，
-    // 转场、返回手势都逐帧跟着；它画在导航最外层，放大 / 缩回的页面盖不住。底栏那颗这段时间不画
+    // 小岱球只有一颗：主界面被子页盖住多少，悬浮球就从底栏那颗球的位置往自己的停靠点走多少（见 [OrbTravel]）；
+    // 它画在导航最外层，放大 / 缩回的页面盖不住。底栏那颗这段时间不画
     val track = remember { OrbRouteTrack(top) }
     if (track.last != top) {
         track.fromHome = track.last == null
@@ -397,22 +436,24 @@ fun PidaiStageHost(
     if (top != null) track.allowed = !hidesPidai(top)
     val dock: () -> Rect? = remember(stage) { { stage.barAnchor.boundsInWindow } }
     val follow by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.barAnchor.boundsInWindow != null } }
-    // 球的位置由「主界面被盖住多少」直接换算，和转场同一拍、手势也跟手；换算用一条两头缓的曲线（见 orbCurve）
-    val travel: () -> Float = remember(stage) { { orbCurve(stage.mainDepth().coerceIn(0f, 1f)) } }
-    val away by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.mainDepth() > 0.001f } }
+    val atHome = androidx.compose.runtime.rememberUpdatedState(top == null)
+    val orb = remember(stage) { OrbTravel({ stage.mainDepth() }, { stage.mainPulled() }, { atHome.value }) }
+    LaunchedEffect(orb) { orb.follow() }
+    val travel: () -> Float = remember(orb) { { orb.value } }
+    val away by remember(orb) { androidx.compose.runtime.derivedStateOf { orb.value > 0.001f } }
     // 回主界面的路上（栈顶已经是主界面，但还没缩回完）球也留着
     val returning = top == null && track.allowed && away && follow
     val shown by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.hoverShown } }
     // 卡片开着时边上那只还在，只是藏着（见下面的 edgeAnchor）：收起时要回到它那儿。键盘是卡片自己弹的，不算
     val visible = (top != null && !hidesPidai(top) || returning) && (!imeShown || shown) && !pidaiHiddenByPage
-    // 和底栏那颗交接走元素锚点（同菜单、首页卡片放大）：主界面一被盖住（深度离开 0），悬浮球整颗不透明地接手、
-    // 锚点把底栏那颗整颗藏起；回到主界面落定（深度回到 0，两颗正好重合）那一帧换回去。
+    // 和底栏那颗交接走元素锚点（同菜单、首页卡片放大）：它一离开底栏，悬浮球整颗不透明地接手、
+    // 锚点把底栏那颗整颗藏起；走回底栏（两颗正好重合）那一帧换回去。
     // 「悬浮球在不在画」和「底栏那颗藏没藏」读的是同一个 covering，又画在同一个窗口里：只硬切一次，同一帧换手（#952）。
     // 以前在深度 0–0.3 里按 a / 1−a 交叉淡化、底栏那颗还借「显示」一起缩放：中途两颗都半透明、
     // 位置大小又没对齐，落地那一帧叠出一个发灰的重影（录屏逐帧可见），就是「闪一下」
     val handing = androidx.compose.runtime.rememberUpdatedState(visible && follow)
     val covering: () -> Boolean = remember(stage) {
-        { handing.value && stage.mainDepth() > 0.001f }
+        { handing.value && orb.value > 0.001f }
     }
     val onMain = androidx.compose.runtime.rememberUpdatedState(top == null && !demo)
     with(stage.barAnchor) { CoverWhile { covering() || onMain.value && stage.hoverShown } }

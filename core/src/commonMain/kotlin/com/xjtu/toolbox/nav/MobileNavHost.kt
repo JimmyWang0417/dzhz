@@ -168,8 +168,12 @@ private fun MainCover(backStack: PageStack, content: @Composable () -> Unit) {
     val stage = LocalPidaiStage.current
     DisposableEffect(scene, stage) {
         stage.mainDepth = { scene.depth.coerceIn(0f, 1f) }
+        stage.mainPulled = { scene.swiping }
         // 栈深了主界面会退出组合（导航只留栈顶附近的页面）：这时它是被完全盖住的，不是没被盖
-        onDispose { stage.mainDepth = { if (backStack.size > 1) 1f else 0f } }
+        onDispose {
+            stage.mainDepth = { if (backStack.size > 1) 1f else 0f }
+            stage.mainPulled = { false }
+        }
     }
     val cover = remember(scene, backStack) {
         ShellCover(
