@@ -380,7 +380,7 @@ private fun RunRow(
         ExpandBody(isExpanded) {
             Column(Modifier.padding(start = 60.dp, top = 12.dp)) {
                 if (!isNext && onJoin != null) PillButton(strings.busTripJoin, onJoin, Modifier.padding(bottom = 10.dp), small = true)
-                StationLine(run.stops.map { Station(it.name, it.time.orEmpty(), it.remark) })
+                StationLine(run.stops.map { Station(it.name, it.time.orEmpty(), it.remark) }, color = if (departed) cs.muted else cs.accent)
                 Text(
                     listOfNotNull(run.plate.takeIf { it.isNotEmpty() }, strings.busTotalSeats(run.seats)).joinToString(" · "),
                     style = DzhzTheme.type.note,
