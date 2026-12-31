@@ -237,28 +237,26 @@ class DiscussionLayoutJvmTest {
                 fun SemanticsNode.hasText(value: String) = descendants().any { node ->
                     node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == value }
                 }
-                fun click(text: String) {
-                    val node = nodes().last { it.hasText(text) && it.config.getOrNull(SemanticsActions.OnClick) != null }
-                    assertTrue(assertNotNull(node.config[SemanticsActions.OnClick].action).invoke())
+                fun click(node: SemanticsNode) = assertTrue(assertNotNull(node.config[SemanticsActions.OnClick].action).invoke())
+                // 点赞按钮整个读作「赞 6」，数字不单独露出来
+                fun likeButtons(count: Int) = nodes().filter {
+                    it.config.getOrNull(SemanticsActions.OnClick) != null &&
+                        "赞 $count" in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
                 }
                 render("before")
-                click("6")
+                click(likeButtons(6).last())
                 render("liked")
-                assertTrue(nodes().any { it.hasText("7") })
-                click(post.title)
+                assertTrue(likeButtons(7).isNotEmpty())
+                click(nodes().last { it.hasText(post.title) && it.config.getOrNull(SemanticsActions.OnClick) != null })
                 render("detail")
                 assertTrue(nodes().any { "加表情" in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() })
-                assertTrue(nodes().any { it.hasText("7") })
+                assertTrue(likeButtons(7).isNotEmpty())
                 pending.complete(Result.success(Unit))
                 render("confirmed")
-                fun likeButtons(count: String) = nodes().count {
-                    it.config.getOrNull(SemanticsProperties.StateDescription) != null &&
-                        it.config.getOrNull(SemanticsActions.OnClick) != null && it.hasText(count)
-                }
-                kotlin.test.assertEquals(2, likeButtons("7"), "主帖和底栏都应显示已点赞")
-                click("7")
+                kotlin.test.assertEquals(2, likeButtons(7).size, "主帖和底栏都应显示已点赞")
+                click(likeButtons(7).last())
                 render("unliked")
-                kotlin.test.assertEquals(2, likeButtons("6"), "底栏取消后主帖也应恢复")
+                kotlin.test.assertEquals(2, likeButtons(6).size, "底栏取消后主帖也应恢复")
             } finally {
                 scene.close()
             }

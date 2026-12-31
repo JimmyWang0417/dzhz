@@ -374,7 +374,7 @@ private fun DiscussionCard(
             tags = if (discussion.authorIsAdmin) ({ AdminTag() }) else null,
             trailing = {
                 Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
-                    CommunityTag(discussion.category.name)
+                    CategoryTag(discussion.category)
                 }
             },
             nameModifier = Modifier.sharedContainer(PostShared.author(discussion.id), RectangleShape),
@@ -509,8 +509,10 @@ internal fun extractDiscussionImages(markdown: String): List<String> {
     return result.toList()
 }
 
-/** GitHub 的「已解答」绿、「已关闭」紫、置顶橙。 */
+/** 「管理员」标签。 */
 val COMMUNITY_RED = Color(0xFFE5484D)
+
+/** GitHub 的「已解答」绿、「已关闭」紫、置顶橙。 */
 val COMMUNITY_GREEN = Color(0xFF2DA44E)
 val COMMUNITY_PURPLE = Color(0xFF8250DF)
 val COMMUNITY_ORANGE = Color(0xFFBC4C00)

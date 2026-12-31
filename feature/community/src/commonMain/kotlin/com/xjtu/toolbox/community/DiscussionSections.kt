@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -37,13 +38,14 @@ import com.xjtu.toolbox.community.l10n.CommunityStringsTable
 import io.github.dzhz.ui.controls.TextLink
 
 // GitHub 的公开分类接口不返回所属分区，按仓库网页端对照；名字和 slug 会改，按分类 ID 认。
-enum class DiscussionSection(internal val categoryIds: List<String> = emptyList()) {
-    CHAT(listOf("DIC_kwDORTKuMs4DGRrg")), // 校园闲聊
-    ANNOUNCEMENTS(listOf("DIC_kwDORTKuMs4DL2Fk", ANNOUNCEMENT_CATEGORY_ID)), // 用户反馈、通知公告
-    FEEDBACK(listOf("DIC_kwDORTKuMs4DGRrf", "DIC_kwDORTKuMs4DGBYQ")), // 功能建议、求助与反馈
-    DEVELOPMENT(listOf("DIC_kwDORTKuMs4DMHmN", "DIC_kwDORTKuMs4DMKO_")), // 加入我们、开发讨论
+/** @property color 这个分区的分类标签用的颜色 */
+enum class DiscussionSection(internal val categoryIds: List<String> = emptyList(), internal val color: Color = Color.Unspecified) {
+    CHAT(listOf("DIC_kwDORTKuMs4DGRrg"), Color(0xFF0284C7)), // 校园闲聊
+    ANNOUNCEMENTS(listOf("DIC_kwDORTKuMs4DL2Fk", ANNOUNCEMENT_CATEGORY_ID), Color(0xFFD97706)), // 用户反馈、通知公告
+    FEEDBACK(listOf("DIC_kwDORTKuMs4DGRrf", "DIC_kwDORTKuMs4DGBYQ"), Color(0xFF7C3AED)), // 功能建议、求助与反馈
+    DEVELOPMENT(listOf("DIC_kwDORTKuMs4DMHmN", "DIC_kwDORTKuMs4DMKO_"), Color(0xFFDB2777)), // 加入我们、开发讨论
     // 插件公告、插件开发与发布、插件请求
-    PLUGINS(listOf("DIC_kwDORTKuMs4DMKQP", "DIC_kwDORTKuMs4DME9G", "DIC_kwDORTKuMs4DMKQO")),
+    PLUGINS(listOf("DIC_kwDORTKuMs4DMKQP", "DIC_kwDORTKuMs4DME9G", "DIC_kwDORTKuMs4DMKQO"), Color(0xFF059669)),
     OTHER;
 
     val title: String get() = localizedTitle(CommunityStrings.current)
@@ -61,6 +63,10 @@ internal fun DiscussionSection.localizedTitle(strings: CommunityStringsTable): S
 /** 已知写死的分区列表（不含仅在出现未知分类时才显示的 OTHER），用于分类尚未加载时第一帧直接展示。 */
 internal val DEFAULT_DISCUSSION_SECTIONS: List<DiscussionSection> =
     DiscussionSection.entries.filter { it != DiscussionSection.OTHER }
+
+/** 分类属于哪个分区；不认识的归「其他」。 */
+internal fun sectionOf(categoryId: String): DiscussionSection =
+    DiscussionSection.entries.firstOrNull { categoryId in it.categoryIds } ?: DiscussionSection.OTHER
 
 internal fun discussionSections(categories: List<GithubDiscussionCategory>): Map<DiscussionSection, List<GithubDiscussionCategory>> {
     val byId = categories.associateBy { it.id }

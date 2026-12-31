@@ -390,7 +390,7 @@ private fun OriginalPost(
                 },
                 trailing = {
                     Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
-                        CommunityTag(discussion.category.name)
+                        CategoryTag(discussion.category)
                     }
                 },
                 nameModifier = Modifier.sharedContainer(PostShared.author(discussion.id), RectangleShape),
