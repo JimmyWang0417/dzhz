@@ -5,7 +5,6 @@ import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.NamePlate
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,14 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathFillType
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,6 +43,7 @@ import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.library.parseLibrarySeatQr
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.qrlogin.CasQrLogin
+import io.github.dzhz.ui.media.ScanFrame
 import io.github.dzhz.ui.motion.DrawCheckmark
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.controls.PillButton
@@ -232,43 +225,7 @@ private val LOGIN_HOST = CasQrLogin.ORIGIN.removePrefix("https://")
 private fun Viewfinder(onResult: (String) -> Unit, onFailure: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         IosQrCamera.Preview(Modifier.fillMaxSize(), onResult, onFailure)
-        Canvas(Modifier.fillMaxSize()) {
-            val side = minOf(size.width, size.height) * 0.62f
-            val left = (size.width - side) / 2f
-            val top = (size.height - side) / 2f
-            val right = left + side
-            val bottom = top + side
-            val corner = 20.dp.toPx()
-            // 框外压暗，中间抠掉取景区
-            val shade = Path().apply {
-                addRect(Rect(0f, 0f, size.width, size.height))
-                addRoundRect(RoundRect(Rect(left, top, right, bottom), CornerRadius(corner, corner)))
-                fillType = PathFillType.EvenOdd
-            }
-            drawPath(shade, Color.Black.copy(alpha = 0.5f))
-            // 四角短线：每个角一横一竖，从圆角的切点往里画
-            val arm = side * 0.16f
-            val width = 3.dp.toPx()
-            fun line(from: Offset, to: Offset) = drawLine(Color.White, from, to, strokeWidth = width, cap = StrokeCap.Round)
-            for (y in listOf(top, bottom)) {
-                line(Offset(left + corner, y), Offset(left + corner + arm, y))
-                line(Offset(right - corner - arm, y), Offset(right - corner, y))
-            }
-            for (x in listOf(left, right)) {
-                line(Offset(x, top + corner), Offset(x, top + corner + arm))
-                line(Offset(x, bottom - corner - arm), Offset(x, bottom - corner))
-            }
-        }
-        Text(
-            IosStrings.current.scanHint,
-            color = Color.White,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(start = 24.dp, end = 24.dp, bottom = 72.dp)
-                .fillMaxWidth(),
-        )
+        ScanFrame(hint = IosStrings.current.scanHint)
     }
 }
 

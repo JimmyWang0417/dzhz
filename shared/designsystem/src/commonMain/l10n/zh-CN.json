@@ -90,8 +90,6 @@
   "hero_seed_shuffle": "换一种纹理",
   "hero_preview_none": "不显示头图，露出整页背景",
   "hero_preview_no_image": "还没选图片",
-  "hero_hex_label_follow": "Hex 色值（留空 = 跟随主题色）",
-  "hero_hex_invalid": "这个 Hex 认不出来，格式是 #RRGGBB",
   "insight_step_prefix": "第 {step} 步 · ",
   "insight_agent_doing": "小岱{doing}",
   "insight_elapsed_seconds": " · {sec} 秒",

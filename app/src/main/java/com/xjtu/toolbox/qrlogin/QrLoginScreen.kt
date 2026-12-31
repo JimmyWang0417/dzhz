@@ -9,6 +9,7 @@ import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.NamePlate
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.media.ScanFrame
 import io.github.dzhz.ui.motion.enterOnce
 import android.Manifest
 import android.content.pm.PackageManager
@@ -52,7 +53,6 @@ import kotlinx.coroutines.launch
 import io.github.dzhz.ui.feedback.ThemedLoader
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import com.xjtu.toolbox.app.l10n.AppStrings
@@ -335,68 +335,7 @@ private fun ScanningContent(onResult: (String) -> Unit) {
             modifier = Modifier.fillMaxSize(),
             onResult = onResult,
         )
-        // 取景框：框外压暗 + 四角标记。
-        // 原来只有一块半透明白色方块，既不引导对准，在浅色画面上还几乎看不见。
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            val side = minOf(size.width, size.height) * 0.62f
-            val left = (size.width - side) / 2f
-            val top = (size.height - side) / 2f
-            val corner = 20.dp.toPx()
-
-            // 挖空的暗层：整屏一块，中间抠掉取景区（EvenOdd）。
-            drawPath(
-                androidx.compose.ui.graphics.Path().apply {
-                    addRect(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
-                    addRoundRect(
-                        androidx.compose.ui.geometry.RoundRect(
-                            androidx.compose.ui.geometry.Rect(left, top, left + side, top + side),
-                            androidx.compose.ui.geometry.CornerRadius(corner, corner),
-                        )
-                    )
-                    fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
-                },
-                Color.Black.copy(alpha = 0.5f),
-            )
-
-            // 四角短线，比整圈描边更轻，也更像"取景器"。
-            val armLen = side * 0.16f
-            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
-                width = 3.dp.toPx(),
-                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-            )
-            val right = left + side
-            val bottom = top + side
-            listOf(
-                // 每个角两条线：水平、垂直
-                Triple(left + corner, top, left + corner + armLen to top),
-                Triple(left, top + corner, left to top + corner + armLen),
-                Triple(right - corner - armLen, top, right - corner to top),
-                Triple(right, top + corner, right to top + corner + armLen),
-                Triple(left + corner, bottom, left + corner + armLen to bottom),
-                Triple(left, bottom - corner - armLen, left to bottom - corner),
-                Triple(right - corner - armLen, bottom, right - corner to bottom),
-                Triple(right, bottom - corner - armLen, right to bottom - corner),
-            ).forEach { (x, y, end) ->
-                drawLine(
-                    color = Color.White,
-                    start = androidx.compose.ui.geometry.Offset(x, y),
-                    end = androidx.compose.ui.geometry.Offset(end.first, end.second),
-                    strokeWidth = stroke.width,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                )
-            }
-        }
-        Text(
-            AppStrings.current.qrScanHint,
-            color = Color.White,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 72.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp),
-        )
+        ScanFrame(hint = AppStrings.current.qrScanHint)
     }
 }
 

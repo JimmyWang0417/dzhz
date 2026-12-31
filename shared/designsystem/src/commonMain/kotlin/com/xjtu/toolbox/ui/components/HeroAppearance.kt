@@ -17,12 +17,11 @@ import io.github.dzhz.ui.background.drawHeroCard
 import io.github.dzhz.ui.background.drawHeroGuide
 import io.github.dzhz.ui.background.encodeHeroImage
 import io.github.dzhz.ui.background.heroFadeMask
-import io.github.dzhz.ui.controls.AppColorPicker
 import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLink
-import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.fields.ColorField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,7 +38,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -328,20 +326,17 @@ fun HeroAppearanceDialog(
                             onClick = { draft = draft.copy(colorHex = "") },
                             label = strings.heroFollowThemeColor,
                         )
-                        AppColorPicker(
-                            color = draft.solidColorOn(DzhzTheme.colors.accent),
-                            onColorChanged = { draft = draft.copy(colorHex = CourseColors.toHex(it)) },
-                        )
-                        HeroHexField(
-                            hex = draft.colorHex,
-                            fallback = DzhzTheme.colors.accent,
-                            onHex = { draft = draft.copy(colorHex = it) },
+                        ColorField(
+                            draft.solidColorOn(DzhzTheme.colors.accent),
+                            { draft = draft.copy(colorHex = CourseColors.toHex(it)) },
+                            swatches = emptyList(), label = strings.hexColorLabel,
                         )
                     }
                     if (draft.style == "liquid" && draft.palette == "custom") {
-                        AppColorPicker(
-                            color = CourseColors.parseHex(draft.colorHex) ?: Color(0xFF2F7CFF),
-                            onColorChanged = { draft = draft.copy(colorHex = CourseColors.toHex(it)) },
+                        ColorField(
+                            CourseColors.parseHex(draft.colorHex) ?: Color(0xFF2F7CFF),
+                            { draft = draft.copy(colorHex = CourseColors.toHex(it)) },
+                            swatches = emptyList(), label = strings.hexColorLabel,
                         )
                     }
                     if (draft.style == "liquid") {
@@ -421,53 +416,5 @@ private fun HeroPreview(draft: HeroAppearance, image: HeadImage) {
             if (note != null) Text(note, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), color = ink, style = DzhzTheme.type.note)
             }
         }
-    }
-}
-
-/**
- * 纯色模式的 Hex 输入框：可以直接把 `#RRGGBB` 粘进来。
- *
- * 输入框里保留用户正在打的原文（半截的 `#12` 也算），只在整串能解析成颜色时才回写给草稿；
- * 认不出来就把说明染成错误色，**不**替用户改字。清空这一框 = 回到「跟随主题色」。
- */
-@Composable
-private fun HeroHexField(
-    hex: String,
-    /** 没挑过色时框里显示的就是主题色的 Hex（只作提示，落盘的仍是空串）。 */
-    fallback: Color,
-    onHex: (String) -> Unit,
-) {
-    val committed = hex.ifEmpty { CourseColors.toHex(fallback) }
-    var text by remember { mutableStateOf(committed) }
-    // 上一次「由本框写出去」的值：只有外面把它改成别的色（拖取色器、点「跟随主题色」）才整框换新，
-    // 否则用户刚打完的大小写、半截输入都会被自己这一下行回写冲掉。
-    var emitted by remember { mutableStateOf(hex) }
-    SideEffect {
-        if (hex != emitted) {
-            emitted = hex
-            text = committed
-        }
-    }
-    val strings = CommonStrings.current
-    val valid = text.isBlank() || CourseColors.parseHex(text) != null
-    TextField(
-        value = text,
-        onValueChange = { typed ->
-            text = typed
-            val parsed = CourseColors.parseHex(typed)?.let { CourseColors.toHex(it) }
-            if (typed.isBlank()) {
-                emitted = ""
-                onHex("")
-            } else if (parsed != null) {
-                emitted = parsed
-                onHex(parsed)
-            }
-        },
-        label = if (hex.isEmpty()) strings.heroHexLabelFollow else strings.hexColorLabel,
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    if (!valid) {
-        Text(strings.heroHexInvalid, style = DzhzTheme.type.note, color = DzhzTheme.colors.danger)
     }
 }

@@ -90,8 +90,6 @@
   "hero_seed_shuffle": "Shuffle Pattern",
   "hero_preview_none": "No header image; full-page background is visible",
   "hero_preview_no_image": "No image selected yet",
-  "hero_hex_label_follow": "Hex Color (empty = follow theme)",
-  "hero_hex_invalid": "Invalid Hex color; expected #RRGGBB",
   "insight_step_prefix": "Step {step} · ",
   "insight_agent_doing": "[?Xiaodai?] {doing}",
   "insight_elapsed_seconds": " · {sec}s",

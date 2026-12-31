@@ -18,11 +18,10 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.ui.l10n.CommonStrings
-import io.github.dzhz.ui.controls.AppColorPicker
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
-import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.fields.ColorField
 
 /**
  * 自选主题色弹窗：浅色、深色两档分开设，按钮只决定「现在在改哪一档」。
@@ -43,13 +42,9 @@ internal fun ThemeColorDialog(
     val isSystemDark = LocalIsDarkTheme.current
     // 默认先摊开用户此刻正在看的那一档
     var editingDark by remember { mutableStateOf(isSystemDark) }
-    var lightHex by remember { mutableStateOf(initialLightHex.ifEmpty { DEFAULT_HEX }) }
+    var light by remember { mutableStateOf(CourseColors.parseHex(initialLightHex) ?: DefaultColor) }
     // 深色没单独选过就继承浅色那个，别一进弹窗就变成另一个色
-    var darkHex by remember { mutableStateOf(initialDarkHex.ifEmpty { initialLightHex.ifEmpty { DEFAULT_HEX } }) }
-    val hex = if (editingDark) darkHex else lightHex
-    val color = CourseColors.parseHex(hex) ?: Color(0xFF3482FF)
-    val setHex: (String) -> Unit = { value -> if (editingDark) darkHex = value else lightHex = value }
-    val valid = CourseColors.parseHex(lightHex) != null && CourseColors.parseHex(darkHex) != null
+    var dark by remember { mutableStateOf(CourseColors.parseHex(initialDarkHex) ?: light) }
     RoundDialog(
         show = true,
         title = strings.customThemeColorTitle,
@@ -62,20 +57,19 @@ internal fun ThemeColorDialog(
                 onTabSelected = { editingDark = it == 1 },
                 compact = true,
             )
-            // 色板和输入框只认当前这一档，切按钮就把它们换成那一档的颜色
-            // 不要取色器自带的色条：下面的预览已经把这个色画在真实界面上了
-            AppColorPicker(color = color, onColorChanged = { setHex(CourseColors.toHex(it)) }, showPreview = false)
-            TextField(
-                value = hex,
-                onValueChange = setHex,
-                label = if (editingDark) strings.themeDarkHexLabel else strings.themeLightHexLabel,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // 只认当前这一档，切换时整个换新，没打完的色值不带到另一档
+            key(editingDark) {
+                ColorField(
+                    if (editingDark) dark else light,
+                    { if (editingDark) dark = it else light = it },
+                    swatches = emptyList(),
+                    label = if (editingDark) strings.themeDarkHexLabel else strings.themeLightHexLabel,
+                )
+            }
             XJTUToolBoxTheme(
                 darkModeOverride = if (editingDark) "dark" else "light",
-                customColorHex = lightHex,
-                customDarkColorHex = darkHex,
+                customColorHex = CourseColors.toHex(light),
+                customDarkColorHex = CourseColors.toHex(dark),
                 applySystemBars = false,
             ) {
                 SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(12.dp)) {
@@ -92,10 +86,10 @@ internal fun ThemeColorDialog(
                     }
                 }
             }
-            DialogButtons(strings.actionApply, { onConfirm(lightHex, darkHex) }, cancel = common.cancel, onCancel = onDismiss, enabled = valid)
+            DialogButtons(strings.actionApply, { onConfirm(CourseColors.toHex(light), CourseColors.toHex(dark)) }, cancel = common.cancel, onCancel = onDismiss)
         }
     }
 }
 
 /** 没选过色时的起点，和旧弹窗一致。 */
-private const val DEFAULT_HEX = "#3482FF"
+private val DefaultColor = Color(0xFF3482FF)

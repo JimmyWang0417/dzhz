@@ -90,7 +90,7 @@
 - 短确认用 `OverlayDialog`；操作单、改名、编辑表单用 `OverlayBottomSheet`。
 - 设置行用 `SwitchPreference`、`ArrowPreference`、`OverlayDropdownPreference`。主滚动容器加 `overScrollVertical()`，用 `ui/components` 里那个，到边会轻震；MIUIX 的同名函数不震，`OverscrollGuardTest` 会拦。MIUIX 有对应组件时不用 Material 组件。
 - 卡片底色用 `AppCardColor`，卡内嵌块用 `AppInsetColor`，其余取 `MiuixTheme.colorScheme`；状态色、分组色见上文「颜色」。
-- 选色用 `AppColorPicker`。MIUIX 的 `ColorPalette`、`ColorPicker` 内置透明度滑条且无法关闭，而颜色只存 `#RRGGBB`，拖出半透明色后色块与 Hex 对不上（#311）。
+- 选色用组件库的 `ColorField`，自带色值输入框，不另写。MIUIX 的 `ColorPalette`、`ColorPicker` 内置透明度滑条且无法关闭，而颜色只存 `#RRGGBB`，拖出半透明色后色块与 Hex 对不上（#311）。
 
 ### 按钮
 
