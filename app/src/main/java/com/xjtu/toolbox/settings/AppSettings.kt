@@ -505,7 +505,7 @@ private fun DataPrivacySection(
     }
 
 
-    SmallTitle(AppStrings.current.settingsGroupPrivacy)
+    SmallTitle(AppStrings.current.settingsGroupLocalData)
     SettingsCard {
         ArrowPreference(
             title = AppStrings.current.settingsClearCache,
@@ -513,6 +513,10 @@ private fun DataPrivacySection(
             startAction = { SettingsIcon(Icons.Default.Refresh, SettingsColors.BlueGray) },
             onClick = { showClearCacheDialog = true }
         )
+    }
+
+    SmallTitle(AppStrings.current.settingsGroupPrivacy)
+    SettingsCard {
         if (com.xjtu.toolbox.telemetry.TelemetryRecorder.isAvailable) {
             SwitchPreference(
                 title = AppStrings.current.settingsTelemetryTitle,
@@ -545,6 +549,10 @@ private fun DataPrivacySection(
                 com.xjtu.toolbox.widget.ScheduleWidgetUpdater.setShowExamPlace(context, it)
             }
         )
+    }
+
+    SmallTitle(AppStrings.current.settingsGroupBackupRestore)
+    SettingsCard {
         ArrowPreference(
             title = AppStrings.current.settingsExportArchiveTitle,
             summary = AppStrings.current.settingsExportArchiveDesc,
