@@ -73,6 +73,8 @@ class AgentRunner(
             "read_zyxf_file", "get_lms_activity" -> 20_000
             // 方案总览是一整行 JSON（整棵课组树 + 没归位的课），4000 字会把中间砍掉
             "get_degree_progress" -> 16_000
+            // 清单自己分页，一页最多 11000 字（McpAgentTools.LIST_PAGE_CHARS），加上末尾的页码
+            "mcp_list_tools" -> 12_000
             "web_search", "search_school_courses" -> SEARCH_TOOL_RESULT_CHARS
             else -> DEFAULT_TOOL_RESULT_CHARS
         }

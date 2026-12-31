@@ -69,7 +69,7 @@ interface AgentHost {
 
     val supportsMcp: Boolean get() = false
     fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools = AgentTools.None
-    suspend fun testMcp(config: AgentConfig): String = "此端暂不支持 MCP"
+    suspend fun testMcp(server: McpServer): String = "此端暂不支持 MCP"
 
     /**
      * 「我的」学生资料工具（#721）：公开字段直接读，个人级每次调用要 [confirm]（弹窗写清字段），

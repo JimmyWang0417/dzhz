@@ -4,6 +4,10 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.util.AppJson
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 
 /** 屁岱配置的存取（模型 [AgentConfig] 与那几个 `normalize*` 判据在 `:core`）。 */
 class AgentConfigStore(
@@ -34,8 +38,7 @@ class AgentConfigStore(
             reasoningEffort = normalizeReasoningEffort(plain.getString("reasoning_effort")),
             showReasoning = plain.getBoolean("show_reasoning", true),
             mcpEnabled = plain.getBoolean("mcp_enabled", false),
-            mcpEndpoint = plain.getString("mcp_endpoint").orEmpty(),
-            mcpToken = secure.getString("mcp_token").orEmpty(),
+            mcpServers = loadMcpServers(plain, secure),
             apiFormat = plain.getString("api_format")?.takeIf { it in AgentConfig.API_FORMATS }.orEmpty(),
             voiceInputEnabled = plain.getBoolean("voice_input", true),
             offlineOcr = plain.getBoolean("offline_ocr", false),
@@ -66,13 +69,39 @@ class AgentConfigStore(
         secure.putString("api_key", config.apiKey)
         secure.putString("search_api_key", config.searchApiKey)
         p.putBoolean("mcp_enabled", config.mcpEnabled)
-        p.putString("mcp_endpoint", config.mcpEndpoint.trim())
-        secure.putString("mcp_token", config.mcpToken.trim())
+        val servers = config.mcpServers.take(McpServer.MAX)
+        val tokens = AppJson.encodeToString(tokensSerializer, servers.filter { it.token.isNotBlank() }.associate { it.id to it.token.trim() })
+        // 令牌先落盘再写服务列表。安全存储写不进去时退回普通写入（本次运行仍可用），旧键留着，下次启动还能读到原来的令牌
+        val tokensPersisted = runCatching { secure.putStringDurably("mcp_tokens", tokens) }
+            .onFailure { secure.putString("mcp_tokens", tokens) }.isSuccess
+        p.putString("mcp_servers", AppJson.encodeToString(serversSerializer, servers))
+        if (tokensPersisted) {
+            // 只能填一个服务时的旧键
+            p.remove("mcp_endpoint")
+            secure.remove("mcp_token")
+        }
         p.putString("api_format", config.apiFormat)
         p.putBoolean("voice_input", config.voiceInputEnabled)
         p.putBoolean("offline_ocr", config.offlineOcr)
         p.putBoolean("tell_now", config.tellNow)
     }
+
+    private fun loadMcpServers(plain: KeyValueStore, secure: KeyValueStore): List<McpServer> {
+        val raw = plain.getString("mcp_servers")
+        if (raw == null) {
+            val endpoint = plain.getString("mcp_endpoint")?.takeIf { it.isNotBlank() } ?: return emptyList()
+            return listOf(McpServer(id = LEGACY_SERVER_ID, endpoint = endpoint, token = secure.getString("mcp_token").orEmpty()))
+        }
+        val servers = runCatching { AppJson.decodeFromString(serversSerializer, raw) }.getOrDefault(emptyList())
+        val saved = secure.getString("mcp_tokens")
+            ?: return servers.map { it.copy(token = legacyToken(it, plain, secure)) }
+        val tokens = runCatching { AppJson.decodeFromString(tokensSerializer, saved) }.getOrNull().orEmpty()
+        return servers.map { it.copy(token = tokens[it.id].orEmpty()) }
+    }
+
+    /** 换成新格式时令牌没写进去：旧令牌只还给地址没变的那个服务。 */
+    private fun legacyToken(server: McpServer, plain: KeyValueStore, secure: KeyValueStore): String =
+        if (server.id == LEGACY_SERVER_ID && server.endpoint == plain.getString("mcp_endpoint")) secure.getString("mcp_token").orEmpty() else ""
 
     /**
      * 旧默认名「屁岱」只对**改默认名之前**写下的老配置迁到新默认名。
@@ -85,6 +114,12 @@ class AgentConfigStore(
     }
 
     companion object {
+        private val serversSerializer = ListSerializer(McpServer.serializer())
+        private val tokensSerializer = MapSerializer(String.serializer(), String.serializer())
+
+        /** 只能填一个服务时的旧配置换成新格式后用的编号。 */
+        private const val LEGACY_SERVER_ID = "1"
+
         /** 新版 [save] 写名字时一并写上：有它 ⇒ 名字是用户起的，不做旧默认名迁移。 */
         const val KEY_NAME_EXPLICIT = "assistant_name_explicit"
 

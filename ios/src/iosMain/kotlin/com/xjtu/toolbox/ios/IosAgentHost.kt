@@ -15,6 +15,7 @@ import com.xjtu.toolbox.agent.AgentTransport
 import com.xjtu.toolbox.agent.CompositeAgentTools
 import com.xjtu.toolbox.agent.DecodedPlanImage
 import com.xjtu.toolbox.agent.McpAgentTools
+import com.xjtu.toolbox.agent.McpServer
 import com.xjtu.toolbox.agent.PidaiAppearanceHost
 import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.agent.WelcomeFacts
@@ -209,9 +210,9 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
 
     override val supportsMcp: Boolean get() = workspace.demo == null
     override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =
-        McpAgentTools(config, confirm, active = workspace::isCurrent)
-    override suspend fun testMcp(config: AgentConfig): String =
-        McpAgentTools(config, confirm = { _, _, _ -> false }, active = workspace::isCurrent).testConnection()
+        McpAgentTools(config.activeMcpServers, confirm, active = workspace::isCurrent)
+    override suspend fun testMcp(server: McpServer): String =
+        McpAgentTools.test(server, active = workspace::isCurrent)
 
     // ── 首屏与图片 ──
 

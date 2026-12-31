@@ -113,10 +113,10 @@ internal class AndroidAgentHost(
 
     override val supportsMcp get() = demo == null
     override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =
-        com.xjtu.toolbox.agent.McpAgentTools(config, confirm)
-    override suspend fun testMcp(config: AgentConfig): String =
+        com.xjtu.toolbox.agent.McpAgentTools(config.activeMcpServers, confirm)
+    override suspend fun testMcp(server: McpServer): String =
         com.xjtu.toolbox.dev.DemoOptions.normalOperation {
-            com.xjtu.toolbox.agent.McpAgentTools(config, confirm = { _, _, _ -> false }).testConnection()
+            com.xjtu.toolbox.agent.McpAgentTools.test(server)
                 .also { com.xjtu.toolbox.auth.checkSessionGuard() }
         }
 

@@ -59,16 +59,46 @@ class AgentConfigStoreJvmTest {
             reasoningEffort = AgentConfig.REASONING_MAX,
             showReasoning = false,
             mcpEnabled = true,
-            mcpEndpoint = "https://example.invalid/mcp",
-            mcpToken = "mcp-test-token",
+            mcpServers = listOf(
+                McpServer("1", "资料", "https://example.invalid/mcp", "mcp-test-token"),
+                McpServer("2", endpoint = "https://other.invalid/mcp", enabled = false),
+            ),
             offlineOcr = true,
             tellNow = false,
         )
         store().save(config)
         assertEquals(config, store().load())
-        assertNull(plainStore().getString("mcp_token"))
-        assertEquals("mcp-test-token", secureStore().getString("mcp_token"))
+        assertEquals(false, "mcp-test-token" in plainStore().getString("mcp_servers").orEmpty())
+        assertEquals(true, "mcp-test-token" in secureStore().getString("mcp_tokens").orEmpty())
         assertEquals(true, plainStore().getBoolean("offline_ocr", false))
+    }
+
+    @Test
+    fun `只能填一个 MCP 服务时的旧配置接着能用，存一次就换成新格式`() {
+        plainStore().putString("mcp_endpoint", "https://example.invalid/mcp")
+        secureStore().putString("mcp_token", "old-token")
+        val loaded = store().load()
+        assertEquals(listOf(McpServer("1", endpoint = "https://example.invalid/mcp", token = "old-token")), loaded.mcpServers)
+        store().save(loaded)
+        assertEquals(loaded, store().load())
+        assertNull(plainStore().getString("mcp_endpoint"))
+        assertNull(secureStore().getString("mcp_token"))
+    }
+
+    @Test
+    fun `换新格式时令牌没写进去，重启后仍读到旧令牌`() {
+        plainStore().putString("mcp_endpoint", "https://example.invalid/mcp")
+        secureStore().putString("mcp_token", "old-token")
+        val broken = object : KeyValueStore by secureStore() {
+            override fun putString(key: String, value: String?) = Unit
+            override fun putStringDurably(key: String, value: String?) = error("写入失败")
+        }
+        AgentConfigStore(secureStoreOf = { broken }).let { it.save(it.load()) }
+        assertEquals("old-token", store().load().mcpServers.single().token)
+        // 旧令牌不交给换了地址的服务
+        val moved = store().load().mcpServers.single().copy(endpoint = "https://other.invalid/mcp")
+        AgentConfigStore(secureStoreOf = { broken }).save(AgentConfig(mcpServers = listOf(moved)))
+        assertEquals("", store().load().mcpServers.single().token)
     }
 
     @Test

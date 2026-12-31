@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.util.collapseWhitespace
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /**
  * 存下来的思考强度收敛到本地支持的档位。
@@ -20,6 +22,25 @@ fun normalizeReasoningEffort(raw: String?): String = when (raw?.trim()?.lowercas
 fun normalizeSearchEngine(raw: String?): String =
     if (raw?.trim()?.lowercase() == AgentConfig.SEARCH_OFF) AgentConfig.SEARCH_OFF else AgentConfig.SEARCH_DEEPSEEK
 
+/** 一个远程 MCP 服务。令牌单独进安全存储，按 [id] 对应，改地址、改名都不会把令牌配给别的服务。 */
+@Serializable
+data class McpServer(
+    val id: String,
+    /** 用户起的名字；空着时用地址里的主机名。 */
+    val name: String = "",
+    val endpoint: String = "",
+    @Transient val token: String = "",
+    val enabled: Boolean = true,
+) {
+    val label: String get() = name.trim().ifEmpty {
+        endpoint.trim().substringAfter("://").substringBefore('/').substringBefore('?').substringAfterLast('@').ifEmpty { "未命名" }
+    }
+
+    companion object {
+        const val MAX = 5
+    }
+}
+
 /** 屁岱的配置：服务商、密钥、模型、助手名、联网搜索、思考开关。 */
 data class AgentConfig(
     val provider: String = PROVIDER_DEEPSEEK,
@@ -38,8 +59,7 @@ data class AgentConfig(
     /** 同上，指 [searchApiKey]。 */
     val searchKeyConfigured: Boolean = false,
     val mcpEnabled: Boolean = false,
-    val mcpEndpoint: String = "",
-    val mcpToken: String = "",
+    val mcpServers: List<McpServer> = emptyList(),
     /**
      * 接口格式（#427）：[API_CHAT] = `/chat/completions`，[API_RESPONSES] = OpenAI 的 `/responses`。
      * 空串 = 按服务商默认，实际用哪个看 [effectiveApiFormat]。
@@ -55,6 +75,10 @@ data class AgentConfig(
     /** 消息开头带不带用户此刻的座位和今天的课（#1225）。 */
     val tellNow: Boolean = true,
 ) {
+    /** 真正会连的 MCP 服务：总开关开着、自己也开着、填了地址。 */
+    val activeMcpServers: List<McpServer>
+        get() = if (mcpEnabled) mcpServers.filter { it.enabled && it.endpoint.isNotBlank() } else emptyList()
+
     val effectiveName: String get() = sanitizeAgentTitle(assistantName, DEFAULT_ASSISTANT_NAME)
 
     val effectiveBaseUrl: String

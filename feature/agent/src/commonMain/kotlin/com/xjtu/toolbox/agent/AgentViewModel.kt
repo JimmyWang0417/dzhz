@@ -170,7 +170,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     private var tools: AgentTools? = null
     /** 搜索 Key 变了（含开关搜索）就重建：web_search / web_fetch 是否进工具表看它。 */
     private var toolsSearchKey: String? = null
-    private var toolsMcpConfig: Triple<Boolean, String, String>? = null
+    private var toolsMcpServers: List<McpServer>? = null
     /** 工具注册表里的 DataCache 构造时绑定账号，换账号必须重建，否则工具读写的是旧账号缓存。 */
     private var toolsAccountId: String? = null
 
@@ -604,10 +604,10 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     private fun toolsFor(config: AgentConfig): AgentTools {
         // 首次调用时初始化，此后复用（loginFailedAt 冷却状态得以保留）
         val accountNow = com.xjtu.toolbox.account.AccountContext.activeAccountId
-        val mcpConfig = Triple(config.mcpEnabled, config.mcpEndpoint, config.mcpToken)
-        if (toolsSearchKey != config.webSearchKey || toolsAccountId != accountNow || toolsMcpConfig != mcpConfig) {
+        val mcpServers = config.activeMcpServers
+        if (toolsSearchKey != config.webSearchKey || toolsAccountId != accountNow || toolsMcpServers != mcpServers) {
             tools = null
-            toolsMcpConfig = mcpConfig
+            toolsMcpServers = mcpServers
             toolsSearchKey = config.webSearchKey
             toolsAccountId = accountNow
         }
@@ -616,7 +616,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         // 那几档就不会画给模型（见 `AgentCapability`）。
         return tools ?: CompositeAgentTools(host.interactiveTools(config),
             buildList {
-                if (config.mcpEnabled && host.supportsMcp) add(host.mcpTools(config, ::confirmExternalTool))
+                if (mcpServers.isNotEmpty() && host.supportsMcp) add(host.mcpTools(config, ::confirmExternalTool))
                 add(host.studentInfoTools(config, ::confirmStudentFields))
             }
         ).also { tools = it }
