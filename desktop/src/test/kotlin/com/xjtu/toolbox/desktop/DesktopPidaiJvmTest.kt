@@ -326,6 +326,24 @@ class DesktopPidaiJvmTest {
     }
 
     @Test
+    fun `从通知打开别的页面时收起输入框，没发出去的话留着`() = inWindow(420, 860) {
+        val talk = AgentViewModel(AgentHost.None)
+        chat = { AgentScreen(AgentHost.None, session = talk) }
+        target = ShellTarget.App(AppRoute.Library)
+        run(1500)
+        click(edge(stage).center - Offset(20f, 0f))
+        run(1200)
+        talk.draft = "帮我看看这周"
+        run(200)
+        assertEquals(null, talk.draft, "输入框没取走")
+
+        stage.giveWay()
+        run(1500)
+        assertFalse(stage.hoverShown, "输入框没收起")
+        assertEquals("帮我看看这周", talk.draft)
+    }
+
+    @Test
     fun `设置和小游戏里不放小岱`() = inWindow(420, 860) {
         for (route in listOf(AppRoute.Settings, AppRoute.Games, AppRoute.Agent)) {
             target = ShellTarget.App(route)

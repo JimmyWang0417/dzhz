@@ -12,6 +12,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -43,6 +44,7 @@ import com.xjtu.toolbox.main.pidaiPageTitle
 import com.xjtu.toolbox.main.pidaiTabTitle
 import com.xjtu.toolbox.main.rememberMainTabs
 import com.xjtu.toolbox.main.rememberTopSubRoute
+import com.xjtu.toolbox.main.tryOpenFromOutside
 import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.ExpandOrigins
@@ -93,7 +95,7 @@ internal fun IosMainShell(
     }
 
     expiry.Reopen()
-    IosLinkEffect(router)
+    IosLinkEffect(router, closePidai = pidai::giveWay)
     IosAccountEffects(workspace)
 
     CompositionLocalProvider(LocalAuthExpiry provides expiry) {
@@ -245,8 +247,9 @@ internal class IosAuthExpiry(private val router: AppRouter) : AuthExpiryHandler 
 
 /** 深链、点通知、点小组件进来的目标：主界面在了才处理，一条只处理一次。 */
 @Composable
-private fun IosLinkEffect(router: AppRouter) {
+private fun IosLinkEffect(router: AppRouter, closePidai: () -> Unit) {
     val pending by IosLinks.pending.collectAsState()
+    val close by rememberUpdatedState(closePidai)
     LaunchedEffect(pending) {
         val url = pending ?: return@LaunchedEffect
         IosLinks.consume(url)
@@ -257,7 +260,7 @@ private fun IosLinkEffect(router: AppRouter) {
         }
         // 只预填，不自动发送
         link.prompt?.let { AgentPendingPrompt.set(it, draftOnly = true) }
-        router.open(link.route)
+        router.tryOpenFromOutside(link.route) { close() }
     }
 }
 

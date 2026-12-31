@@ -158,17 +158,17 @@ private fun AppSessionContent(
     RegisterAppWindow(mainWindow)
     // 栈顶子页（栈底主界面为 null）：子页上放悬浮小岱球，小岱也据此知道没登记快照的页叫什么
     val topRoute by rememberTopSubRoute(backStack)
-    // 小岱大半屏（半屏面板）画在所有页面之上：默认打开的校园链接要像剪贴板消息条那样先把它收起来（#1141），
+    // 小岱大半屏（半屏面板）画在所有页面之上：从通知、链接打开别的页时要先把它收起来（#1141），
     // 所以这里先建好 stage，再交给启动路由的 effect 用。
     val pidaiStage = rememberPidaiStage(
         top = { topRoute },
         tabTitle = tabs::pidaiTabTitle,
     )
-    SessionLaunchEffects(loginState, router, demo != null, restore.gateReady, initialTab, onInitialTabConsumed)
+    SessionLaunchEffects(loginState, router, demo != null, restore.gateReady, initialTab, onInitialTabConsumed, closePidai = pidaiStage::giveWay)
     LaunchRouteEffect(
         initialRoute, launchOwner, schoolLinkHold, restore.gateReady, router, tabs, onInitialRouteConsumed,
         initialLmsRecipient, loginState.accountId.takeIf { demo == null },
-        onSchoolLinkOpened = { pidaiStage.hover = false },
+        closePidai = pidaiStage::giveWay,
     )
     if (demo == null) MainHandoffEffect(restore.gateReady, router)
 
@@ -366,12 +366,13 @@ private fun SessionLaunchEffects(
     gateReady: Boolean,
     initialTab: BottomTab?,
     onInitialTabConsumed: () -> Unit,
+    closePidai: () -> Unit,
 ) {
     val context = LocalContext.current
     // ── 启动意图 ──
     LaunchedEffect(initialTab) {
         initialTab ?: return@LaunchedEffect
-        router.selectTab(initialTab)
+        router.selectTabFromOutside(initialTab, closePidai)
         onInitialTabConsumed()
         if (!demo && initialTab == BottomTab.COURSES) prewarmJwxt(context, loginState)
     }
@@ -399,16 +400,6 @@ private fun SessionLaunchEffects(
     }
 }
 
-/**
- * #1141：系统「默认打开」把校园链接交给盒子、内置浏览器页真的打开（[opened]）时，像剪贴板消息条那样先收起半屏小岱
- * （`pidaiStage.hover = false`）。半屏小岱画在所有页面之上，不先收掉的话浏览器页会被它压在后面；
- * 别处（压栈子页、小岱整页、本来就没开半屏）置 false 无副作用。导航没落地（离线 / 维护 / 被拒绝）时不动它。
- * 纯函数只为能单测「什么时候收」；真正的收起来由调用方传入的 [collapsePidai] 做。
- */
-internal fun collapsePidaiForSchoolLink(route: AppRoute?, opened: Boolean, collapsePidai: () -> Unit) {
-    if (opened && route.isSchoolLinkLaunch()) collapsePidai()
-}
-
 @Composable
 private fun LaunchRouteEffect(
     initialRoute: AppRoute?,
@@ -420,7 +411,7 @@ private fun LaunchRouteEffect(
     onConsumed: (Any?) -> Unit,
     lmsRecipient: String?,
     sessionAccount: String?,
-    onSchoolLinkOpened: () -> Unit,
+    closePidai: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -441,12 +432,10 @@ private fun LaunchRouteEffect(
         val opened = openLaunchRoute(
             initialRoute, lmsRecipient, sessionAccount,
             activeAccount = { com.xjtu.toolbox.account.AccountContext.activeAccountId },
-            tryOpen = { router.tryOpen(it) },
+            tryOpen = { router.tryOpenFromOutside(it, closePidai) },
         ) {
             com.xjtu.toolbox.inbox.InboxStore.acknowledge(category = com.xjtu.toolbox.inbox.InboxCategories.LMS)
         }
-        // #1141：默认打开的校园链接落地后，像剪贴板消息条那样先收起半屏小岱，浏览器页才不会被它压在后面
-        collapsePidaiForSchoolLink(initialRoute, opened, onSchoolLinkOpened)
         // 在真正读之前现查窗口焦点与生命周期状态（不能读进 effect 启动时的快照：挂起期间可能已经失焦）
         val canRead = { windowInfo.isWindowFocused && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
         // 系统「默认打开」的剪贴板抑制：只有导航真的落地（router.tryOpen 返回 true）才记为已提醒并解除抑制；

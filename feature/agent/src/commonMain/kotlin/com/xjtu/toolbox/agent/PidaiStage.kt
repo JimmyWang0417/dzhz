@@ -124,6 +124,13 @@ class PidaiStage(
             if (!value) dropShot()
         }
 
+    /** 给别的页面让位：不是用户自己关的，没发出去的话留到下次打开。本来就没开着就什么都不做。 */
+    fun giveWay() {
+        if (!hover) return
+        panel.agent.keepDraft = true
+        hover = false
+    }
+
     /** 开着，或者还没收完。 */
     val hoverShown: Boolean get() = hovering || panel.sheet.open.value > 0f || panel.fly.value > 0f
 
@@ -426,8 +433,7 @@ fun PidaiStageHost(
             stage.panel.agent.closings++
             return@LaunchedEffect
         }
-        stage.panel.agent.keepDraft = true
-        stage.hover = false
+        stage.giveWay()
     }
     val lift: () -> Float = remember(covering) { { if (covering()) 1f else 0f } }
     AnimatedVisibility(
@@ -466,11 +472,11 @@ fun PidaiStageHost(
             else -> wantsKeyboard = true
         }
     }
-    // 开着的时候又来了一句（按住小岱说的话）
+    // 开着的时候又来了一句（按住小岱说的话、通知里的「问小岱」），或者点了小岱推送的通知
     LaunchedEffect(stage, session.id) {
-        androidx.compose.runtime.snapshotFlow { AgentPendingPrompt.generation }.collect {
-            if (!stage.hover || !AgentPendingPrompt.waiting) return@collect
-            // 正开着这一页的面板：转进对话才有人取走这句话
+        androidx.compose.runtime.snapshotFlow { AgentPendingPrompt.generation to AgentPushFocus.generation }.collect {
+            if (!stage.hover || !AgentPendingPrompt.waiting && AgentPushFocus.pending == null) return@collect
+            // 正开着这一页的面板：转进对话才有人接
             chatting = true
             stage.panel.agent.expand(false)
         }

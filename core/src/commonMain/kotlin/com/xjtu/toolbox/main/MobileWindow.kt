@@ -82,6 +82,16 @@ fun ProvideMobileWindow(router: AppRouter, glassStyle: Boolean, content: @Compos
 }
 
 /**
+ * 要打开小岱时用不用弹浮窗。已经在小岱页（或底栏小岱那一格）的不弹：那一页自己会接走带来的话，再弹就是两个输入框，上面那个还是空的。
+ * 浮窗已经开着的接着用它，不在底下另开一页。其余的，首页去整页，别处就地弹。
+ */
+internal fun opensPidaiPanel(top: AppRoute?, selectedTab: String, panelOpen: Boolean): Boolean = when {
+    top == AppRoute.Agent || top == null && selectedTab == BottomTab.PIDAI.name -> false
+    panelOpen -> true
+    else -> top != null || selectedTab != BottomTab.HOME.name
+}
+
+/**
  * 主窗口里几层东西的上下顺序：导航（连同 [pages] 里画的覆盖层）在最下面；小岱的悬浮球和大半屏（[pidai]）盖在所有页面之上；
  * [abovePidai] 再往上；全 App 的短提示在最上面，主界面露着时让开底栏。
  */
@@ -96,12 +106,10 @@ fun MobileWindowLayers(
     pidai: @Composable () -> Unit,
     abovePidai: @Composable () -> Unit = {},
 ) {
-    // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳
+    // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳，见 [opensPidaiPanel]
     SideEffect {
         router.pidaiOverlay = {
-            val elsewhere = topRoute() != null || tabs.selectedId != BottomTab.HOME.name
-            if (elsewhere) stage.hover = true
-            elsewhere
+            opensPidaiPanel(topRoute(), tabs.selectedId, stage.hover).also { if (it) stage.hover = true }
         }
     }
     ProvidePidaiStage(stage) {
