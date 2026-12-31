@@ -213,7 +213,7 @@
 
 自己画投影的普通控件同理：透明度、缩放和投影放在同一个 `graphicsLayer` 里（`shadowElevation` + `alpha`），阴影由父层画在这层外面、跟着一起淡；拆成「外层设透明度 + 里层出投影」两层就会被裁。
 
-`GlassHostGuardTest`（`shared/designsystem` 的 jvmTest）扫全仓源码，近似地拦这一条：同一个函数里套在玻璃件外面的淡入淡出、缩放、`graphicsLayer` 效果、模糊、裁切看得到；玻璃件自己的 `modifier` 实参也查。看不到的：跨函数传进来的内容、先存进局部变量再用的修饰（`val fade = Modifier.alpha(a)` 后 `Box(fade)`）、别处定义的具名转场（`Glass…Swap` 之外）。检查没报不等于没套，写的时候照规矩来。
+`GlassHostGuardTest`（在 `guard/`）扫全仓源码，近似地拦这一条：同一个函数里套在玻璃件外面的淡入淡出、缩放、`graphicsLayer` 效果、模糊、裁切看得到；玻璃件自己的 `modifier` 实参也查。看不到的：跨函数传进来的内容、先存进局部变量再用的修饰（`val fade = Modifier.alpha(a)` 后 `Box(fade)`）、别处定义的具名转场（`Glass…Swap` 之外）。检查没报不等于没套，写的时候照规矩来。
 
 ### 采样补底色
 

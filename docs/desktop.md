@@ -16,7 +16,7 @@ jpackage 产物在 `desktop/build/compose/binaries/main-release/`（`.dmg` 在 `
 
 - 应用名：Windows 为「岱宗盒子」，Linux 与 macOS 为 `xjtu-dzhz`（deb 包名、`/opt/xjtu-dzhz`、启动器、`xjtu-dzhz.app`）；发布资产统一用 `xjtu-dzhz-<版本>` 前缀。数据目录是 `~/.local/share/xjtu-dzhz`（凭据、设置、serve 令牌与证书），缓存在 `~/.cache/xjtu-dzhz`（或 `$XDG_CACHE_HOME/xjtu-dzhz`）；macOS 按系统规范放在 `~/Library/Application Support/com.xjtu.toolbox` 与 `~/Library/Caches/com.xjtu.toolbox`（目录名即 bundle id）。位置由 `JvmAppDirs` 统一给出，发版后不可更改。
 - 体积优化（release 打包管线）：启用 ProGuard 7.10.0（公共规则在 `gradle/proguard-common.pro`，桌面专有规则在 `desktop/proguard-rules.pro`），做无重命名死代码裁剪并借 `AttributeShrinker` 剥离 `LocalVariableTable` / `SourceDebugExtension`（存活类与成员保持原名，`optimize=false`）；后处理移除 JNA 非本机平台的 native 分发库并把 JAR 改为 `ZipEntry.STORED`（避免内层 deflate 阻断外层压缩）；`jlink` 使用 `--compress=1`（常量字符串共享）；Linux `.deb` 用 `dpkg-deb -Zxz -z6` 重压，macOS `.dmg` 用 `hdiutil convert -format ULMO` 重压，Windows 安装包复用 `engine.iss` 的 `lzma2/max` 固实压缩。
-- `desktopPackageVersion` 必须与 `:app` 的 `versionName` 逐字相同，且只能是 `x.y.z`（`DesktopPackageVersionJvmTest` 校验）。
+- `desktopPackageVersion` 必须与 `:app` 的 `versionName` 逐字相同，且只能是 `x.y.z`（`PackagingConsistencyGuardTest` 校验）。
 - 图标在 `desktop/icons/`（`linux.png`、`windows.ico`、`macos.icns`），由应用图标导出；`windows.ico` 必须含 256×256 一张；`macos.icns` 由 `gen-macos-icon.py` 从 web 端 512px 图标生成（macOS 圆角方块加透明边距）。
 
 ## 通过系统代理访问校园网

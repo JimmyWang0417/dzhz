@@ -1,9 +1,7 @@
-package com.xjtu.toolbox.ui
+package com.xjtu.toolbox.guard
 
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /**
  * 可保存状态（`rememberSaveable`、列表滚动位置、顶栏折叠状态等）都要放在函数的提前 `return` 之前。
@@ -15,7 +13,6 @@ class SaveableOrderGuardTest {
     private val state = """\bremember(?:Saveable(?:StateHolder)?|\w*(?:Lazy|Pager|Scroll|AppBar)\w*(?:State|Behavior))\b\s*(?=[(<{])"""
     /** 只认不带值的 `return`（带不带标签都算）：带值的多半是函数末尾的返回值。 */
     private val token = Regex("""[{}]|\breturn\b(?:@\w+)?(?=[ \t]*[\r\n}])|$state""")
-    private val ignored = Regex("/\\*[\\s\\S]*?\\*/|\"\"\"[\\s\\S]*?\"\"\"|\"(?:\\\\.|[^\"\\\\\\n])*\"|//[^\\n]*")
 
     private class Block(val start: Int) {
         val states = mutableListOf<Int>()
@@ -23,8 +20,8 @@ class SaveableOrderGuardTest {
     }
 
     /** 夹在两份可保存状态之间的提前返回所在的行号。 */
-    private fun misplacedReturns(source: String): List<Int> {
-        val code = ignored.replace(source) { match -> match.value.replace(Regex("[^\\n]"), " ") }
+    private fun misplacedReturns(source: KotlinText): List<Int> {
+        val code = source.code
         val blocks = ArrayDeque<Block>()
         val lines = mutableListOf<Int>()
         for (match in token.findAll(code)) {
@@ -34,7 +31,7 @@ class SaveableOrderGuardTest {
                 match.value == "}" -> {
                     val block = blocks.removeLastOrNull() ?: break
                     block.returns.firstOrNull { r -> block.states.any { it < r } && block.states.any { it > r } }
-                        ?.let { r -> lines += code.take(r).count { it == '\n' } + 1 }
+                        ?.let { lines += source.lineOf(it) }
                 }
                 match.value.startsWith("return") -> {
                     // 不带标签的离开所在的函数（含局部函数），带标签的只离开标签所指的那一层
@@ -53,21 +50,15 @@ class SaveableOrderGuardTest {
         return lines
     }
 
+    private fun misplacedReturns(source: String): List<Int> = misplacedReturns(KotlinText(source))
+
     @Test
     fun `可保存状态要放在提前返回之前`() {
-        val root = File("../..").canonicalFile
-        val sources = root.walkTopDown()
-            .onEnter { it == root || !(it.name == "build" || it.name == "thirdparty" || it.name == "node_modules" || it.name.startsWith(".")) }
-            .filter { it.isFile && it.extension == "kt" }
-            .filter { Regex("/src/(main|\\w+Main)/").containsMatchIn("/" + it.relativeTo(root).invariantSeparatorsPath) }
-            .toList()
-        assertTrue(sources.size > 500, "没扫到源码，仓库根认错了：$root")
-        val offenders = sources.flatMap { file ->
-            val text = file.readText()
-            if ("@Composable" !in text) emptyList()
-            else misplacedReturns(text).map { "${file.relativeTo(root).invariantSeparatorsPath}:$it" }
-        }
-        assertTrue(offenders.isEmpty(), "把 return 之后的可保存状态移到它前面：\n" + offenders.joinToString("\n"))
+        assertNoViolations(
+            "把 return 之后的可保存状态移到它前面：",
+            Repo.production.filter { "@Composable" in it.source.code }
+                .flatMap { file -> misplacedReturns(file.source).map { "${file.path}:$it" } },
+        )
     }
 
     @Test

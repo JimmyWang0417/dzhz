@@ -11,6 +11,7 @@ on:
       - '.github/*.md'
       - '**/README.md'
       - 'docs/**'
+      - 'guard/**'
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/DISCUSSION_TEMPLATE/**'
       - '.github/scripts/**'

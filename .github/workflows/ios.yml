@@ -10,7 +10,8 @@ name: iOS Build
 #                                dzhz-ios.ipa 含主屏小组件与 App Group，适合 Xcode 本地签名或付费开发者账号重签。
 #   ios-simulator-screenshots —— iPhone / iPad 模拟器冷启动与演示模式截图，用于肉眼复核渲染。
 # PR 上只在 iOS 自己的文件变动时跑，其余靠手动触发：一次约半小时，macOS runner 又常要排队，
-# 共享层的 PR 都跑会和桌面打包抢机器。代价是共享层改坏 iOS 时，要等下一次运行才会发现。
+# 共享层的 PR 都跑会和桌面打包抢机器。共享层能不能编译到 iOS 由 PR Gate 的 ios job 在 Linux 上查，
+# 链接、原生测试和启动后的问题要等这里下一次运行才会发现。
 
 on:
   pull_request:

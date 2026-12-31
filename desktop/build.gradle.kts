@@ -22,7 +22,7 @@ import org.gradle.api.tasks.Exec
 // :desktop —— 桌面端（Linux / Windows / macOS），Compose Desktop 原生窗口；离屏渲染证据在 test 源集（依赖 `:testkit`，不能进交付物）。
 /**
  * 桌面包的版本号（jpackage 的 `--app-version`）。⚠️ 必须与 `:app` 的 `versionName` 逐字相同：
- * 两个手抄本会漂（App 5.2.0 / 安装包 5.1.1 就是这么来的），`DesktopPackageVersionJvmTest` 盯着这件事。
+ * 两个手抄本会漂（App 5.2.0 / 安装包 5.1.1 就是这么来的），`PackagingConsistencyGuardTest` 盯着这件事。
  */
 val desktopPackageVersion = "6.7.0"
 
@@ -173,7 +173,7 @@ compose.desktop {
                 // 只出 arm64：jpackage 不能交叉构建，CI 用 Apple Silicon 的 macos-latest（见 desktop-macos.yml）。
                 iconFile.set(project.file("icons/macos.icns"))
                 // ⚠️ 发版后不可更改：它决定 `xjtu://` 协议的登记、偏好设置与系统通知的归属，也是 `~/Library` 下数据与缓存目录的名字
-                // （`JvmAppDirs.MAC_BUNDLE_ID`，`JvmAppDirsJvmTest` 核对两边一致）。口径与 Android 的 applicationId 相同。
+                // （`JvmAppDirs.MAC_BUNDLE_ID`，`PackagingConsistencyGuardTest` 核对两边一致）。口径与 Android 的 applicationId 相同。
                 bundleID = "com.xjtu.toolbox"
                 minimumSystemVersion = "12.0"
                 // 菜单栏里的应用名（jpackage `--mac-package-name`，上限 16 个字符）；文件名仍是 ASCII 的 xjtu-dzhz，
