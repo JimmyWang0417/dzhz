@@ -12,7 +12,7 @@ import kotlin.test.assertEquals
 class WarmUpFailureTest {
     @Test
     fun `精确成绩的预热页打不开时照常查成绩`() = runTest {
-        val core = CjcxApiCore { url, _, _ ->
+        val core = CjcxApi { url, _, _ ->
             if (url == JwxtEndpoint.SCORES_INDEX.url) throw IOException("timeout")
             """{"code":"0","datas":{"xscjcx":{"totalSize":1,"rows":[{"KCM":"高数","XNXQDM":"2025-2026-1","ZCJ":90,"XFJD":4.0,"XF":5}]}}}"""
         }

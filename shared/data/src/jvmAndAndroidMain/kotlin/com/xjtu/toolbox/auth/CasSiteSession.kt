@@ -31,7 +31,9 @@ abstract class CasSiteSession(
         get() = owner.accountType
 
     /** 登录成功后回调。子类可在此提取本站局部 token，写入 [localToken]。 */
-    protected open fun onLoginSuccess(login: XJTULogin) {}
+    protected open fun onLoginSuccess(login: XJTULogin) {
+        localToken.putAll(SiteRules.tokens(login))
+    }
 
     /** 同一条路上的 CAS 登录共用一份 TGC，要串行，前台优先，见 [LoginGate]。 */
     override suspend fun runLogin(username: String, password: String, backend: SessionBackend) =

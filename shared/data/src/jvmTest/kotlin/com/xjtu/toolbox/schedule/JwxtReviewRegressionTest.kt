@@ -52,7 +52,7 @@ class JwxtReviewRegressionTest {
 
     @Test
     fun `examSchedule 在 datas 缺少 wdksap 时返回空列表`() = runTest {
-        val core = JwxtScheduleCore { url, _, _ ->
+        val core = JwxtScheduleApi { url, _, _ ->
             assertEquals(JwxtEndpoint.EXAMS.url, url)
             """{"datas":{}}"""
         }
@@ -62,7 +62,7 @@ class JwxtReviewRegressionTest {
     @Test
     fun `按日期推出来的当前学期不算教务确认过`() = runTest {
         var rows = "[]"
-        val core = JwxtScheduleCore { _, _, _ -> """{"datas":{"dqxnxq":{"rows":$rows}}}""" }
+        val core = JwxtScheduleApi { _, _, _ -> """{"datas":{"dqxnxq":{"rows":$rows}}}""" }
         assertFalse(core.isConfirmedTerm(core.currentTerm()))
         rows = """[{"DM":"2025-2026-2","MC":"第二学期"}]"""
         assertEquals("2025-2026-2", core.currentTerm())
@@ -75,7 +75,7 @@ class JwxtReviewRegressionTest {
         var day = LocalDate(2026, 8, 30)
         var term = "2025-2026-2"
         var asked = 0
-        val core = JwxtScheduleCore(today = { day }) { _, _, _ ->
+        val core = JwxtScheduleApi(today = { day }) { _, _, _ ->
             asked++
             """{"datas":{"dqxnxq":{"rows":[{"DM":"$term","MC":"学期"}]}}}"""
         }

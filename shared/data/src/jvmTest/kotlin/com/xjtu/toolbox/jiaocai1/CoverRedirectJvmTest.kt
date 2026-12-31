@@ -28,19 +28,19 @@ class CoverRedirectJvmTest {
 
     @Test
     fun `直连：相对 Location 按当前地址解，同主机才放行`() {
-        assertEquals("${Jiaocai1Api.BASE}/cover/b.jpg", resolveCoverRedirect(cover, "/cover/b.jpg"))
+        assertEquals("${Jiaocai1Api.BASE}/cover/b.jpg", resolveTextbookCoverRedirect(cover, "/cover/b.jpg"))
         // 绝对地址同一主机也放行（真站点上偶尔给全路径）
-        assertEquals("${Jiaocai1Api.BASE}/cover/c.jpg", resolveCoverRedirect(cover, "${Jiaocai1Api.BASE}/cover/c.jpg"))
+        assertEquals("${Jiaocai1Api.BASE}/cover/c.jpg", resolveTextbookCoverRedirect(cover, "${Jiaocai1Api.BASE}/cover/c.jpg"))
         // 跨主机 / 换协议 / 换端口一律不跟
-        assertNull(resolveCoverRedirect(cover, "https://example.com/x.jpg"))
-        assertNull(resolveCoverRedirect(cover, "http://169.254.169.254/latest/meta-data/"))
-        assertNull(resolveCoverRedirect(cover, "ftp://jiaocai1.lib.xjtu.edu.cn/x.jpg"))
+        assertNull(resolveTextbookCoverRedirect(cover, "https://example.com/x.jpg"))
+        assertNull(resolveTextbookCoverRedirect(cover, "http://169.254.169.254/latest/meta-data/"))
+        assertNull(resolveTextbookCoverRedirect(cover, "ftp://jiaocai1.lib.xjtu.edu.cn/x.jpg"))
     }
 
     @Test
     fun `WEBVPN：相对 Location 按网关地址解，不能拼成原站下的网关路径`() {
         val hop = "$gatewayPrefix/cover/b.jpg"
-        val next = resolveCoverRedirect(gateway, hop)
+        val next = resolveTextbookCoverRedirect(gateway, hop)
         assertNotNull(next, "网关里同主机的相对跳转要跟")
         assertEquals("${WebVpnUtil.GATEWAY_ORIGIN}$hop", next)
         assertFalse(next.contains("jiaocai1.lib.xjtu.edu.cn"), "解析结果里不该再出现原站域名：$next")
@@ -49,17 +49,17 @@ class CoverRedirectJvmTest {
     @Test
     fun `WEBVPN：跨主机与登录页不跟，同主机的原站绝对地址照跟`() {
         // 网关代理到别的域名 ⇒ 解回原域名后不是全文库，拒
-        assertNull(resolveCoverRedirect(gateway, WebVpnUtil.getVpnUrl("https://example.com/a.jpg")))
+        assertNull(resolveTextbookCoverRedirect(gateway, WebVpnUtil.getVpnUrl("https://example.com/a.jpg")))
         // 被网关打回登录前页 ⇒ 不跟（重认证由 SiteSession 那条路负责）
-        assertNull(resolveCoverRedirect(gateway, "/login?cas_login=true"))
+        assertNull(resolveTextbookCoverRedirect(gateway, "/login?cas_login=true"))
         // 上游给的是原站绝对地址 ⇒ 照跟，交给拦截器去包（不在这里预先包成网关形态）
         val absolute = "${Jiaocai1Api.BASE}/cover/d.jpg"
-        assertEquals(absolute, resolveCoverRedirect(gateway, absolute))
+        assertEquals(absolute, resolveTextbookCoverRedirect(gateway, absolute))
     }
 
     @Test
     fun `解析不了的基址与非 http(s) 的 Location 都回 null，不抛`() {
-        assertNull(resolveCoverRedirect("not a url", "/cover/b.jpg"))
-        assertNull(resolveCoverRedirect(cover, "data:image/png;base64,AAAA"))
+        assertNull(resolveTextbookCoverRedirect("not a url", "/cover/b.jpg"))
+        assertNull(resolveTextbookCoverRedirect(cover, "data:image/png;base64,AAAA"))
     }
 }

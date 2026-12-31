@@ -1,12 +1,12 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.siteKey
-import com.xjtu.toolbox.lms.LmsCourseSummary
 
 /** 日程页宿主槽位里能用 `:data` 自己那份实现的那几格。 */
 
@@ -35,26 +35,33 @@ class DataHolidaySource : HolidaySource {
     ): Map<kotlinx.datetime.LocalDate, String> = HolidayApi.getHolidayDates(cache, forceRefresh = force)
 }
 
-/** 课程详情下钻那一格：`CourseLinks` 原样包一层。 */
+/** 课程详情里的考勤与学堂入口。缓存进程内一份，页面重建不重取；换账号后换一份新的。 */
 class DataCourseLinkAccess(
     private val manager: () -> SessionManager?,
     private val accountType: () -> AccountType,
-) : CourseLinkAccess {
+) : CourseLinkAccess by CourseLinks(
+    cache = CourseLinkOwner::cache,
+    postgraduate = { accountType() == AccountType.POSTGRADUATE },
+    open = { type, userInitiated -> manager()?.ensureSite(type, userInitiated = userInitiated, silent = true) },
+) {
     constructor(manager: SessionManager?, accountType: AccountType) : this({ manager }, { accountType })
+}
 
-    override suspend fun attendanceMarks(
-        termCode: String,
-        finishedTerms: Collection<String>,
-        userInitiated: Boolean,
-    ): AttendanceMarks? {
-        CourseLinks.attachStorage(true, finishedTerms)
-        return CourseLinks.attendanceIndex(manager(), accountType(), termCode, userInitiated)
+private object CourseLinkOwner {
+    private class Owner(
+        val id: String? = AccountContext.activeAccountId,
+        val epoch: Long = AccountContext.switchEpoch,
+    ) {
+        fun isCurrent() = id == AccountContext.activeAccountId && epoch == AccountContext.switchEpoch
+        val cache = CourseLinkCache(id, ::isCurrent)
     }
 
-    override suspend fun lmsCourseFor(course: CourseItem): LmsCourseSummary? =
-        CourseLinks.lmsCourseFor(manager(), course)
+    private var current = Owner()
 
-    override suspend fun lessonReplayFor(session: LessonSession) = CourseLinks.lessonReplayFor(manager(), session)
+    fun cache(): CourseLinkCache = synchronized(this) {
+        if (!current.isCurrent()) current = Owner()
+        current.cache
+    }
 }
 
 /** 教务会话那一格：取数口、登录态、登录/重认证、按来源取课表。 */

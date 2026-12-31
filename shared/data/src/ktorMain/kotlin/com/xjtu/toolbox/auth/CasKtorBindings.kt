@@ -942,11 +942,3 @@ internal actual fun CasUrl.casHttpsHost(host: String): CasUrl = URLBuilder(this)
 
 internal actual fun CasUrl.casSetParameter(key: String, value: String): CasUrl =
     URLBuilder(this).apply { parameters[key] = value }.build()
-
-/** Ktor 端的快速考勤流水站点会话封装。 */
-actual abstract class IclassfaceSite internal constructor(
-    internal val call: suspend (CasRequest) -> CasResponse,
-)
-
-internal actual suspend fun IclassfaceSite.checkinCall(request: CasRequest): CasResponse =
-    call(request)

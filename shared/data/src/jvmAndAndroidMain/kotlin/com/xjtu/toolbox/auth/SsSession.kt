@@ -4,7 +4,6 @@ package com.xjtu.toolbox.auth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.Response
 
 /**
  * 西交学生智慧社区 ss.xjtu.edu.cn（活动报名，金智 EMAP）。公网可直连。
@@ -14,12 +13,6 @@ import okhttp3.Response
 class SsSession : CasSiteSession(SITE_KEY, "智慧社区", mustUseWebVpn = LoginType.SS.followsNetworkByDefault) {
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         SsLogin(client, visitorId, cachedRsaKey)
-
-    /** EMAP 会话失效时接口被 302 到 CAS 或回一张 HTML 页。 */
-    override fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean =
-        super.isAuthFailureResponse(response, bodyPreview) || response.redirectsToLogin() ||
-            (response.request.url.encodedPath.endsWith(".do") && response.request.url.encodedPath.contains("Controller") &&
-                response.header("Content-Type")?.contains("text/html", ignoreCase = true) == true)
 
     /** 首页匿名或未选角色时也是 200，探活必须打一个要身份的接口。 */
     override suspend fun validateLogin(): Boolean = withContext(Dispatchers.IO) {

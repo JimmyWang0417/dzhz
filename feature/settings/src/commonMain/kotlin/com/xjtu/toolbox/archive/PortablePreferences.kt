@@ -31,7 +31,7 @@ object PortablePreferences {
     )
     val paths = preferences.mapTo(mutableSetOf("manifest.json")) { it.path }.toSet()
 
-    // VenueApiCore accepts positive Int IDs. VenueFavorites writes their canonical decimal strings.
+    // VenueApi accepts positive Int IDs. VenueFavorites writes their canonical decimal strings.
     private fun validVenueId(text: String): Boolean {
         val id = text.toIntOrNull() ?: return false
         return id > 0 && text == id.toString()

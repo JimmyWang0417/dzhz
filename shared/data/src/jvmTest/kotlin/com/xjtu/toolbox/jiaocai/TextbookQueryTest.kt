@@ -4,7 +4,7 @@ import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.PortalRedirect
 import com.xjtu.toolbox.auth.TextbookRequest
 import com.xjtu.toolbox.auth.textbookPage
-import com.xjtu.toolbox.jiaocai1.Jiaocai1ApiCore
+import com.xjtu.toolbox.jiaocai1.Jiaocai1Api
 import com.xjtu.toolbox.jiaocai1.Jiaocai1SearchField
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -22,7 +22,7 @@ class TextbookQueryTest {
 
     @Test
     fun catalogUsesOriginalQueryEncodingAndExtractsTheFullTextIdentifier() = runTest {
-        val core = JiaocaiApiCore { url, headers, form ->
+        val core = JiaocaiApi { url, headers, form ->
             assertNull(form)
             assertEquals("XMLHttpRequest", headers["X-Requested-With"])
             assertEquals("https://jiaocai.lib.xjtu.edu.cn/", headers["Referer"])
@@ -45,7 +45,7 @@ class TextbookQueryTest {
     fun librarySearchSharesTheReadFormAfterTheRecognizedPortalHop() = runTest {
         var established = false
         val calls = mutableListOf<String>()
-        val core = Jiaocai1ApiCore(TextbookRequest { url, headers, form ->
+        val core = Jiaocai1Api(TextbookRequest { url, headers, form ->
             calls += url
             if (url == portal) {
                 assertNull(form)
@@ -109,10 +109,10 @@ class TextbookQueryTest {
             """.trimIndent()
         }
         val session = Any()
-        val first = async { Jiaocai1ApiCore(read, session = session).openBook("42") }
+        val first = async { Jiaocai1Api(read, session = session).openBook("42") }
         firstEntered.await()
-        val duplicate = async { Jiaocai1ApiCore(read, session = session).openBook("42") }
-        val different = async { Jiaocai1ApiCore(read, session = Any()).openBook("42") }
+        val duplicate = async { Jiaocai1Api(read, session = session).openBook("42") }
+        val different = async { Jiaocai1Api(read, session = Any()).openBook("42") }
         testScheduler.runCurrent()
         assertEquals(2, calls)
         reply.complete(Unit)

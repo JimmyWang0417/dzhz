@@ -66,11 +66,11 @@ import com.xjtu.toolbox.community.CommunityScreen
 import com.xjtu.toolbox.community.GithubNetwork
 import com.xjtu.toolbox.community.GithubOAuthDeviceAuthRepository
 import com.xjtu.toolbox.community.SecureGithubSession
-import com.xjtu.toolbox.coupon.AppCouponSource
+import com.xjtu.toolbox.coupon.CouponApi
 import com.xjtu.toolbox.coupon.CouponScreen
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.dzpz.AppTranscriptSaver
-import com.xjtu.toolbox.dzpz.AppTranscriptSource
+import com.xjtu.toolbox.dzpz.TranscriptApi
 import com.xjtu.toolbox.dzpz.TranscriptScreen
 import com.xjtu.toolbox.emptyroom.AppEmptyRoomSource
 import com.xjtu.toolbox.emptyroom.EmptyRoomCache
@@ -118,7 +118,7 @@ import com.xjtu.toolbox.library.AppLibrarySource
 import com.xjtu.toolbox.library.LibraryScreen
 import com.xjtu.toolbox.library.LibraryStatus
 import com.xjtu.toolbox.lms.AppLmsSink
-import com.xjtu.toolbox.lms.AppLmsSource
+import com.xjtu.toolbox.lms.lmsSource
 import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.main.AndroidAgentRoutePage
@@ -460,7 +460,7 @@ private class PageEnv(
                 var onScannedSeat by remember { mutableStateOf<((com.xjtu.toolbox.library.LibraryFocus.Target) -> Unit)?>(null) }
                 LibraryScreen(
                     onScan = { onSeat -> onScannedSeat = onSeat },
-                    source = remember(site) { AppLibrarySource(site, libraryContext) },
+                    source = remember(site) { AppLibrarySource(site, libraryContext.cacheDir) },
                     onBack = back,
                     onBookingChanged = { booking, atDesk -> LibraryStatus.publish(libraryContext, booking, bookedAtDesk = atDesk) },
                     initialTimer = remember(libraryContext) { com.xjtu.toolbox.library.LibrarySeatStore.loadTimer(libraryContext) },
@@ -542,7 +542,7 @@ private class PageEnv(
             val couponContext = LocalContext.current
             WithSite("coupon") { site ->
                 CouponScreen(
-                    source = remember(site) { AppCouponSource(site) },
+                    source = remember(site) { CouponApi(site) },
                     onBack = back,
                     onSummary = { value, detail, count ->
                         // 只查了一类时张数不全，沿用上次算全的那个数（后台刷新会再算准）
@@ -556,7 +556,7 @@ private class PageEnv(
             val transcriptContext = LocalContext.current
             WithSite("dzpz") { site ->
                 TranscriptScreen(
-                    source = remember(site) { AppTranscriptSource(site) },
+                    source = remember(site) { TranscriptApi(site) },
                     onBack = back,
                     saveSink = remember(transcriptContext) { AppTranscriptSaver(transcriptContext) },
                 )
@@ -617,7 +617,7 @@ private class PageEnv(
                 androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.lms.LocalLmsRoute provides route) { LmsScreen(
                     // 第一次取数时才登录，页面不用等
                     source = remember(manager) {
-                        AppLmsSource.lazy(
+                        lmsSource(
                             { manager.ensureSite(com.xjtu.toolbox.auth.LoginType.LMS, userInitiated = true) },
                             AppLmsSink(lmsContext),
                         )

@@ -189,7 +189,7 @@ private fun solveChallenge(client: OkHttpClient, url: String, challenge: Website
 }
 
 /** 人机验证没过。验证按域名放行，所以同一站别的页面这时也取不到。 */
-internal class SiteChallengeException(message: String) : IOException(message)
+internal class SiteChallengeException(message: String) : NoticeSiteBlocked(message)
 
 /**
  * 取站群里的一个页面，必要时通过站点的人机验证；过不去就抛 [SiteChallengeException]，验证页不能当成正文交出去。

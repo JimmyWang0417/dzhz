@@ -6,6 +6,11 @@ internal fun interface TextbookRequest {
     suspend fun read(url: String, headers: Map<String, String>, form: List<Pair<String, String>>?): String
 }
 
+/** 状态码不对就抛，界面要能分清「没搜到」和「没搜成」。 */
+internal fun textbookReader(site: SiteChannel) = TextbookRequest { url, headers, form ->
+    decodeCampusText(site.read(CasRequest(url, headers, form)).requireSuccess().bytes)
+}
+
 internal suspend fun textbookPage(
     request: TextbookRequest,
     url: String,

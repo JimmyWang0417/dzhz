@@ -2,7 +2,7 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.attendance.AttendanceLogin
 import com.xjtu.toolbox.attendance.AttendanceRead
-import com.xjtu.toolbox.attendance.KqPortalProtocol
+import com.xjtu.toolbox.attendance.KqPortal
 import com.xjtu.toolbox.iclassface.IclassfaceLogin
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import io.ktor.http.HttpHeaders
@@ -29,7 +29,7 @@ internal class AttendanceOrigins(vpn: WebVpnCodec) : RestrictedCasOrigins(vpn) {
     private fun acceptsPortalPath(path: String): Boolean =
         path == AttendanceLogin.PORTAL_ENTRY ||
             path == AttendanceLogin.CONTEXT_PATH ||
-            path == KqPortalProtocol.SEMESTER_PATH ||
+            path == KqPortal.SEMESTER_PATH ||
             AttendanceLogin.isLandingPath(path) ||
             path == AttendanceLogin.EXCHANGE_PATH
 

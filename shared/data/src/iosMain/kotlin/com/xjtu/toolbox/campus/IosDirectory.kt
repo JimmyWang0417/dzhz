@@ -1,14 +1,11 @@
 package com.xjtu.toolbox.campus
 
-import com.xjtu.toolbox.auth.AuthExpiredException
-import com.xjtu.toolbox.auth.CasRequest
+import com.xjtu.toolbox.ywtb.YwtbApi
+import com.xjtu.toolbox.auth.read
+import com.xjtu.toolbox.auth.channel
 import com.xjtu.toolbox.auth.LoginType
-import com.xjtu.toolbox.auth.YwtbLogin
-import com.xjtu.toolbox.auth.YwtbToken
 import com.xjtu.toolbox.auth.campusIcon
 import com.xjtu.toolbox.auth.casSha256
-import com.xjtu.toolbox.auth.casText
-import com.xjtu.toolbox.auth.readAuthenticated
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -28,12 +25,7 @@ suspend fun IosCampusSession.ywtbRead(
     headers: (subject: String?) -> Map<String, String>,
 ): String {
     require(url.startsWith("https://ywtb.xjtu.edu.cn/"))
-    return call { owner ->
-        owner.readAuthenticated(LoginType.YWTB, interactive = true, expired = YwtbToken::expired) { site ->
-            val token = (site as YwtbLogin).idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
-            CasRequest(url, headers(YwtbToken.subject(token)) + (YwtbToken.HEADER to token), json = body)
-        }.casText()
-    }
+    return YwtbApi(campus.channel(LoginType.YWTB)).query(url, body, headers)
 }
 
 /** 把统一认证的登录态补新，几分钟内补过就什么都不做。只在用户看得到的页面里调，可能弹短信验证。 */

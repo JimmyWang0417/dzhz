@@ -97,7 +97,7 @@ class LmsLearningTransportTest {
         )
         val manager = newTestManager()
         testSite(manager, answering(replies))
-        val source = AppLmsSource.lazy({ manager.getSite("lms-test") }, LmsDownloadSink.Unsupported)
+        val source = lmsSource({ manager.getSite("lms-test") }, LmsDownloadSink.Unsupported)
         source.classroom.rollcalls(12)
         val stale = LmsApi(manager.getSite("lms-test"))
         manager.reconfigureForAccount("_lms_other")

@@ -1,6 +1,8 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.judge
 
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.SiteCall
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.obj
@@ -63,7 +65,6 @@ internal class QmsRequest(val method: String, path: String, json: String?) {
         require(method == QmsProtocol.methodFor(path))
         require((json == null) == (method == "GET"))
     }
-    val readOnly = method == "GET"
     val request = CasRequest(
         QmsProtocol.BASE + path,
         mapOf(
@@ -96,11 +97,20 @@ class QmsException(message: String) : RuntimeException(message)
  * 学生评教 QMS（畅评 TronGauge）接口，协议参照 XJTUToolBox #90。
  * 流程：任务列表 → 每个任务按 DRAFT / ENABLED 拉分组课程 → 每份答卷取详情、按题型填满分 → PUT 提交。
  */
-class QmsJudgeApi(private val site: QmsSite) {
+class QmsJudgeApi(private val site: SiteChannel) {
 
     private suspend fun request(method: String, path: String, body: JsonElement? = null): JsonElement? {
-        val (code, text) = site.requestQms(QmsRequest(method, path, body?.toString()))
-        if (code >= 400) throw QmsException(errorMessage(code, text))
+        val query = QmsRequest(method, path, body?.toString())
+        val call = when (method) {
+            "GET" -> SiteCall.READ
+            QmsProtocol.recall.method -> SiteCall.REPEATABLE // 撤回只是把状态设回草稿，重复一次结果一样
+            else -> SiteCall.SUBMIT
+        }
+        val reply = site.send(query.request, call, method)
+        val code = reply.code
+        val text = reply.text
+        // 提交不跟随跳转，302 也是没交上
+        if (!reply.isSuccessful) throw QmsException(errorMessage(code, text))
         return if (text.isBlank()) null else text.safeParseJson()
     }
 

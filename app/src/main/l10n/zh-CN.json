@@ -312,7 +312,6 @@
   "profile_fetch_failed": "取数失败",
   "profile_student_info_unavailable": "暂时取不到学工资料",
   "profile_campus_card_no": "校园卡号",
-  "official_load_failed_http": "服务列表加载失败（HTTP {code}）",
   "official_open_in_browser_desc": "在浏览器打开移动交大",
   "browser_title": "浏览器",
   "browser_webview_unsupported_session": "当前系统 WebView 不支持独立网页会话，请更新后重试。",

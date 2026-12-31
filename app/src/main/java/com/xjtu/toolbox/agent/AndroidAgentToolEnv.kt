@@ -19,7 +19,7 @@ import com.xjtu.toolbox.emptyroom.EmptyRoomCache
 import com.xjtu.toolbox.emptyroom.EmptyRoomStore
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.lms.LmsDownloadStore
-import com.xjtu.toolbox.library.PlanImageDiskCache
+import com.xjtu.toolbox.library.libraryPlanCache
 import com.xjtu.toolbox.schedule.CustomCourseStore
 import com.xjtu.toolbox.schedule.RoomCustomCourseStore
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
@@ -112,7 +112,7 @@ class AndroidAgentToolEnv(
     }
 
     override suspend fun planImage(name: String, download: suspend (String) -> ByteArray?): ByteArray? =
-        PlanImageDiskCache.get(context, name, download)
+        libraryPlanCache(context.cacheDir).get(name, download)
 
     override suspend fun systemCalendar(from: kotlin.time.Instant, to: kotlin.time.Instant) =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

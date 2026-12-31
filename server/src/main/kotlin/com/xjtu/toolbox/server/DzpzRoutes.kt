@@ -2,7 +2,7 @@ package com.xjtu.toolbox.server
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.dzpz.AppTranscriptSource
+import com.xjtu.toolbox.dzpz.TranscriptApi
 import com.xjtu.toolbox.dzpz.DzpzDocuments
 import com.xjtu.toolbox.dzpz.FormContext
 import com.xjtu.toolbox.dzpz.SubmitResult
@@ -36,7 +36,7 @@ internal fun Route.dzpzRoutes(session: ServeSession) {
         get(DZPZ_TRANSCRIPT) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             try {
-                val form = AppTranscriptSource(session.dzpzSite())
+                val form = TranscriptApi(session.dzpzSite())
                     .loadCreateForm(DzpzDocuments.TRANSCRIPT.workflowId)
                 call.respond(
                     ApiEnvelope.ok(
@@ -61,7 +61,7 @@ internal fun Route.dzpzRoutes(session: ServeSession) {
             // 这一发属于哪个账号：进门时定死（申请单按账号各存一格，#1012）
             val accountId = AccountContext.activeAccountId
             try {
-                val source = AppTranscriptSource(session.dzpzSite())
+                val source = TranscriptApi(session.dzpzSite())
                 val form = source.loadCreateForm(DzpzDocuments.TRANSCRIPT.workflowId)
                 val type = body.type ?: form.typeOptions.firstOrNull()?.value
                     ?: return@post call.respondBadRequestMessage(DZPZ_SUBMIT_NO_TYPE_MESSAGE)
@@ -108,7 +108,7 @@ internal fun Route.dzpzRoutes(session: ServeSession) {
             val pending = TranscriptPending.last(accountId)
                 ?: return@post call.respondActionRejected(DZPZ_PREVIEW_NO_SUBMIT_MESSAGE)
             try {
-                val source = AppTranscriptSource(session.dzpzSite())
+                val source = TranscriptApi(session.dzpzSite())
                 source.generatePreviewPdf(pending.ctx.workflowId, pending.type, pending.result.requestId)
                 val forwarded = source.reloadAndForward(pending.ctx, pending.result, pending.type)
                 val info = source.getDownloadInfo(forwarded)

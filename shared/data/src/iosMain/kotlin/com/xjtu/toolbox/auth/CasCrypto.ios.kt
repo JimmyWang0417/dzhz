@@ -2,6 +2,13 @@
 
 package com.xjtu.toolbox.auth
 
+import platform.Foundation.create
+import platform.Foundation.NSString
+import platform.Foundation.NSData
+import platform.CoreFoundation.kCFStringEncodingGB_18030_2000
+import platform.CoreFoundation.CFStringConvertEncodingToNSStringEncoding
+import kotlinx.io.IOException
+import kotlinx.cinterop.BetaInteropApi
 import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.platform.derBody
 import com.xjtu.toolbox.platform.publicSecKey
@@ -123,4 +130,11 @@ private fun aes(key: ByteArray, iv: ByteArray?, input: ByteArray, decrypt: Boole
     }
     check(status == kCCSuccess) { SharedDataStrings.current.commonAesFailed(status) }
     out.copyOf(moved.value.toInt())
+}
+
+@OptIn(BetaInteropApi::class)
+internal actual fun decodeCampusGbk(bytes: ByteArray): String {
+    val encoding = CFStringConvertEncodingToNSStringEncoding(kCFStringEncodingGB_18030_2000.convert())
+    val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.convert()) }
+    return NSString.create(data = data, encoding = encoding)?.toString() ?: throw IOException(SharedDataStrings.current.commonCannotDecodeResponse)
 }

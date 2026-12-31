@@ -154,7 +154,7 @@ class CouponApiJvmTest {
     @Test
     fun `封面图：走站点会话客户端取字节，鉴权头在路上`() {
         withSiteLogin(CouponSession()) { site, fake ->
-            val source = AppCouponSource(site)
+            val source = CouponApi(site)
             val bytes = runBlocking { source.loadImage("https://$HOST$PIC_PATH") }
             assertEquals(PIC_BYTES.toList(), bytes!!.toList())
             // 取图不带 Authorization（券图是公开对象存储）

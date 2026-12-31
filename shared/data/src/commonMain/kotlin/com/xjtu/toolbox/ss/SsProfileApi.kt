@@ -1,6 +1,10 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.ss
 
+import com.xjtu.toolbox.auth.MfaRequiredException
+import com.xjtu.toolbox.auth.read
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.SiteCall
 import com.xjtu.toolbox.auth.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
@@ -19,7 +23,7 @@ import kotlinx.io.IOException
  * （getAppConfig → changeAppRole → setXgCommonAppRole），否则接口一律无权限。
  * 字段标题与可见性取自学校的表单元数据和字段配置，不在本地写映射。
  */
-class SsProfileApi(private val site: SsProfileSite) {
+class SsProfileApi(private val site: SiteChannel) {
 
     enum class Part(val title: String, val module: String, val model: String, val path: String, val extend: Int = 0) {
         BASE("基本信息", "modules/wdxx.do", "bjxsjbxxbd", "getStuBaseInfo"),
@@ -44,7 +48,7 @@ class SsProfileApi(private val site: SsProfileSite) {
         fetch()
     } catch (e: CancellationException) {
         throw e
-    } catch (e: SafetyVerifyRequiredException) {
+    } catch (e: MfaRequiredException) {
         throw e
     } catch (_: Exception) {
         null
@@ -88,14 +92,12 @@ class SsProfileApi(private val site: SsProfileSite) {
 
     /** 打开应用首页（统一认证已登录时自动跳回），取本人学号并切好学生角色。 */
     private suspend fun enter(): String {
-        val page = site.profileCall(CasRequest(INDEX)).casUse {
-            val html = it.casText()
-            if (XJTULogin.isSafetyVerifyPage(html)) throw SafetyVerifyRequiredException(it, html)
-            if (it.code !in 200..299) throw IOException("学工系统返回 HTTP ${it.code}")
-            if (XJTULogin.isCasLoginUrl(it.casUrl)) throw AuthExpiredException()
-            if (!casAtSite(it.casUrl.toString(), HOST)) throw IOException("学工系统登录没有完成")
-            html
-        }
+        // 学工应用的登录与活动报名分开失效，站点探活只看后者。退回统一认证时在这里补登一次
+        val reply = site.read(CasRequest(INDEX))
+        val page = reply.text
+        if (XJTULogin.isSafetyVerifyPage(page)) throw MfaRequiredException(site.siteName)
+        if (!reply.isSuccessful) throw IOException("学工系统返回 HTTP ${reply.code}")
+        if (!casAtSite(reply.url, HOST)) throw IOException("学工系统登录没有完成")
         val appId = Regex("""APPID\s*:\s*["'](\d+)["']""").find(page)?.groupValues?.get(1)
             ?: throw IOException("学工系统页面没有返回应用标识")
         val student = Regex(""""(?:USERID|userId)"\s*:\s*"([A-Za-z0-9_-]+)"""").find(page)?.groupValues?.get(1)
@@ -140,10 +142,10 @@ class SsProfileApi(private val site: SsProfileSite) {
 
     private suspend fun request(url: String, params: Map<String, String>): JsonElement {
         val headers = mapOf("Referer" to INDEX, "X-Requested-With" to "XMLHttpRequest")
-        val text = site.profileCall(CasRequest(url, headers, params.toList())).casUse {
-            if (it.code !in 200..299) throw IOException("学工系统返回 HTTP ${it.code}")
-            it.casText()
-        }
+        // 学校会用 403 拒绝个别栏目，那不是登录失效，不重登
+        val reply = site.send(CasRequest(url, headers, params.toList()), SiteCall.RAW)
+        if (!reply.isSuccessful) throw IOException("学工系统返回 HTTP ${reply.code}")
+        val text = reply.text
         return runCatching { Json.parseToJsonElement(text) }.getOrNull() ?: throw IOException("学工系统返回格式异常")
     }
 

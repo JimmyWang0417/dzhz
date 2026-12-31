@@ -7,7 +7,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
 import java.io.IOException
 
 /** 一网通办（ywtb.xjtu.edu.cn）：消息收纳那四路（消息 / 事务中心 / 预约 / 校车）共用的站点，它们只认这里换来的 `x-id-token`。 */
@@ -16,10 +15,8 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = Log
         YwtbLogin(session = client, visitorId = visitorId, cachedRsaKey = cachedRsaKey)
 
     override fun onLoginSuccess(login: XJTULogin) {
-        (login as? YwtbLogin)?.idToken?.takeIf { it.isNotEmpty() }?.let {
-            localToken["id_token"] = it
-            owner.manager.publishYwtbToken(owner, it)
-        }
+        super.onLoginSuccess(login)
+        localToken[SiteRules.YWTB_TOKEN]?.let { owner.manager.publishYwtbToken(owner, it) }
     }
 
     /** 最近一次确认统一认证登录态（TGC）有效：在哪条路上、什么时候。换了路就当没确认过。 */
@@ -74,12 +71,6 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = Log
             YwtbToken.subject(token)?.let { builder.header(YwtbToken.SUBJECT_HEADER, it) } ?: builder.removeHeader(YwtbToken.SUBJECT_HEADER)
         }
         return builder
-    }
-
-    override fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean {
-        if (super.isAuthFailureResponse(response, bodyPreview)) return true
-        val body = bodyPreview ?: return false
-        return YwtbToken.expired(body)
     }
 
     companion object {

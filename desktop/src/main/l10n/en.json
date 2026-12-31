@@ -106,7 +106,6 @@
   "browser_copy_link": "Copy link",
   "browser_then_hint": "Sign in in the browser first, then navigate to the target page.",
   "browser_open_failed_copied": "Could not open browser; link copied, please paste it in your browser",
-  "library_qr_unsupported": "QR seat lookup is not supported on desktop",
   "meal_report_save_image": "Save Image",
   "meal_report_save_title": "Save Campus Dining Poster (?)",
   "meal_report_save_failed": "Failed to save image, please try again",

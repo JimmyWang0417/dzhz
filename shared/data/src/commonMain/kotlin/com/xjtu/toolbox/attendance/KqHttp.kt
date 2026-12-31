@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.attendance
 
+import com.xjtu.toolbox.auth.read
+import com.xjtu.toolbox.auth.SiteRules
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.buildJsonObject
@@ -25,14 +29,19 @@ import kotlinx.io.IOException
 internal object KqHttp {
     private const val TAG = "KqHttp"
 
-    suspend fun execute(site: AttendanceSite, endpoint: AttendanceRead, jsonBody: String? = null): JsonObject {
+    suspend fun execute(site: SiteChannel, endpoint: AttendanceRead, jsonBody: String? = null): JsonObject {
         var lastError: Exception? = null
         require(endpoint.paged == (jsonBody != null))
         val attempts = 3
         repeat(attempts) { attempt ->
             if (attempt > 0) delay(if (attempt == 1) 600L else 1500L)
             try {
-                val (code, body) = site.readAttendance(endpoint, jsonBody)
+                // 本科和研究生是两套域名，登录后才知道是哪一套
+                if (site.token(SiteRules.ATTENDANCE_BASE) == null) site.ensureLogin()
+                val base = site.token(SiteRules.ATTENDANCE_BASE) ?: AttendanceLogin.BASE_URL
+                val reply = site.read(CasRequest(base + endpoint.path, json = jsonBody))
+                val code = reply.code
+                val body = reply.text
                 if (code in 500..599 || body.isBlank()) {
                     lastError = RuntimeException(SharedDataStrings.current.attendanceHttpAbnormal(code))
                     return@repeat

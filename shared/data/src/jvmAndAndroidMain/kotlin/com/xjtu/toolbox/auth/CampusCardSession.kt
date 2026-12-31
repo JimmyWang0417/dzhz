@@ -6,32 +6,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
 
 /** 校园卡会话。 */
 class CampusCardSession : CasSiteSession("campus_card", "校园卡", mustUseWebVpn = false) {
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         CampusCardLogin(existingClient = client, visitorId = visitorId)
-
-    override fun onLoginSuccess(login: XJTULogin) {
-        val cc = login as? CampusCardLogin ?: return
-        cc.accessToken?.let { localToken["access_token"] = it }
-        cc.cardAccount?.let { localToken["card_account"] = it }
-        cc.userName?.let { localToken["user_name"] = it }
-        cc.studentNo?.let { localToken["student_no"] = it }
-    }
-
-    override fun decorateRequest(builder: Request.Builder): Request.Builder {
-        localToken["access_token"]?.let { builder.header("Synjones-Auth", "bearer $it") }
-        builder.header("synAccessSource", "h5")
-        return builder
-    }
-
-    override fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean {
-        if (super.isAuthFailureResponse(response, bodyPreview)) return true
-        val body = bodyPreview ?: return false
-        return com.xjtu.toolbox.card.CampusCardContract.isAuthFailureBody(body)
-    }
 
     override suspend fun validateLogin(): Boolean = withContext(Dispatchers.IO) {
         val token = localToken["access_token"] ?: return@withContext false

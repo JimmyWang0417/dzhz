@@ -312,7 +312,6 @@
   "profile_fetch_failed": "Failed to load",
   "profile_student_info_unavailable": "Student profile temporarily unavailable",
   "profile_campus_card_no": "Campus card ID",
-  "official_load_failed_http": "Failed to load services (HTTP {code})",
   "official_open_in_browser_desc": "Open Mobile XJTU in browser",
   "browser_title": "Browser",
   "browser_webview_unsupported_session": "System WebView doesn't support isolated sessions; please update it and try again.",

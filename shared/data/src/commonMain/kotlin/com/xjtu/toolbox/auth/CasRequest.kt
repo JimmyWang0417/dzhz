@@ -5,7 +5,7 @@ import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CancellationException
 
 /** 同一请求体描述在 JVM 上由 OkHttp、在 Native 上由 Ktor 编码；body 为空表示 GET。 */
-internal class CasRequest(
+class CasRequest(
     val url: String,
     val headers: Map<String, String> = emptyMap(),
     val form: List<Pair<String, String>>? = null,
@@ -13,8 +13,8 @@ internal class CasRequest(
     val transcriptPdf: Boolean = false,
 ) {
     companion object {
-        val AJAX_HEADER = "X-Requested-With" to "XMLHttpRequest"
-        fun isAjaxHeader(name: String, value: String) =
+        internal val AJAX_HEADER = "X-Requested-With" to "XMLHttpRequest"
+        internal fun isAjaxHeader(name: String, value: String) =
             name.equals(AJAX_HEADER.first, ignoreCase = true) && value == AJAX_HEADER.second
     }
 

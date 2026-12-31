@@ -1,28 +1,21 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.account
 
-import com.xjtu.toolbox.auth.fetchProfile
+import com.xjtu.toolbox.ywtb.YwtbApi
+import com.xjtu.toolbox.inbox.SchoolInbox
 import com.xjtu.toolbox.auth.verify
 import com.xjtu.toolbox.auth.qrCall
 
 import com.xjtu.toolbox.agent.SecureAgentConfig
 import com.xjtu.toolbox.card.*
 import com.xjtu.toolbox.auth.*
-import com.xjtu.toolbox.dzpz.TranscriptApiCore
-import com.xjtu.toolbox.dzpz.TranscriptSource
 import com.xjtu.toolbox.inbox.InboxSource
 import com.xjtu.toolbox.inbox.SchoolInboxSource
-import com.xjtu.toolbox.inbox.SchoolInboxTransport
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.plugin.PluginRecord
-import com.xjtu.toolbox.schedule.AppSchoolCourseSourceCore
-import com.xjtu.toolbox.schedule.SchoolCourseApiCore
-import com.xjtu.toolbox.schedule.JwxtTransport
-import com.xjtu.toolbox.schedule.JwxtScheduleCore
-import com.xjtu.toolbox.schedule.SchoolCourseSource
 import com.xjtu.toolbox.settings.SettingsStore
 import io.ktor.client.plugins.cookies.CookiesStorage
 import kotlinx.coroutines.*
@@ -93,14 +86,6 @@ internal class KtorAccounts(
         return ownsSession(epoch, accountId) && owner.account.accountId == accountId &&
             CasGate.blockedReason(accountId to owner.account.password) == null
     }
-
-    internal fun paymentCode(epoch: Long, interactive: Boolean): com.xjtu.toolbox.pay.PaymentCodeSource =
-        com.xjtu.toolbox.pay.PaymentCodeApiCore(
-            authenticated = { isSiteReady(epoch, LoginType.CAMPUS_CARD) },
-            send = { endpoint, json ->
-                withAccount(epoch) { it.requestPayment(endpoint, json, interactive) }
-            },
-        )
 
     fun readySites(epoch: Long, accountId: String) =
         committed.value?.takeIf { it.account.accountId == accountId && ownsSession(epoch, accountId) }?.readySites
@@ -339,7 +324,7 @@ internal class KtorAccounts(
         val owner = committed.value ?: return
         if (epoch != AccountContext.switchEpoch || state.value.unavailable) return
         val info = try {
-            owner.fetchProfile()
+            YwtbApi(owner.channel(LoginType.YWTB, interactive = false)).getUserInfo()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -358,11 +343,6 @@ internal class KtorAccounts(
             AccountContext.activeAccountType = updated.accountType
         }
     }
-
-    fun transcript(epoch: Long): TranscriptSource = TranscriptApiCore(
-        getUserId = { withAccount(epoch) { it.transcriptUserId() } },
-        exchange = { request -> withAccount(epoch) { it.requestTranscript(request) } },
-    )
 
     internal suspend fun prepareLmsBrowserSso(epoch: Long, accountId: String) = withAccount(epoch) { owner ->
         if (!ownsSession(epoch, accountId) || owner.account.accountId != accountId) {
@@ -414,39 +394,6 @@ internal class KtorAccounts(
         committed.value?.unregisterPluginSites(pluginId)
     }
 
-    fun checkins(epoch: Long, interactive: Boolean) = com.xjtu.toolbox.iclassface.AppIclassfaceSource(
-        object : com.xjtu.toolbox.auth.IclassfaceSite({ request ->
-            withAccount(epoch) { it.checkinRecords(request, interactive) }
-        }) {},
-    )
-
-    fun campusCard(epoch: Long, store: CampusCardStore, interactive: Boolean = true): CampusCardSource =
-        AppCampusCardSourceCore(
-            CampusCardApiCore { url -> withAccount(epoch) { it.readCard(url, interactive) } }, store,
-        )
-
-    private fun teachingTransport(epoch: Long, interactive: Boolean) = JwxtTransport { url, form, headers ->
-        withAccount(epoch) { it.requestJwxt(CasRequest(url, headers, form), interactive) }
-    }
-
-    internal suspend fun fetchSchedule(
-        epoch: Long, source: com.xjtu.toolbox.schedule.JwxtScheduleSource, term: String,
-        userInitiated: Boolean, isCurrent: () -> Boolean,
-    ) = withAccount(epoch) { owner ->
-        val alternatives = object : com.xjtu.toolbox.schedule.AlternateSchedules {
-            override suspend fun attendance(userInitiated: Boolean) = owner.portalSchedule(userInitiated)
-            override suspend fun classroom(term: String, userInitiated: Boolean) =
-                owner.classroomSchedule(term, userInitiated)
-        }
-        com.xjtu.toolbox.schedule.MobileScheduleRouter.fetch(source, term, alternatives, userInitiated, isCurrent)
-    }
-
-    fun schoolCourses(epoch: Long, interactive: Boolean = true): SchoolCourseSource =
-        AppSchoolCourseSourceCore(SchoolCourseApiCore(teachingTransport(epoch, interactive).courses()))
-
-    fun timetable(epoch: Long, interactive: Boolean) =
-        JwxtScheduleCore(transport = teachingTransport(epoch, interactive))
-
     fun schoolInbox(
         epoch: Long, accountId: String?, silent: Boolean, online: () -> Boolean,
         requeryLibraryBooking: (suspend () -> Unit)? = null,
@@ -461,13 +408,7 @@ internal class KtorAccounts(
                 if (accountId == null || account != accountId) null else withAccount(epoch) { owner ->
                     checkOwner()
                     owner.loginSite(LoginType.YWTB, interactive)
-                    SchoolInboxTransport { endpoint ->
-                        withAccount(epoch) { live ->
-                            checkOwner()
-                            if (live !== owner) throw AccountSwitchedException("")
-                            live.readSchoolInbox(endpoint, interactive)
-                        }
-                    }
+                    SchoolInbox.transport(owner.channel(LoginType.YWTB, interactive))
                 }
             },
             dispatcher = Dispatchers.IO,

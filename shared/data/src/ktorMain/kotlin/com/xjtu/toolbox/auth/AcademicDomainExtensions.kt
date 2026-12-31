@@ -82,12 +82,6 @@ internal object AcademicDomainsExtension : CampusSiteExtension {
         LoginType.ICLASSFACE -> IclassfaceLogin(client, visitor, rsaKey)
         else -> null
     }
-
-    override fun isSiteLoginEntry(site: XJTULogin, url: Url): Boolean =
-        site is DzpzLogin && DzpzLogin.isLoginEntry(url)
-
-    override fun isSiteAuthFailure(type: LoginType, site: XJTULogin, code: Int, text: String): Boolean =
-        site is DzpzLogin && code == 403
 }
 
 /** 供创建 Ktor CAS 客户端时接入移动教务 HTTP 落地页与电子成绩单 PDF 上限判定。 */

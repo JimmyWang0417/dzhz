@@ -1,5 +1,14 @@
 package com.xjtu.toolbox.campus
 
+import com.xjtu.toolbox.notification.CampusWatch
+import com.xjtu.toolbox.schedule.MobileScheduleRouter
+import com.xjtu.toolbox.schedule.JwxtScheduleApi
+import com.xjtu.toolbox.card.CampusCardApi
+import com.xjtu.toolbox.jwapp.JwappApi
+import com.xjtu.toolbox.lms.LmsApi
+import com.xjtu.toolbox.auth.alternateSchedules
+import com.xjtu.toolbox.auth.channel
+import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.CampusSession
 import com.xjtu.toolbox.auth.ReminderSessions
 import com.xjtu.toolbox.auth.readReminderBooking
@@ -12,15 +21,7 @@ import com.xjtu.toolbox.jwapp.TermScore
 import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.lms.LmsNotification
 import com.xjtu.toolbox.lms.LmsTodo
-import com.xjtu.toolbox.notification.KtorNoticeSource
 import com.xjtu.toolbox.notification.NoticeSource
-import com.xjtu.toolbox.notification.readReminderSchedule
-import com.xjtu.toolbox.notification.reminderBalance
-import com.xjtu.toolbox.notification.reminderCompletedHomework
-import com.xjtu.toolbox.notification.reminderGrades
-import com.xjtu.toolbox.notification.reminderLmsNotifications
-import com.xjtu.toolbox.notification.reminderLmsTodos
-import com.xjtu.toolbox.notification.reminderTimetable
 import com.xjtu.toolbox.schedule.JwxtScheduleSource
 import com.xjtu.toolbox.schedule.ServedSchedule
 
@@ -32,21 +33,31 @@ class IosReminderReader internal constructor(
     private val owner: String,
     private val session: CampusSession,
 ) {
-    val timetable: JwxtScheduleSource by lazy { session.reminderTimetable() }
+    private fun site(type: LoginType) = session.channel(type, interactive = false)
+    private val lms by lazy { LmsApi(site(LoginType.LMS)) }
 
-    suspend fun schedule(term: String): ServedSchedule = session.readReminderSchedule(owner, timetable, term)
+    val timetable: JwxtScheduleSource by lazy { JwxtScheduleApi(site(LoginType.JWXT)) }
 
-    suspend fun grades(): List<TermScore> = session.reminderGrades()
+    /** 只读：不写前台的实际来源、调课备注和展示缓存。 */
+    suspend fun schedule(term: String): ServedSchedule = MobileScheduleRouter.fetch(
+        timetable, term, session.alternateSchedules(allowPrompt = false),
+        userInitiated = false, isCurrent = { false }, readOnlyOwner = owner,
+    )
+
+    suspend fun grades(): List<TermScore> = JwappApi(site(LoginType.JWAPP)).getGrade()
 
     /** 余额和近期流水。 */
-    suspend fun balance(): Pair<CardInfo, List<Transaction>> = session.reminderBalance()
+    suspend fun balance(): Pair<CardInfo, List<Transaction>> {
+        val api = CampusCardApi(site(LoginType.CAMPUS_CARD))
+        return api.getCardInfo() to api.getTransactions(page = 1, pageSize = CampusWatch.BALANCE_SAMPLE_SIZE).second
+    }
 
-    suspend fun lmsTodos(): List<LmsTodo> = session.reminderLmsTodos()
+    suspend fun lmsTodos(): List<LmsTodo> = lms.getTodos()
 
-    suspend fun completedHomework(courseId: Int): Set<Int> = session.reminderCompletedHomework(courseId)
+    suspend fun completedHomework(courseId: Int): Set<Int> = lms.completedHomework(courseId)
 
     suspend fun lmsNotifications(offset: Int, enabled: () -> Boolean): List<LmsNotification> =
-        session.reminderLmsNotifications(offset, enabled)
+        lms.getNotifications(offset, enabled = enabled)
 
     /** 图书馆的「我的预约」；成功但没有预约时是 `Result.success(null)`。 */
     suspend fun libraryBooking(): Result<MyBookingInfo?> = session.readReminderBooking()

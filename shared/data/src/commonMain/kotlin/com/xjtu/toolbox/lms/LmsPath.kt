@@ -62,12 +62,13 @@ internal enum class LmsPath(private val template: String, val write: Boolean = f
     companion object {
         const val ORG_BULLETINS = "api/org-bulletin/bulletins"
         const val COURSE_BULLETINS = "api/course-bulletins"
+        const val ORG_BULLETIN_CLASSIFICATIONS = "api/org-bulletin/classifications"
         const val ORG_ID = "org_id"
         const val TYPES = "types"
 
         private val fixedReads = setOf(
             LmsLogin.COURSES_PATH, "/${LmsIndexProfile.PATH}", "/${LmsIndexProfile.PROFILE}",
-            "/$ORG_BULLETINS", "/$COURSE_BULLETINS",
+            "/$ORG_BULLETINS", "/$COURSE_BULLETINS", "/$ORG_BULLETIN_CLASSIFICATIONS",
         )
 
         fun isReadPath(path: String) = path in fixedReads || entries.any { !it.write && it.matches(path) }

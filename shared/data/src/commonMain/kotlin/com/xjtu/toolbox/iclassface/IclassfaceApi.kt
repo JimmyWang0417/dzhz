@@ -1,6 +1,8 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.iclassface
 
+import com.xjtu.toolbox.auth.read
+import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.util.todayOnCampus
@@ -13,11 +15,13 @@ import kotlinx.datetime.LocalDate
  * 服务端渲染 HTML 表格。不涉及 /wifi/location（教室定位，依赖真实校园网 WiFi
  * 环境，客户端无法稳定复刻，详见 PLAN.md）。
  */
-class IclassfaceApi(private val site: IclassfaceSite) {
+class IclassfaceApi(private val site: SiteChannel) {
     suspend fun fetchRecords(date: LocalDate = todayOnCampus()): List<CheckinRecord> {
         val url = IclassfaceLogin.CHECKIN_URL
         val request = CasRequest(url, mapOf("Referer" to url), listOf("date" to date.toString()))
-        val (code, html) = site.checkinCall(request).casUse { it.code to it.casText() }
+        val reply = site.read(request)
+        val code = reply.code
+        val html = reply.text
         if (XJTULogin.isAuthFailureResponse(html)) throw SessionExpiredException(LoginType.ICLASSFACE.label)
         // 出错页里没有表格，解析出来是空的：不说清楚就成了「今天还没有签到」
         if (code !in 200..299) throw RuntimeException("考勤流水查询失败: HTTP $code")

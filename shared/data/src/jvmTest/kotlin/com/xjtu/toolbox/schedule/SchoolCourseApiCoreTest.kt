@@ -49,7 +49,7 @@ class SchoolCourseApiCoreTest {
                 else -> error(request.url)
             }
         }
-        val source = AppSchoolCourseSourceCore(SchoolCourseApiCore(fixture.transport))
+        val source = AppSchoolCourseSource(SchoolCourseApi(fixture.transport))
         assertEquals(listOf(TermOption("B", "合成学期"), TermOption("A", "A")), source.terms())
         assertEquals(TERM, source.currentTerm())
         assertEquals(listOf(DepartmentOption("1", "A"), DepartmentOption("2", "B")), source.departments())
@@ -87,7 +87,7 @@ class SchoolCourseApiCoreTest {
             "2098-09-01" to "2098-2099-1",
         )
         for ((date, expected) in cases) {
-            val api = SchoolCourseApiCore(fixture.transport) { LocalDate.parse(date) }
+            val api = SchoolCourseApi(fixture.transport) { LocalDate.parse(date) }
             assertEquals(expected, api.getCurrentTerm(), date)
         }
     }
@@ -105,7 +105,7 @@ class SchoolCourseApiCoreTest {
                 else -> error(request.url)
             }
         }
-        val api = SchoolCourseApiCore(fixture.transport)
+        val api = SchoolCourseApi(fixture.transport)
         repeat(3) { assertEquals(emptyList(), api.getTermList()) }
         assertEquals(listOf(INDEX, TERMS, INDEX, TERMS, TERMS), fixture.calls.map { it.url })
     }
@@ -123,7 +123,7 @@ class SchoolCourseApiCoreTest {
                 else -> error(request.url)
             }
         }
-        val api = SchoolCourseApiCore(fixture.transport)
+        val api = SchoolCourseApi(fixture.transport)
         val terms = async { api.getTermList() }
         val departments = async { api.getDepartments() }
         yield()
@@ -137,7 +137,7 @@ class SchoolCourseApiCoreTest {
     @Test
     fun `预热取消时不再发业务请求`() = runBlocking {
         val fixture = Fixture { throw CancellationException("合成取消") }
-        assertFailsWith<CancellationException> { SchoolCourseApiCore(fixture.transport).getTermList() }
+        assertFailsWith<CancellationException> { SchoolCourseApi(fixture.transport).getTermList() }
         assertEquals(listOf(INDEX), fixture.calls.map { it.url })
     }
 
@@ -150,7 +150,7 @@ class SchoolCourseApiCoreTest {
                 else -> error(request.url)
             }
         }
-        val source = AppSchoolCourseSourceCore(SchoolCourseApiCore(fixture.transport))
+        val source = AppSchoolCourseSource(SchoolCourseApi(fixture.transport))
         val result = source.query(
             SchoolCourseQuery(
                 termCode = TERM,
@@ -238,7 +238,7 @@ class SchoolCourseApiCoreTest {
                 else -> error(request.url)
             }
         }
-        val result = SchoolCourseApiCore(fixture.transport).queryCourses(termCode = TERM)
+        val result = SchoolCourseApi(fixture.transport).queryCourses(termCode = TERM)
         assertEquals(listOf(0.5, 0.5), result.courses.map { it.credit })
     }
 
@@ -281,7 +281,7 @@ class SchoolCourseApiCoreTest {
                 else -> error(request.url)
             }
         }
-        val core = JwxtScheduleCore(transport = { url, form, headers ->
+        val core = JwxtScheduleApi(transport = { url, form, headers ->
             fixture.transport.request(url, form?.toMap(), headers)
         })
         val lookup = core.courseCredits(TERM, listOf("T-POS", "T-ZERO", "T-INVALID", "T-TRUNC", "T-MISS"))

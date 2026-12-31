@@ -1,11 +1,10 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.lms.LmsLogin
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.freshRsaPublicKey
-import com.xjtu.toolbox.emptyroom.LiveRoomQuery
 import com.xjtu.toolbox.hello.HelloProfile
-import com.xjtu.toolbox.emptyroom.parseLiveSnapshot
 import com.xjtu.toolbox.jiaocai.JiaocaiLogin
 import com.xjtu.toolbox.lms.lmsMediaLocation
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -14,8 +13,6 @@ import com.xjtu.toolbox.platform.classifyNetworkFailure
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
 import com.xjtu.toolbox.platform.secureRandomInt
 import com.xjtu.toolbox.platform.synchronizedBlock
-import com.xjtu.toolbox.schedule.JsScheduleCore
-import com.xjtu.toolbox.schedule.JwxtScheduleCore
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.webvpn.WebVpnCodec
@@ -23,10 +20,8 @@ import com.xjtu.toolbox.webvpn.WebVpnUrl
 import io.ktor.client.plugins.cookies.CookiesStorage
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
-import io.ktor.http.URLBuilder
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
-import io.ktor.http.takeFrom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,9 +54,6 @@ internal interface CampusSiteExtension {
         identity: XJTULogin.AccountType,
     ): XJTULogin? = null
 
-    fun isSiteLoginEntry(site: XJTULogin, url: Url): Boolean = false
-    fun isSiteAuthFailure(type: LoginType, site: XJTULogin, code: Int, text: String): Boolean = false
-    fun prepareRequest(site: XJTULogin, original: CasRequest, sameOriginOnly: Boolean): CasRequest = original
 }
 
 /**
@@ -229,6 +221,8 @@ internal class CampusSession(
         ensure(type, interactive)
     }
 
+    internal fun loginEpoch(type: LoginType): Long = synchronizedBlock(guard) { sites[type] }?.loginEpoch ?: 0L
+
     internal suspend fun ensure(type: LoginType, interactive: Boolean): XJTULogin = site(type).ensure(interactive)
 
     /** 发现 [used] 这份凭证失效了；别的请求刚登好的新凭证不受影响。 */
@@ -371,27 +365,6 @@ internal class CampusSession(
         null
     }
 
-    /** 保持原始请求头与表单顺序（含空表单 POST）向教务系统发送请求。用到的都是查询，登录过期后可以重发。 */
-    suspend fun requestJwxt(request: CasRequest, interactive: Boolean): String = inSession {
-        requestSite(LoginType.JWXT, request, interactive, replayable = true).casText()
-    }
-
-    /** 返回绑定当前会话的教务课表核心实现，供上层课表仓直接调用。 */
-    internal fun jwxtScheduleCore(interactive: Boolean): JwxtScheduleCore = JwxtScheduleCore { url, form, headers ->
-        requestJwxt(CasRequest(url, headers, form = form), interactive)
-    }
-
-    // ── 智慧教室 ─────────────────────────────────────────
-    internal suspend fun classroomSchedule(term: String, interactive: Boolean) = inSession {
-        JsScheduleCore { request -> classroomRead(request, interactive) }.getSchedule(term)
-    }
-
-    internal suspend fun liveRooms(campus: String, interactive: Boolean) = inSession {
-        val (code, body) = classroomRead(LiveRoomQuery.request(campus), interactive)
-        if (code !in 200..299) throw IOException("实时状态请求失败：HTTP $code")
-        parseLiveSnapshot(campus, body, Clock.System.now().toEpochMilliseconds())
-    }
-
     private suspend fun classroomSite(): CampusSite {
         val mode = networkMode()
         val vpn = CampusNetworkCheck.forcedOnCampus(mode)?.not()
@@ -413,7 +386,7 @@ internal class CampusSession(
     private fun JsGrant.isValidNow(): Boolean =
         JsLogin.validUntil(obtainedAtMs + timeoutSeconds * 1000L, Clock.System.now().toEpochMilliseconds())
 
-    private suspend fun classroomRead(request: CasRequest, interactive: Boolean): Pair<Int, String> {
+    internal suspend fun classroomRead(request: CasRequest, interactive: Boolean): CasResponse {
         repeat(2) {
             val site = classroomSite()
             val login = site.ensure(interactive) as JsLogin
@@ -431,7 +404,7 @@ internal class CampusSession(
                 throw failure
             }
             val body = response.text
-            if (!isClassroomExpired(response.code, body)) return response.code to body
+            if (!isClassroomExpired(response.code, body)) return response
             site.invalidate(login)
         }
         throw AuthExpiredException("智慧教室平台")
@@ -534,76 +507,36 @@ internal class CampusSession(
 
     // ── 业务请求 ─────────────────────────────────────────
     /**
-     * 发一次业务请求；响应表示登录失效时重登，[replayable] 的再发一次。
-     *
-     * @param replayable 重登后能不能再发。默认只有 GET；用 POST 做的查询由调用方说明，会改数据的提交不重发，
-     * 抛 [AuthExpiredException] 交回页面。
+     * 取学堂附件：要边下边写，还要认出跳去签名媒体域的那一跳，不走 [SiteChannel]。登录失效时重登后再取一次。
+     * 跳转只跟同源的，去媒体域的交回调用方用不带登录信息的客户端取。
      */
-    internal suspend fun requestSite(
-        type: LoginType,
-        original: CasRequest,
-        interactive: Boolean,
-        replayable: Boolean = original.form == null && original.json == null,
-        sameOriginOnly: Boolean = false,
-        allowMediaRedirect: Boolean = false,
-        streamHook: CasStreamHook? = null,
-    ): CasResponse {
-        val target = Url(original.url)
-        val isGet = original.form == null && original.json == null
-        repeat(if (replayable) 2 else 1) {
-            val site = ensure(type, interactive)
-            val request = siteExtension?.prepareRequest(site, original, sameOriginOnly) ?: original
+    internal suspend fun lmsFile(request: CasRequest, streamHook: CasStreamHook? = null): CasResponse {
+        val type = LoginType.LMS
+        repeat(2) {
+            val site = ensure(type, interactive = true)
             val response = exchangeAtSite(
-                type,
-                site,
-                request,
-                followRedirects = isGet || (!sameOriginOnly && site.client.isolatedOrigins == null),
-                sameOriginOnly = sameOriginOnly,
-                streamHook = streamHook,
+                type, site, request, followRedirects = true, sameOriginOnly = true, streamHook = streamHook,
             )
             currentCoroutineContext().ensureActive()
-            val sameHost = response.casUrl.host.equals(target.host, ignoreCase = true)
-            if (isSiteExpired(type, site, response, sameOriginOnly, sameHost)) {
-                invalidateSite(type, site)
-                return@repeat
+            if (!isLmsFileExpired(site, response)) {
+                if (!response.casUrl.host.equals(LmsLogin.HOST, ignoreCase = true)) throw IOException("校园请求跳转到非预期站点")
+                if (response.code !in 200..299 && lmsMediaLocation(response) == null) throw CampusHttpError(response.code)
+                return response
             }
-            if (!sameHost) throw IOException("校园请求跳转到非预期站点")
-            if (allowMediaRedirect && lmsMediaLocation(response) != null) return response
-            if (response.code !in 200..299) throw CampusHttpError(response.code)
-            return response
+            invalidateSite(type, site)
         }
         throw AuthExpiredException(type.label)
     }
 
-    private fun isSiteExpired(
-        type: LoginType,
-        site: XJTULogin,
-        response: CasResponse,
-        sameOriginOnly: Boolean,
-        sameHost: Boolean,
-    ): Boolean {
-        val text = peekBody(response, sameOriginOnly)
-        if (isRedirectToLogin(site, response, sameOriginOnly)) return true
-        if (text.trimStart().startsWith('<') && CasLoginPages.isAuthFailureResponse(text)) return true
-        if (!sameHost) return false
-        return response.code == 401 || siteExtension?.isSiteAuthFailure(type, site, response.code, text) == true
-    }
-
-    private fun peekBody(response: CasResponse, sameOriginOnly: Boolean): String {
-        if (!sameOriginOnly) return response.casText()
-        val bytes = response.casBytes()
-        return bytes.decodeToString(endIndex = minOf(bytes.size, 8192))
-    }
-
-    private fun isRedirectToLogin(site: XJTULogin, response: CasResponse, sameOriginOnly: Boolean): Boolean {
-        if (WebVpnUrl.isLoginLanding(response.casUrl) || XJTULogin.isCasLoginUrl(response.casUrl)) return true
+    private fun isLmsFileExpired(site: XJTULogin, response: CasResponse): Boolean {
+        val landed = response.casUrl
+        if (response.code == 401 || WebVpnUrl.isLoginLanding(landed) || XJTULogin.isCasLoginUrl(landed)) return true
         if ((site.client.isolatedOrigins as? RestrictedCasOrigins)?.requiresLogin(response) == true) return true
-        if (siteExtension?.isSiteLoginEntry(site, response.casUrl) == true) return true
-        if (!sameOriginOnly || response.code !in 300..399) return false
-        val target = response.casHeader(HttpHeaders.Location)?.let { loc ->
-            runCatching { URLBuilder(response.casUrl).takeFrom(loc).build() }.getOrNull()
-        } ?: return false
-        return XJTULogin.isCasLoginUrl(target) || siteExtension?.isSiteLoginEntry(site, target) == true
+        val next = if (response.code in 300..399) response.casHeader(HttpHeaders.Location)?.let(landed::casResolve) else null
+        if (next != null && XJTULogin.isCasLoginUrl(next)) return true
+        val bytes = response.casBytes()
+        val head = bytes.decodeToString(endIndex = minOf(bytes.size, 8192))
+        return head.trimStart().startsWith('<') && CasLoginPages.isAuthFailureResponse(head)
     }
 
     internal suspend fun exchangeAtSite(

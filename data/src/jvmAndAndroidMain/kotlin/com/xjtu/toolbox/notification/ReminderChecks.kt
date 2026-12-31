@@ -262,8 +262,8 @@ class ReminderChecks(
         }
     }
 
-    /** 教务通知有新的一条（桌面用；Android 走自己带小组件的同步）。阻塞的网络调用，调用方在 IO 线程上跑。 */
-    fun notice(watch: NoticeWatchState = NoticeWatchState()) {
+    /** 教务通知有新的一条（桌面用；Android 走自己带小组件的同步）。 */
+    suspend fun notice(watch: NoticeWatchState = NoticeWatchState()) {
         if (!watch.enabled) return
         val selected = watch.sources().takeIf { it.isNotEmpty() } ?: return
         val poll = watch.poll(NotificationApi(), selected, todayOnCampus()) { source, e -> Log.w(TAG, "Notice source ${source.displayName} failed: ${e.message}") } ?: return

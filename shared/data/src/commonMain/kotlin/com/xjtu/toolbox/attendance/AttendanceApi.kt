@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.attendance
 
+import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.put
@@ -49,7 +50,7 @@ private fun LocalDate.monday() = minus(dayOfWeek.isoDayNumber - 1, DateTimeUnit.
 /**
  * 考勤（kq.xjtu.edu.cn）接口。site 应当是 `ensureSite(LoginType.ATTENDANCE)` 拿到的会话。
  */
-class AttendanceApi(private val site: AttendanceSite) {
+class AttendanceApi(private val site: SiteChannel) {
 
     @Volatile private var cachedTerms: List<TermInfo> = emptyList()
 

@@ -1,6 +1,7 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.auth
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.xjtu.toolbox.network.cancellingCalls
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.redactBody
@@ -32,7 +33,7 @@ abstract class SiteSession(
     /** 站点标识（`jwxt` / `library` / ……）。缓存键、诊断、日志都用它。 */
     val siteKey: String,
     /** 站点中文名，用于拼面向用户的错误文案。 */
-    val siteName: String,
+    override val siteName: String,
     /**
      * 该站点的域名/端口在校外是否物理不可达，必须经 WebVPN 代理才能连通。
      *
@@ -43,7 +44,7 @@ abstract class SiteSession(
      *   用户打开实验开关「校外全部经 WebVPN」时（[SessionManager.allSitesViaWebVpn]），也跟随判定。
      */
     val mustUseWebVpn: Boolean = true,
-) {
+) : SiteChannel {
     private lateinit var account: AccountSession
     private lateinit var login: SiteLoginState<SessionBackend>
 
@@ -73,7 +74,9 @@ abstract class SiteSession(
     val hasLogin: Boolean get() = ::login.isInitialized && login.hasLogin
 
     /** 每登成一次加一。外部拿它判断一次调用里有没有真的发生登录（首页刷新据此决定要不要给统一认证留间隔）。 */
-    val loginEpoch: Long get() = login.loginEpoch
+    override val loginEpoch: Long get() = login.loginEpoch
+
+    override fun token(name: String): String? = localToken[name]
 
     /** 会话近期确认有效：现在用它取数不会触发登录。首页下拉 / 返回刷新据此决定能不能提前取（不为刷新去登录）。 */
     val recentlyValidated: Boolean get() = ::login.isInitialized && login.recentlyValidated
@@ -115,26 +118,33 @@ abstract class SiteSession(
      */
     suspend fun probeSessionValid(): Boolean? = validateLogin()
 
-    /** 为业务请求注入本站 header（默认不注入）。 */
-    open fun decorateRequest(builder: Request.Builder): Request.Builder = builder
+    /** 为业务请求注入本站 header，各站点带什么见 [SiteRules.headers]。 */
+    open fun decorateRequest(builder: Request.Builder): Request.Builder = builder.apply {
+        SiteRules.headers(siteKey, ::token).forEach { (name, value) -> header(name, value) }
+    }
 
     /** 判断响应是否表示认证失效（401、403 / CAS 登录页 / Safety Verify）。子类可根据业务返回格式重写。 */
     open fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean {
-        if (CasLoginPages.isAuthStatus(response.code)) return true
+        if (SiteRules.authStatus(siteKey, response.code)) return true
         if (XJTULogin.isCasLoginUrl(response.request.url) || WebVpnUtil.isLoginLanding(response.request.url)) return true
-        if (bodyPreview != null) return XJTULogin.isAuthFailureResponse(bodyPreview)
-        return false
+        // 不跟随跳转的请求（提交、取图）看 Location
+        if (response.redirectsToLogin()) return true
+        if (bodyPreview != null && XJTULogin.isAuthFailureResponse(bodyPreview)) return true
+        // 有的站点看地址就知道，不等正文
+        return SiteRules.expired(
+            siteKey, WebVpnUtil.originalPath(response.request.url), response.header("Content-Type").orEmpty(), bodyPreview.orEmpty(),
+        )
     }
 
     /**
      * 确保本站点处于可用认证态：刚确认过的直接用，否则探活，失效了才走 [runLogin]。参数见 [SiteLoginState.ensure]。
      */
     @Throws(IOException::class)
-    suspend fun ensureLogin(
-        force: Boolean = false,
-        staleEpoch: Long = -1L,
-        userInitiated: Boolean = false,
-        silent: Boolean = false,
+    override suspend fun ensureLogin(
+        force: Boolean,
+        staleEpoch: Long,
+        userInitiated: Boolean,
+        silent: Boolean,
     ) = login.ensure(force, staleEpoch, userInitiated, silent)
 
     /** 本站点会话已失效：清内存状态、删掉当前这条路上的快照，不动共享 cookies。 */
@@ -198,21 +208,74 @@ abstract class SiteSession(
         replayOnAuthFailure: Boolean = request.method == "GET" || request.method == "HEAD",
     ): Response = login.whileOpen {
         val epoch = login.loginEpoch
-        send(request, followRedirects, replayOnAuthFailure)?.let { return@whileOpen it }
+        attempt(request, followRedirects, replayOnAuthFailure)?.let { return@whileOpen it }
         if (!replayOnAuthFailure) throw AuthExpiredException(siteName, "$siteName 登录态已失效")
         account.manager.recordDiagnostic("WARN", siteKey, "业务请求认证失效，准备重认证并重放请求")
         reAuthenticate(epoch)
-        send(request, followRedirects, replayOnAuthFailure)
+        attempt(request, followRedirects, replayOnAuthFailure)
             ?: throw AuthExpiredException(siteName, "$siteName 登录态已失效")
+    }
+
+    override suspend fun send(request: CasRequest, call: SiteCall, method: String?, followRedirects: Boolean): SiteReply {
+        val built = request.toOkHttpRequest(oneShot = call == SiteCall.REPEATABLE || call == SiteCall.SUBMIT)
+        val wire = if (method == null) built else built.newBuilder().method(method, built.body).build()
+        val response = if (call == SiteCall.RAW) sendRaw(wire, followRedirects)
+        else executeWithReAuth(wire, followRedirects, replayOnAuthFailure = call != SiteCall.SUBMIT)
+        return withContext(Dispatchers.IO) {
+            response.use {
+                val charset = it.body.contentType()?.charset() ?: Charsets.UTF_8
+                SiteReply(
+                    it.code, it.request.url.toString(), it.body.bytes(),
+                    it.header("Content-Type").orEmpty(), it.header("Location"),
+                ) { bytes -> String(bytes, charset) }
+            }
+        }
+    }
+
+    /** 网关会话死了就先续上，查询再发一次；站点自己的登录状态不管。 */
+    private suspend fun sendRaw(request: Request, followRedirects: Boolean): Response = whileOpen {
+        val first = sendPlain(request, followRedirects)
+        if (request.method != "GET" || !isGatewayLanding(first.request.url, first.headers["Location"])) return@whileOpen first
+        first.close()
+        account.gateway.expire()
+        account.gateway.ensure(foreground = !mustStaySilent(), userInitiated = false)
+        sendPlain(request, followRedirects)
+    }
+
+    private suspend fun sendPlain(request: Request, followRedirects: Boolean): Response = withContext(Dispatchers.IO) {
+        cancellingCalls {
+            val route = client
+            val caller = if (followRedirects) route
+            else route.newBuilder().followRedirects(false).followSslRedirects(false).build()
+            caller.newCall(request).execute()
+        }
+    }
+
+    override suspend fun image(url: String, referer: String?): ByteArray? = try {
+        whileOpen {
+            val target = url.toHttpUrlOrNull() ?: return@whileOpen null
+            val request = Request.Builder().url(target).apply { referer?.let { header("Referer", it) } }.build()
+            withContext(Dispatchers.IO) {
+                client.newCall(request).execute().use { reply ->
+                    // 被带去登录页时回的是网页
+                    val page = reply.header("Content-Type").orEmpty().contains("html", ignoreCase = true)
+                    if (reply.isSuccessful && !page) reply.body.bytes() else null
+                }
+            }
+        }
+    } catch (_: IOException) {
+        null
     }
 
     /** 不先把会话标成失效：并发的请求可能刚登好一份新的，由 [epoch] 决定是复用还是真正重登。 */
     private suspend fun reAuthenticate(epoch: Long) = ensureLogin(
-        force = true, staleEpoch = epoch, silent = reAuthSilent || currentCoroutineContext()[SilentReAuth] != null,
+        force = true, staleEpoch = epoch, silent = mustStaySilent(),
     )
 
+    private suspend fun mustStaySilent() = reAuthSilent || currentCoroutineContext()[SilentReAuth] != null
+
     /** 发一次。响应表示认证失效时留下判据、关掉响应并返回 null。 */
-    private suspend fun send(request: Request, followRedirects: Boolean, replayable: Boolean): Response? {
+    private suspend fun attempt(request: Request, followRedirects: Boolean, replayable: Boolean): Response? {
         checkSessionGuard()
         val route = checkNotNull(login.route) { "SiteSession[$siteKey]: backend not bound" }
         val call = withContext(Dispatchers.IO) {

@@ -80,7 +80,7 @@ class NotificationApiJvmTest {
         withFakeNotification { fake ->
             val api = NotificationApi()
 
-            val first = api.getNotificationPage(NotificationSource.JWC, 1)
+            val first = runBlocking { api.getNotificationPage(NotificationSource.JWC, 1) }
 
             assertEquals(listOf(JWC_TITLE_1, JWC_TITLE_2, JWC_TITLE_3), first.items.map { it.title })
             assertEquals(listOf(JWC_DATE_1, JWC_DATE_2, JWC_DATE_3), first.items.map { it.date.toString() })
@@ -92,7 +92,7 @@ class NotificationApiJvmTest {
             assertTrue(first.hasMore, "这一页有 span.p_next ⇒ hasMore 为真")
 
             // 第二页：`span.p_next` 指的是**倒序编号**的 jxtz2/28.htm（不是 jxtz2/2.htm）
-            val second = api.getNotificationPage(NotificationSource.JWC, 2)
+            val second = runBlocking { api.getNotificationPage(NotificationSource.JWC, 2) }
 
             assertEquals(JWC_TITLE_4, second.items.first().title)
             assertEquals(JWC_DATE_4, second.items.first().date.toString())
@@ -105,7 +105,7 @@ class NotificationApiJvmTest {
     @Test
     fun `动态挑战：新版页面自己算答案并附 hash，通过后才读到化工学院的列表`() =
         withFakeNotification { fake ->
-            val page = NotificationApi().getNotificationPage(NotificationSource.CLET, 1)
+            val page = runBlocking { NotificationApi().getNotificationPage(NotificationSource.CLET, 1) }
 
             assertTrue(fake.notification.challengePages.get() >= 1, "第一枪应当被拦到挑战页")
             assertEquals(1, fake.notification.challengePosts.get(), "挑战只该提交一次")
@@ -148,7 +148,7 @@ class NotificationApiJvmTest {
         withFakeNotification { fake ->
             fake.notification.rejectNextChallengePosts.set(1)
 
-            val page = NotificationApi().getNotificationPage(NotificationSource.CLET, 1)
+            val page = runBlocking { NotificationApi().getNotificationPage(NotificationSource.CLET, 1) }
 
             assertEquals(2, fake.notification.challengePosts.get(), "被拒之后应当再解一轮")
             assertEquals(1, fake.notification.challengeRejections.get())
@@ -168,7 +168,7 @@ class NotificationApiJvmTest {
         withFakeNotification { fake ->
             fake.notification.legacyChallenge.set(true)
 
-            val page = NotificationApi().getNotificationPage(NotificationSource.CLET, 1)
+            val page = runBlocking { NotificationApi().getNotificationPage(NotificationSource.CLET, 1) }
 
             assertEquals(1, fake.notification.challengeAccepts.get())
             val posted = fake.notification.lastChallengeBody.get().orEmpty().safeParseJsonObject()
@@ -184,7 +184,7 @@ class NotificationApiJvmTest {
         withFakeNotification { fake ->
             val api = NotificationApi()
 
-            val first = api.getNotificationPage(NotificationSource.OA, 1)
+            val first = runBlocking { api.getNotificationPage(NotificationSource.OA, 1) }
 
             assertEquals(listOf(OA_TITLE_1, OA_TITLE_2, OA_TITLE_3), first.items.map { it.title })
             assertEquals(listOf(OA_DATE_1, OA_DATE_2, OA_DATE_3), first.items.map { it.date.toString() })
@@ -193,7 +193,7 @@ class NotificationApiJvmTest {
             assertTrue(first.items.all { it.source == NotificationSource.OA })
             assertTrue(first.hasMore, "「页次: 1/2 页」⇒ 还有下一页")
 
-            val second = api.getNotificationPage(NotificationSource.OA, 2)
+            val second = runBlocking { api.getNotificationPage(NotificationSource.OA, 2) }
 
             assertEquals(OA_TITLE_4, second.items.first().title)
             assertTrue(!second.hasMore, "「页次: 2/2 页」⇒ 到底了")

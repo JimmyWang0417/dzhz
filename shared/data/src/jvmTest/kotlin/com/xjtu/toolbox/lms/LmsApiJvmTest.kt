@@ -145,16 +145,14 @@ class LmsApiJvmTest {
     @Test
     fun `下载：open 的附件能取到字节，已结束作业的 blob 403 判成 Forbidden（业务拒绝、不重登）`() {
         withSiteLogin(LmsSession()) { site, _ ->
-            val api = LmsApi(site)
-            val bytes = runBlocking { api.downloadBytes("https://lms-new.xjtu.edu.cn/api/uploads/$UPLOAD_ID/blob") }
+            val files = SessionLmsFiles({ site }, LmsDownloadSink.Unsupported)
+            val bytes = runBlocking { files.bytes("https://lms-new.xjtu.edu.cn/api/uploads/$UPLOAD_ID/blob") }
             assertTrue(bytes.contentEquals(UPLOAD_BYTES), "附件字节应当原样回来")
 
             val out = ByteArrayOutputStream()
             val result = runBlocking {
-                api.downloadUpload(
-                    LmsUpload(id = CLOSED_UPLOAD_ID, name = "已结束.pdf", type = UPLOAD_TYPE),
-                    out,
-                )
+                val upload = LmsUpload(id = CLOSED_UPLOAD_ID, name = "已结束.pdf", type = UPLOAD_TYPE)
+                files.copy(checkNotNull(lmsUploadContentUrl(upload, allowPreview = false)), out)
             }
             assertEquals(LmsDownloadResult.Forbidden, result)
             assertEquals(0, out.size())

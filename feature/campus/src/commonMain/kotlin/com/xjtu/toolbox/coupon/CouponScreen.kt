@@ -61,7 +61,7 @@ import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 /** 加餐券：四个分类的分段页签 + 瀑布流券卡 + 领取，翻页触底自动加载。 */
 @Composable
 fun CouponScreen(
-    /** 本端的取数（Android / 桌面 = `:data` 的 `AppCouponSource`；serve 模式 = `:shared:network` 的 `CampusCouponApi`）。 */
+    /** 本端的取数（Android / 桌面 = `:data` 的 `CouponApi`；serve 模式 = `:shared:network` 的 `CampusCouponApi`）。 */
     source: CouponSource,
     onBack: () -> Unit,
     /** 首页摘要回写（见 [CouponViewModel.onSummary]）：Android = `HomeStats.push(…, AppRoute.Coupon, …)` ；桌面/Web 没有那份首页摘要⇒ 默认空实现。 */

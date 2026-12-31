@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.server
 
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.coupon.AppCouponSource
+import com.xjtu.toolbox.coupon.CouponApi
 import com.xjtu.toolbox.coupon.CouponDetail
 import com.xjtu.toolbox.coupon.CouponFilter
 import com.xjtu.toolbox.coupon.CouponRecord
@@ -34,7 +34,7 @@ internal fun Route.couponRoutes(session: ServeSession) {
             val size = params.positiveInt(COUPON_PARAM_SIZE, COUPON_PAGE_SIZE)
                 ?: return@get call.respondBadRequestMessage(ServerStrings.current.paramSizePositiveInt)
             try {
-                val result = AppCouponSource(session.couponSite())
+                val result = CouponApi(session.couponSite())
                     .queryCoupons(filter = filter, page = page, pageSize = size)
                 call.respond(
                     ApiEnvelope.ok(
@@ -60,7 +60,7 @@ internal fun Route.couponRoutes(session: ServeSession) {
                 return@get call.respondBadRequestMessage(ServerStrings.current.couponShowCardIdRequired)
             }
             try {
-                val detail = AppCouponSource(session.couponSite()).getCouponDetail(showCardId)
+                val detail = CouponApi(session.couponSite()).getCouponDetail(showCardId)
                 call.respond(ApiEnvelope.ok(detail.toDto()))
             } catch (e: Exception) {
                 call.respondUpstreamFailure(e, ServerStrings.current.actionLoadCouponDetail)
@@ -79,7 +79,7 @@ internal fun Route.couponRoutes(session: ServeSession) {
                 )
             }
             try {
-                AppCouponSource(session.couponSite()).activateCoupon(showCardId)
+                CouponApi(session.couponSite()).activateCoupon(showCardId)
             } catch (e: Exception) {
                 return@post call.respondUpstreamFailure(e, ServerStrings.current.actionActivateCoupon)
             }

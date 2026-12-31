@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.auth
 
-import com.xjtu.toolbox.card.CampusCardApiCore
+import com.xjtu.toolbox.card.CampusCardApi
 import com.xjtu.toolbox.coupon.CouponProtocol
 import com.xjtu.toolbox.fitness.FitnessEndpoint
 import com.xjtu.toolbox.fitness.FitnessWire
@@ -123,16 +123,16 @@ internal class CampusLifeOrigins(val type: LoginType, vpn: WebVpnCodec) : Restri
 
         private val cardTargets = setOf(
             CampusCardLogin.LOGIN_URL, CampusCardLogin.TOKEN_URL, CampusCardLogin.USER_URL,
-            CampusCardApiCore.CARD_URL, PaymentEndpoint.CODE.headers.getValue("Referer"),
+            CampusCardApi.CARD_URL, PaymentEndpoint.CODE.headers.getValue("Referer"),
         ) + PaymentEndpoint.entries.map { it.url }
         private fun isTurnover(url: Url): Boolean {
-            if (!url.toString().startsWith(CampusCardApiCore.TURNOVER_URL + "?")) return false
+            if (!url.toString().startsWith(CampusCardApi.TURNOVER_URL + "?")) return false
             val from = url.parameters["timeFrom"]?.takeIf { it.length == 10 } ?: return false
             val to = url.parameters["timeTo"]?.takeIf { it.length == 10 } ?: return false
             val page = url.parameters["current"]?.toIntOrNull() ?: return false
             val size = url.parameters["size"]?.toIntOrNull() ?: return false
             val expected = runCatching {
-                CampusCardApiCore.turnoverUrl(LocalDate.parse(from), LocalDate.parse(to), page, size)
+                CampusCardApi.turnoverUrl(LocalDate.parse(from), LocalDate.parse(to), page, size)
             }.getOrNull()
             return url.toString() == expected
         }

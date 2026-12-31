@@ -1,6 +1,7 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.emptyroom
 
+import com.xjtu.toolbox.auth.SiteChannel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -8,12 +9,11 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 
-/** CDN 失败自动直连，教学楼查询最多同时两路。[directClient] 给已登录教务的客户端，用到才调。 */
+/** CDN 失败自动直连，教学楼查询最多同时两路。[openJwxt] 登好教务，用到才调。 */
 suspend fun queryRoomTimetable(
     campus: String, buildings: Set<String>, date: String, store: EmptyRoomStore? = null,
-    preferDirect: Boolean = false, directClient: suspend () -> OkHttpClient,
+    preferDirect: Boolean = false, openJwxt: suspend () -> SiteChannel,
 ): RoomTimetable = withContext(Dispatchers.IO) {
     if (!preferDirect) {
         try {
@@ -23,7 +23,7 @@ suspend fun queryRoomTimetable(
             throw e
         } catch (_: Exception) { }
     }
-    val query = directRooms(directClient(), store)
+    val query = directRooms(openJwxt(), store)
     val known = query.buildings()
     val targets = buildings.filter { it in known }
     require(targets.isNotEmpty()) { "教务暂无这些楼栋：${buildings.joinToString("、")}" }

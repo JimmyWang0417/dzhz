@@ -1,17 +1,11 @@
 package com.xjtu.toolbox.auth
 
-import com.xjtu.toolbox.card.CampusCardContract
-import com.xjtu.toolbox.pay.PaymentEndpoint
 import com.xjtu.toolbox.qrlogin.CasQrLogin
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnUrl
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 
 /** 在学术域钩子之上补充扫码确认接口（仅用户主动触发时放行）的白名单策略。 */
 internal object CampusLifeSiteHooks : AcademicSiteHooks {
@@ -63,30 +57,5 @@ internal object CampusLifeDomainsExtension : CampusSiteExtension {
         LoginType.FITNESS -> KtorFitnessLogin(client, visitor, rsaKey)
         else -> null
     }
-
-    override fun isSiteLoginEntry(site: XJTULogin, url: Url): Boolean =
-        AcademicDomainsExtension.isSiteLoginEntry(site, url)
-
-    override fun isSiteAuthFailure(type: LoginType, site: XJTULogin, code: Int, text: String): Boolean =
-        AcademicDomainsExtension.isSiteAuthFailure(type, site, code, text) ||
-            (type == LoginType.CAMPUS_CARD && isCampusCardAuthFailure(text))
-
-    override fun prepareRequest(site: XJTULogin, original: CasRequest, sameOriginOnly: Boolean): CasRequest {
-        if (site !is CampusCardLogin) return original
-        val payment = PaymentEndpoint.entries.firstOrNull { it.url == original.url }
-        val auth = site.makeAuthRequest(original.url).request
-        return if (payment == null) auth else CasRequest(payment.url, auth.headers + payment.headers, json = original.json)
-    }
 }
 
-/** 仅按校园卡接口顶层业务码与提示文本判定会话是否失效。 */
-internal fun isCampusCardAuthFailure(text: String): Boolean {
-    if (!text.trimStart().startsWith('{')) return false
-    val root = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return false
-    return when (CampusCardContract.businessCode(root)) {
-        "401" -> true
-        "200" -> false
-        else -> (root["message"] as? JsonPrimitive)?.contentOrNull
-            ?.let(CampusCardContract::isAuthFailureBody) == true
-    }
-}

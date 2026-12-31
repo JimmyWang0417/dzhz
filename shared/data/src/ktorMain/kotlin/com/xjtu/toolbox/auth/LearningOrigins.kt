@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.auth
 
-import com.xjtu.toolbox.dzpz.TranscriptApiCore
+import com.xjtu.toolbox.dzpz.TranscriptApi
 import com.xjtu.toolbox.lms.LMS_MY_COURSES_PATH
 import com.xjtu.toolbox.lms.LMS_TODOS_PATH
 import com.xjtu.toolbox.lms.LmsLogin
@@ -30,7 +30,7 @@ internal class LearningOrigins(private val type: LoginType, private val vpn: Web
             path.isRoot() ||
                 DzpzLogin.isLoginEntry(url) ||
                 path in DzpzLogin.landingPaths ||
-                path in TranscriptApiCore.readPaths ||
+                path in TranscriptApi.readPaths ||
                 canPostSite(url)
             )
     }
@@ -49,7 +49,7 @@ internal class LearningOrigins(private val type: LoginType, private val vpn: Web
     private fun String.isRoot() = isEmpty() || this == "/"
 
     override fun canPostSite(url: Url): Boolean {
-        if (type == LoginType.DZPZ) return url.encodedPathAndQuery in TranscriptApiCore.formPaths
+        if (type == LoginType.DZPZ) return url.encodedPathAndQuery in TranscriptApi.formPaths
         if (url.host != LmsLogin.HOST) return url == token
         return canPostLmsPath(url)
     }

@@ -1,9 +1,10 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.ss
 
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.SiteCall
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.SsLogin
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import com.xjtu.toolbox.util.safeInt
@@ -20,17 +21,27 @@ import kotlinx.serialization.json.put
 /** HTML 标签、实体空格与各种空白：「集<span>体</span> 活动」也要认得。 */
 private val TAGS_AND_SPACE = Regex("""<[^>]*>|&nbsp;|&#160;|[\s　 ]""")
 
-internal enum class SsActivityEndpoint(val path: String, val readOnly: Boolean = false, val replayOnExpired: Boolean = readOnly) {
-    LIST("ykHdController/getActivityList.do", true),
-    DETAIL("ykHdController/getActivityDetail.do", true),
-    MINE(SsLogin.MY_APPLICATIONS, true),
-    CHECK("hdController/checkCurUserApply.do", true),
-    APPLY("hdController/saveActivityApply.do"),
+internal enum class SsActivityEndpoint(val path: String, val call: SiteCall) {
+    LIST("ykHdController/getActivityList.do", SiteCall.READ),
+    DETAIL("ykHdController/getActivityDetail.do", SiteCall.READ),
+    MINE(SsLogin.MY_APPLICATIONS, SiteCall.READ),
+    CHECK("hdController/checkCurUserApply.do", SiteCall.READ),
+    APPLY("hdController/saveActivityApply.do", SiteCall.SUBMIT),
     // 重复一次结果一样，被登录拦下后可以补发；报名不行
-    CANCEL("ykHdController/cancelBm.do", replayOnExpired = true),
-    SIGN("ykHdController/saveCcQdqt.do", replayOnExpired = true);
+    CANCEL("ykHdController/cancelBm.do", SiteCall.REPEATABLE),
+    SIGN("ykHdController/saveCcQdqt.do", SiteCall.REPEATABLE);
 
     val url get() = "${SsLogin.APP_BASE}/$path"
+
+    fun request(data: String) = CasRequest(
+        url,
+        mapOf(
+            "Accept" to "application/json, text/plain, */*",
+            CasRequest.AJAX_HEADER,
+            "Referer" to SsLogin.APP_INDEX,
+        ),
+        form = listOf("data" to data),
+    )
 }
 
 /** CHECK 可能在取消后才从阻塞式网络调用返回。写入前再次核对任务与账号，不重试。 */
@@ -43,32 +54,18 @@ internal suspend fun submitSsApplication(ensureCurrent: () -> Unit, send: suspen
     send(SsActivityEndpoint.APPLY)
 }
 
-internal class SsActivityRequest(endpoint: SsActivityEndpoint, data: String) {
-    val readOnly = endpoint.readOnly
-    val replayOnExpired = endpoint.replayOnExpired
-    val request = CasRequest(
-        endpoint.url,
-        mapOf(
-            "Accept" to "application/json, text/plain, */*",
-            CasRequest.AJAX_HEADER,
-            "Referer" to SsLogin.APP_INDEX,
-        ),
-        form = listOf("data" to data),
-    )
-}
-
 class SsException(message: String) : RuntimeException(message)
 
 /**
  * 智慧社区活动接口（金智 EMAP）：一律 `POST <ctrl>/<fn>.do`，表单 `data=<JSON>`，回 `{code:"0",msg,data}`。
  * 不调 saveAccessRecord / saveBrowseScore（看一眼就记浏览分不合适）。
  */
-class SsActivityApi(private val site: SsActivitySite) : SsActivitySource {
+class SsActivityApi(private val site: SiteChannel) : SsActivitySource {
 
     private suspend fun call(endpoint: SsActivityEndpoint, data: JsonObject): JsonElement? {
-        val (status, text) = site.activityCall(SsActivityRequest(endpoint, data.toString()))
-        if (status !in 200..299) throw SsException("智慧社区返回 HTTP $status")
-        val root = text.safeParseJson() as? JsonObject ?: throw SsException("智慧社区返回格式异常")
+        val reply = site.send(endpoint.request(data.toString()), endpoint.call)
+        if (!reply.isSuccessful) throw SsException("智慧社区返回 HTTP ${reply.code}")
+        val root = reply.text.safeParseJson() as? JsonObject ?: throw SsException("智慧社区返回格式异常")
         if (root["code"].safeString() != "0") throw SsException(root["msg"].safeString().ifBlank { "智慧社区请求失败" })
         return root["data"]
     }
@@ -192,13 +189,7 @@ class SsActivityApi(private val site: SsActivitySite) : SsActivitySource {
     )
 
     /** 封面原图（站内地址要带会话 cookie）；取不到给 null。 */
-    override suspend fun image(url: String): ByteArray? = try {
-        site.activityCover(url, ACTIVITY_INDEX)
-    } catch (cancel: CancellationException) {
-        throw cancel
-    } catch (_: Exception) {
-        null
-    }
+    override suspend fun image(url: String): ByteArray? = site.image(url, ACTIVITY_INDEX)
 
     private fun absolute(url: String) = if (url.startsWith("http")) url else "https://${SsLogin.HOST}${if (url.startsWith("/")) "" else "/"}$url"
 

@@ -96,7 +96,7 @@ class CampusQueries(
     ) = RoomAgentQueries(
         timetable = { campus, buildings, date, direct ->
             queryRoomTimetable(campus, buildings, date, store, preferDirect = direct) {
-                site(LoginType.JWXT).session?.client ?: error("教务登录失败") // l10n-ignore
+                site(LoginType.JWXT).session ?: error("教务登录失败") // l10n-ignore
             }
         },
         liveSnapshot = { campus -> classrooms()?.let { LiveRoomApi(it, store).fetchCampus(campus) } },

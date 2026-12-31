@@ -2,9 +2,11 @@
 
 package com.xjtu.toolbox.campus
 
-import com.xjtu.toolbox.account.KtorScores
-import com.xjtu.toolbox.account.coupons
-import com.xjtu.toolbox.account.venues
+import com.xjtu.toolbox.venue.AppVenueSource
+import com.xjtu.toolbox.card.AppCampusCardSource
+import com.xjtu.toolbox.coupon.CouponApi
+import com.xjtu.toolbox.score.ScoreReportApi
+import com.xjtu.toolbox.auth.channel
 import com.xjtu.toolbox.agent.ActivityConfirmWidget
 import com.xjtu.toolbox.agent.AgentConfig
 import com.xjtu.toolbox.agent.AgentStreamResult
@@ -18,22 +20,13 @@ import com.xjtu.toolbox.agent.loginFailureReply
 import com.xjtu.toolbox.agent.requestSpeechTranscript
 import com.xjtu.toolbox.attendance.AppAttendanceSource
 import com.xjtu.toolbox.attendance.AttendanceSource
-import com.xjtu.toolbox.attendance.attendanceSite
-import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.libraryRequest
-import com.xjtu.toolbox.auth.lmsAttachment
-import com.xjtu.toolbox.auth.requestLms
-import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.card.CampusCardSource
-import com.xjtu.toolbox.card.CampusCardStore
-import com.xjtu.toolbox.card.CardInfo
-import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.coupon.CouponSource
 import com.xjtu.toolbox.emptyroom.EmptyRoomSource
-import com.xjtu.toolbox.emptyroom.sessionRooms
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.faculty.FacultyDirectSource
 import com.xjtu.toolbox.faculty.FacultyKtor
@@ -43,29 +36,14 @@ import com.xjtu.toolbox.library.LibraryPages
 import com.xjtu.toolbox.library.LibraryPlanCache
 import com.xjtu.toolbox.library.LibraryService
 import com.xjtu.toolbox.library.SeatLayout
-import com.xjtu.toolbox.lms.LMS_SITE_URL
-import com.xjtu.toolbox.lms.LmsActivity
-import com.xjtu.toolbox.lms.LmsActivityReader
-import com.xjtu.toolbox.lms.LmsCourseCatalog
-import com.xjtu.toolbox.lms.LmsDownloadJob
-import com.xjtu.toolbox.lms.LmsDownloadResult
-import com.xjtu.toolbox.lms.LmsIndexProfile
-import com.xjtu.toolbox.lms.LmsOverview
-import com.xjtu.toolbox.lms.LmsReplayVideo
 import com.xjtu.toolbox.lms.LmsSource
-import com.xjtu.toolbox.lms.LmsUpload
-import com.xjtu.toolbox.lms.lmsUploadContentUrl
-import com.xjtu.toolbox.lms.parseLmsResponse
-import com.xjtu.toolbox.notification.KtorNoticeSource
 import com.xjtu.toolbox.notification.MergedNotificationPage
 import com.xjtu.toolbox.notification.NotificationSource
 import com.xjtu.toolbox.schedule.MobileScheduleRouter
 import com.xjtu.toolbox.schedule.ScheduleChangeEvent
 import com.xjtu.toolbox.score.ReportedGrade
 import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
-import com.xjtu.toolbox.ss.KtorSsActivitySite
 import com.xjtu.toolbox.ss.SsActivityApi
-import com.xjtu.toolbox.util.safeIntOrNull
 import com.xjtu.toolbox.venue.VenueSource
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
@@ -74,7 +52,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonObject
 import platform.Foundation.NSDate
 import platform.Foundation.NSFileManager
@@ -130,10 +107,8 @@ class IosAgentVault(private val accountId: String) {
 }
 
 /** 最新通知，最多等 [deadlineMs]；到点没回来的来源记在结果的 skipped 里。 */
-suspend fun iosLatestNotices(sources: List<NotificationSource>, deadlineMs: Long): MergedNotificationPage {
-    val all = iosNotices
-    return if (all is KtorNoticeSource) all.mergedWithin(sources, 1, deadlineMs) else all.merged(sources, 1)
-}
+suspend fun iosLatestNotices(sources: List<NotificationSource>, deadlineMs: Long): MergedNotificationPage =
+    iosNoticeApi.getMergedNotificationsWithSkipped(sources, 1, deadlineMs)
 
 /** 按姓名等条件连取几页教师，凑够 [limit] 位。 */
 suspend fun iosFacultySearch(query: FacultySearchQuery, limit: Int): List<FacultyMember> {
@@ -157,6 +132,7 @@ suspend fun iosLibraryPlan(name: String): ByteArray? = withContext(Dispatchers.I
 
 /** 某个账号的校园数据，给小岱的工具用。跟着会话走，换账号后就作废。 */
 class IosAgentCampus(private val session: IosCampusSession) {
+    private fun site(type: LoginType) = session.campus.channel(type, interactive = false)
 
     /**
      * 先静默登好 [type]；登得上返回 null，否则返回给模型看的原因。
@@ -178,25 +154,23 @@ class IosAgentCampus(private val session: IosCampusSession) {
     fun scheduleChanges(term: String): List<ScheduleChangeEvent> = MobileScheduleRouter.changeEvents(term, session.accountId)
 
     suspend fun reportedGrades(): List<ReportedGrade> =
-        session.call { KtorScores(it, interactive = false, preciseInteractive = false).reportedGrades() }
+        ScoreReportApi(site(LoginType.JWXT)).getReportedGrade(session.accountId)
 
     /** 只读流水，不写考勤页那份本机记录。 */
-    val attendance: AttendanceSource = AppAttendanceSource(attendanceSite(session.campus, interactive = false))
+    val attendance: AttendanceSource = AppAttendanceSource(site(LoginType.ATTENDANCE))
 
-    val coupons: CouponSource = session.accounts.coupons(session.epoch, interactive = false)
+    val coupons: CouponSource = CouponApi(site(LoginType.COUPON), canActivate = false)
 
-    val card: CampusCardSource = session.accounts.campusCard(session.epoch, NoCardStore, interactive = false)
+    val card: CampusCardSource = AppCampusCardSource(site(LoginType.CAMPUS_CARD), store = null)
 
     /** 课表来自公开数据，实时状态要智慧教室登录。 */
-    val rooms: EmptyRoomSource = session.campus.sessionRooms(session::isCurrent).source(iosPublicRooms, interactive = false)
+    val rooms: EmptyRoomSource = session.emptyRooms(interactive = false)
 
-    /**
-     * 场馆的请求层在会话过期时只会交互式重登，所以调用前要先问 [loginProblem]。
-     * 只用查询那几个方法，不下单。
-     */
-    val venues: VenueSource = session.accounts.venues(session.epoch, ::decodeCampusText)
+    /** 只用查询那几个方法，不下单。 */
+    val venues: VenueSource = AppVenueSource(site(LoginType.VENUE), canBook = false)
 
-    val lms: LmsSource = AgentLms(session)
+    /** 学堂的只读一面：课程、待办、活动详情，加上按需读附件。 */
+    val lms: LmsSource = session.silentLms()
 
     /** 图书馆只读：不切校区、不碰预约。 */
     fun libraryReader(): LibraryService = library.silentReader()
@@ -219,70 +193,9 @@ class IosAgentCampus(private val session: IosCampusSession) {
         withContext(Dispatchers.IO) { changeAgentActivity(activityApi(interactive = confirmed), action, id, confirmed, ::ensureCurrent, show) }
 
     private fun activityApi(interactive: Boolean) =
-        SsActivityApi(KtorSsActivitySite(session.accounts, session.epoch, interactive))
+        SsActivityApi(session.campus.channel(LoginType.SS, interactive))
 
     private fun ensureCurrent() {
         if (!session.isCurrent()) throw StaleSessionOperation()
     }
-}
-
-/** 小岱查余额不写校园卡页的快照：那份由页面自己管。 */
-private object NoCardStore : CampusCardStore {
-    override suspend fun load(accountId: String?): CampusCardSnapshot? = null
-    override suspend fun persistCard(card: CardInfo, accountId: String?) = Unit
-    override suspend fun persist(
-        card: CardInfo,
-        transactions: List<Transaction>,
-        from: LocalDate,
-        to: LocalDate,
-        accountId: String?,
-    ) = Unit
-}
-
-/** 学堂的只读一面：课程、待办、活动详情，加上按需读附件。不标已读、不下载、不取回放地址。 */
-private class AgentLms(private val session: IosCampusSession) : LmsSource {
-    private suspend fun json(path: String, body: String? = null): JsonObject = withContext(Dispatchers.IO) {
-        parseLmsResponse(
-            session.call { it.requestLms("$LMS_SITE_URL/$path", body, interactive = false) },
-            expired = { throw AuthExpiredException(LoginType.LMS.label) },
-            invalid = { error(it) },
-        )
-    }
-
-    private val overview = LmsOverview(get = { json(it) }, postJson = { path, body -> json(path, body) }, invalid = { error(it) })
-    private val catalog = LmsCourseCatalog { json(it) }
-    private val activities = LmsActivityReader(
-        read = { json(it) },
-        currentUser = { currentUserId() },
-        replays = { _, _ -> emptyList() },
-    )
-
-    override suspend fun myCourses() = overview.courses()
-    override suspend fun todos() = overview.todos()
-    override suspend fun courseActivities(courseId: Int): List<LmsActivity> =
-        catalog.activities(courseId) ?: error(SharedDataStrings.current.commonCourseActivityBadResponse)
-    override suspend fun courseOutline(courseId: Int) = catalog.outline(courseId)
-    override suspend fun activityDetail(activityId: Int, brief: LmsActivity?) = activities.detail(activityId, brief)
-    override suspend fun userSubmitCount(activityId: Int) = activities.submitCount(activityId)
-    override suspend fun currentUserId(): Int? = json(LmsIndexProfile.PROFILE)["id"].safeIntOrNull()?.takeIf { it > 0 }
-    override suspend fun htmlToPlainText(html: String): String = com.xjtu.toolbox.lms.htmlToPlainText(html)
-
-    /** 读附件前刚查过活动详情，学堂是登着的；失败由调用方说明。 */
-    override suspend fun uploadBytes(upload: LmsUpload): ByteArray? {
-        val url = lmsUploadContentUrl(upload, allowPreview = true) ?: return null
-        return withContext(Dispatchers.IO) {
-            session.call { it.lmsAttachment(url, upload.name, upload.type, IosPublicHttp.client).bytes }
-        }
-    }
-
-    override val supportsDownload = false
-    override val supportsVideoQueue = false
-    override suspend fun saveDownload(job: LmsDownloadJob): LmsDownloadResult = LmsDownloadResult.Failed
-    override suspend fun queueReplayVideos(
-        courseName: String,
-        activityTitle: String,
-        activityId: Int,
-        videos: List<LmsReplayVideo>,
-    ): Int = 0
-    override fun publicPathLabel(): String = ""
 }

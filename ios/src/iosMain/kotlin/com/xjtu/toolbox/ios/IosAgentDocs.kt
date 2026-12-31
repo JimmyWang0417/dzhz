@@ -2,7 +2,7 @@ package com.xjtu.toolbox.ios
 
 import com.xjtu.toolbox.agent.AgentDocumentPages
 import com.xjtu.toolbox.agent.ToolReply
-import com.xjtu.toolbox.campus.decodeCampusText
+import com.xjtu.toolbox.auth.decodeCampusText
 import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.util.collapseWhitespace
 import kotlinx.cinterop.addressOf

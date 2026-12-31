@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.desktop
 
+import java.io.File
+import com.xjtu.toolbox.platform.dataRootDir
+import com.xjtu.toolbox.library.AppLibrarySource
 import com.xjtu.toolbox.auth.toCoreAccountType
 import com.xjtu.toolbox.auth.toXjtuLoginAccountType
 import com.xjtu.toolbox.desktop.l10n.DesktopStrings
@@ -115,7 +118,7 @@ class DesktopAuth(
     }
 
     /** 图书馆端口到 `:data`（`LibraryApi`）的适配，给 `:feature:library` 的 `LibraryScreen` 用。 */
-    val librarySource: LibrarySource get() = DesktopLibrarySource(librarySite)
+    val librarySource: LibrarySource get() = AppLibrarySource(librarySite, File(dataRootDir(), "cache"))
 
     // ── 登录页的可观察状态（屏只读它，见 :feature:account 的 LoginScreen）────────────────
 

@@ -109,7 +109,7 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1ViewModel
 import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
 import com.xjtu.toolbox.desktop.jiaocai1.desktopCacheRoot
 import com.xjtu.toolbox.social.MatchScreen
-import com.xjtu.toolbox.coupon.AppCouponSource
+import com.xjtu.toolbox.coupon.CouponApi
 import com.xjtu.toolbox.coupon.CouponScreen
 import com.xjtu.toolbox.lms.AppLmsSource
 import com.xjtu.toolbox.lms.LmsDueCollector
@@ -130,7 +130,7 @@ import com.xjtu.toolbox.community.GithubOAuthDeviceAuthRepository
 import com.xjtu.toolbox.community.SecureGithubSession
 import com.xjtu.toolbox.attendance.AppAttendanceSource
 import com.xjtu.toolbox.attendance.AttendanceScreen
-import com.xjtu.toolbox.dzpz.AppTranscriptSource
+import com.xjtu.toolbox.dzpz.TranscriptApi
 import com.xjtu.toolbox.dzpz.TranscriptScreen
 import com.xjtu.toolbox.desktop.dzpz.DesktopTranscriptSaver
 import com.xjtu.toolbox.pay.PaymentCodeApi
@@ -803,7 +803,7 @@ private fun DesktopCampusPage(
         } else DesktopSiteGate(auth, DesktopAuth.LIBRARY_SITE_KEY, strings.siteLibrary) { site ->
             val hintPrefs = remember { keyValueStore("feature_hints") }
             LibraryScreen(
-                source = remember(site) { DesktopLibrarySource(site) },
+                source = remember(site) { auth.librarySource },
                 onBack = back,
                 reAuthenticate = { auth.reAuthenticate(DesktopAuth.LIBRARY_SITE_KEY) },
                 showFirstUseHint = !hintPrefs.getBoolean("library_hint_shown", false),
@@ -904,13 +904,13 @@ private fun DesktopAffairsPage(
         )
         AppRoute.Coupon -> DesktopSiteGate(auth, DesktopAuth.COUPON_SITE_KEY, DesktopStrings.current.siteCoupon) { site ->
             CouponScreen(
-                source = remember(site) { AppCouponSource(site) },
+                source = remember(site) { CouponApi(site) },
                 onBack = back,
             )
         }
         AppRoute.Transcript -> DesktopSiteGate(auth, DesktopAuth.DZPZ_SITE_KEY, DesktopStrings.current.siteTranscript) { site ->
             TranscriptScreen(
-                source = remember(site) { AppTranscriptSource(site) },
+                source = remember(site) { TranscriptApi(site) },
                 onBack = back,
                 saveSink = DesktopTranscriptSaver,
             )

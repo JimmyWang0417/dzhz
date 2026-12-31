@@ -2,8 +2,6 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.AccountVerification
-import com.xjtu.toolbox.card.CampusCardReply
-import com.xjtu.toolbox.coupon.CouponProtocol
 import com.xjtu.toolbox.fitness.CampusSportsFailure
 import com.xjtu.toolbox.fitness.FitnessEndpoint
 import com.xjtu.toolbox.fitness.FitnessWire
@@ -18,24 +16,14 @@ import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.hello.HelloProfileQuery
 import com.xjtu.toolbox.hello.MajorHistoryStore
 import com.xjtu.toolbox.hello.parseHelloProfile
-import com.xjtu.toolbox.inbox.SchoolInboxEndpoint
-import com.xjtu.toolbox.inbox.SchoolInboxResponse
 import com.xjtu.toolbox.library.LibraryBookingQuery
 import com.xjtu.toolbox.library.LibraryRequest
 import com.xjtu.toolbox.library.LibraryResponse
-import com.xjtu.toolbox.pay.PaymentEndpoint
-import com.xjtu.toolbox.profile.studentInfoDoc
 import com.xjtu.toolbox.qrlogin.CasQrLogin
 import com.xjtu.toolbox.ss.SsActivityApi
-import com.xjtu.toolbox.ss.SsActivityRequest
-import com.xjtu.toolbox.ss.KtorSsProfileSite
-import com.xjtu.toolbox.ss.SsProfileApi
-import com.xjtu.toolbox.ywtb.UserInfo
-import com.xjtu.toolbox.ywtb.YwtbProfile
 import com.xjtu.toolbox.util.decodeUrlComponentOrNull
 import com.xjtu.toolbox.webvpn.WebVpnUrl
 import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpMethod
 import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -73,25 +61,6 @@ internal suspend fun CampusSession.venueBrowserCookies(url: String): List<String
     listOfNotNull(login.client.officialBrowserCookies(url).singleOrNull())
 }
 
-/** 执行一次场馆业务请求；仅在确认会话失效时重登重试一次。 */
-internal suspend fun CampusSession.venueRequest(request: CasRequest): CasResponse = inSession {
-    repeat(2) { attempt ->
-        val auth = ensure(LoginType.VENUE, interactive = true)
-        val response = auth.client.exchange(request, followRedirects = false)
-        if (!(auth.client.isolatedOrigins as VenueOrigins).expired(response)) {
-            if (response.code in 300..399) throw CasOriginRejected()
-            return@inSession response
-        }
-        if (attempt != 0) throw AuthExpiredException(LoginType.VENUE.label)
-        invalidateSite(LoginType.VENUE, auth)
-    }
-    throw AuthExpiredException(LoginType.VENUE.label)
-}
-
-/** 执行一次学工活动接口调用。 */
-internal suspend fun CampusSession.activityCall(query: SsActivityRequest, interactive: Boolean = true): Pair<Int, String> =
-    sessionApi(LoginType.SS, interactive, query.readOnly, query.request, HttpMethod.Post)
-
 /** 仅允许团体活动报名页获取当前学工网关票据。 */
 internal suspend fun CampusSession.activityBrowserCookies(url: String): List<String> = inSession {
     val login = loginOf(LoginType.SS) as? SsLogin ?: return@inSession emptyList()
@@ -100,75 +69,6 @@ internal suspend fun CampusSession.activityBrowserCookies(url: String): List<Str
     val id = decodeUrlComponentOrNull(rawId) ?: return@inSession emptyList()
     if (id.isBlank() || gatewayCodec?.toVpnUrl(SsActivityApi.detailWebUrl(id)) != url) return@inSession emptyList()
     login.client.officialBrowserCookies(url.substringBefore('#'))
-}
-
-/** 读取学工活动封面图字节。 */
-internal suspend fun CampusSession.activityCover(url: String, referer: String): ByteArray? = inSession {
-    val target = casUrlOrNull(url) ?: return@inSession null
-    if (referer != SsActivityApi.ACTIVITY_INDEX || !SsOrigins.acceptsCover(target)) return@inSession null
-    val site = ensure(LoginType.SS, interactive = true)
-    val response = exchangeAtSite(
-        LoginType.SS,
-        site,
-        CasRequest(url, mapOf(HttpHeaders.Referrer to referer)),
-        followRedirects = false,
-    )
-    currentCoroutineContext().ensureActive()
-    response.casBytes().takeIf {
-        response.code in 200..299 && response.casHeader(HttpHeaders.ContentType)?.startsWith("image") == true
-    }
-}
-
-/** 读取一网通办校内待办或消息列表。 */
-internal suspend fun CampusSession.readSchoolInbox(
-    endpoint: SchoolInboxEndpoint,
-    interactive: Boolean,
-): SchoolInboxResponse {
-    val response = readAuthenticated(LoginType.YWTB, interactive, YwtbToken::expired) { site ->
-        val token = (site as YwtbLogin).idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
-        CasRequest(endpoint.url, mapOf(YwtbToken.HEADER to token))
-    }
-    return SchoolInboxResponse(response.code, response.casText())
-}
-
-/** 读取餐券系统只读接口。 */
-internal suspend fun CampusSession.readCoupon(request: CasRequest, interactive: Boolean): String {
-    return readAuthenticated(LoginType.COUPON, interactive, CouponLogin::isAuthFailureBody) { site ->
-        val token = (site as CouponLogin).authToken ?: throw AuthExpiredException("加餐券")
-        CasRequest(request.url, CouponProtocol.headers + (HttpHeaders.Authorization to token), json = request.json)
-    }.casText()
-}
-
-/** 激活餐券（写操作，失败或过期时绝不自动重发）。 */
-internal suspend fun CampusSession.activateCoupon(request: CasRequest): String = inSession {
-    requireForeground()
-    val site = loginOf(LoginType.COUPON) as? CouponLogin
-        ?: throw AuthExpiredException(LoginType.COUPON.label)
-    val token = site.authToken ?: throw AuthExpiredException(LoginType.COUPON.label)
-    val response = exchangeAtSite(
-        LoginType.COUPON,
-        site,
-        CasRequest(request.url, CouponProtocol.headers + (HttpHeaders.Authorization to token), json = request.json),
-        followRedirects = false,
-    )
-    currentCoroutineContext().ensureActive()
-    val text = response.casText()
-    if (response.code == 401 || response.casLoginRedirect() || CouponLogin.isAuthFailureBody(text)) {
-        invalidateSite(LoginType.COUPON, site)
-        throw AuthExpiredException(LoginType.COUPON.label)
-    }
-    if (response.code !in 200..299) throw CampusHttpError(response.code)
-    text
-}
-
-/** 读取餐券图片资源。 */
-internal suspend fun CampusSession.readCouponImage(url: String): ByteArray? = inSession {
-    val target = casUrlOrNull(url)?.takeIf { it.isCasOrigin() } ?: return@inSession null
-    val login = loginOf(LoginType.COUPON)
-    val transport = login?.client ?: if (!allSitesViaWebVpn) client else return@inSession null
-    val response = transport.exchange(CasRequest(target.toString()), followRedirects = false)
-    currentCoroutineContext().ensureActive()
-    response.casBytes().takeIf { response.code in 200..299 }
 }
 
 /** 获取体育阳光跑启动页地址。 */
@@ -369,38 +269,6 @@ internal suspend fun CampusSession.helloPortrait(expectedUrl: String): ByteArray
     response.casBytes().takeIf { response.code == 200 && it.isNotEmpty() && hello.value?.pictureUrl == expectedUrl }
 }
 
-/** 读取学工系统个人资料文档。 */
-internal suspend fun CampusSession.studentInfo() = inSession {
-    // 学工应用退回统一认证时在这里补登一次，之后再取登录好的会话
-    requestSite(LoginType.SS, CasRequest(SsProfileApi.INDEX), interactive = false).casText()
-    val site = ensure(LoginType.SS, interactive = false)
-    studentInfoDoc(SsProfileApi(KtorSsProfileSite(site.client)).load(SsProfileApi.Part.entries))
-}
-
-/** 请求校园卡付款码或切换支付方式。 */
-internal suspend fun CampusSession.requestPayment(
-    endpoint: PaymentEndpoint,
-    json: String?,
-    interactive: Boolean,
-): String = inSession {
-    requireForeground()
-    requestSite(
-        LoginType.CAMPUS_CARD,
-        CasRequest(endpoint.url, endpoint.headers, json = json),
-        interactive,
-        replayable = true, // 选支付方式重复一次结果一样
-        sameOriginOnly = true,
-    ).casText()
-}
-
-/** 读取校园卡账户与流水数据。 */
-internal suspend fun CampusSession.readCard(url: String, interactive: Boolean = true): CampusCardReply = inSession {
-    val type = LoginType.CAMPUS_CARD
-    val body = requestSite(type, CasRequest(url), interactive = interactive, sameOriginOnly = true).casText()
-    val login = loginOf(type) as? CampusCardLogin ?: throw AuthExpiredException("校园卡")
-    CampusCardReply(body, login.cardAccount.orEmpty(), login.userName.orEmpty(), login.studentNo.orEmpty())
-}
-
 private fun CasResponse.casLoginRedirect(): Boolean {
     if (code !in setOf(301, 302, 303, 307, 308)) return false
     val dest = casHeader(HttpHeaders.Location)?.let(casUrl::casResolve) ?: return false
@@ -412,23 +280,6 @@ internal suspend fun CampusSession.verify(includeYwtb: Boolean): AccountVerifica
     ensure(LoginType.JWXT, interactive = true)
     if (includeYwtb) warmUpYwtb { ensure(LoginType.YWTB, interactive = true) }
     AccountVerification(fpVisitorId = visitor, rsaPublicKey = key)
-}
-
-/** 经一网通办读取当前账号的身份信息（用于刷新昵称与账号类型）。 */
-internal suspend fun CampusSession.fetchProfile(): UserInfo = inSession {
-    val auth = ensure(LoginType.YWTB, interactive = false) as YwtbLogin
-    val token = auth.idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
-    val response = exchangeAtSite(
-        LoginType.YWTB,
-        auth,
-        CasRequest(YwtbProfile.URL, YwtbProfile.headers + (YwtbToken.HEADER to token)),
-        followRedirects = false,
-    )
-    if (response.code in 300..399 || response.casUrl != Url(YwtbProfile.URL) || response.code == 401) {
-        invalidateSite(LoginType.YWTB, auth)
-        throw AuthExpiredException()
-    }
-    YwtbProfile.parse(response.code, response.casText())
 }
 
 /** 校内浏览器链接的票据透传，当前仅对活动详情页签发。 */

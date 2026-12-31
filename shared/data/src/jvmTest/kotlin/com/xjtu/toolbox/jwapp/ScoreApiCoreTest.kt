@@ -18,7 +18,7 @@ class ScoreApiCoreTest {
     @Test
     fun gradeUsesTermJsonAndPreservesNumericAndRankScores() = runBlocking {
         val termsRequested = mutableListOf<String>()
-        val api = JwappApiCore { url, json, headers ->
+        val api = JwappApi { url, json, headers ->
             assertEquals("https://jwapp.xjtu.edu.cn/api/biz/v410/score/termScore", url)
             assertEquals(mapOf("Content-Type" to "application/json"), headers)
             termsRequested += checkNotNull(json.safeParseJsonObject()["termCode"]).jsonPrimitive.content
@@ -57,7 +57,7 @@ class ScoreApiCoreTest {
                 {"itemName":"样例分项 B","itemPercent":70,"itemScore":"通过"}
             ]}}
         """.trimIndent()
-        val api = JwappApiCore { url, json, headers ->
+        val api = JwappApi { url, json, headers ->
             assertEquals("https://jwapp.xjtu.edu.cn/api/biz/v410/score/scoreDetail", url)
             assertEquals("""{"id":"sample-a"}""", json)
             assertEquals(mapOf("Content-Type" to "application/json"), headers)
@@ -94,7 +94,7 @@ class ScoreApiCoreTest {
     @Test
     fun currentTermUsesGetAndAcceptsBothResponseShapes() = runBlocking {
         var response = """{"code":200,"data":{"xnxqdm":"nested-term"}}"""
-        val api = JwappApiCore { url, json, headers ->
+        val api = JwappApi { url, json, headers ->
             assertEquals("https://jwapp.xjtu.edu.cn/api/biz/v410/common/school/time", url)
             assertNull(json)
             assertTrue(headers.isEmpty())
@@ -114,7 +114,7 @@ class ScoreApiCoreTest {
             "DJCJLXDM":"sample-rank","DJCJMC":"优","PSCJ":-999,"PSCJXS":"0","QMCJ":93,"QMCJXS":"70%",
             "KCH":"TEST12345","JXBID":"sample-group","SFJG":"1","CXCKDM_DISPLAY":"正常","KCLBDM_DISPLAY":"必修"}"""
         val finalRow = """{"KCM":"下一页样例","ZCJ":88.5,"SFJG":0,"DJCJMC":"","PSCJ":87}"""
-        val api = CjcxApiCore { url, form, headers ->
+        val api = CjcxApi { url, form, headers ->
             if (form == null) {
                 assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/cjcx/*default/index.do", url)
                 assertTrue(headers.isEmpty())
@@ -183,7 +183,7 @@ class ScoreApiCoreTest {
     @Test
     fun staleOrCancelledWarmupNeverSubmitsTheForm() = runBlocking {
         for (cause in listOf(kotlinx.coroutines.CancellationException(), com.xjtu.toolbox.auth.AccountSwitchedException(""))) {
-            val api = CjcxApiCore { _, form, _ ->
+            val api = CjcxApi { _, form, _ ->
                 assertNull(form)
                 throw cause
             }
@@ -195,11 +195,11 @@ class ScoreApiCoreTest {
     fun preciseScoresDistinguishWarmupFailureFromBusinessFailure() = runBlocking {
         var warmups = 0
         var queries = 0
-        val api = CjcxApiCore { _, form, _ ->
+        val api = CjcxApi { _, form, _ ->
             if (form == null) {
                 warmups++
                 if (warmups == 1) error("synthetic warmup failure")
-                return@CjcxApiCore ""
+                return@CjcxApi ""
             }
             queries++
             """{"code":7}"""

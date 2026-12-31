@@ -106,7 +106,6 @@
   "browser_copy_link": "复制链接",
   "browser_then_hint": "在浏览器里登录后，再前往目标页面。",
   "browser_open_failed_copied": "没能打开浏览器，链接已复制，请粘贴到浏览器打开",
-  "library_qr_unsupported": "桌面版不支持扫码查座位",
   "meal_report_save_image": "保存图片",
   "meal_report_save_title": "保存干饭人账单",
   "meal_report_save_failed": "图片没存下来，再试一次",

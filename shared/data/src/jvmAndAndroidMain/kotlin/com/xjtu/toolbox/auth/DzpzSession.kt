@@ -10,12 +10,6 @@ class DzpzSession : CasSiteSession(SITE_KEY, "电子凭证", mustUseWebVpn = Log
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         DzpzLogin(session = client, visitorId = visitorId, cachedRsaKey = cachedRsaKey)
 
-    override fun onLoginSuccess(login: XJTULogin) {
-        (login as? DzpzLogin)?.userId?.takeIf { it.isNotEmpty() }?.let {
-            localToken["user_id"] = it
-        }
-    }
-
     override fun isAuthFailureResponse(response: CasResponse, bodyPreview: String?): Boolean {
         if (super.isAuthFailureResponse(response, bodyPreview)) return true
         if (DzpzLogin.isLoginEntry(response.casUrl)) return true

@@ -64,6 +64,7 @@ internal class CampusSite(
     val login: XJTULogin? get() = credential.takeIf { state.hasLogin }
     val hasLogin: Boolean get() = state.hasLogin
     val recentlyValidated: Boolean get() = state.recentlyValidated
+    val loginEpoch: Long get() = state.loginEpoch
     val currentRoute: CampusRoute? get() = state.route
 
     suspend fun ensure(interactive: Boolean): XJTULogin {

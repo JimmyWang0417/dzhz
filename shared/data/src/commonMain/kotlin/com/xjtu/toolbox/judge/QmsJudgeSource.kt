@@ -1,7 +1,9 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.judge
 
-class QmsJudgeSource(site: QmsSite) : JudgeSource<QmsQuestionnaire> {
+import com.xjtu.toolbox.auth.SiteChannel
+
+class QmsJudgeSource(site: SiteChannel) : JudgeSource<QmsQuestionnaire> {
     private val api = QmsJudgeApi(site)
     override val confirmText get() = "（主观题统一填写「${QmsJudgeApi.DEFAULT_COMMENT}」），确定继续？"
     override suspend fun load() = api.questionnaires()

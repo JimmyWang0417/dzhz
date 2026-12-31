@@ -31,7 +31,7 @@ class NoticeWatchPollTest {
         override fun keys(): Set<String> = map.keys.toSet()
     }
 
-    @Test fun `爬虫抓不到页面时算这个来源失败，不推进水位也不建基线`() {
+    @Test fun `爬虫抓不到页面时算这个来源失败，不推进水位也不建基线`() = runBlocking {
         FakeCampusProxy.installFakeUpstreams()
         // 普通 IOException 不会进域名失败缓存，不影响同进程里别的测试
         val offline = OkHttpClient.Builder()

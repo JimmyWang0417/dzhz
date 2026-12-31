@@ -16,7 +16,6 @@ class VenueSession : CasSiteSession(SITE_KEY, "场馆预订", mustUseWebVpn = fa
      */
     override fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean =
         super.isAuthFailureResponse(response, bodyPreview) ||
-            VenueLogin.expired(com.xjtu.toolbox.webvpn.WebVpnUtil.originalPath(response.request.url), bodyPreview) ||
             response.redirectsToLogin { target ->
                 val plain = casPlainUrl(target)
                 plain.toString().startsWith("${VenueLogin.BASE_URL}/") && VenueLogin.expired(plain.encodedPath, null)

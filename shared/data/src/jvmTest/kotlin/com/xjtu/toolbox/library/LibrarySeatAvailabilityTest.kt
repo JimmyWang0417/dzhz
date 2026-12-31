@@ -25,14 +25,14 @@ class LibrarySeatAvailabilityTest {
             <h4>预约状态:</h4>
             <h3>座位已被预约<h3>
         """.trimIndent()
-        val s = LibrarySeatAvailability.parse(booked) as LibrarySeatStatus.Known
+        val s = LibrarySeatPage.parse(booked) as LibrarySeatStatus.Known
         assertEquals("座位已被预约", s.statusText)
         assertEquals(false, s.isFree)
 
-        val free = LibrarySeatAvailability.parse(booked.replace("座位已被预约", "座位空闲")) as LibrarySeatStatus.Known
+        val free = LibrarySeatPage.parse(booked.replace("座位已被预约", "座位空闲")) as LibrarySeatStatus.Known
         assertEquals(true, free.isFree)
 
         // 座位号不存在时页面没有座位信息
-        assertEquals(LibrarySeatStatus.NotFound, LibrarySeatAvailability.parse("<html><body><h4>预约状态:</h4></body></html>"))
+        assertEquals(LibrarySeatStatus.NotFound, LibrarySeatPage.parse("<html><body><h4>预约状态:</h4></body></html>"))
     }
 }
