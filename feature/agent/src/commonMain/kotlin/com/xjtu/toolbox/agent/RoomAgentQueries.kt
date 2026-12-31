@@ -73,6 +73,17 @@ class RoomAgentQueries(
         /** 创新港的楼在课表里写作「1-2050」、在楼栋表里是「1号巨构」：纯数字补成后者，其余原样。 */
         private fun roomBuildingKey(name: String): String = if (name.isNotEmpty() && name.all { it.isDigit() }) "${name}号巨构" else name
 
+        /** 经地图别名匹配楼栋：优先精确指向同一地点，若查的是拆分了楼翼的母楼则展开到其各翼。 */
+        private fun matchBuildingsByMap(key: String, campus: String, buildings: List<String>): List<String> {
+            val place = CampusMaps.find(key, campus)?.second ?: return emptyList()
+            val exact = buildings.filter { CampusMaps.find(it, campus)?.second === place }
+            if (exact.isNotEmpty()) return exact
+            val parent = CampusMaps.parentBuildingOf(place)
+            return buildings.filter {
+                CampusMaps.find(it, campus)?.second?.let(CampusMaps::parentBuildingOf) == parent
+            }
+        }
+
         /** 当前节次的 0 基索引；不在上课时段返回 -1。 */
         private fun currentPeriodIndex(): Int {
             val isSummer = XjtuTime.isSummerTime(now.month.number)
@@ -184,12 +195,11 @@ class RoomAgentQueries(
                     ?: return ToolReply.notFound("campus", targetCampus, CAMPUS_BUILDINGS.keys)
                 val near = origin?.takeIf { normalizeCampus(it.map.campus) == targetCampus }
 
-                // 楼名：先认空教室的叫法，再经地图别名认同一栋楼（地图叫「中心二楼」，这里叫「中2」）
+                // 楼名：先认空教室的叫法，再经地图别名认同一栋楼或同一母楼下的各楼翼（地图叫「中心二楼」，这里叫「中2」）
                 val targetBuildings = if (!building.isNullOrBlank()) {
                     val key = roomBuildingKey(CampusMaps.buildingOf(building))
                     buildings.filter { it == key || it.startsWith(key) }.ifEmpty {
-                        val place = CampusMaps.find(key, targetCampus)?.second
-                        buildings.filter { place != null && CampusMaps.find(it, targetCampus)?.second === place }
+                        matchBuildingsByMap(key, targetCampus, buildings)
                     }.ifEmpty { return ToolReply.notFound("building", "$targetCampus $building") }
                 } else buildings
                 val walk: Map<String, Int> = near?.let { o ->

@@ -205,4 +205,27 @@ class RoomAgentQueriesTest {
         assertEquals(seat.trimEnd(), liveLines[1])
         assertTrue(liveLines[2].startsWith("实时状态（"))
     }
+
+    @Test fun wholeBuildingQueryMatchesSeparatedWingsWhileWingQueryStaysSpecific() = runTest {
+        val eastSource = Source()
+        RoomAgentQueries.query(eastSource, buildJsonObject {
+            put("campus", "兴庆")
+            put("building", "东一楼")
+        }, now = now)
+        assertEquals(setOf("东1东", "东1西"), eastSource.requests.single().second)
+
+        val westSource = Source()
+        RoomAgentQueries.query(westSource, buildJsonObject {
+            put("campus", "兴庆")
+            put("building", "西二楼")
+        }, now = now)
+        assertEquals(setOf("西2东", "西2西"), westSource.requests.single().second)
+
+        val singleWingSource = Source()
+        RoomAgentQueries.query(singleWingSource, buildJsonObject {
+            put("campus", "兴庆")
+            put("building", "东一楼东翼")
+        }, now = now)
+        assertEquals(setOf("东1东"), singleWingSource.requests.single().second)
+    }
 }
