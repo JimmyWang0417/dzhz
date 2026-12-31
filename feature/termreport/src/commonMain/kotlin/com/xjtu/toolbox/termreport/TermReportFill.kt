@@ -157,7 +157,10 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
     suspend fun plan(): List<FillStep> = withContext(Dispatchers.IO) {
         val unavailable = unavailableBlocks(account, term.code)
         buildList {
-            if (ScheduleCache.readCourses(cache, term.code).isNullOrEmpty()) add(FillStep(SCHEDULE, "课表"))
+            // 考试表和课表一起补：课表早就有、考试表没取到过的学期也要走这一步
+            if (ScheduleCache.readCourses(cache, term.code).isNullOrEmpty() || ScheduleCache.readExams(cache, term.code) == null) {
+                add(FillStep(SCHEDULE, "课表"))
+            }
             val shard = AttendanceRecordStore.load(postgraduate, term.code, account)
             if (shard == null || shard.fullScanAt < termOverMillis) add(FillStep(ATTENDANCE, "考勤记录"))
             val gradeAge = cache.ageMsOfJson(GRADE_KEY)

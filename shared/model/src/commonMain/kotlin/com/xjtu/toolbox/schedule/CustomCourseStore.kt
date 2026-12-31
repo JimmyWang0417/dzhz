@@ -230,8 +230,13 @@ class KeyValueCustomCourseStore(private val store: KeyValueStore) : CustomCourse
         if (rest.size != elements.size) store.putStringDurably(BROKEN_KEY, if (rest.isEmpty()) null else JsonArray(rest).toString())
     }
 
-    private fun byTerm(accountId: String, termCode: String): List<CustomCourse> =
-        all().filter { it.accountId == accountId && it.termCode == termCode }
+    /** 同 [getByTerm]，只是手上没有账号原文、只能判断是不是（网页端只记了归属的摘要）。 */
+    suspend fun getByTerm(termCode: String, owned: (accountId: String) -> Boolean): List<CustomCourse> = byTerm(termCode, owned)
+
+    private fun byTerm(accountId: String, termCode: String): List<CustomCourse> = byTerm(termCode) { it == accountId }
+
+    private fun byTerm(termCode: String, owned: (String) -> Boolean): List<CustomCourse> =
+        all().filter { it.termCode == termCode && owned(it.accountId) }
             .sortedWith(compareBy<CustomCourse> { it.dayOfWeek }.thenBy { it.startSection }
                 .thenBy { it.startMinuteOfDay })
 

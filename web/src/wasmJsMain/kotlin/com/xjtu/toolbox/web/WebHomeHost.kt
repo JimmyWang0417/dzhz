@@ -22,6 +22,7 @@ import com.xjtu.toolbox.home.HomeHost
 import com.xjtu.toolbox.home.HomeWeatherDay
 import com.xjtu.toolbox.home.HomeInboxSummary
 import com.xjtu.toolbox.home.HomeNextUp
+import com.xjtu.toolbox.home.HomeSchedule
 import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.home.HomeScreen
 import com.xjtu.toolbox.home.HomeStat
@@ -36,10 +37,13 @@ import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.shell.ShellPageInsets
+import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.web.l10n.WebStrings
 import io.ktor.client.HttpClient
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import kotlin.time.Clock
 
 /** Web 这一端的首页（`AppRoute.Main`，也就是底栏第一格）—— 屏是 `:feature:home` 的 [HomeScreen]，本端只交宿主面。 */
@@ -66,20 +70,12 @@ internal fun WebHomeScreen(
         // 因为它的键值缝是文件）。读的还是「进这一屏」这一下，不发请求。
         val today = todayOnCampus()
         val term = ScheduleCache.readCurrentTerm(cache)
-        val schedule = ScheduleCache.readCurrentTermSchedule(cache, scheduleHost.rememberCourseNames)
-        val start = schedule?.start
-        // 「课表还没同步 / 缓存里缺开学日期」与「接下来两周真没课」不是一件事：屏上那两句说法不同。
-        // 判据与桌面那份、以及 `:app` 的 `AppHomeHost` 逐条一致。
-        val missing = schedule == null || start == null
-        val holidays = if (demo == null && !missing) scheduleHost.holidays.peekCached(cache).keys else emptySet()
-        state.nextUp = if (demo != null) demo.nextUp(campusNow) else if (missing) null else HomeHero.find(
-            courses = schedule.courses,
-            startOfTerm = start,
-            holidayDates = holidays,
-            route = AppRoute.Schedule,
-        )
-        state.scheduleDataMissing = missing
-        state.weekNumber = demo?.schoolCalendar?.currentTerm?.currentWeek(today) ?: HomeHero.weekNumber(start, today)
+        val schedule = HomeSchedule.read(
+            cache, nowOnCampus(), { scheduleHost.holidays.peekCached(it).keys }, scheduleHost.rememberCourseNames,
+        ) { code -> if (demo != null) emptyList() else cachedOwnerCourses(code) }
+        state.nextUp = if (demo != null) demo.nextUp(campusNow) else schedule.nextUp()
+        state.scheduleDataMissing = schedule.missing
+        state.weekNumber = demo?.schoolCalendar?.currentTerm?.currentWeek(today) ?: schedule.weekNumber
         // 各功能此刻的状态：本端只有「课表族缓存本地推算」那几格（见文件头那张表）
         state.stats = demo?.homeStats(today) ?: HomeScheduleStats.of(cache, term, today)
         state.isLoaded = true
@@ -146,10 +142,9 @@ private fun rememberWebWeatherDay(
         if (generation != serveIdentityGeneration || attempt != revision) return@LaunchedEffect
         if (!ownsScheduleCache(owner)) return@LaunchedEffect
         val host = WebScheduleHost(client, mode, owner, cacheOnly = true)
-        val schedule = ScheduleCache.readCurrentTermSchedule(cache, rememberCourseNames = false)
-        val result = HomeWeatherDay.fromCache(
-            today, schedule, host.holidays.peekCached(cache).keys, owner.key, host.customCourses::getByTerm,
-        )
+        val result = HomeSchedule.read(
+            cache, LocalDateTime(today, LocalTime(0, 0)), { host.holidays.peekCached(it).keys }, rememberCourseNames = false,
+        ) { term -> host.customCourses.getByTerm(owner.key, term) }.weatherDay
         if (host.access.current() && attempt == revision && ownsScheduleCache(owner)) day = result
     }
     return day

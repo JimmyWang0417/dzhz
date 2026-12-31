@@ -24,6 +24,7 @@ import com.xjtu.toolbox.home.HomeWeatherDay
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.home.HomeNextUp
 import com.xjtu.toolbox.home.HomeQuickRoutes
+import com.xjtu.toolbox.home.HomeSchedule
 import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.HomeTone
@@ -98,27 +99,15 @@ private suspend fun readIosHome(workspace: IosWorkspace, now: LocalDateTime): Io
     }
     val cache = workspace.cache
     val host = workspace.schedule
-    val term = ScheduleCache.readCurrentTerm(cache)
-    val schedule = ScheduleCache.readCurrentTermSchedule(cache, host.rememberCourseNames)
-    val start = schedule?.start
-    // 还没同步过课表，与「接下来真没课」不是一回事，首页的说法不同
-    val missing = schedule == null || start == null
-    val custom = if (term == null) emptyList()
-        else host.customCourses.getByTerm(workspace.accountId, term).map { it.toCourseItem() }
-    val holidays = if (missing) emptySet() else host.holidays.peekCached(cache).keys
-    val courses = schedule?.courses.orEmpty() + custom
+    val schedule = HomeSchedule.read(cache, now, { host.holidays.peekCached(it).keys }, host.rememberCourseNames) { term ->
+        host.customCourses.getByTerm(workspace.accountId, term)
+    }
     return IosHomeData(
-        weatherDay = HomeWeatherDay.from(today, start, courses, holidays),
-        nextUp = if (missing) null else HomeHero.find(
-            courses = courses,
-            startOfTerm = start,
-            holidayDates = holidays,
-            now = now,
-            route = AppRoute.Schedule,
-        ),
-        scheduleMissing = missing,
-        weekNumber = HomeHero.weekNumber(start, today),
-        stats = HomeScheduleStats.of(cache, term, today),
+        weatherDay = schedule.weatherDay,
+        nextUp = schedule.nextUp(),
+        scheduleMissing = schedule.missing,
+        weekNumber = schedule.weekNumber,
+        stats = HomeScheduleStats.of(cache, ScheduleCache.readCurrentTerm(cache), today),
     )
 }
 

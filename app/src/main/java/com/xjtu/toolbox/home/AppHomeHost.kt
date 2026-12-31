@@ -399,50 +399,28 @@ private data class HomeScheduleSnapshot(
 private suspend fun readHomeSchedule(context: Context, owner: String): HomeScheduleSnapshot {
     try {
         val dataCache = DataCache(context, owner)
-        // 本学期统一认 readCurrentTerm：学期列表第一个可能是教务已挂出的下学期
-        val schedule = ScheduleCache.readCurrentTermSchedule(dataCache)
-            ?: return HomeScheduleSnapshot()
-        val termCode = schedule.code
-        val apiCourses = schedule.courses
-        val savedCourses = try {
+        val now = com.xjtu.toolbox.util.nowOnCampus()
+        val today = now.date
+        val schedule = HomeSchedule.read(dataCache, now, { HolidayApi.peekCached(it).keys }) { term ->
             com.xjtu.toolbox.data.AppDatabase.getInstance(context)
-                .customCourseDao().getByTerm(owner, termCode)
-                .map { it.toCustomCourse() }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) { emptyList() }
-        val customCourses = savedCourses.map { it.toCourseItem() }
-        val allSchedules = apiCourses + customCourses
-        val startDate = schedule.start
-        val today = com.xjtu.toolbox.util.todayOnCampus()
-        val weekNumber = HomeHero.weekNumber(startDate, today)
-        if (startDate == null) {
-            return HomeScheduleSnapshot(week = weekNumber)
+                .customCourseDao().getByTerm(owner, term).map { it.toCustomCourse() }
         }
-        // 只读缓存：首页不该为了节假日去发网络请求，日程页会负责拉取
-        val holidayDates = HolidayApi.peekCached(dataCache).keys
-        val lessons = HomeWeatherDay.from(today, startDate, allSchedules, holidayDates)
+        val startDate = schedule.start ?: return HomeScheduleSnapshot()
         // 系统日历（设置里打开才有）只参与「下一项」，空堂建议仍按课表算
         val (calendarFrom, calendarTo) = SystemCalendarRules.queryWindow(today, 14)
         val calendarEvents = com.xjtu.toolbox.calendar.SystemCalendar.events(context, calendarFrom, calendarTo)
-            .withoutSaved(savedCourses, startDate)
+            .withoutSaved(schedule.custom, startDate)
         val thisWeek = TermWeeks.weekOf(startDate, today)
         val calendar = if (calendarEvents.isEmpty()) emptyList() else (thisWeek..thisWeek + 2).flatMap { week ->
             weekCalendar((1..7).map { TermWeeks.dateOf(startDate, week, it) }, week, calendarEvents).slots
         }
-        val nextUp = HomeHero.find(
-            courses = allSchedules + calendar,
-            startOfTerm = startDate,
-            holidayDates = holidayDates,
-            route = AppRoute.Schedule,
-        )
         // 空堂建议也在这里算：只看今天的课，失败就不给
         val gapText = runCatching {
-            val holidaySet = holidayDates.map { it.toJavaTime() }.toSet()
-            val items = todayScheduleItems(allSchedules, startDate.toJavaTime(), ZonedDateTime.now(CampusZoneId), holidaySet)
+            val holidaySet = schedule.holidays.map { it.toJavaTime() }.toSet()
+            val items = todayScheduleItems(schedule.courses, startDate.toJavaTime(), ZonedDateTime.now(CampusZoneId), holidaySet)
             freeGapHint(items, System.currentTimeMillis())
         }.getOrNull()
-        return HomeScheduleSnapshot(nextUp, weekNumber, missing = false, freeGap = gapText, weatherDay = lessons)
+        return HomeScheduleSnapshot(schedule.nextUp(calendar), schedule.weekNumber, missing = false, freeGap = gapText, weatherDay = schedule.weatherDay)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {

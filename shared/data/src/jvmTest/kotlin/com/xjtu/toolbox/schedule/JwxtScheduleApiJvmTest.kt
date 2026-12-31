@@ -210,7 +210,7 @@ class JwxtScheduleApiJvmTest {
     fun `这学期调过课而这次没取到记录：报错留着上次的课表，记下的调课也不清`() {
         withSiteLogin(JwxtSession()) { site, fake ->
             val term = JwxtFakeUpstream.TERM_NEW
-            val fresh = runBlocking { ScheduleSourceRouter.getSchedule(apiUnder(site), term, manager = null) }
+            val fresh = runBlocking { ScheduleSourceRouter.getSchedule(apiUnder(site), term, manager = null) }.courses
             assertTrue(fresh.any { it.location == JwxtFakeUpstream.CHANGE_NEW_ROOM })
             assertEquals(1, ScheduleSourceRouter.changeEvents(term).size)
 

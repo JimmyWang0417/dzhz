@@ -21,10 +21,8 @@ import com.xjtu.toolbox.jwapp.TermScore
 import com.xjtu.toolbox.jwapp.withPreciseScores
 import com.xjtu.toolbox.platform.keyValueStoreRootPath
 import com.xjtu.toolbox.schedule.JwxtScheduleSource
-import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
-import com.xjtu.toolbox.schedule.ScheduleChangesMissing
-import com.xjtu.toolbox.schedule.ScheduleTermStore
+import com.xjtu.toolbox.schedule.ensureScheduleCache
 import com.xjtu.toolbox.schedule.readAs
 import com.xjtu.toolbox.schedule.writeAs
 import com.xjtu.toolbox.termreport.ReportFiles
@@ -35,7 +33,6 @@ import com.xjtu.toolbox.termreport.TermReportScreen
 import com.xjtu.toolbox.util.CampusTimeZone
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
 import platform.Foundation.NSDate
@@ -131,38 +128,11 @@ private class IosTermReportEnv(private val workspace: IosWorkspace) : TermReport
         isCurrent: () -> Boolean,
     ) {
         val current = session ?: return
-        if (ScheduleCache.readTermList(cache).isEmpty() && isCurrent()) ScheduleCache.writeTermList(cache, listOf(termCode))
-        try {
-            if (ScheduleTermStore.read(cache).isEmpty()) jwxt.termList()
-            // 先取回来、确认还是同一个账号再合并
-            val names = jwxt.termNames()
-            if (isCurrent()) ScheduleTermStore.merge(cache, names)
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
-            // 学期名只影响显示，取不到照样往下
-        }
-        if (ScheduleCache.readStartDate(cache, termCode) == null) {
-            val start = jwxt.termStartDate(termCode)
-            val weeks = jwxt.termWeeksOf(termCode)
-            ScheduleCache.courseWriteMutex.withLock {
-                if (!isCurrent()) return
-                if (ScheduleCache.readStartDate(cache, termCode) == null) ScheduleCache.writeStartDate(cache, termCode, start, weeks)
-            }
-        }
-        if (ScheduleCache.readCourses(cache, termCode) != null) return
-        val fresh = try {
-            current.fetchSchedule(jwxt, termCode, userInitiated = false).courses
-        } catch (e: ScheduleChangesMissing) {
-            // 一份都没有才用没调过课的原样
-            e.courses
-        }
-        ScheduleCache.courseWriteMutex.withLock {
-            if (isCurrent() && ScheduleCache.readCourses(cache, termCode) == null) {
-                // 和日程页同一处落盘，否则它下次会误报「日程有更新」
-                ScheduleCache.storeFreshCourses(cache, termCode, fresh, workspace.schedule.holidays.peekCached(cache))
-            }
-        }
+        ensureScheduleCache(
+            cache, jwxt, termCode, studentId = null, isCurrent,
+            fetchCourses = { current.fetchSchedule(jwxt, it, userInitiated = false).courses },
+            holidays = { workspace.schedule.holidays.peekCached(cache) },
+        )
     }
 
     override suspend fun attendance(): AttendanceApi? = opened(LoginType.ATTENDANCE)?.attendanceApi()

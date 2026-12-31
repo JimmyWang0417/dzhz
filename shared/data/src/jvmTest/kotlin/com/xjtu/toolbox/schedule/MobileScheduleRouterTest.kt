@@ -89,6 +89,17 @@ class MobileScheduleRouterTest {
         assertEquals(2, reads)
     }
 
+    /** 登站点途中切了账号，不能当成「这个站点连不上」去退回教务：那时教务用的已经是新账号的会话。 */
+    @Test fun switchingWhileOpeningASiteIsNotTreatedAsUnreachable() = runBlocking {
+        suspend fun fetch(failure: Exception) = runCatching {
+            MobileScheduleRouter.fetch(jwxt, term, SiteSchedules { _, _ -> throw failure }, true, { false }, ScheduleSource.ATTENDANCE)
+        }
+        assertTrue(fetch(AccountSwitchedException("")).exceptionOrNull() is AccountSwitchedException)
+        assertEquals(0, reads)
+        assertEquals("jwxt", fetch(java.io.IOException("offline")).getOrThrow().sourceKey)
+        assertEquals(1, reads)
+    }
+
     @Test fun switchAndCancellationNeverStartFallback() = runBlocking {
         for (failure in listOf(AccountSwitchedException(""), CancellationException())) {
             val result = runCatching {

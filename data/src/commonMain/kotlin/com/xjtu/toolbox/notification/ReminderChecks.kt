@@ -22,7 +22,6 @@ import com.xjtu.toolbox.schedule.JwxtScheduleApi
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleSourceRouter
-import com.xjtu.toolbox.schedule.ServedSchedule
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
@@ -133,10 +132,7 @@ class ReminderChecks(
         val reminder = ScheduleReminder(state, clock)
         reminder.runChecks(
             term, account, { host.cache }, ::isCurrent, { HolidayApi.peekCached(host.cache) },
-            schedule = {
-                val courses = ScheduleSourceRouter.getSchedule(api, term, host.manager(), isCurrent = ::isCurrent)
-                ServedSchedule(courses, ScheduleSourceRouter.servedSource().key)
-            },
+            schedule = { ScheduleSourceRouter.getSchedule(api, term, host.manager(), isCurrent = ::isCurrent) },
             exams = { if (isCurrent()) api.examSchedule(term) else null },
             publish = host::publishIfCurrent,
             send = { message ->

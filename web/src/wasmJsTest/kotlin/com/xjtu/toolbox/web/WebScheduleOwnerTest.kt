@@ -62,6 +62,31 @@ class WebScheduleOwnerTest {
         }
     }
 
+    /** 首页的自建日程跟着本机课表缓存的归属走；没记下归属时不给。 */
+    @Test
+    fun homeOnlyReadsCustomCoursesOfTheCachedOwner() = runTest {
+        val cache = keyValueStore("test-web-home-owner")
+        val rows = keyValueStore("test-web-home-courses")
+        try {
+            cache.clear()
+            rows.clear()
+            val store = KeyValueCustomCourseStore(WebCourseRowsStore(rows))
+            fun course(owner: String, name: String, term: String = "t") = CustomCourse(
+                accountId = owner, courseName = name, weekBits = "1", dayOfWeek = 1, startSection = 1, endSection = 2, termCode = term,
+            )
+            store.insert(course(alice.key, "自己的"))
+            store.insert(course(alice.key, "别的学期的", "other"))
+            store.insert(course(bob.key, "别人的"))
+            store.insert(course("", "没归属的"))
+            assertTrue(cachedOwnerCourses("t", cache, rows).isEmpty())
+            cache.putString("web_schedule_owner", Sha256.hex(alice.key))
+            assertEquals(listOf("自己的"), cachedOwnerCourses("t", cache, rows).map { it.courseName })
+        } finally {
+            cache.clear()
+            rows.clear()
+        }
+    }
+
     @Test
     fun weatherPanelOnlyAcceptsMatchingCacheWithoutClaimingOrClearingIt() {
         val cache = keyValueStore("test-web-weather-schedule-owner")

@@ -27,6 +27,7 @@ import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.CustomCourse
+import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.schedule.ScheduleHost
 import io.github.dzhz.ui.controls.TextLink
 import com.xjtu.toolbox.util.Sha256
@@ -63,6 +64,19 @@ internal fun ownsScheduleCache(
     owner: WebScheduleOwner,
     cache: KeyValueStore = keyValueStore(WebScheduleHost.SCHEDULE_CACHE_STORE),
 ): Boolean = cache.getString(SCHEDULE_OWNER_KEY) == Sha256.hex(owner.key)
+
+/**
+ * 首页用的自建日程：本机课表缓存归谁，就取谁的。首页展示的课表本来就是这份缓存，不为此联网确认身份；
+ * 归属没记下时不给，免得把别人的日程混进来。
+ */
+internal suspend fun cachedOwnerCourses(
+    termCode: String,
+    cache: KeyValueStore = keyValueStore(WebScheduleHost.SCHEDULE_CACHE_STORE),
+    courses: KeyValueStore = keyValueStore(WebScheduleHost.CUSTOM_COURSE_STORE),
+): List<CustomCourse> {
+    val owner = cache.getString(SCHEDULE_OWNER_KEY) ?: return emptyList()
+    return KeyValueCustomCourseStore(WebCourseRowsStore(courses)).getByTerm(termCode) { it.isNotEmpty() && Sha256.hex(it) == owner }
+}
 
 /** 学校课表缓存仍与首页共用。其他设备切号不会触发本地清缓存，要在挂载新账号前补查。 */
 private fun bindScheduleCache(owner: WebScheduleOwner) {

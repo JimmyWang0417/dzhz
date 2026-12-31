@@ -27,6 +27,7 @@ import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.home.HomeInboxSummary
 import com.xjtu.toolbox.home.HomeNextUp
 import com.xjtu.toolbox.home.HomeQuickRoutes
+import com.xjtu.toolbox.home.HomeSchedule
 import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.home.HomeScreen
 import com.xjtu.toolbox.home.HomeStat
@@ -42,6 +43,7 @@ import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.util.singletonState
+import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -70,24 +72,14 @@ internal fun DesktopHomeScreen(
         val data = withContext(Dispatchers.IO) {
             val today = todayOnCampus()
             val term = ScheduleCache.readCurrentTerm(cache)
-            val schedule = ScheduleCache.readCurrentTermSchedule(cache, host.rememberCourseNames)
-            val start = schedule?.start
-            // 开学日期缺失（或还没同步过课表）与「接下来两周真没课」不是一件事，
-            // 屏上那两句说法不同 —— 判据与 `:app` 的 `AppHomeHost` 逐条一致。
-            val missing = schedule == null || start == null
-            val holidays = if (demo == null && !missing) host.holidays.peekCached(cache).keys else emptySet()
+            val schedule = HomeSchedule.read(cache, nowOnCampus(), { host.holidays.peekCached(it).keys }, host.rememberCourseNames) { code ->
+                if (accountId.isNullOrBlank()) emptyList() else host.customCourses.getByTerm(accountId, code)
+            }
             DesktopHomeData(
-                weatherDay = if (demo != null) null else HomeWeatherDay.fromCache(
-                    today, schedule, holidays, accountId, host.customCourses::getByTerm,
-                ),
-                nextUp = if (demo != null) demo.nextUp(campusNow) else if (missing) null else HomeHero.find(
-                    courses = schedule.courses,
-                    startOfTerm = start,
-                    holidayDates = holidays,
-                    route = AppRoute.Schedule,
-                ),
-                scheduleDataMissing = missing,
-                weekNumber = demo?.schoolCalendar?.currentTerm?.currentWeek(today) ?: HomeHero.weekNumber(start, today),
+                weatherDay = if (demo != null) null else schedule.weatherDay,
+                nextUp = if (demo != null) demo.nextUp(campusNow) else schedule.nextUp(),
+                scheduleDataMissing = schedule.missing,
+                weekNumber = demo?.schoolCalendar?.currentTerm?.currentWeek(today) ?: schedule.weekNumber,
                 // 各功能此刻的状态：本端只有「课表族缓存本地推算」那几格（见文件头那张表）
                 stats = demo?.homeStats(today) ?: HomeScheduleStats.of(cache, term, today),
             )
