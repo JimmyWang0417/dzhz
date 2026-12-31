@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.nav
 
+import io.github.dzhz.ui.nav.ExpandOrigins
 import io.github.dzhz.ui.nav.rememberPageScene
 import io.github.dzhz.ui.nav.SinglePage
 import io.github.dzhz.ui.nav.barePage
@@ -206,6 +207,16 @@ suspend fun awaitWindowSettled() {
     withFrameNanos { }
     awaitPagesSettled()
     snapshotFlow { movingTabs.any { it.moving } }.first { !it }
+}
+
+/**
+ * 等到适合更新首页：页面动画播完，从卡片点开的那一页也已经缩回原处、回弹停稳。
+ * 返回途中更新首页，卡片重组和排版会与转场挤在同一帧，返回时就卡一下（#1364）。
+ */
+suspend fun awaitHomeSettled() {
+    awaitWindowSettled()
+    // 同样最长等一秒
+    withTimeoutOrNull(1_000) { snapshotFlow { ExpandOrigins.contentTransition.value }.first { it == null } }
 }
 
 @Composable

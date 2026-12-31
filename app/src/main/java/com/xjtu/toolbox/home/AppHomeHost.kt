@@ -115,6 +115,7 @@ internal fun rememberAppHome(
         if (loginState.accountId.isEmpty()) return@LaunchedEffect
         val owner = loginState.accountId
         val snapshot = withContext(Dispatchers.IO) { readHomeSchedule(context, owner) }
+        com.xjtu.toolbox.nav.awaitHomeSettled()
         if (loginState.accountId != owner) return@LaunchedEffect
         loadedWeatherDay = snapshot.weatherDay
         scheduleReminder = snapshot.nextUp
@@ -159,11 +160,11 @@ internal fun rememberAppHome(
             runCatching { ScheduleCache.readCurrentTerm(DataCache(context, owner)) }.getOrNull()
         }
         val fresh = HomeStats.collect(context, term)
+        if (fresh == homeStats) return@LaunchedEffect
+        com.xjtu.toolbox.nav.awaitHomeSettled()
         if (AccountContext.activeAccountId != owner || AccountContext.switchEpoch != epoch) return@LaunchedEffect
-        if (fresh != homeStats) {
-            homeStats = fresh
-            withContext(Dispatchers.IO) { HomeStats.saveSnapshot(context, fresh, owner) }
-        }
+        homeStats = fresh
+        withContext(Dispatchers.IO) { HomeStats.saveSnapshot(context, fresh, owner) }
     }
 
     val audience = if (demo != null) AccountType.UNDERGRADUATE else loginState.accountType

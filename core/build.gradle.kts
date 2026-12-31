@@ -94,6 +94,7 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(compose.desktop.currentOs)
+            implementation(libs.navigationevent.compose)
         }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
