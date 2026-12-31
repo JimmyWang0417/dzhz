@@ -230,6 +230,23 @@ internal class JvmFileKeyValueStore(
 
     override fun clear() = mutate { it.clear() }
 
+    override fun replaceAllDurably(entries: Map<String, String>) {
+        val shouldNotify = synchronized(lock) {
+            check(StoreWriteGate.allowsWrites && writable) { "偏好存储不可写" }
+            mutateLocked { next ->
+                next.clear()
+                val now = Clock.System.now().toEpochMilliseconds().toString()
+                for ((key, value) in entries) {
+                    next.setProperty(key, value)
+                    if (shouldStamp(key)) {
+                        next.setProperty(key + WRITTEN_AT_SUFFIX, now)
+                    }
+                }
+            }
+        }
+        if (shouldNotify) keyValueStoreWriteObserver?.invoke(storeName)
+    }
+
     internal fun wipe() {
         val shouldNotify = synchronized(lock) {
             val hadData = props.isNotEmpty() || file.exists()

@@ -33,7 +33,7 @@ object ArchiveRegistry {
     )
 
     /** 凭据族前缀：`cookies_*` / `sites_*` / `agent_config_secure*`。 */
-    private val credentialPrefixes = listOf("cookies_", "sites_", "agent_config_secure", "community_images_")
+    private val credentialPrefixes = listOf("cookies_", "sites_", "agent_config_secure", "community_images_", "plugin_sec_")
 
     const val WEBDAV_CREDENTIALS_STORE = "webdav_credentials"
     const val WEBDAV_SYNC_STORE = "webdav_sync"

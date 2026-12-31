@@ -45,9 +45,26 @@ interface KeyValueStore {
     /** 只清本 store 命名空间下的键，不是清空整个平台的偏好。 */
     fun clear()
 
+    /**
+     * 以单次持久提交把本 store 整体替换为 [entries]（包括空表）。
+     * 平台实现应避免逐键落盘，失败时抛出异常且不发布半成品状态。
+     */
+    fun replaceAllDurably(entries: Map<String, String>) {
+        clear()
+        if (entries.isEmpty()) {
+            putStringDurably(BULK_REPLACE_FLUSH_KEY, null)
+            return
+        }
+        for ((key, value) in entries) {
+            putStringDurably(key, value)
+        }
+    }
+
     /** 用户明确丢弃整个私有分区时调用。文件后端不应依赖可解码的旧内容。 */
     fun erasePartition() = clear()
 }
+
+private const val BULK_REPLACE_FLUSH_KEY: String = "__replace_flush$WRITTEN_AT_SUFFIX"
 
 /** 建一个具名存储。同一 [name] 应始终使用相同的损坏文件处理策略。 */
 expect fun keyValueStore(name: String, retainCorruptCopy: Boolean = true): KeyValueStore

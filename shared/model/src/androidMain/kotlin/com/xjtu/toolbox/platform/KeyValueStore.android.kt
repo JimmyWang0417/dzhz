@@ -143,6 +143,42 @@ private class AndroidKeyValueStore(private val name: String) : KeyValueStore {
             AndroidWrittenAtStore.clearStoreIfSeparate(context, name, preferences)
         }
     }
+
+    override fun replaceAllDurably(entries: Map<String, String>) {
+        val context = requireContext()
+        val preferences = prefs
+        AndroidWrittenAtStore.withLock {
+            val previous = preferences.all.toMap()
+            val editor = preferences.edit().clear()
+            for ((key, value) in entries) {
+                editor.putString(key, value)
+            }
+            if (!editor.commit()) {
+                val rollback = preferences.edit().clear()
+                for ((key, value) in previous) {
+                    restoreEditorValue(rollback, key, value)
+                }
+                rollback.commit()
+                error("偏好存储写入失败")
+            }
+            AndroidWrittenAtStore.clearStoreIfSeparate(context, name, preferences)
+            for (key in entries.keys) {
+                AndroidWrittenAtStore.recordIfSeparate(context, name, preferences, key)
+            }
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun restoreEditorValue(editor: SharedPreferences.Editor, key: String, value: Any?) {
+        when (value) {
+            is String -> editor.putString(key, value)
+            is Boolean -> editor.putBoolean(key, value)
+            is Int -> editor.putInt(key, value)
+            is Long -> editor.putLong(key, value)
+            is Float -> editor.putFloat(key, value)
+            is Set<*> -> editor.putStringSet(key, LinkedHashSet(value as Set<String>))
+        }
+    }
 }
 
 actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStore = AndroidKeyValueStore(name)

@@ -29,7 +29,7 @@ actual fun secureKeyValueStore(name: String, legacyFallbackName: String?): KeyVa
 }
 
 private val sessionStores = setOf("xjtu_cookies", "github_community", "serve", "serve_schedule", "webdav_credentials")
-private val sessionStorePrefixes = listOf("cookies_", "sites_")
+private val sessionStorePrefixes = listOf("cookies_", "sites_", "plugin_sec_")
 
 /** 存会话与同步凭据的存储：cookie、站点快照、GitHub 登录态、serve 访问令牌与 Web 日程密钥、WebDAV 凭据。其余是缓存与设置，不加密。 */
 internal fun isSessionStore(name: String): Boolean =

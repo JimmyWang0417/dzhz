@@ -13,7 +13,11 @@ internal class PluginHostBindings(
     private val remove: (String) -> Unit,
     private val focus: (String, Long?) -> Unit = PluginQuietRequests::setFocusUntilMs,
     private val reminder: (Int, PluginHostReminder?, PluginHostReminder?, Boolean) -> Unit,
+    private val stateLimit: Int = V2_STATE_LIMIT,
 ) {
+    init {
+        require(stateLimit > 0)
+    }
     private val sessions = mutableMapOf<String, Session>()
     val activeIds: Set<String> get() = sessions.keys.toSet()
     val activeSlots: Set<Int> get() = sessions.values.map { it.noticeId }.toSet()
@@ -39,12 +43,12 @@ internal class PluginHostBindings(
 
         fun readState(): ByteArray? {
             checkActive()
-            return read(stateKey, STATE_LIMIT)
+            return read(stateKey, stateLimit)
         }
 
         fun writeState(bytes: ByteArray) {
             checkActive()
-            require(bytes.size <= STATE_LIMIT) { CoreStrings.current.pluginStateLimitExceeded }
+            require(bytes.size <= stateLimit) { CoreStrings.current.pluginStateLimitExceeded }
             replace(stateKey, bytes)
         }
 
@@ -82,7 +86,9 @@ internal class PluginHostBindings(
         }
     }
 
-    private companion object {
-        const val STATE_LIMIT = 4096
+    companion object {
+        const val V2_STATE_LIMIT = 4096
+        const val V3_STATE_LIMIT = 1024 * 1024
+        const val STATE_LIMIT = V2_STATE_LIMIT
     }
 }

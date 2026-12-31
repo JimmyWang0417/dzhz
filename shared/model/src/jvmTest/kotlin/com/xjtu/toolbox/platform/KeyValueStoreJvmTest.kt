@@ -67,6 +67,33 @@ class KeyValueStoreJvmTest {
     }
 
     @Test
+    fun replaceAllDurablyCommitsMultiEntryAndEmptySnapshotsOnce() = withTempRoot {
+        val writes = mutableListOf<String>()
+        val prevObserver = keyValueStoreWriteObserver
+        keyValueStoreWriteObserver = { writes += it }
+        try {
+            val name = "bulk_replace_test"
+            val store = keyValueStore(name)
+            store.putString("old", "1")
+            writes.clear()
+
+            val batch = linkedMapOf("a" to "1", "b" to "2", "c" to "3")
+            store.replaceAllDurably(batch)
+            assertEquals(listOf(name), writes)
+            val reopened = newJvmFileKeyValueStore(name)
+            assertEquals(setOf("a", "b", "c"), reopened.keys())
+            assertEquals("2", reopened.getString("b"))
+
+            writes.clear()
+            store.replaceAllDurably(emptyMap())
+            assertEquals(listOf(name), writes)
+            assertTrue(newJvmFileKeyValueStore(name).keys().isEmpty())
+        } finally {
+            keyValueStoreWriteObserver = prevObserver
+        }
+    }
+
+    @Test
     fun failedReplacementKeepsCommittedMemory() = withTempRoot { root ->
         val store = keyValueStore("failed_write")
         store.putString("k", "old")

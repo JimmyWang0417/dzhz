@@ -139,4 +139,12 @@ private class IosFileKeyValueStore(
     }
 
     override fun clear() = mutate { it.clear() }
+
+    override fun replaceAllDurably(entries: Map<String, String>) = locked {
+        check(writable) { "偏好存储不可写" }
+        mutate { next ->
+            next.clear()
+            next.putAll(entries)
+        }
+    }
 }

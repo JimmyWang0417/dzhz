@@ -91,6 +91,13 @@ private class WebKeyValueStore(private val name: String) : KeyValueStore {
         }
         doomed.forEach { localStorage.removeItem(it) }
     }
+
+    override fun replaceAllDurably(entries: Map<String, String>) {
+        clear()
+        for ((key, value) in entries) {
+            putString(key, value)
+        }
+    }
 }
 
 actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStore = WebKeyValueStore(name)
