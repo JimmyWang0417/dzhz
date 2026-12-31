@@ -176,6 +176,42 @@ class LmsDueStoreJvmTest {
         assertTrue(InboxStore.load(account).todos[InboxCategories.LMS].isNullOrEmpty())
     }
 
+    @Test
+    fun 有没交的作业才重查_新布置或改了截止才算有变化() = withSubmissionStore { _, account ->
+        LmsDueCollector.resetRefreshClock()
+        var asked = 0
+        // 这次查询期间，学校那边的变化已经写进本机
+        var found: () -> Unit = {}
+        suspend fun requery() = LmsDueCollector.requeryPending(
+            account,
+            site = {
+                asked++
+                found()
+                error("学堂登不上")
+            },
+            ttl = kotlin.time.Duration.ZERO,
+            isCurrent = { true },
+        )
+        runTest {
+            val later = Instant.now().plusSeconds(3600).toString()
+            val extended = Instant.now().plusSeconds(7200).toString()
+            val earlier = Instant.now().minusSeconds(3600).toString()
+            LmsDueStore.save(listOf(due(activityId = 2, deadline = later, submitted = true), due(activityId = 3, deadline = earlier)), account)
+            assertEquals(false, requery())
+            assertEquals(0, asked, "都交了或已截止就不打扰学堂")
+
+            LmsDueStore.save(listOf(due(activityId = 1, deadline = later), due(activityId = 4, deadline = later)), account)
+            found = { LmsDueStore.confirmSubmitted(account, 1, 1) }
+            assertEquals(false, requery(), "在别处交掉一份，首页那张卡不用重取")
+            found = { LmsDueStore.save(listOf(due(activityId = 4, deadline = extended)), account) }
+            assertEquals(true, requery(), "截止改了")
+            found = { LmsDueStore.save(listOf(due(activityId = 5, deadline = later)), account) }
+            assertEquals(true, requery(), "新布置了一份")
+            assertEquals(3, asked)
+        }
+        LmsDueCollector.resetRefreshClock()
+    }
+
     private fun withSubmissionStore(test: (java.io.File, String) -> Unit) {
         val priorRoot = keyValueStoreRootOverride
         val root = kotlin.io.path.createTempDirectory("lms-submission").toFile()

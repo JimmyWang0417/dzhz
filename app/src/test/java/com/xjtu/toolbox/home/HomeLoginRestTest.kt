@@ -18,6 +18,8 @@ import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.hello.HelloProfileStore
+import com.xjtu.toolbox.lms.LmsDue
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.platform.initDataPlatform
@@ -40,6 +42,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.io.IOException
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 
 /** 首页后台刷新什么时候该停手：撞上短信验证停下整轮，档案取不到歇半小时。 */
@@ -109,6 +112,30 @@ class HomeLoginRestTest {
         HomeStatsRefresher.refreshDue(app, sessions)
         assertEquals("冷却中不登录", 1, logins.get())
         assertTrue(HomeStats.isVerificationPending(app, AppRoute.Attendance, account))
+    }
+
+    @Test fun pendingHomeworkIsNotCheckedOnceTheRoundIsWaitingForSms() = runBlocking {
+        val logins = mutableListOf<LoginType>()
+        LoginType.entries.forEach { type ->
+            sessions.register(FakeSite(type.siteKey()) {
+                logins += type
+                throw MfaRequiredException(type.siteKey())
+            })
+        }
+        AccountContext.activeAccountId = account
+        sessions.setCredentials(account, "synthetic")
+        // 思源那张卡刚取过，还有一份没交的作业；别的要登录的卡都到期了
+        (HomeStatsRefresher.publicRoutes + AppRoute.Lms()).forEach { HomeStats.markFetched(app, it, account) }
+        LmsDueStore.save(
+            listOf(LmsDue(courseId = 1, activityId = 1, title = "作业", deadline = Instant.now().plusSeconds(3600).toString())),
+            account,
+        )
+        HomeStatsRefresher.firstRunInProcess = false
+
+        HomeStatsRefresher.refreshDue(app, sessions)
+
+        assertEquals("撞上一次就不该再替用户登别的站点", 1, logins.size)
+        assertFalse(LoginType.LMS in logins)
     }
 
     @Test fun profileFailureRestsHomeRoundsButNotTheUser() = runBlocking {

@@ -234,13 +234,7 @@ fun InboxScreen(
         refreshing = true
         error = null
         try {
-            var fetchFailure: Exception? = null
-            try { source.refresh(account) }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { fetchFailure = e }
-            // 本端专属的补拉（:app 现查图书馆座位；Web 空实现）
-            source.afterRefresh(data)
-            fetchFailure?.let { throw it }
+            source.refreshWithLocal(account, data)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

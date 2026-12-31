@@ -141,6 +141,35 @@ class InboxApiJvmTest {
 
 
     @Test
+    fun `作业待办存在时才重查作业`() {
+        var requeries = 0
+        val source = AppInboxSource(sessionManager = null, requeryHomework = { requeries++ })
+        val homework = InboxItem(id = "lms:4:1", category = InboxCategories.LMS, source = "数学物理方法", title = "作业一")
+        runBlocking {
+            source.afterRefresh(InboxData())
+            assertEquals(0, requeries)
+            source.afterRefresh(InboxData(todos = mapOf(InboxCategories.LMS to listOf(homework))))
+            assertEquals(1, requeries)
+        }
+    }
+
+    @Test
+    fun `图书馆那步取消了登录验证，不再接着登学堂`() {
+        var requeries = 0
+        val source = AppInboxSource(
+            sessionManager = null,
+            requeryLibraryBooking = { throw com.xjtu.toolbox.auth.MfaCancelledException("图书馆") },
+            requeryHomework = { requeries++ },
+        )
+        val seat = InboxItem(id = "library:入馆签到", category = InboxCategories.LIBRARY, source = "图书馆", title = "座位 A01 待入馆签到")
+        val homework = InboxItem(id = "lms:4:1", category = InboxCategories.LMS, source = "数学物理方法", title = "作业一")
+        runBlocking {
+            source.afterRefresh(InboxData(todos = mapOf(InboxCategories.LIBRARY to listOf(seat), InboxCategories.LMS to listOf(homework))))
+        }
+        assertEquals(0, requeries)
+    }
+
+    @Test
     fun `解析学校消息：按落款当来源，事务中心的推送跳过`() {
         val json = """{"code":0,"data":[
             {"id":"m1","title":"低电通知","appId":"ycz7pmawmfpksprtio309vow","appName":"消息平台","editTime":"2026-09-27 20:00:12",

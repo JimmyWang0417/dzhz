@@ -523,6 +523,30 @@ object HomeStatsRefresher {
         var justLoggedIn = false
         // 统一认证要这个账号做短信验证。换个站点登一样要验证，所以这一轮不再替用户登录，等用户自己点开
         var awaitingUser = false
+        // 思源那张卡一天才取一次。还有没交的作业时，没到期也先查一次学校待办（只一个请求），返回有没有要让卡片重取的变化
+        suspend fun homeworkChanged(manager: SessionManager): Boolean {
+            val account = roundAccount ?: return false
+            if (!isOnline(context)) return false
+            val key = LoginType.LMS.siteKey()
+            return try {
+                com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) {
+                    withContext(com.xjtu.toolbox.auth.SilentReAuth()) {
+                        com.xjtu.toolbox.lms.LmsDueCollector.requeryPending(
+                            account,
+                            site = {
+                                if (justLoggedIn) delay(GAP_MS)
+                                val epochBefore = manager.getSiteOrNull(key)?.loginEpoch
+                                justLoggedIn = true
+                                manager.ensureSite(key, silent = true).also { justLoggedIn = it.loginEpoch != epochBefore }
+                            },
+                            isCurrent = ::roundIsCurrent,
+                        )
+                    }
+                }
+            } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
+                false
+            }
+        }
         val coldStart = firstRunInProcess
         // 只有冷启动才会根据内容决定是否忽略退避。日常返回不用在 TTL 判断前再汇总一次首页。
         val existing = if (coldStart) {
@@ -545,7 +569,10 @@ object HomeStatsRefresher {
             // 上次因为等短信验证没取成、现在用户已经验证过：不等退避，直接补上
             val waited = s.loginType != null && HomeStats.isVerificationPending(context, s.route, roundAccount)
             val verified = waited && !com.xjtu.toolbox.auth.CasGate.needsVerification(roundAccount)
-            if (!verified && !HomeRefreshPolicy.due(now, last, ttl, coldWithoutContent = coldStart && !hasContent)) {
+            val due = verified || HomeRefreshPolicy.due(now, last, ttl, coldWithoutContent = coldStart && !hasContent)
+            // 离到期不足半小时的不查：要么刚失败过、正在歇，要么马上就整张重取
+            val checkHomework = s.loginType == LoginType.LMS && !awaitingUser && now - last < ttl - HomeRefreshPolicy.FAILURE_RETRY_MS
+            if (!due && !(checkHomework && manager != null && homeworkChanged(manager))) {
                 Log.d(TAG, "${s.route.id}: 未到期，跳过（距上次 ${(now - last) / 60000} 分钟，TTL ${ttl / 60000} 分钟）") // l10n-ignore
                 continue
             }

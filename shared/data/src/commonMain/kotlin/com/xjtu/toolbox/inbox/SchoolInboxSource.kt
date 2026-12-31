@@ -2,6 +2,7 @@ package com.xjtu.toolbox.inbox
 
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.SilentReAuth
+import com.xjtu.toolbox.error.AuthenticationCancelled
 import com.xjtu.toolbox.error.SiteAuthenticationDeferred
 import com.xjtu.toolbox.library.MyBookingInfo
 import kotlinx.coroutines.CancellationException
@@ -15,6 +16,7 @@ internal class SchoolInboxSource(
     private val connect: suspend (account: String?, interactive: Boolean) -> SchoolInboxTransport?,
     private val dispatcher: CoroutineDispatcher,
     private val requeryLibraryBooking: (suspend () -> Unit)? = null,
+    private val requeryHomework: (suspend () -> Unit)? = null,
     private val silent: Boolean = false,
     private val publishIfCurrent: (() -> Unit) -> Unit = { it() },
     private val core: SchoolInboxCore = SchoolInboxCore(),
@@ -62,9 +64,14 @@ internal class SchoolInboxSource(
         if (silent) core.isSilentlyDue(account, now) else core.isDue(account, now)
 
     override suspend fun afterRefresh(data: InboxData) {
-        // 有座位待办时顺带现查一次，签过到的马上消失
-        if (data.todos[InboxCategories.LIBRARY].isNullOrEmpty()) return
-        requeryLibraryBooking?.invoke()
+        // 有座位待办时顺带现查一次，签过到的马上消失；作业同理，在电脑或学堂网页上交的只有现查才知道
+        try {
+            if (!data.todos[InboxCategories.LIBRARY].isNullOrEmpty()) requeryLibraryBooking?.invoke()
+            if (!data.todos[InboxCategories.LMS].isNullOrEmpty()) requeryHomework?.invoke()
+        } catch (e: Exception) {
+            // 用户取消了登录验证：剩下的不再查，否则又弹一次
+            if (e !is AuthenticationCancelled) throw e
+        }
     }
 }
 

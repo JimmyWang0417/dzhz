@@ -112,6 +112,7 @@ import com.xjtu.toolbox.social.MatchScreen
 import com.xjtu.toolbox.coupon.AppCouponSource
 import com.xjtu.toolbox.coupon.CouponScreen
 import com.xjtu.toolbox.lms.AppLmsSource
+import com.xjtu.toolbox.lms.LmsDueCollector
 import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.desktop.lms.DesktopLmsSaver
 import com.xjtu.toolbox.desktop.media.DesktopDownloadedFilesHost
@@ -1118,7 +1119,11 @@ private fun DesktopMiscPage(
 // 消息收纳：源自己 ensure 会话，不套 `DesktopSiteGate`；屏没有 VM，进门由外壳拉一轮（`isDue` 判 TTL）。
 @Composable
 private fun DesktopInboxPage(auth: DesktopAuth, back: () -> Unit, onNavigate: (DesktopTarget) -> Unit) {
-    val source = remember { AppInboxSource(auth.sessionManager) }
+    val source = remember {
+        AppInboxSource(auth.sessionManager, requeryHomework = {
+            AccountContext.activeAccountId?.let { LmsDueCollector.requeryForUser(it, auth.sessionManager) }
+        })
+    }
     // 收纳按账号分命名空间（`:app` 传的是登录账号）：桌面端就是登录时写进
     // `AccountContext.activeAccountId` 的那个，与 `InboxStore` 的默认读法是同一个。
     val account = AccountContext.activeAccountId?.takeIf { it.isNotBlank() }

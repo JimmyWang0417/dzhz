@@ -312,7 +312,8 @@ private class PageEnv(
         com.xjtu.toolbox.inbox.InboxScreen(
             source = remember(inboxContext, sessionManager, loginState.accountId) {
                 com.xjtu.toolbox.inbox.AppInboxSource(sessionManager,
-                    com.xjtu.toolbox.inbox.appInboxLibraryBooking(inboxContext, sessionManager))
+                    com.xjtu.toolbox.inbox.appInboxLibraryBooking(inboxContext, sessionManager),
+                    requeryHomework = com.xjtu.toolbox.inbox.appInboxHomework(inboxContext, sessionManager, loginState.accountId))
             },
             onBack = back,
             onOpen = { router.open(it) },

@@ -1,7 +1,13 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.platform.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZonedDateTime
 import kotlin.time.Duration
@@ -139,6 +145,41 @@ object LmsDueCollector {
     /** 截止已过（解析不了不算过）。 */
     internal fun isPast(d: LmsDue, now: Instant) =
         runCatching { Instant.parse(d.deadline) }.getOrNull()?.isAfter(now) == false
+
+    /**
+     * 本机还记着没交的作业或测试时，再问一次学校。在电脑或学堂网页上交的，不问就不知道。离上次查不到 [ttl] 就不查。
+     *
+     * 返回待交里有没有新布置的，或改了标题、截止的：首页「思源」卡片显示的是这些，要跟着重取。
+     * 只是交掉了几份不算，那张卡不写交没交。
+     */
+    suspend fun requeryPending(
+        account: String,
+        site: suspend () -> SiteSession,
+        ttl: Duration = LmsDueRefresh.TTL,
+        isCurrent: () -> Boolean,
+    ): Boolean {
+        val before = pending(account)
+        return before.isNotEmpty() && refreshIfStale(account, site, ttl, isCurrent) && !before.containsAll(pending(account))
+    }
+
+    /** 用户在待办页下拉：不看间隔马上查，允许登录。返回值同 [requeryPending]。 */
+    suspend fun requeryForUser(account: String, manager: SessionManager): Boolean {
+        val epoch = AccountContext.switchEpoch
+        return withContext(Dispatchers.IO) {
+            requeryPending(
+                account,
+                site = { manager.ensureSite(LoginType.LMS, userInitiated = true) },
+                ttl = Duration.ZERO,
+                isCurrent = { AccountContext.activeAccountId == account && AccountContext.switchEpoch == epoch },
+            )
+        }
+    }
+
+    private fun pending(account: String): Set<Triple<Any, String, String>> {
+        val now = Instant.now()
+        return LmsDueStore.load(account).filter { !it.submitted && !isPast(it, now) }
+            .mapTo(HashSet()) { Triple(it.key, it.title, it.deadline) }
+    }
 
     /** 学校待办里的类型串（新站 `LearningActivityEnum`）。 */
     private const val HOMEWORK = "homework"
