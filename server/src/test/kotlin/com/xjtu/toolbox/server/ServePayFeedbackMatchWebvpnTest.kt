@@ -158,7 +158,11 @@ class ServePayFeedbackMatchWebvpnTest {
             assertEquals(listOf(FeedbackFakeUpstream.TICKET, unknown), repliesData.arrOf("tickets").map { it.optString() })
             assertEquals(1, repliesData.optInt("count"), "只有夹具里那条真工单有回复")
             val reply = repliesData.arrOf("replies")[0] as JsonObject
-            assertEquals(setOf("ticket", "text", "time", "by"), reply.keys)
+            assertEquals(setOf("ticket", "text", "time", "by", "history"), reply.keys)
+            assertEquals(
+                listOf(FeedbackFakeUpstream.FIRST_REPLY_TEXT, FeedbackFakeUpstream.REPLY_TEXT),
+                reply.arrOf("history").map { (it as JsonObject).optString("text") },
+            )
             assertEquals(FeedbackFakeUpstream.TICKET, reply.optString("ticket"))
             assertEquals(
                 FeedbackFakeUpstream.REPLY_TEXT,

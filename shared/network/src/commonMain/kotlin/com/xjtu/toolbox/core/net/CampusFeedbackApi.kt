@@ -3,6 +3,7 @@ package com.xjtu.toolbox.core.net
 import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.feedback.FeedbackPublicQa
 import com.xjtu.toolbox.feedback.FeedbackReply
+import com.xjtu.toolbox.feedback.feedbackHistoryOf
 import com.xjtu.toolbox.feedback.FeedbackSource
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.safeString
@@ -44,7 +45,13 @@ class CampusFeedbackApi(
                     val ticket = row["ticket"].safeString().trim()
                     if (ticket.isEmpty()) return@forEach
                     // `text` 是服务端把富文本片段数组合成的那一串；`time` 是上游原文（不是 ISO-8601 的时刻）
-                    put(ticket, FeedbackReply(text = row["text"].safeString(), time = row["time"].safeString(), by = row["by"].safeString()))
+                    put(
+                        ticket,
+                        FeedbackReply(
+                            text = row["text"].safeString(), time = row["time"].safeString(), by = row["by"].safeString(),
+                            history = feedbackHistoryOf(row["history"]),
+                        ),
+                    )
                 }
             }
         }

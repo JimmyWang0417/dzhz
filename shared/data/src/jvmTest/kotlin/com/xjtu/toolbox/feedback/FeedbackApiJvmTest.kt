@@ -7,6 +7,7 @@ import com.xjtu.toolbox.feedback.FeedbackFakeUpstream.Companion.OS_LABEL
 import com.xjtu.toolbox.feedback.FeedbackFakeUpstream.Companion.QA_ANSWER
 import com.xjtu.toolbox.feedback.FeedbackFakeUpstream.Companion.QA_CATEGORY
 import com.xjtu.toolbox.feedback.FeedbackFakeUpstream.Companion.QA_QUESTION
+import com.xjtu.toolbox.feedback.FeedbackFakeUpstream.Companion.FIRST_REPLY_TEXT
 import com.xjtu.toolbox.feedback.FeedbackFakeUpstream.Companion.REPLY_TEXT
 import com.xjtu.toolbox.feedback.FeedbackFakeUpstream.Companion.TICKET
 import com.xjtu.toolbox.feedback.FeedbackFakeUpstream.Companion.VERSION_LABEL
@@ -104,6 +105,11 @@ class FeedbackApiJvmTest {
         assertEquals(REPLY_TEXT, found.getValue(TICKET).text)
         assertEquals("2026-10-01 12:00", found.getValue(TICKET).time)
         assertEquals("maintainer", found.getValue(TICKET).by)
+        assertEquals(
+            listOf(FIRST_REPLY_TEXT to "helper", REPLY_TEXT to "maintainer"),
+            found.getValue(TICKET).items.map { it.text to it.by },
+            "回复过多次的逐条列出，先回的在前",
+        )
         assertTrue(fake.feedback.lastRepliesQuery.orEmpty().contains(TICKET))
 
         val before = fake.feedback.repliesCalls.get()

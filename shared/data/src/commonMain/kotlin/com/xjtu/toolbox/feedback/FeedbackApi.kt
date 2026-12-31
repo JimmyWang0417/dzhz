@@ -83,7 +83,7 @@ object FeedbackApi {
         executeJson("${baseUrl(cfg)}/submit", "提交反馈", body)
     }
 
-    /** 拉取这些工单号对应的回复（同一工单取最新）。全部失败抛异常，让调用方保留缓存。 */
+    /** 拉取这些工单号对应的回复（同一工单的多次回复见 [FeedbackReply.history]）。全部失败抛异常，让调用方保留缓存。 */
     suspend fun replies(tickets: List<String>): Map<String, FeedbackReply> =
         withContext(Dispatchers.IO) {
             val cfg = requireConfig()
@@ -103,6 +103,7 @@ object FeedbackApi {
                         text = text,
                         time = row.text("time"),
                         by = row.text("by"),
+                        history = feedbackHistoryOf(row["history"]),
                     )
                 }
             }

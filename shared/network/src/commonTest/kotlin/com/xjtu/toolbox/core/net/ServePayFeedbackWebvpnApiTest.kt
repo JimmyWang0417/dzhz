@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.core.net
 
 import com.xjtu.toolbox.feedback.FeedbackReply
+import com.xjtu.toolbox.feedback.FeedbackReplyItem
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
@@ -132,7 +133,7 @@ class ServePayFeedbackWebvpnApiTest {
     fun serveFeedbackRepliesFollowContract() = runTest {
         val repliesBody = """
             {"code":0,"data":{"tickets":["T1A2B3C4D5","T2E3F4A5B6"],"count":1,"replies":[
-              {"ticket":"T1A2B3C4D5","text":"已在 1.2.3 修好","time":"2026-10-12 09:30"},
+              {"ticket":"T1A2B3C4D5","text":"已在 1.2.3 修好","time":"2026-10-12 09:30","history":[{"text":"已收到"},{"text":"已在 1.2.3 修好"}]},
               {"ticket":"","text":"归不到任何工单上的那条","time":"2026-10-12 09:31"}]}}
         """.trimIndent()
         val publicBody = """
@@ -161,7 +162,11 @@ class ServePayFeedbackWebvpnApiTest {
             "去空白、去重、逗号分隔；顺序 = 请求给的先后",
         )
         assertEquals(
-            mapOf("T1A2B3C4D5" to FeedbackReply("已在 1.2.3 修好", "2026-10-12 09:30")),
+            mapOf(
+                "T1A2B3C4D5" to FeedbackReply(
+                    "已在 1.2.3 修好", "2026-10-12 09:30", history = listOf(FeedbackReplyItem("已收到"), FeedbackReplyItem("已在 1.2.3 修好")),
+                ),
+            ),
             replies,
             "ticket 空白的那些不列；没人回过的工单不在响应里 ⇒ 也不在本类回的这张表里",
         )

@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -98,7 +99,7 @@ open class FeedbackStore(private val preferencesName: String) {
         return buildMap {
             obj.keys.forEach { k ->
                 val o = obj[k] as? JsonObject ?: return@forEach
-                put(k, FeedbackReply(o.text("text"), o.text("time"), o.text("by")))
+                put(k, FeedbackReply(o.text("text"), o.text("time"), o.text("by"), feedbackHistoryOf(o["history"])))
             }
         }
     }
@@ -106,7 +107,12 @@ open class FeedbackStore(private val preferencesName: String) {
     fun cacheReplies(replies: Map<String, FeedbackReply>) {
         val obj = buildJsonObject {
             replies.forEach { (k, v) ->
-                put(k, buildJsonObject { put("text", v.text); put("time", v.time); put("by", v.by) })
+                put(k, buildJsonObject {
+                    put("text", v.text)
+                    put("time", v.time)
+                    put("by", v.by)
+                    put("history", AppJson.encodeToJsonElement(v.history))
+                })
             }
         }
         store.putString(K_REPLY_CACHE, obj.toString())

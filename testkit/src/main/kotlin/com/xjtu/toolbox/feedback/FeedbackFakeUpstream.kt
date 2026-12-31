@@ -23,6 +23,9 @@ class FeedbackFakeUpstream {
         /** 回复正文。 */
         const val REPLY_TEXT = "示例回复：下个版本修"
 
+        /** 同一张工单更早的那次回复。 */
+        const val FIRST_REPLY_TEXT = "示例回复：已收到"
+
         /** 公开问答。 */
         const val QA_QUESTION = "示例提问：为什么没有夜间模式？"
         const val QA_ANSWER = "示例回答：排序在后，还没做。"
@@ -124,7 +127,9 @@ class FeedbackFakeUpstream {
     }
 
     private val replyRecords = listOf(
-        TICKET to """{"ticket":"$TICKET","text":"$REPLY_TEXT","time":"2026-10-01 12:00","by":"maintainer"}""",
+        TICKET to """{"ticket":"$TICKET","text":"$REPLY_TEXT","time":"2026-10-01 12:00","by":"maintainer","history":[
+            {"text":"$FIRST_REPLY_TEXT","time":"2026-09-30 08:00","by":"helper"},
+            {"text":"$REPLY_TEXT","time":"2026-10-01 12:00","by":"maintainer"}]}""",
         "TOTHER999" to """{"ticket":"TOTHER999","text":"别人的回复","time":"2026-09-30 09:00","by":""}""",
     )
 

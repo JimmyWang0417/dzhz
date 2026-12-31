@@ -2,6 +2,7 @@ package com.xjtu.toolbox.server
 
 import com.xjtu.toolbox.feedback.FeedbackApi
 import com.xjtu.toolbox.feedback.FeedbackPublicQa
+import com.xjtu.toolbox.feedback.FeedbackReplyItem
 import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
@@ -33,7 +34,7 @@ internal fun Route.feedbackRoutes() {
                 val found = FeedbackApi.replies(tickets.take(FEEDBACK_MAX_TICKETS))
                 // 按请求给的先后排（`replies` 返回的是 Map，顺序不保证）：数组的稳定顺序是契约的一部分
                 val rows = tickets.mapNotNull { ticket ->
-                    found[ticket]?.let { FeedbackReplyDto(ticket = ticket, text = it.text, time = it.time, by = it.by) }
+                    found[ticket]?.let { FeedbackReplyDto(ticket = ticket, text = it.text, time = it.time, by = it.by, history = it.history) }
                 }
                 call.respond(ApiEnvelope.ok(FeedbackRepliesData(tickets = tickets, count = rows.size, replies = rows)))
             } catch (e: Exception) {
@@ -108,9 +109,11 @@ internal data class FeedbackRepliesData(
     val replies: List<FeedbackReplyDto>,
 )
 
-/** 一条回复：工单号 + 正文 + 回复时间 + 回复人（都是上游原文；旧回复没有回复人时为空）。 */
+/** 一条工单的回复：工单号 + 正文 + 回复时间 + 回复人（都是上游原文；旧回复没有回复人时为空）；回复过多次时逐条在 [history]，先回的在前。 */
 @Serializable
-internal data class FeedbackReplyDto(val ticket: String, val text: String, val time: String, val by: String = "")
+internal data class FeedbackReplyDto(
+    val ticket: String, val text: String, val time: String, val by: String = "", val history: List<FeedbackReplyItem> = emptyList(),
+)
 
 /** `POST /api/feedback/submit` 的请求体（五格 = `FeedbackSource.submit` 的参数，一个不多）。 */
 @Serializable

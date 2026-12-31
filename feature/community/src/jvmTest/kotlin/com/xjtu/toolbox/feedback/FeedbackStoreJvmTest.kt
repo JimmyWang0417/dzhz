@@ -64,6 +64,11 @@ class FeedbackStoreJvmTest {
         val cached = FeedbackStore.cachedReplies()
         assertEquals(setOf("TA"), cached.keys)
         assertEquals(FeedbackReply("示例回复", "2026-10-01 12:00", "user1"), cached.getValue("TA"))
+        assertEquals(listOf(FeedbackReplyItem("示例回复", "2026-10-01 12:00", "user1")), cached.getValue("TA").items, "只回复过一次的也能显示")
+
+        val twice = FeedbackReply("第二条", "", "user2", listOf(FeedbackReplyItem("第一条", "", "user1"), FeedbackReplyItem("第二条", "", "user2")))
+        FeedbackStore.cacheReplies(mapOf("TA" to twice))
+        assertEquals(twice, FeedbackStore.cachedReplies().getValue("TA"), "逐条的回复也存下来")
     }
 
     @Test
