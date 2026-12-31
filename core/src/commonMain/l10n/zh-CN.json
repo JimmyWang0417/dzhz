@@ -78,6 +78,8 @@
   "plugin_state_limit_exceeded": "插件状态超出存储限制",
   "plugin_web_error_title": "打不开这个网页",
   "plugin_web_loading": "正在打开网页…",
+  "plugin_no_options": "暂无可选项",
+  "plugin_confirm_action": "确认",
   "proactive_off_summary": "不主动提醒，点它也不回话",
   "proactive_low_summary": "只提醒调课、考试、上课这类正事，不闲聊",
   "proactive_standard_summary": "偶尔也会闲聊几句",

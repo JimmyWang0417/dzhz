@@ -281,3 +281,82 @@ class UiEmptyNode(
     val title: String,
     val subtitle: String = "",
 ) : UiNode()
+
+/**
+ * 计时器 / 倒计时节点：宿主本地每 250ms 刷新显示，不靠插件反复 `invalidate()`。
+ *
+ * [endsAtMs] 是目标时间戳（毫秒）；[durationMs] 是总时长（用于进度条）；
+ * [pausedRemainingMs] 非空时处于暂停态，显示固定剩余毫秒；
+ * [countUp] 为 true 时按正计时显示已用时长；
+ * [dueActionId] 非空时，非暂停态归零后宿主最多触发一次 `onAction(dueActionId, null)`（按 [endsAtMs] 去重）。
+ */
+class UiCountdownNode @JvmOverloads constructor(
+    val endsAtMs: Long,
+    val durationMs: Long,
+    val pausedRemainingMs: Long? = null,
+    val label: String = "",
+    val countUp: Boolean = false,
+    val showProgress: Boolean = true,
+    val dueActionId: String = "",
+) : UiNode()
+
+/**
+ * 防抖输入框：宿主维护本地文本与输入法组合态（不打断中文拼音组合），
+ * 在用户停止输入 [debounceMs] 毫秒后回传 `onAction(actionId, text)`。
+ *
+ * [submitActionId] 非空时，点击键盘完成/发送动作会触发 `onAction(submitActionId, text)`；
+ * [secret] 为 true 时遮蔽输入内容；[multiline] 为 true 时允许多行输入。
+ */
+class UiDebouncedFieldNode @JvmOverloads constructor(
+    val label: String,
+    val value: String,
+    val actionId: String,
+    val hint: String = "",
+    val debounceMs: Int = 250,
+    val submitActionId: String = "",
+    val secret: Boolean = false,
+    val multiline: Boolean = false,
+) : UiNode()
+
+/** 可折叠区块：点击标题行由宿主本地展开/收起 [child]，不触发 `onAction`。 */
+class UiCollapsibleNode @JvmOverloads constructor(
+    val title: String,
+    val child: UiNode,
+    val summary: String = "",
+    val expandedByDefault: Boolean = false,
+) : UiNode()
+
+/**
+ * 二次确认包装节点：点击 [child]（或其内部对应 [actionId] 的交互节点）时先弹出确认框，
+ * 仅在用户点击确认后触发 `onAction(actionId, null)`。
+ */
+class UiConfirmActionNode @JvmOverloads constructor(
+    val child: UiNode,
+    val actionId: String,
+    val title: String,
+    val message: String,
+    val confirmLabel: String = "",
+    val destructive: Boolean = false,
+) : UiNode()
+
+/** 为 [child] 绑定稳定组合键 [key]，列表重排或切换时保留宿主本地状态。 */
+class UiKeyedNode(
+    val key: String,
+    val child: UiNode,
+) : UiNode()
+
+/**
+ * 滑块节点：拖动期间宿主本地预览数值并附带 [unit]，
+ * 仅在松手时触发一次 `onAction(actionId, snappedValueString)`。
+ */
+class UiSliderNode @JvmOverloads constructor(
+    val label: String,
+    val value: Float,
+    val min: Float = 0f,
+    val max: Float = 1f,
+    val step: Float = 0f,
+    val actionId: String = "",
+    val unit: String = "",
+    val enabled: Boolean = true,
+) : UiNode()
+

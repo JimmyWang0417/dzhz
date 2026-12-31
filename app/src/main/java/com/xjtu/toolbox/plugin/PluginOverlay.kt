@@ -331,7 +331,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
                         "error" -> PluginUiTree(UiEmptyNode(AppStrings.current.pluginLoadFailed, error.orEmpty()), onAction)
                         "loading" -> PluginUiTree(UiLoadingNode(AppStrings.current.pluginLoading), onAction)
                         // 根节点撑满可用宽度，插件根 Column 的 alignment 才是相对整页的
-                        else -> tree?.let { PluginUiTree(it, onAction, Modifier.fillMaxWidth()) }
+                        else -> tree?.let { PluginUiTree(it, onAction, Modifier.fillMaxWidth(), renderRevision = tick) }
                     }
                 }
             }

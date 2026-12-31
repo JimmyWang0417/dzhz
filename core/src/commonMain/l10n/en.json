@@ -78,6 +78,8 @@
   "plugin_state_limit_exceeded": "Plugin state exceeds storage limit",
   "plugin_web_error_title": "Unable to open webpage",
   "plugin_web_loading": "Opening webpage…",
+  "plugin_no_options": "No options available",
+  "plugin_confirm_action": "Confirm",
   "proactive_off_summary": "No proactive reminders or tap replies",
   "proactive_low_summary": "Only essential reminders (schedule changes, exams, classes); no casual chat",
   "proactive_standard_summary": "Includes occasional casual chat",
