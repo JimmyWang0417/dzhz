@@ -35,6 +35,7 @@
 
 `get_lms_activity`（带 `file`）和 `read_zyxf_file` 共用 `AgentDocReader`。
 
+- 从别的应用分享或拖入 PDF、docx、pptx、xlsx 时先在本机取出文字，收进「分享材料」，由用户决定发不发；没有文字的 PDF 附前几页的图。单个文件最大 30 MB，一次最多 3 万字、4 张图，超出的截断或略去并写明（`AndroidAgentShare.kt`）。
 - PDF 用系统 `PdfRenderer`（Android 15 起才能取文字和检索，更低版本走 OCR 或转图）。系统接口不提供书签，目录取每页首行。
 - 页码越界、倒序或超量直接报错，不静默改页。附件按 ID 或完整文件名匹配，多项匹配时返回候选。
 - `docx` / `pptx` / `xlsx` 本机解 zip 取正文；老式 `doc` / `ppt` 整份送 OCR。

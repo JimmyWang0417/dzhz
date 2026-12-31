@@ -423,6 +423,7 @@ class MainActivity : AppWindowActivity() {
                     delivered = true
                 }
                 val notice = when {
+                    material.notice != null -> material.notice
                     material.unsupported -> if (delivered) AppStrings.current.mainSharePartialUnsupported else AppStrings.current.mainShareUnsupported
                     target.imageCount > target.imageUris.size -> AppStrings.current.mainShareImageLimitDynamic(target.imageUris.size)
                     else -> null

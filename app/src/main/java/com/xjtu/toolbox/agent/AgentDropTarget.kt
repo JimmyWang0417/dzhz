@@ -44,7 +44,8 @@ internal fun rememberAgentDropTarget(): Modifier {
                             receiveAgentShare(material.text, material.images)
                             saved = true
                         }
-                        if (material.unsupported) com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.agentDropPartialUnsupported)
+                        (material.notice ?: AppStrings.current.agentDropPartialUnsupported.takeIf { material.unsupported })
+                            ?.let { com.xjtu.toolbox.platform.showBriefMessage(it) }
                     } finally {
                         permission?.release()
                         if (!saved) imported?.images?.forEach { File(it).delete() }
@@ -56,7 +57,9 @@ internal fun rememberAgentDropTarget(): Modifier {
     }
     return Modifier.dragAndDropTarget(
         shouldStartDragAndDrop = { event -> event.toAndroidDragEvent().clipDescription?.let {
-            it.hasMimeType("text/*") || it.hasMimeType("image/*")
+            // 有的应用拖文件时只写 octet-stream，先收下，再按文件名判断
+            it.hasMimeType("text/*") || it.hasMimeType("image/*") || it.hasMimeType("application/octet-stream") ||
+                DOCUMENT_TYPES.keys.any(it::hasMimeType)
         } == true },
         target = target,
     )

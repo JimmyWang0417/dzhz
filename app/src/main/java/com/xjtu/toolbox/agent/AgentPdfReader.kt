@@ -65,6 +65,20 @@ internal object AgentPdfReader {
         return if (pass.forOcr && ocr != null) withOcr(pass, ocr, name, bytes) else images(pass.text, pass.renders)
     }
 
+    /** 分享进来的 PDF：[text] 是各页文字；整份都没有文字（扫描件，或系统低于 Android 15）时改给前几页的图。 */
+    class Shared(val text: String, val pageImages: List<ByteArray>, val pageCount: Int)
+
+    fun shared(context: Context, bytes: ByteArray, maxChars: Int, maxImages: Int): Shared = open(context, bytes) { pdf ->
+        val text = StringBuilder()
+        for (page in 1..pdf.pageCount) {
+            if (text.length > maxChars) break
+            val body = pageText(pdf, page)
+            if (body.isNotBlank()) text.append("【第 $page 页】\n").append(body).append('\n')
+        }
+        val images = if (text.isEmpty()) (1..minOf(pdf.pageCount, maxImages)).map { render(pdf, it) } else emptyList()
+        Shared(text.toString(), images, pdf.pageCount)
+    }
+
     private fun images(text: String, renders: Map<Int, ByteArray>): AgentDocReader.Doc {
         val note = if (renders.isEmpty()) "" else "\n页面图（第 ${renders.keys.joinToString(",")} 页）在下一条消息中。"
         return AgentDocReader.Doc("$text$note\n${ToolReply.EXTERNAL_DATA}", renders.values.map(AgentDocReader::dataUrl))

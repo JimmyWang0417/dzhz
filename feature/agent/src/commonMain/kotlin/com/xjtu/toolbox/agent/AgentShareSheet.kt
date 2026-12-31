@@ -62,7 +62,7 @@ internal fun AgentShareSheet(
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = windowHeight * .7f), state = listState,
                 verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
                 if (entries.isEmpty()) item {
-                    Text("从其他应用分享或拖入文字、链接、图片，会先收在这里。", style = DzhzTheme.type.small, color = summary,
+                    Text("从其他应用分享或拖入文字、链接、图片、PDF 和 docx、pptx、xlsx 文档，会先收在这里。", style = DzhzTheme.type.small, color = summary,
                         modifier = Modifier.padding(vertical = 24.dp))
                 }
                 items(entries, key = { it.id }) { item ->
