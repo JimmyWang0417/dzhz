@@ -39,3 +39,10 @@ fun AppLoginState.handleAuthExpired(
     }
     onBack()
 }
+
+/** 不离开页面，清掉 [route] 站点的登录再登一次；登录任务与门禁共用，可能弹短信验证。 */
+suspend fun AppLoginState.relogin(route: AppRoute): Boolean {
+    val type = route.loginType ?: return false
+    clearLogin(type)
+    return siteLogin(type).await().ok
+}

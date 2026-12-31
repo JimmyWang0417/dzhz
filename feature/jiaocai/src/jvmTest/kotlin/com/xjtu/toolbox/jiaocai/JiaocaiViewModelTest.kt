@@ -4,6 +4,7 @@ import com.xjtu.toolbox.error.SessionExpiredFailure
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
@@ -67,16 +68,48 @@ class JiaocaiViewModelTest {
     }
 
     @Test
-    fun `会话失效：走 authExpired 那条流，不写成错误文案`() {
+    fun `登录失效：重登成功就接着出结果`() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val source = FakeJiaocaiSource().apply { failWith = FakeSessionExpired() }
         val vm = JiaocaiViewModel()
         vm.bind(source)
+        vm.relogin = { source.failWith = null; true }
 
         vm.searchWith("高等数学")
 
-        assertTrue(vm.authExpired, "交给导航层重登")
+        assertEquals(listOf("高等数学", "高等数学"), source.keywords)
+        assertEquals(1, vm.books.size)
         assertNull(vm.error)
+    }
+
+    @Test
+    fun `登录失效：重登期间改了输入框，接着查的还是提交时的词`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val source = FakeJiaocaiSource().apply { failWith = FakeSessionExpired() }
+        val vm = JiaocaiViewModel()
+        vm.bind(source)
+        vm.relogin = { vm.keyword = ""; source.failWith = null; true }
+
+        vm.searchWith("高等数学")
+
+        assertEquals(listOf("高等数学", "高等数学"), source.keywords)
+    }
+
+    @Test
+    fun `登录失效：重登不成就留在原页说明原因，只重登一次`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val source = FakeJiaocaiSource().apply { failWith = FakeSessionExpired() }
+        val vm = JiaocaiViewModel()
+        vm.bind(source)
+        var logins = 0
+        // 登录成了、接口仍说失效：不能来回重登
+        vm.relogin = { logins++; true }
+
+        vm.searchWith("高等数学")
+
+        assertEquals(1, logins)
+        assertNotNull(vm.error)
+        assertTrue(!vm.loading)
         assertTrue(!vm.hasSearched)
     }
 

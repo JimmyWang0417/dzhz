@@ -107,6 +107,7 @@
   "usage_notice_decline": "不同意并返回",
   "action_search_library": "检索",
   "category_unavailable": "分类目录暂时取不到",
+  "textbook_login_failed": "教材系统暂时登录不上，请稍后重试",
   "action_load_categories": "加载分类",
   "remove_book_file_failed": "文件没删掉，请稍后再移出",
   "local_pdf_author": "本地 PDF",

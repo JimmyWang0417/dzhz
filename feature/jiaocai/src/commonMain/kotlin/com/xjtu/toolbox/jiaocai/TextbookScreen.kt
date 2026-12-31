@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -135,18 +136,11 @@ fun TextbookScreen(
         }
     }
 
-    // 会话过期交给导航层（[LocalAuthExpiry]），两个 ViewModel 各走各的。
-    if (jiaocaiVm.authExpired) {
-        LaunchedEffect(Unit) {
-            jiaocaiVm.authExpired = false
-            authExpiry.onAuthExpired(authExpiredRoute, onBack)
-        }
-    }
-    if (jiaocai1Vm?.authExpired == true) {
-        LaunchedEffect(Unit) {
-            jiaocai1Vm.authExpired = false
-            authExpiry.onAuthExpired(authExpiredRoute, onBack)
-        }
+    // 登录失效时留在这一页，由出错的那一栏自己重登、显示原因：书架和本地 PDF 不需要登录，不能一起退掉（#1478）
+    SideEffect {
+        val relogin: suspend () -> Boolean = { authExpiry.relogin(authExpiredRoute) }
+        jiaocaiVm.relogin = relogin
+        jiaocai1Vm?.relogin = relogin
     }
 
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
@@ -202,6 +196,7 @@ fun TextbookScreen(
                         Jiaocai1BrowseContent(
                             vm = jiaocai1Vm,
                             images = jiaocai1Images,
+                            active = selectedTab == tabIndex,
                             onOpenBook = onOpenBook,
                         )
                     }

@@ -45,6 +45,7 @@ import com.xjtu.toolbox.auth.MfaDialogHost
 import com.xjtu.toolbox.game.board.LeaderboardHost
 import com.xjtu.toolbox.home.HomeStatsRefresher
 import com.xjtu.toolbox.auth.handleAuthExpired
+import com.xjtu.toolbox.auth.relogin
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.card.refreshCampusCardCache
 import com.xjtu.toolbox.data.AppearanceSettings
@@ -225,12 +226,16 @@ private fun AppSessionContent(
     val seamlessOpen = remember(router, loginState) {
         com.xjtu.toolbox.sharedview.seamlessOpener(context, loginState, router::landsOnBar, router::open)
     }
+    val authExpiry = remember(loginState) {
+        object : com.xjtu.toolbox.auth.AuthExpiryHandler {
+            override fun onAuthExpired(route: AppRoute, onBack: () -> Unit) = loginState.handleAuthExpired(route, onBack)
+            override suspend fun relogin(route: AppRoute) = loginState.relogin(route)
+        }
+    }
     CompositionLocalProvider(
         LocalAppLoginState provides loginState,
         com.xjtu.toolbox.nav.LocalSeamlessOpener provides seamlessOpen,
-        com.xjtu.toolbox.auth.LocalAuthExpiry provides com.xjtu.toolbox.auth.AuthExpiryHandler { route, onBack ->
-            loginState.handleAuthExpired(route, onBack)
-        },
+        com.xjtu.toolbox.auth.LocalAuthExpiry provides authExpiry,
     ) {
     ProvideMobileWindow(router, glassStyle = glassBarSupported) {
         // 小游戏排行榜与启动公告挂在导航外层、ProvideMobileWindow 内，确保 MorphSheet 进同窗口浮层宿主。

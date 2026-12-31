@@ -6,7 +6,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.error.SessionExpiredFailure
-import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.jiaocai.retryAfterRelogin
+import com.xjtu.toolbox.jiaocai.textbookError
 import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStrings
 import com.xjtu.toolbox.l10n.UiText
 import kotlinx.coroutines.CancellationException
@@ -44,7 +45,9 @@ class Jiaocai1ViewModel(
     var categoryLoading by mutableStateOf(false)
     var categoryErrorText by mutableStateOf<UiText?>(null)
     val categoryError: String? get() = categoryErrorText?.resolve()
-    var authExpired by mutableStateOf(false)
+
+    /** 原地重新登录教材站点，登上了返回 true；由页面填。书架不需要登录，失效时不能连它一起退掉。 */
+    var relogin: suspend () -> Boolean = { false }
 
     private val _shelf = MutableStateFlow<List<Jiaocai1ShelfRecord>>(emptyList())
     val shelf: StateFlow<List<Jiaocai1ShelfRecord>> = _shelf
@@ -87,12 +90,14 @@ class Jiaocai1ViewModel(
             }
             moreFailed = false
             try {
-                val r = source.search(
-                    keyword = kw,
-                    field = f,
-                    cls = c,
-                    page = page,
-                )
+                val r = retryAfterRelogin(relogin) {
+                    source.search(
+                        keyword = kw,
+                        field = f,
+                        cls = c,
+                        page = page,
+                    )
+                }
                 ensureActive()
                 if (page > 1 && r.books.isEmpty()) moreFailed = true
                 result = r
@@ -103,11 +108,14 @@ class Jiaocai1ViewModel(
             } catch (e: Exception) {
                 // 已被取消（新检索顶掉、回到分类树）时，阻塞请求迟到的网络错误不能再写状态盖掉浏览态
                 ensureActive()
-                // `:core` 抓不到 `:app`/`:data` 的 `AuthExpiredException` ⇒ 按 `:core` 的标记接口
-                // 会话失效交给宿主重新认证。
-                if (e is SessionExpiredFailure) authExpired = true
-                else if (page == 1) errorText = FriendlyError.uiText(e) { JiaocaiStrings.of(it).actionSearchLibrary }
-                else moreFailed = true
+                if (page == 1) errorText = textbookError(e) { JiaocaiStrings.of(it).actionSearchLibrary }
+                else {
+                    moreFailed = true
+                    // 列表末尾只有通用的重试，登不上的原因另外说一声
+                    if (e is SessionExpiredFailure) {
+                        com.xjtu.toolbox.platform.showFailure(textbookError(e) { JiaocaiStrings.of(it).actionSearchLibrary }.resolve())
+                    }
+                }
             } finally {
                 // 被新检索顶掉时别把新检索的加载态清了
                 if (isActive) {
@@ -128,7 +136,7 @@ class Jiaocai1ViewModel(
                 if (cached != null) {
                     categoryRoots = cached
                 } else {
-                    val fresh = source.classifyTree()
+                    val fresh = retryAfterRelogin(relogin) { source.classifyTree() }
                     if (fresh.isNotEmpty()) cache?.writeCategories(fresh)
                     categoryRoots = fresh
                 }
@@ -136,8 +144,7 @@ class Jiaocai1ViewModel(
                     categoryErrorText = UiText.dynamic { JiaocaiStrings.of(it).categoryUnavailable }
                 }
             } catch (e: Exception) {
-                if (e is SessionExpiredFailure) authExpired = true
-                else categoryErrorText = FriendlyError.uiText(e) { JiaocaiStrings.of(it).actionLoadCategories }
+                categoryErrorText = textbookError(e) { JiaocaiStrings.of(it).actionLoadCategories }
             } finally {
                 categoryLoading = false
             }

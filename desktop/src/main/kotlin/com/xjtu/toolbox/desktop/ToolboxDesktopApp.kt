@@ -341,7 +341,8 @@ private fun DesktopMainShell(
     navigate: (DesktopTarget, DesktopTarget) -> Unit,
     setTarget: (DesktopTarget) -> Unit,
 ) {
-    val authExpiry = rememberDesktopAuthExpiry(auth) { setTarget(DesktopTarget.App(it)) }
+    val reopenExpired = rememberDesktopAuthExpiry(auth) { setTarget(DesktopTarget.App(it)) }
+    val authExpiry = remember(auth, reopenExpired) { DesktopAuthExpiry(auth, reopenExpired) }
 
     // 共享壳（`:core` 的 AppShell）：底栏 / 侧栏 / 当前页那一层 / 形态学全在它里面，
     // 与 `:app` 是同一份代码。这一端只交三样：五格、当前页、以及「留下谁」那一档。
@@ -435,6 +436,22 @@ private fun DesktopMainShell(
         ShellPidaiHost(pidai, navState, demo != null, open = openRoute) { open ->
             DesktopAgentScreen(agent, demo != null, bottomPadding = 0.dp) { (it as? DesktopTarget.App)?.let { to -> open(to.route) } }
         }
+        }
+    }
+}
+
+/** 退回重开照 [reopen]；页面要求留在原地时，清掉站点登录再登一次。 */
+private class DesktopAuthExpiry(private val auth: DesktopAuth, reopen: AuthExpiryHandler) : AuthExpiryHandler by reopen {
+    override suspend fun relogin(route: AppRoute): Boolean {
+        val site = route.loginType?.siteKey() ?: return false
+        auth.sessionManager.getSiteOrNull(site)?.invalidateLogin()
+        return try {
+            auth.ensureSession(site)
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
         }
     }
 }

@@ -107,6 +107,7 @@
   "usage_notice_decline": "Decline and Go Back",
   "action_search_library": "search",
   "category_unavailable": "Categories are temporarily unavailable",
+  "textbook_login_failed": "Unable to sign in to the textbook system. Please try again later.",
   "action_load_categories": "load categories",
   "remove_book_file_failed": "Could not delete the file. Please try removing it again later.",
   "local_pdf_author": "Local PDF",

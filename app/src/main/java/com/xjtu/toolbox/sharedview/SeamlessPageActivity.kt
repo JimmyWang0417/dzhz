@@ -33,6 +33,7 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.auth.MfaDialogHost
 import com.xjtu.toolbox.auth.ProcessLoginState
 import com.xjtu.toolbox.auth.handleAuthExpired
+import com.xjtu.toolbox.auth.relogin
 import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.game.board.LeaderboardHost
@@ -195,20 +196,27 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
 
     val screenCornerPx = com.xjtu.toolbox.nav.rememberScreenCornerPx()
 
+    val authExpiry = remember(loginState, backStack, windowId) {
+        object : AuthExpiryHandler {
+            override fun onAuthExpired(route: AppRoute, onBack: () -> Unit) {
+                when {
+                    // 过期的不是眼前这一页（刚退出去的页面在途请求才回来）：只让站点重登，不退别的页、不关窗
+                    backStack.lastOrNull() != route -> route.loginType?.let(loginState::clearLogin)
+                    // 栈里还有别的页：退回去、在这个窗口里重开（和主界面同一套）
+                    backStack.size > 1 -> loginState.handleAuthExpired(route, onBack, windowId)
+                    // 只剩这一页：退回就是关掉窗口，交给主界面重开，不留一个请求在已经关掉的窗口上
+                    else -> loginState.handleAuthExpired(route, onBack, AppWindow.MAIN)
+                }
+            }
+
+            override suspend fun relogin(route: AppRoute) = loginState.relogin(route)
+        }
+    }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalAppLoginState provides loginState,
         // 页面注册处和登录门禁读这一层的「返回」：只剩一页时是关掉这个窗口
         com.xjtu.toolbox.nav.LocalAppNavBack provides back,
-        LocalAuthExpiry provides AuthExpiryHandler { route, onBack ->
-            when {
-                // 过期的不是眼前这一页（刚退出去的页面在途请求才回来）：只让站点重登，不退别的页、不关窗
-                backStack.lastOrNull() != route -> route.loginType?.let(loginState::clearLogin)
-                // 栈里还有别的页：退回去、在这个窗口里重开（和主界面同一套）
-                backStack.size > 1 -> loginState.handleAuthExpired(route, onBack, windowId)
-                // 只剩这一页：退回就是关掉窗口，交给主界面重开，不留一个请求在已经关掉的窗口上
-                else -> loginState.handleAuthExpired(route, onBack, AppWindow.MAIN)
-            }
-        },
+        LocalAuthExpiry provides authExpiry,
     ) {
     com.xjtu.toolbox.main.ProvideMobileWindow(router, glassStyle = glassBarSupported) {
         // 全应用唯一的 MFA 弹窗 / 排行榜弹窗，在独立窗口里也要有（页面里补登录会用到）。
