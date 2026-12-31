@@ -30,7 +30,7 @@ fun pluginServices(
                     pluginPage = true,
                 ),
             )
-        } else if (manifest.type == "dex") {
+        } else if (manifest.type == "dex" || manifest.type == "js") {
             manifest.pages.filter { it.shortcut }.map { page -> pluginPageService(record, page) }
         } else emptyList()
     }

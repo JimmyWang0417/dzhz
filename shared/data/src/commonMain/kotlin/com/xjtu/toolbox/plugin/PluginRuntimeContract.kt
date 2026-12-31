@@ -98,7 +98,7 @@ fun List<PluginRecord>.registeredKmpTools(
     supportedApi: Int,
 ): Sequence<KmpRegisteredPluginTool> = asSequence()
     .filter {
-        it.enabled && it.toolsEnabled && it.manifest.type == "dex" &&
+        it.enabled && it.toolsEnabled && (it.manifest.type == "dex" || it.manifest.type == "js") &&
             it.manifest.apiVersionError(supportedApi) == null &&
             it.manifest.hostVersionError(hostVersion) == null
     }

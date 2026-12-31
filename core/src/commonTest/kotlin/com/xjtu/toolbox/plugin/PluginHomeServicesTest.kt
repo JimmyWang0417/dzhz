@@ -31,4 +31,24 @@ class PluginHomeServicesTest {
         }
         assertEquals(listOf(AppRoute.PluginWeb("site")), items.map { it.route })
     }
+
+    @Test fun hidesJsEntriesWhenHostDoesNotSupportJs() {
+        val records = listOf(
+            record("code", "dex"),
+            record("site", "web"),
+            record("jsapp", "js"),
+        )
+        assertEquals(
+            listOf(AppRoute.Plugin("code", "visible"), AppRoute.PluginWeb("site")),
+            pluginServices(records, supported = { !it.isJs }).map { it.route },
+        )
+        assertEquals(
+            listOf(
+                AppRoute.Plugin("code", "visible"),
+                AppRoute.PluginWeb("site"),
+                AppRoute.Plugin("jsapp", "visible"),
+            ),
+            pluginServices(records).map { it.route },
+        )
+    }
 }

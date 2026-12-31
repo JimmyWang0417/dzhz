@@ -114,10 +114,12 @@ object PluginReaderExtensionSeam {
         supportedApi: Int,
         brokenIds: Set<String>,
     ): Sequence<PluginRecord> = asSequence().filter { record ->
+        val type = record.manifest.type
         record.enabled &&
             record.id !in brokenIds &&
-            record.manifest.type == "dex" &&
-            record.manifest.apiVersion == supportedApi &&
+            type in setOf("dex", "js", "declarative") &&
+            (type != "dex" || record.manifest.apiVersion == supportedApi) &&
+            (type != "js" || record.manifest.jsRuntime == JS_RUNTIME_PROTOCOL_V1) &&
             record.manifest.minAppVersionCode <= hostVersion
     }
 

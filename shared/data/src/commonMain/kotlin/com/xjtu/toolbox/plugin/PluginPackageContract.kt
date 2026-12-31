@@ -15,6 +15,10 @@ const val MAX_PACKAGE_ENTRIES = 64
 const val MAX_PACKAGE_BYTES = 32L * 1024 * 1024
 
 const val MAX_WEB_UI_SCRIPT_BYTES = 512L * 1024
+const val MAX_JS_BUNDLE_BYTES = 4L * 1024 * 1024
+const val SUPPORTED_JS_RUNTIME = "js-v1"
+const val CAPABILITY_MAX = 96
+const val HTTP_DOMAIN_MAX = 16
 
 fun isSafePluginPath(path: String): Boolean {
     if (path.isBlank() || path.length > 200) return false
@@ -26,6 +30,7 @@ val ID_PATTERN = PLUGIN_ID_PATTERN
 val PAGE_ID_PATTERN = Regex("^[A-Za-z0-9_-]{1,32}$")
 val TOOL_NAME_PATTERN = Regex("^[A-Za-z0-9_-]{1,20}$")
 val HEX_SHA256_PATTERN = Regex("^[0-9a-f]{64}$")
+val CAPABILITY_ID_PATTERN = Regex("^[a-z][a-z0-9_.]*$")
 /** 小写主机名（至少一个点，如 `yjs.xjtu.edu.cn`）。 */
 val DOMAIN_PATTERN = Regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
 
@@ -60,6 +65,35 @@ fun PluginPackageManifest.toRuntimeManifest(): PluginManifest = when (type) {
             casSites = casSites,
             readerAssistant = part.readerAssistant,
             readerAnnotations = part.readerAnnotations,
+            requiredCapabilities = requiredCapabilities,
+            optionalCapabilities = optionalCapabilities,
+            httpDomains = httpDomains,
+        )
+    }
+    "js" -> {
+        val part = requireNotNull(js) { "type 是 js，但没有 js 段" }
+        PluginManifest(
+            id = id,
+            name = name,
+            summary = summary,
+            type = "js",
+            author = author.name,
+            authorUrl = author.url,
+            authorAvatar = authorAvatar,
+            projectUrl = projectUrl,
+            version = version,
+            versionCode = versionCode,
+            minAppVersionCode = minAppVersionCode,
+            pages = part.pages,
+            tools = part.tools,
+            casSites = casSites,
+            readerAssistant = part.readerAssistant,
+            readerAnnotations = part.readerAnnotations,
+            jsEntry = part.entry,
+            jsRuntime = part.runtime,
+            requiredCapabilities = requiredCapabilities,
+            optionalCapabilities = optionalCapabilities,
+            httpDomains = httpDomains,
         )
     }
     "web" -> {
@@ -82,6 +116,9 @@ fun PluginPackageManifest.toRuntimeManifest(): PluginManifest = when (type) {
             webVpn = part.vpn,
             casSites = casSites,
             webCasSites = part.casSites,
+            requiredCapabilities = requiredCapabilities,
+            optionalCapabilities = optionalCapabilities,
+            httpDomains = httpDomains,
         )
     }
     "web-ui" -> {
@@ -93,9 +130,33 @@ fun PluginPackageManifest.toRuntimeManifest(): PluginManifest = when (type) {
             minAppVersionCode = minAppVersionCode,
             webUiTarget = part.target,
             webUiScript = files.single { it.path == part.script },
+            requiredCapabilities = requiredCapabilities,
+            optionalCapabilities = optionalCapabilities,
+            httpDomains = httpDomains,
         )
     }
-    "declarative" -> throw IllegalArgumentException("声明式插件当前版本还不支持")
+    "declarative" -> {
+        val part = requireNotNull(declarative) { "type 是 declarative，但没有 declarative 段" }
+        PluginManifest(
+            id = id,
+            name = name,
+            summary = summary,
+            type = "declarative",
+            author = author.name,
+            authorUrl = author.url,
+            authorAvatar = authorAvatar,
+            projectUrl = projectUrl,
+            version = version,
+            versionCode = versionCode,
+            minAppVersionCode = minAppVersionCode,
+            casSites = casSites,
+            readerAssistant = part.readerAssistant,
+            readerAnnotations = part.readerAnnotations,
+            requiredCapabilities = requiredCapabilities,
+            optionalCapabilities = optionalCapabilities,
+            httpDomains = httpDomains,
+        )
+    }
     else -> throw IllegalArgumentException("未知的插件类型：$type")
 }
 
@@ -111,8 +172,13 @@ private fun pluginApiVersionError(apiVersion: Int, supportedApi: Int): String? =
     if (apiVersion == supportedApi) null
     else "插件 API 版本 $apiVersion 与宿主支持的版本 ${supportedApi} 不兼容"
 
-fun PluginManifest.apiVersionError(supportedApi: Int): String? =
-    if (isWeb || isWebUi) null else pluginApiVersionError(apiVersion, supportedApi)
+fun PluginManifest.apiVersionError(supportedApi: Int): String? = when (type) {
+    "dex" -> pluginApiVersionError(apiVersion, supportedApi)
+    "js" -> if (jsRuntime == SUPPORTED_JS_RUNTIME) null
+    else "JS 插件运行时版本 $jsRuntime 与宿主支持的 $SUPPORTED_JS_RUNTIME 不兼容"
+    "web", "web-ui", "declarative" -> null
+    else -> pluginApiVersionError(apiVersion, supportedApi)
+}
 
 /**
  * 清单要求的最低宿主版本高于当前宿主时的错误。
@@ -127,16 +193,18 @@ fun PluginManifest.hostVersionError(hostVersion: Int): String? =
         null
     }
 
-/** 元数据校验规则：dex / web / web-ui / declarative 均须通过。 */
+/** 元数据校验规则：dex / js / web / web-ui / declarative 均须通过。 */
 fun validatePackageManifest(manifest: PluginPackageManifest, supportedApi: Int) {
     validateManifestHeader(manifest)
     validateManifestFiles(manifest)
     validateCasSites(manifest)
+    validateCapabilitiesAndDomains(manifest)
     when (manifest.type) {
         "dex" -> validateDexManifest(manifest, supportedApi)
+        "js" -> validateJsManifest(manifest)
         "web" -> validateWebManifest(manifest)
         "web-ui" -> validateWebUiManifest(manifest)
-        "declarative" -> Unit
+        "declarative" -> validateDeclarativeManifest(manifest)
         else -> throw IllegalArgumentException("未知的插件类型：${manifest.type}")
     }
     listOf(manifest.authorAvatar, manifest.icon).filter { it.isNotBlank() }.forEach { path ->
@@ -157,8 +225,8 @@ private fun validateManifestHeader(manifest: PluginPackageManifest) {
     }
     require(manifest.versionCode > 0) { "versionCode 必须大于 0" }
     require(manifest.pubkey.isNotBlank()) { "清单里没有公钥 pubkey" }
-    // web 插件可以一个文件都不带（只声明一个网址）。
-    require(manifest.files.isNotEmpty() || manifest.type == "web") { "files 不能为空" }
+    // web 和 declarative 插件可以不带额外文件。
+    require(manifest.files.isNotEmpty() || manifest.type == "web" || manifest.type == "declarative") { "files 不能为空" }
 }
 
 private fun validateManifestFiles(manifest: PluginPackageManifest) {
@@ -272,6 +340,76 @@ private fun validateWebUiManifest(manifest: PluginPackageManifest) {
     val script = manifest.files.singleOrNull { it.path == part.script }
     require(script != null && script.size in 1..MAX_WEB_UI_SCRIPT_BYTES) {
         "webUi.script 必须在 files 中声明，且大小为 1–512 KB"
+    }
+}
+
+private fun validateJsManifest(manifest: PluginPackageManifest) {
+    val part = requireNotNull(manifest.js) { "type 是 js，但没有 js 段" }
+    require(manifest.dex == null && manifest.web == null && manifest.webUi == null && manifest.declarative == null) {
+        "JS 插件不能同时声明 dex、web、webUi 或 declarative"
+    }
+    require(part.runtime == SUPPORTED_JS_RUNTIME) {
+        "JS 插件运行时版本 ${part.runtime} 不支持（当前支持 $SUPPORTED_JS_RUNTIME）"
+    }
+    require(isSafePluginPath(part.entry) && (part.entry.endsWith(".js") || part.entry.endsWith(".mjs"))) {
+        "js.entry 必须是包内的 .js 或 .mjs 文件"
+    }
+    val entryFile = manifest.files.singleOrNull { it.path == part.entry }
+    require(entryFile != null && entryFile.size in 1..MAX_JS_BUNDLE_BYTES) {
+        "js.entry 必须在 files 中声明，且大小为 1–4 MB"
+    }
+    validateReaderAssistant(part.readerAssistant)
+    validateReaderAnnotations(manifest.minAppVersionCode, part.readerAnnotations)
+    validateDexPagesAndTools(part.pages, part.tools)
+}
+
+private fun validateDeclarativeManifest(manifest: PluginPackageManifest) {
+    val part = requireNotNull(manifest.declarative) { "type 是 declarative，但没有 declarative 段" }
+    require(manifest.dex == null && manifest.js == null && manifest.web == null && manifest.webUi == null) {
+        "声明式插件不能同时声明 dex、js、web 或 webUi"
+    }
+    require(part.readerAssistant != null || part.readerAnnotations != null) {
+        "声明式插件至少要声明 readerAssistant 或 readerAnnotations"
+    }
+    validateReaderAssistant(part.readerAssistant)
+    validateReaderAnnotations(manifest.minAppVersionCode, part.readerAnnotations)
+}
+
+private fun isValidHttpDomain(domain: String): Boolean =
+    if (domain.startsWith("*.")) DOMAIN_PATTERN.matches(domain.removePrefix("*."))
+    else DOMAIN_PATTERN.matches(domain)
+
+private fun validateCapabilitiesAndDomains(manifest: PluginPackageManifest) {
+    require(manifest.requiredCapabilities.size <= CAPABILITY_MAX) {
+        "requiredCapabilities 最多 $CAPABILITY_MAX 个"
+    }
+    require(manifest.requiredCapabilities.all { CAPABILITY_ID_PATTERN.matches(it) }) {
+        "requiredCapabilities 包含非法能力 ID"
+    }
+    require(manifest.requiredCapabilities.toSet().size == manifest.requiredCapabilities.size) {
+        "requiredCapabilities 有重复项"
+    }
+    require(manifest.optionalCapabilities.size <= CAPABILITY_MAX) {
+        "optionalCapabilities 最多 $CAPABILITY_MAX 个"
+    }
+    require(manifest.optionalCapabilities.all { CAPABILITY_ID_PATTERN.matches(it) }) {
+        "optionalCapabilities 包含非法能力 ID"
+    }
+    require(manifest.optionalCapabilities.toSet().size == manifest.optionalCapabilities.size) {
+        "optionalCapabilities 有重复项"
+    }
+    val overlap = manifest.requiredCapabilities.toSet() intersect manifest.optionalCapabilities.toSet()
+    require(overlap.isEmpty()) {
+        "requiredCapabilities 与 optionalCapabilities 不能重叠：${overlap.joinToString(", ")}"
+    }
+    require(manifest.httpDomains.size <= HTTP_DOMAIN_MAX) {
+        "httpDomains 最多 $HTTP_DOMAIN_MAX 个"
+    }
+    require(manifest.httpDomains.all(::isValidHttpDomain)) {
+        "httpDomains 只能是小写主机名或 *.example.com"
+    }
+    require(manifest.httpDomains.toSet().size == manifest.httpDomains.size) {
+        "httpDomains 有重复项"
     }
 }
 

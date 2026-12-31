@@ -31,7 +31,7 @@ data class PluginPackageManifest(
     val projectUrl: String = "",
     /** 插件图标在包内的路径（可选）。 */
     val icon: String = "",
-    /** `dex` / `web` / `web-ui` / `declarative`。 */
+    /** `dex` / `js` / `web` / `web-ui` / `declarative`。 */
     val type: String = "dex",
     /** dex 插件的插件 API 版本，必须等于宿主支持的版本。 */
     val apiVersion: Int = 0,
@@ -43,6 +43,11 @@ data class PluginPackageManifest(
     val files: List<PluginFileEntry> = emptyList(),
     /** 签名公钥（ECDSA P-256，SPKI DER 的 Base64）。 */
     val pubkey: String = "",
+    val js: PluginJsPart? = null,
+    val declarative: PluginDeclarativePart? = null,
+    val requiredCapabilities: List<String> = emptyList(),
+    val optionalCapabilities: List<String> = emptyList(),
+    val httpDomains: List<String> = emptyList(),
 )
 
 @Serializable
@@ -59,6 +64,22 @@ data class PluginDexPart(
     val entryClass: String,
     val pages: List<PluginPageManifest> = emptyList(),
     val tools: List<PluginToolManifest> = emptyList(),
+    val readerAssistant: PluginReaderAssistant? = null,
+    val readerAnnotations: PluginReaderAnnotations? = null,
+)
+
+@Serializable
+data class PluginJsPart(
+    val entry: String = "plugin.mjs",
+    val runtime: String = "js-v1",
+    val pages: List<PluginPageManifest> = emptyList(),
+    val tools: List<PluginToolManifest> = emptyList(),
+    val readerAssistant: PluginReaderAssistant? = null,
+    val readerAnnotations: PluginReaderAnnotations? = null,
+)
+
+@Serializable
+data class PluginDeclarativePart(
     val readerAssistant: PluginReaderAssistant? = null,
     val readerAnnotations: PluginReaderAnnotations? = null,
 )
@@ -209,6 +230,9 @@ data class PluginRecord(
     val vpnOverride: Boolean? = null,
     val installedAt: Long = 0L,
     @SerialName("manifest") val manifest: PluginManifest,
+    val grantedCapabilities: List<String> = emptyList(),
+    val deniedCapabilities: List<String> = emptyList(),
+    val updateSource: String = "",
 )
 
 /**
@@ -221,7 +245,7 @@ data class PluginManifest(
     val id: String,
     val name: String,
     val summary: String = "",
-    /** `dex` / `web` / `web-ui`。 */
+    /** `dex` / `js` / `web` / `web-ui` / `declarative`。 */
     val type: String = "dex",
     val author: String = "",
     val authorUrl: String = "",
@@ -250,9 +274,17 @@ data class PluginManifest(
     val webCasSites: List<String> = emptyList(),
     val readerAssistant: PluginReaderAssistant? = null,
     val readerAnnotations: PluginReaderAnnotations? = null,
+    val jsEntry: String = "",
+    val jsRuntime: String = "",
+    val requiredCapabilities: List<String> = emptyList(),
+    val optionalCapabilities: List<String> = emptyList(),
+    val httpDomains: List<String> = emptyList(),
 ) {
     val isWeb: Boolean get() = type == "web"
     val isWebUi: Boolean get() = type == "web-ui"
+    val isJs: Boolean get() = type == "js"
+    val isDeclarative: Boolean get() = type == "declarative"
+    val hasCodePages: Boolean get() = (type == "dex" || type == "js") && pages.isNotEmpty()
 
     fun pageTitle(pageId: String): String =
         pages.firstOrNull { it.id == pageId }?.title?.takeIf { it.isNotBlank() } ?: name
