@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.map
  */
 @Composable
 fun ProactiveReminderLoop(source: ProactiveSource, account: Any?) {
+    if (!com.xjtu.toolbox.settings.SettingsStore().agentEnabled) return
     val current by rememberUpdatedState(source)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(account, lifecycle) {

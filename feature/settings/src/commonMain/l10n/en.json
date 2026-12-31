@@ -14,6 +14,8 @@
   "group_general": "General",
   "group_notice": "Notifications & Reminders",
   "group_agent": "[?Xiaodai?]",
+  "agent_enabled_title": "Enable [?Xiaodai?]",
+  "agent_enabled_summary": "Show [?Xiaodai?] in the app and allow its proactive reminders.",
   "group_data_privacy": "Data & Privacy",
   "data_privacy_local": "Local data",
   "data_privacy_individual": "Individual import & export",

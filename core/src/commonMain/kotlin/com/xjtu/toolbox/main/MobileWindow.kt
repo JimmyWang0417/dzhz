@@ -12,11 +12,13 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.feedPidaiTouch
 import com.xjtu.toolbox.nav.AgentSettingsRequest
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.LocalOpenAgentSettings
+import com.xjtu.toolbox.settings.SettingsStore
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import io.github.dzhz.ui.adaptive.calculateIsWideLayout
 import io.github.dzhz.ui.glass.LocalGlassStyle
@@ -33,7 +35,7 @@ fun rememberMainTabs(defaultTab: () -> String, barIds: () -> List<String>, demo:
         }
     }
     // 启动意图在主界面收集设置之前就要按底栏分流，这里先填一次
-    remember(tabs) { tabs.bar = BarTab.barOf(barIds()) }
+    remember(tabs) { tabs.bar = BarTab.barOf(barIds(), SettingsStore().agentEnabled) }
     return tabs
 }
 
@@ -106,6 +108,14 @@ fun MobileWindowLayers(
     pidai: @Composable () -> Unit,
     abovePidai: @Composable () -> Unit = {},
 ) {
+    val agentEnabled = SettingsStore().agentEnabled
+    LaunchedEffect(agentEnabled) {
+        if (!agentEnabled) {
+            stage.hover = false
+            stage.holdEnd(cancel = true)
+            AgentPendingPrompt.consume()?.abandon?.invoke()
+        }
+    }
     // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳，见 [opensPidaiPanel]
     SideEffect {
         router.pidaiOverlay = {
@@ -115,8 +125,9 @@ fun MobileWindowLayers(
     ProvidePidaiStage(stage) {
         // 别在这里套 Scaffold 给弹窗当宿主：SubcomposeLayout 会让整棵导航树被丢弃重建。
         // 外面这层 Box 喂手指位置给屁岱的眼睛，全 App 所有页面都算
-        Box(Modifier.fillMaxSize().feedPidaiTouch()) { pages() }
-        pidai()
+        val modifier = Modifier.fillMaxSize()
+        Box(if (agentEnabled) modifier.feedPidaiTouch() else modifier) { pages() }
+        if (agentEnabled) pidai()
         abovePidai()
         BriefMessageHost(dockVisible = topRoute() == null)
     }

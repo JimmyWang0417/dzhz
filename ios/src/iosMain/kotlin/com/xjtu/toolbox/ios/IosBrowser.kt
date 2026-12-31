@@ -69,7 +69,7 @@ internal fun IosBrowserPage(context: IosPageContext, route: AppRoute.Browser) {
             onToggleDesktop = page::toggleDesktop,
             onToggleSiteDark = page::toggleDark,
             onShare = { useLink { share(page.shareTitle(it), it) } },
-            onAskAgent = {
+            onAskAgent = if (!iosSettings.agentEnabled) null else { ->
                 useLink { link ->
                     val title = page.shareTitle(link)
                     AgentPendingPrompt.set(if (title.isEmpty()) IosStrings.current.browserAboutPage(link) else IosStrings.current.browserAboutPageTitled(title, link), draftOnly = true)

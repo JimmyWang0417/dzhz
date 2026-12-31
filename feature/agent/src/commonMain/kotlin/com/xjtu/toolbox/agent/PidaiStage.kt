@@ -269,6 +269,9 @@ class PidaiStage(
 
     /** 按住：开始听；松手转写后开新对话直接发。这一页只截图留着，不随消息带上。卡片已经开着时用打开那一刻的截图。 */
     fun holdStart(open: () -> Unit) {
+        val settings = com.xjtu.toolbox.settings.SettingsStore()
+        if (!settings.agentEnabled) return
+        val availabilityRevision = settings.agentAvailabilityRevision
         val isCurrent = env.captureSession()
         if (!isCurrent()) return
         val key = env.voiceKey()
@@ -285,6 +288,7 @@ class PidaiStage(
         val session = panel.agent.closings
         voice.begin(key) { text ->
             if (!isCurrent() || session != panel.agent.closings) return@begin
+            if (availabilityRevision != settings.agentAvailabilityRevision || !settings.agentEnabled) return@begin
             VoiceTranscript.heard(text)
             AgentPendingPrompt.set(text)
             open()

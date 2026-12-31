@@ -109,7 +109,7 @@ internal fun IosLmsPage(context: IosPageContext, route: AppRoute.Lms) {
                 cacheStore = remember(workspace) { StoreLmsCache(workspace.cache, Dispatchers.IO) },
                 showFirstUseHint = !hints.getBoolean(LMS_HINT_SHOWN, false),
                 onFirstUseHintRead = { hints.putBoolean(LMS_HINT_SHOWN, true) },
-                onAskAgent = { forward -> forwardToAgent(context, forward) },
+                onAskAgent = if (!iosSettings.agentEnabled) null else { forward -> forwardToAgent(context, forward) },
                 onOpenUrl = context::openWeb,
                 classroomPlayer = { task, close -> IosLessonPlayer(workspace, task, close) },
                 files = study.files,

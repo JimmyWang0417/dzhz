@@ -124,7 +124,10 @@ interface SettingsHost {
     /** 外观里转场相关的一行（Android 的「一镜到底」开关与本机检测结果）；没有的端为 null。 */
     val transitionPreference: (@Composable () -> Unit)? get() = null
 
-    /** 「小岱」整页设置；没接小岱的端（桌面 / Web）为 null，整条不出现。 */
+    /** 网页端也可以从对话里配置小岱，无需提供独立设置页。 */
+    val supportsAgentToggle: Boolean get() = agentPage != null
+
+    /** 「小岱」整页设置；没有独立设置页的宿主为 null。 */
     val agentPage: (@Composable (onBack: () -> Unit) -> Unit)? get() = null
 
     /** 「插件」整页管理；只有能加载 dex 的端（Android）接，桌面 / Web 为 null，整条不出现。 */

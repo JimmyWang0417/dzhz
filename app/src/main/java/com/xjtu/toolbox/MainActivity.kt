@@ -216,7 +216,8 @@ class MainActivity : AppWindowActivity() {
             return
         }
         if (BuildConfig.DEBUG) consumePluginDebugIntent(intent)
-        val deepLink = intent?.let(::resolveLaunchIntent)
+        val agentEnabled = com.xjtu.toolbox.settings.SettingsStore().agentEnabled
+        val deepLink = intent?.let(::resolveLaunchIntent)?.takeUnless { !agentEnabled && it.route == AppRoute.Agent }
         // 系统「默认打开」把校园链接派给本应用（ACTION_VIEW 的 http/https 学校链接 → 外部浏览器路由）：
         // 剪贴板里往往就是刚点的那条链接，这一趟不冒剪贴板提醒（气泡、底部消息条都不冒）。
         // 冷启动和盒子已在前台时被默认打开拉起（onNewIntent）都走这里，两处都算。
@@ -249,7 +250,7 @@ class MainActivity : AppWindowActivity() {
             ?.let(com.xjtu.toolbox.agent.AgentPushFocus::set)
         launchTab.value = extras?.getStringExtra(EXTRA_LAUNCH_TAB)
             ?.let { name -> BottomTab.entries.firstOrNull { it.name == name } }
-        consumeAskPidaiFromNotice(intent)
+        if (agentEnabled) consumeAskPidaiFromNotice(intent)
         when {
             deepLink == null -> Unit
             deepLink.sharedMaterial -> importSharedMaterial(deepLink)

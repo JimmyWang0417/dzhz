@@ -243,7 +243,9 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
                 // 在这个窗口里打开的插件页（教材 PDF 的插件工具等）画在这里
                 com.xjtu.toolbox.plugin.PluginPageOverlayHost(windowId)
             }
-            com.xjtu.toolbox.main.PidaiStageHost(pidaiStage, topRoute, loginState, router::open)
+            if (com.xjtu.toolbox.settings.SettingsStore().agentEnabled) {
+                com.xjtu.toolbox.main.PidaiStageHost(pidaiStage, topRoute, loginState, router::open)
+            }
         }
 
         com.xjtu.toolbox.main.BriefMessageHost(dockVisible = false)

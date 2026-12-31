@@ -44,9 +44,11 @@ object HomeCards {
         stats: Map<String, HomeStat>,
         onlyRouteIds: Set<String>? = null,
         extra: List<AppService> = emptyList(),
+        agentEnabled: Boolean = true,
     ): List<HomeCardGroup> {
         val services = (AppServices.homeFor(accountType) + extra)
             .filter { onlyRouteIds == null || it.route.id in onlyRouteIds }
+            .filter { agentEnabled || it.route != AppRoute.Agent }
         return ServiceCategory.entries.mapNotNull { category ->
             val items = services.filter { it.category == category }
             if (items.isEmpty()) {

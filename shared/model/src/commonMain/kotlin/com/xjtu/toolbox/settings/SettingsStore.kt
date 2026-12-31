@@ -26,6 +26,18 @@ object HomeSettingsOverlay {
 
 /** 设置页那些偏好的读写。 */
 class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTINGS_FILE)) {
+    /** A device-wide opt-out. A revision lets other SettingsStore instances observe edits. */
+    var agentEnabled: Boolean
+        get() = agentEnabledRevision.let { store.getBoolean("agent_enabled", true) }
+        set(value) {
+            if (agentEnabled == value) return
+            store.putBoolean("agent_enabled", value)
+            agentEnabledRevision++
+        }
+
+    /** A voice request can only complete while the opt-out preference is unchanged. */
+    val agentAvailabilityRevision: Int get() = agentEnabledRevision
+
     var hasReadEmptyRoomCdnTip: Boolean
         get() = store.getBoolean(KEY_EMPTY_ROOM_CDN_TIP, false)
         set(value) = store.putBoolean(KEY_EMPTY_ROOM_CDN_TIP, value)
@@ -306,6 +318,8 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         set(value) = store.putString(KEY_SCHEDULE_SOURCE, value)
 
     companion object {
+        private var agentEnabledRevision by singletonState { mutableIntStateOf(0) }
+
         private val HERO_BACKGROUNDS = setOf("liquid", "solid", "forest", "pixel", "custom", "none")
         private val HERO_PALETTES = setOf("auto", "midnight", "orchid", "blossom", "lagoon", "honey", "custom")
         private val HERO_MOTIONS = setOf("auto", "gentle", "flowing", "lively", "still")

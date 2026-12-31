@@ -160,6 +160,18 @@ private fun AppSessionContent(
     val topRoute by rememberTopSubRoute(backStack)
     // 小岱大半屏（半屏面板）画在所有页面之上：从通知、链接打开别的页时要先把它收起来（#1141），
     // 所以这里先建好 stage，再交给启动路由的 effect 用。
+    val settings = remember { com.xjtu.toolbox.settings.SettingsStore() }
+    val agentEnabled = settings.agentEnabled
+    LaunchedEffect(agentEnabled) {
+        com.xjtu.toolbox.agent.PidaiJobScheduler.apply(context)
+        syncPidaiAliases(context, agentEnabled)
+        withContext(Dispatchers.IO) {
+            runCatching { com.xjtu.toolbox.shortcuts.LauncherShortcuts.sync(context.applicationContext) }
+        }
+    }
+    LaunchedEffect(agentEnabled, topRoute) {
+        if (!agentEnabled && topRoute == AppRoute.Agent) router.back()
+    }
     val pidaiStage = rememberPidaiStage(
         top = { topRoute },
         tabTitle = tabs::pidaiTabTitle,
@@ -264,9 +276,9 @@ private fun AppSessionContent(
             // 放在这里算的话，抽屉关掉那一刻计数已归零、重组还没把新值交进来，会拿旧值误判落点。
             // 传读取函数：复核剪贴板要挂起，返回时必须现读此刻的气泡位，不能用启动这次 effect 时的布尔快照。
             // 读数从 derivedStateOf 取（它本身就是 State 的读取）：读最新值，且在同一快照里读会让快照订阅失效、复核返回后重跑守卫。
-            val bubbleSlotReady = remember(tabs, pidaiStage) {
+            val bubbleSlotReady = remember(tabs, pidaiStage, settings) {
                 androidx.compose.runtime.derivedStateOf {
-                    topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover
+                    settings.agentEnabled && topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover
                 }
             }
             ClipboardLinkWatcher(bubbleSlotReady = { bubbleSlotReady.value })
@@ -312,6 +324,22 @@ private fun AppSessionContent(
         )
         WindowOverlays(mainWindow, loginState)
     }
+    }
+}
+
+private fun syncPidaiAliases(context: android.content.Context, enabled: Boolean) {
+    val manager = context.packageManager
+    val enabledState = if (enabled) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+    val aliases = listOf(
+        com.xjtu.toolbox.nav.DeepLinkRouter.PIDAI_SHARE_ALIAS,
+        com.xjtu.toolbox.nav.DeepLinkRouter.PIDAI_LINK_ALIAS,
+    )
+    for (alias in aliases) {
+        val component = android.content.ComponentName(context.packageName, alias)
+        if (manager.getComponentEnabledSetting(component) != enabledState) {
+            manager.setComponentEnabledSetting(component, enabledState, android.content.pm.PackageManager.DONT_KILL_APP)
+        }
     }
 }
 

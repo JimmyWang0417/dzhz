@@ -48,10 +48,15 @@ import io.github.dzhz.ui.glass.rememberReportedScrollState
  * 今天没有该出的（关了、今天刚关过一条、全看完了）就什么都不画，连 [bottomGap] 也不留。
  */
 @Composable
-fun HomeTipPanel(onRoute: (AppRoute) -> Unit, bottomGap: Dp, openableRouteIds: Set<String>? = null) {
+fun HomeTipPanel(
+    onRoute: (AppRoute) -> Unit,
+    bottomGap: Dp,
+    openableRouteIds: Set<String>? = null,
+    agentEnabled: Boolean = true,
+) {
     // 记住的键要带上「这一端能打开哪些页面」与当前语言：切形态或切语言时重新计算
-    val tip = remember(TipsStore.revision, openableRouteIds, com.xjtu.toolbox.l10n.AppLocale.current) {
-        TipsStore.today(openableRouteIds = openableRouteIds)
+    val tip = remember(TipsStore.revision, openableRouteIds, agentEnabled, com.xjtu.toolbox.l10n.AppLocale.current) {
+        TipsStore.today(openableRouteIds = openableRouteIds, agentEnabled = agentEnabled)
     } ?: return
     Column {
         SolidCard(Modifier.fillMaxWidth()) { TipRows(tip, onRoute) }
@@ -121,6 +126,7 @@ fun TipsScreen(
         return
     }
     val strings = HomeStrings.current
+    val agentEnabled = com.xjtu.toolbox.settings.SettingsStore().agentEnabled
     val revision = TipsStore.revision
     val enabled = remember(revision) { TipsStore.enabled }
     val dismissed = remember(revision) { TipsStore.dismissedCount }
@@ -153,7 +159,9 @@ fun TipsScreen(
                 }
             }
             TipKind.entries.forEach { kind ->
-                val items = Tips.all.filter { it.kind == kind && it.shownOn(openableRouteIds) }
+                val items = Tips.all.filter {
+                    it.kind == kind && it.shownOn(openableRouteIds, agentEnabled)
+                }
                 if (items.isEmpty()) return@forEach
                 SmallTitle(kind.label)
                 SettingsCard {

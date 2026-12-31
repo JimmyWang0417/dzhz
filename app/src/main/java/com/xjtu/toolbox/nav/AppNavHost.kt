@@ -225,7 +225,7 @@ fun AppNavHost(
         pages = { expand -> appPageEntries(deps, deps.router::back, expand) },
         mainContent = mainContent,
     )
-    if (deps.demo == null) ProvideAgentInsights(deps.loginState, deps.router)
+    if (deps.demo == null && SettingsStore().agentEnabled) ProvideAgentInsights(deps.loginState, deps.router)
 }
 
 /**
@@ -318,14 +318,14 @@ private class PageEnv(
             onBack = back,
             onOpen = { router.open(it) },
             account = loginState.accountId.ifEmpty { null },
-            onAskPidai = { item ->
+            onAskPidai = if (!SettingsStore().agentEnabled) null else { item ->
                 com.xjtu.toolbox.agent.AgentPendingPrompt.set(
                     "展开说说「${item.title}」", // l10n-ignore
                     snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}", // l10n-ignore
                 )
                 router.open(AppRoute.Agent)
             },
-            onForwardToAgent = { sendToPidai(it, router::open) },
+            onForwardToAgent = router.forwardToPidai(),
             termStart = androidx.compose.runtime.produceState<kotlinx.datetime.LocalDate?>(null, inboxContext) {
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     runCatching {
@@ -372,7 +372,7 @@ private class PageEnv(
                     } else router.open(route)
                 },
                 preferences = demoNoticePreferences,
-                onAskAgent = { sendToPidai(it, router::open) },
+                onAskAgent = router.forwardToPidai(),
                 // 演示账号不联网，照旧交给外面的浏览器
                 article = if (demo == null) ({ link, close -> SchoolWebPage(AppRoute.Browser(link), loginState, null, router, close) }) else null,
             )
@@ -646,7 +646,7 @@ private class PageEnv(
                     classroomPlayer = { task, close ->
                         SchoolWebPage(AppRoute.Browser(task.url), loginState, null, router, close, classroom = true)
                     },
-                    onAskAgent = { sendToPidai(it, router::open) },
+                    onAskAgent = router.forwardToPidai(),
                     // 「去提交作业」：只开官方 h5 提交页，提交本身在学堂网页里做。走 App 内置浏览器，
                     // 它会先把 App 的登录态 cookie（含统一认证的 TGC）注进 WebView，UA 也与 OkHttp
                     // 同一串（TGC 绑定 UA），到了 lms-h5 就是 SSO 直通。打开之前先把统一认证的登录态
@@ -724,7 +724,7 @@ private class PageEnv(
             val annotationStore = remember(jiaocai1Context, reader.ssno, textbookPluginEnabled, epoch) {
                 if (textbookPluginEnabled) AndroidTextbookAnnotations(jiaocai1Context, reader.ssno) else null
             }
-            AndroidTextbookAgentLayout(readerAssistant, loginState, router) { askAgent ->
+            AndroidTextbookAgentLayout(readerAssistant.takeIf { SettingsStore().agentEnabled }, loginState, router) { askAgent ->
                 if (isLocalPdfSsno(reader.ssno)) {
                     val pageTools: ((String, Int) -> Unit)? = if (textbookPluginEnabled) {
                         { title, index ->
@@ -816,7 +816,7 @@ private class PageEnv(
                 com.xjtu.toolbox.degree.DegreeScreen(
                     source = degreeSource,
                     onBack = back,
-                    onAskAgent = { sendToPidai(it, router::open) },
+                    onAskAgent = router.forwardToPidai(),
                 )
             }
         }
@@ -1209,9 +1209,14 @@ private fun siteKeyForHost(host: String): String = when {
  * 把通知、活动、网页转给小岱：开新对话，问题填进输入框、页面内容挂成「附带」标签，
  * 由用户自己改一改再点发送（不替他发）。
  */
-private fun sendToPidai(forward: com.xjtu.toolbox.agent.AgentForward, open: (AppRoute) -> Unit) {
-    com.xjtu.toolbox.agent.AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
-    open(AppRoute.Agent)
+private fun AppRouter.forwardToPidai(): ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? {
+    if (!SettingsStore().agentEnabled) return null
+    return { forward ->
+        if (canOpen(AppRoute.Agent)) {
+            AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
+            open(AppRoute.Agent)
+        }
+    }
 }
 
 /** 内置浏览器打开学校的网页：该带哪份登录态、走不走 WebVPN 都在这里定。 */
@@ -1285,7 +1290,7 @@ private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, 
         classroom = classroom,
         allowedOrigins = if (classroom) listOf("https://xjtu.edu.cn") else emptyList(),
         allowSubdomains = classroom,
-        onAskAgent = { sendToPidai(it, router::open) },
+        onAskAgent = router.forwardToPidai(),
         onBack = back,
     )
 }

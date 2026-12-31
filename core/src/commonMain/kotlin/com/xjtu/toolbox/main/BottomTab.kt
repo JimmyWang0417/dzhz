@@ -104,7 +104,8 @@ data class BarTab(
         }
 
         /** 设置里的格子 id → 底栏，认不得的跳过。 */
-        fun barOf(ids: List<String>): List<BarTab> = ids.mapNotNull(::of).distinctBy { it.id }
+        fun barOf(ids: List<String>, agentEnabled: Boolean = true): List<BarTab> =
+            ids.mapNotNull(::of).distinctBy { it.id }.filter { agentEnabled || it.route != AppRoute.Agent }
     }
 }
 

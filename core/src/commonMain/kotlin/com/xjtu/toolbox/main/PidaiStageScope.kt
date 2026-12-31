@@ -11,6 +11,7 @@ import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.components.LocalPidaiPageHost
 import com.xjtu.toolbox.ui.components.PidaiPageContext
 
@@ -23,7 +24,8 @@ val LocalPidaiStage = staticCompositionLocalOf<PidaiStage> { error(CoreStrings.c
 @Composable
 fun ProvidePidaiStage(stage: PidaiStage, content: @Composable () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(stage, lifecycle) {
+    val agentEnabled = SettingsStore().agentEnabled
+    if (agentEnabled) DisposableEffect(stage, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) PidaiPageContext.activate(stage)
         }
@@ -36,7 +38,7 @@ fun ProvidePidaiStage(stage: PidaiStage, content: @Composable () -> Unit) {
     }
     CompositionLocalProvider(
         LocalPidaiStage provides stage,
-        LocalPidaiPageHost provides stage,
+        LocalPidaiPageHost provides stage.takeIf { agentEnabled },
         content = content,
     )
 }

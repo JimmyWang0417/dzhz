@@ -486,6 +486,15 @@ fun SettingsScreen(
         SettingsCard {
             // 触感和下面两个隐藏的开关自带偏好存储，不经 SettingsStore
             if (showHaptics) HapticsSettingItem()
+            if (host.supportsAgentToggle) {
+                SwitchPreference(
+                    title = strings.agentEnabledTitle,
+                    summary = strings.agentEnabledSummary,
+                    checked = store.agentEnabled,
+                    startAction = { SettingsIcon(Icons.Default.SmartToy, cPurple) },
+                    onCheckedChange = { store.agentEnabled = it },
+                )
+            }
             SwitchPreference(
                 title = strings.hideIdentityTitle,
                 summary = strings.hideIdentitySummary,
@@ -647,7 +656,7 @@ fun SettingsScreen(
         host.noticeSection?.let {
             add(SettingsGroup(GROUP_NOTICE, strings.groupNotice, Icons.Default.Notifications, cOrange, it))
         }
-        host.agentPage?.let {
+        host.agentPage?.takeIf { store.agentEnabled }?.let {
             add(SettingsGroup(GROUP_AGENT, strings.groupAgent, Icons.Default.SmartToy, cPurple, fullPage = true))
         }
         host.dataPrivacySection?.let {

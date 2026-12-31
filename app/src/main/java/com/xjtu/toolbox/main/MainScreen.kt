@@ -72,10 +72,13 @@ internal fun MainScreen(
     val showChannelBanner by appearance.showChannelBanner.collectAsStateWithLifecycle()
     val barIds by appearance.bottomTabs.collectAsStateWithLifecycle()
     // 放上来的功能的图标跟着主题走
-    val bar = remember(barIds, com.xjtu.toolbox.ui.skin.AppSkins.current) { BarTab.barOf(barIds) }
+    val agentEnabled = com.xjtu.toolbox.settings.SettingsStore().agentEnabled
+    val bar = remember(barIds, agentEnabled, com.xjtu.toolbox.ui.skin.AppSkins.current) {
+        BarTab.barOf(barIds, agentEnabled)
+    }
 
     if (demo == null) {
-        MainSessionPrewarm(bar, loginState)
+        MainSessionPrewarm(bar, loginState, agentEnabled)
         MainSessionRefresh(loginState)
     }
 
@@ -183,10 +186,10 @@ private fun rememberStudyTab(demo: Boolean, onLocateDownload: (String) -> Unit):
 }
 
 @Composable
-private fun MainSessionPrewarm(bar: List<BarTab>, loginState: AppLoginState) {
+private fun MainSessionPrewarm(bar: List<BarTab>, loginState: AppLoginState, agentEnabled: Boolean) {
     // 小岱配置的密钥那一半在加密存储里，第一次打开要向 keystore 取密钥（几十毫秒的跨进程调用）。
     // 账号一定就在后台先打开，进小岱页时直接命中进程级缓存（见 SecurePrefs），不卡切页那一帧
-    LaunchedEffect(loginState.accountId) {
+    if (agentEnabled) LaunchedEffect(loginState.accountId) {
         withContext(Dispatchers.IO) { runCatching { com.xjtu.toolbox.agent.AgentConfigStore().load() } }
     }
     // 底栏上要登站点的子页（校园卡等）：后台静默续上会话（只续已有统一认证票据的，不弹登录、不输密码）。

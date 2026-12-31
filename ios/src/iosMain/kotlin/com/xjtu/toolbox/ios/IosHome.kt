@@ -174,7 +174,9 @@ internal class IosHomeHost(
     override val honoredCards: Set<HomeCard> =
         if (showQuickActions) HomeCard.entries.toSet() else HomeCard.entries.toSet() - HomeCard.QUICK_ACTIONS
 
-    override val openableRouteIds: Set<String> = IOS_OPENABLE_ROUTE_IDS
+    override val openableRouteIds: Set<String>
+        get() = if (com.xjtu.toolbox.settings.SettingsStore().agentEnabled) IOS_OPENABLE_ROUTE_IDS
+        else IOS_OPENABLE_ROUTE_IDS - AppRoute.Agent.id
     override val fitCardGroups: Boolean get() = true
 
     override val quickRoutes: List<AppRoute>

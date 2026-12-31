@@ -15,6 +15,7 @@ import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.shell.ShellTabs
 import com.xjtu.toolbox.shell.ShellTarget
@@ -34,8 +35,11 @@ internal val DESKTOP_BAR_RULES = BottomBarRules(
 internal fun desktopTabs(
     bottomBar: String? = null,
     accountType: AccountType = AccountType.UNDERGRADUATE,
+    agentEnabled: Boolean = true,
 ): ShellTabs = ShellTabs(
-    BottomBarTabs.barIds(bottomBar, accountType, DESKTOP_BAR_RULES).mapNotNull(::shellTabOf),
+    BottomBarTabs.barIds(bottomBar, accountType, DESKTOP_BAR_RULES)
+        .mapNotNull(::shellTabOf)
+        .filter { agentEnabled || it.target != ShellTarget.App(AppRoute.Agent) },
 )
 
 /** 格子 id → 这一格；认不得（路由已不存在）返回 null。 */
@@ -57,6 +61,22 @@ internal sealed interface DesktopTarget {
     data class App(val route: AppRoute) : DesktopTarget
     data object Profile : DesktopTarget
 }
+
+internal fun desktopNavState(
+    tabs: ShellTabs,
+    target: DesktopTarget,
+    backTarget: DesktopTarget,
+    onSelect: (DesktopTarget) -> Unit,
+): ShellNavState = ShellNavState(
+    tabs = tabs,
+    target = target.toShell(),
+    onSelect = { tab -> tab.target.toDesktop()?.let(onSelect) },
+    // 从「我的」进去的子页，仍让那一格高亮
+    highlightOf = { current ->
+        val subPage = current is ShellTarget.App && current.route != AppRoute.Main
+        if (subPage && backTarget == DesktopTarget.Profile) backTarget.toShell() else current
+    },
+)
 
 internal fun DesktopTarget.toShell(): ShellTarget = when (this) {
     is DesktopTarget.App -> ShellTarget.App(route)

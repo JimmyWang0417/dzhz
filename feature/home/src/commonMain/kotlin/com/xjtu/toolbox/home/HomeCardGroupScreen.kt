@@ -71,9 +71,14 @@ fun HomeCardGroupScreen(
     val revision = HomeLayoutRevision.current
     val load = { layoutStore.load(host.audience, host.quickRoutes, host.extraServices, host.openableRouteIds) }
     val stored = remember(revision, host.audience, host.quickRoutes, host.extraServices, host.openableRouteIds, com.xjtu.toolbox.l10n.AppLocale.current) { load() }
-    val shownRoutes = remember(catalog, host.openableRouteIds) {
+    val agentEnabled = host.agentEnabled
+    val shownRoutes = remember(catalog, host.openableRouteIds, agentEnabled) {
         val openable = host.openableRouteIds
-        catalog.mapTo(HashSet()) { it.route.id }.apply { if (openable != null) retainAll(openable) }
+        catalog.asSequence()
+            .filter { agentEnabled || it.route != AppRoute.Agent }
+            .map { it.route.id }
+            .filter { openable == null || it in openable }
+            .toSet()
     }
     // 补位只用在没动过的默认布局上，用户摆过或导入的按原样显示
     val customized = remember(revision) { layoutStore.saved != null }

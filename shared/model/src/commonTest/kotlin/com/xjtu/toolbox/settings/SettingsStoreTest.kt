@@ -9,6 +9,19 @@ import kotlin.test.assertTrue
 /** 设置偏好的键名与默认值。 */
 class SettingsStoreTest {
     @Test
+    fun agentCanBeDisabledAndReenabledAcrossStoreInstances() {
+        val raw = freshStore()
+        val settings = SettingsStore(raw)
+        assertTrue(settings.agentEnabled)
+
+        settings.agentEnabled = false
+        assertFalse(SettingsStore(raw).agentEnabled)
+
+        SettingsStore(raw).agentEnabled = true
+        assertTrue(settings.agentEnabled)
+    }
+
+    @Test
     fun `头卡外观跨实例保留且无效偏好回退`() {
         val raw = freshStore()
         val settings = SettingsStore(raw)

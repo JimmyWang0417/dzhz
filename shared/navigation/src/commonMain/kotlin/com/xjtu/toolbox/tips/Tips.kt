@@ -38,8 +38,10 @@ data class Tip(
     val androidOnly: Boolean = false,
 ) {
     /** [openableRouteIds] 为 null = 不筛（手机）；否则丢掉手机专属的，以及「去试试」打不开的。 */
-    fun shownOn(openableRouteIds: Set<String>?): Boolean =
-        openableRouteIds == null || (!androidOnly && (route == null || route.id in openableRouteIds))
+    fun shownOn(openableRouteIds: Set<String>?, agentEnabled: Boolean = true): Boolean {
+        if (!agentEnabled && route == AppRoute.Agent) return false
+        return openableRouteIds == null || (!androidOnly && (route == null || route.id in openableRouteIds))
+    }
 }
 
 /** 内置的小贴士（#460）。只写代码里核实过的行为；改了功能记得回来改这里。 */
@@ -115,13 +117,14 @@ object TipsStore {
     fun today(
         nowMs: Long = Clock.System.now().toEpochMilliseconds(),
         openableRouteIds: Set<String>? = null,
+        agentEnabled: Boolean = true,
     ): Tip? {
         if (!enabled) return null
         val day = dayOf(nowMs)
         if (store.getString(K_QUIET_DAY)?.toLongOrNull() == day) return null
         val firstDay = store.getString(K_FIRST_DAY)?.toLongOrNull()
             ?: day.also { store.putString(K_FIRST_DAY, it.toString()) }
-        val left = Tips.all.filter { it.id !in dismissed() && it.shownOn(openableRouteIds) }
+        val left = Tips.all.filter { it.id !in dismissed() && it.shownOn(openableRouteIds, agentEnabled) }
         val pool = left.filter { it.newcomer }.takeIf { day - firstDay < NEWCOMER_DAYS && it.isNotEmpty() } ?: left
         return pool.getOrNull(((day - firstDay) % pool.size.coerceAtLeast(1)).toInt())
     }

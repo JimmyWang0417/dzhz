@@ -454,7 +454,7 @@ fun InboxScreen(
     // 关掉时不立刻移出组合：留着演完缩回那一行，演完（onDismissFinished）才清。换一条就换一个弹窗
     shownDetail?.let { d ->
         key(d.id) {
-            val ask: (() -> Unit)? = if (d.category != InboxCategories.PIDAI) null else {
+            val ask: (() -> Unit)? = if (d.category != InboxCategories.PIDAI || !com.xjtu.toolbox.settings.SettingsStore().agentEnabled) null else {
                 { onAskPidai?.invoke(d) ?: d.resolvedRouteId()?.let(onOpen) }
             }
             InboxDetailDialog(

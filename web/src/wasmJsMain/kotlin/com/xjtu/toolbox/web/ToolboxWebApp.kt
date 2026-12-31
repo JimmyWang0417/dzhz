@@ -132,6 +132,9 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     // 后端模式：探测完成前**不起任何屏** —— 取数装配要按模式选实现，猜错了就是一批白打的请求
     val backendState = rememberWebBackend(client, serveSession)
     val mode = backendState.mode
+    val shellSettings = remember { SettingsStore() }
+    val agentEnabled = shellSettings.agentEnabled
+    val agentTarget = WebTarget.App(AppRoute.Agent)
     var firstSession by remember { mutableStateOf(true) }
     var target: WebTarget by remember(demo) {
         val start = when {
@@ -139,7 +142,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             firstSession -> initialWebTarget()
             else -> webStartTarget(SettingsStore().defaultTab)
         }
-        mutableStateOf(if (demo == null || isDemoTargetAvailable(start)) start else WebTarget.App(AppRoute.Main))
+        val allowed = (demo == null || isDemoTargetAvailable(start)) && (agentEnabled || start != agentTarget)
+        mutableStateOf(if (allowed) start else WebTarget.App(AppRoute.Main))
     }
     androidx.compose.runtime.SideEffect {
         firstSession = false
@@ -147,6 +151,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     }
     fun canNavigate(destination: WebTarget): Boolean {
         if (options.demo != (demo != null)) return false
+        if (destination == agentTarget && !shellSettings.agentEnabled) return false
         if (demo != null && !isDemoTargetAvailable(destination)) {
             showBriefMessage(DEMO_UNAVAILABLE)
             return false
@@ -160,7 +165,9 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     var messageClearance by remember { mutableStateOf(0.dp) }
     val scope = rememberCoroutineScope()
     var afterLogin by remember(demo) { mutableStateOf<WebTarget>(WebTarget.App(AppRoute.Schedule)) }
-    val shellSettings = remember { SettingsStore() }
+    LaunchedEffect(agentEnabled) {
+        if (!agentEnabled && target == agentTarget) navigate(WebTarget.App(AppRoute.Main))
+    }
     var shellTick by remember { mutableIntStateOf(0) }
     val notifyShellAppearance = {
         shellTick++
@@ -259,7 +266,10 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     }
     // Offline samples use the same sidebar and routes as a Serve-backed installation.
     val pageMode = backend ?: ApiMode.SERVE
-    val visibleRouteIds = remember(pageMode, demo) { WebSupport.visibleRouteIds(pageMode == ApiMode.SERVE, demo != null) }
+    val visibleRouteIds = remember(pageMode, demo, agentEnabled) {
+        val routes = WebSupport.visibleRouteIds(pageMode == ApiMode.SERVE, demo != null)
+        if (agentEnabled) routes else routes - AppRoute.Agent.id
+    }
     val settingsHost = remember(guestSettings, pageMode, serveAuthorized, forced, options, demo, client) {
         val host = if (demo == null && pageMode == ApiMode.SERVE && !serveAuthorized) guestSettings
         else WebSettingsHost(
@@ -273,7 +283,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
 
     // 当前页交给共享壳的导航模型：五格 + 当前页 + 「点了哪一格」。
     val navState = ShellNavState(
-        tabs = webTabs(serveMode = pageMode != ApiMode.CAMPUS_API),
+        tabs = webTabs(serveMode = agentEnabled && pageMode != ApiMode.CAMPUS_API),
         target = target.toShell(),
         onSelect = { tab ->
             // 五格里每一格都有对应的一档；映射不出来就不动（不假装能去）—— 与桌面同一条写法。
@@ -299,22 +309,23 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         // 换了人就换一份会话：上一个人的对话不能留在屏上
         val agent = rememberWebAgent(client, demo != null, serveIdentityGeneration)
         val source = remember(client, pageMode, serveIdentityGeneration) { ShellProactiveSource(WebScheduleHost(client, pageMode), null) }
-        val pidai = rememberShellPidaiStage(navState, source)
         // 小岱的对话在 serve 上：没接 serve、还没登录、登录和自检那几页都不放它
-        val hasPidai = pageMode == ApiMode.SERVE && (demo != null || serveAuthorized) &&
+        val hasPidai = agentEnabled && pageMode == ApiMode.SERVE && (demo != null || serveAuthorized) &&
             (target is WebTarget.App || target == WebTarget.Services || target == WebTarget.Profile)
+        val pidai = if (hasPidai) rememberShellPidaiStage(navState, source) else null
         val openRoute: (AppRoute) -> Unit = { navigate(WebTarget.App(it)) }
-        if (hasPidai && demo == null) ShellProactiveLoop(pidai, navState, source, serveIdentityGeneration)
+        if (pidai != null && demo == null) ShellProactiveLoop(pidai, navState, source, serveIdentityGeneration)
         // 喂光标位置给小岱的眼睛，全窗口都算
-        Box(Modifier.fillMaxSize().feedPidaiTouch(followMouse = true)) {
+        val modifier = Modifier.fillMaxSize()
+        Box(if (pidai != null) modifier.feedPidaiTouch(followMouse = true) else modifier) {
         AppShell(
             nav = navState,
-            barAccessory = if (!hasPidai) null else ({ form ->
+            barAccessory = if (pidai == null) null else { form ->
                 ShellPidaiAccessory(pidai, navState, form, demo != null) { openRoute(AppRoute.Agent) }
-            }),
-            barBubble = { if (hasPidai) ShellPidaiBarBubble(pidai, navState, it, openRoute) },
-            sideOverlay = { if (hasPidai) ShellPidaiSideBubble(pidai, navState, it, openRoute) },
-            barAnchor = pidai.dockAnchor,
+            },
+            barBubble = { if (pidai != null) ShellPidaiBarBubble(pidai, navState, it, openRoute) },
+            sideOverlay = { if (pidai != null) ShellPidaiSideBubble(pidai, navState, it, openRoute) },
+            barAnchor = pidai?.dockAnchor,
             // 这一端的导航模型是**路由表**（`:core` 的路由里多数不属于底栏任何一格）⇒ 只画当前这一页，
             // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
             pageHost = ShellPageHost.CURRENT_ONLY,
@@ -379,7 +390,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                 }
             },
         )
-        if (hasPidai) ShellPidaiHost(pidai, navState, demo != null, openRoute) { open ->
+        if (pidai != null) ShellPidaiHost(pidai, navState, demo != null, openRoute) { open ->
             WebAgentScreen(agent, onNavigate = { (it as? WebTarget.App)?.let { to -> open(to.route) } }, demo = demo != null)
         }
         }

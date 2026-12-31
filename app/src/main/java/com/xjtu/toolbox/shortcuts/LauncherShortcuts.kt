@@ -17,6 +17,7 @@ import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.demo.isAvailableInDemo
+import com.xjtu.toolbox.settings.SettingsStore
 
 internal object LauncherShortcuts {
     private const val PREFS = "launcher_shortcuts"
@@ -32,18 +33,32 @@ internal object LauncherShortcuts {
     private val demo get() = com.xjtu.toolbox.dev.DemoOptions.isActive()
     private val selectedKey get() = if (demo) "${SELECTED}_demo" else SELECTED
 
-    fun candidates(): List<AppService> = AppServices.homeFor(AccountContext.activeAccountType)
-        .filter { !demo || it.route.isAvailableInDemo() }
+    fun candidates(): List<AppService> {
+        val agentEnabled = SettingsStore().agentEnabled
+        return AppServices.homeFor(AccountContext.activeAccountType)
+            .filter { !demo || it.route.isAvailableInDemo() }
+            .filter { agentEnabled || it.route != AppRoute.Agent }
+    }
 
     fun limit(context: Context): Int = minOf(4, context.getSystemService(ShortcutManager::class.java).maxShortcutCountPerActivity)
 
+    private fun savedSelection(context: Context): List<String> =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(selectedKey, null)?.split(',') ?: defaults
+
     fun selected(context: Context): List<String> {
-        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(selectedKey, null)
-        return (saved?.split(',') ?: defaults).filter { id -> candidates().any { it.route.id == id } }.distinct().take(limit(context))
+        val allowed = candidates().mapTo(mutableSetOf()) { it.route.id }
+        return savedSelection(context).filter { it in allowed }.distinct().take(limit(context))
     }
 
     fun save(context: Context, ids: List<String>) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(selectedKey, ids.joinToString(",")).apply()
+        val selection = ids.toMutableList()
+        val agentId = AppRoute.Agent.id
+        if (!SettingsStore().agentEnabled && agentId !in selection) {
+            val savedIndex = savedSelection(context).indexOf(agentId)
+            if (savedIndex >= 0) selection.add(savedIndex.coerceAtMost(selection.size), agentId)
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(selectedKey, selection.joinToString(",")).apply()
     }
 
     fun sync(context: Context): Boolean {

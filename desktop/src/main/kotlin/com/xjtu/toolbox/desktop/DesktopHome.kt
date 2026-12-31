@@ -230,7 +230,9 @@ internal class DesktopHomeHost(
     override val inbox: HomeInboxSummary? get() = inboxSummary
 
     /** 这一端真能打开的路由（见 [DESKTOP_OPENABLE_ROUTE_IDS]）—— 打不开的入口不画。 */
-    override val openableRouteIds: Set<String> = DESKTOP_OPENABLE_ROUTE_IDS
+    override val openableRouteIds: Set<String>
+        get() = if (desktopSettings.agentEnabled) DESKTOP_OPENABLE_ROUTE_IDS
+        else DESKTOP_OPENABLE_ROUTE_IDS - AppRoute.Agent.id
     override val fitCardGroups: Boolean get() = true
 
     override fun onRoute(route: AppRoute) {

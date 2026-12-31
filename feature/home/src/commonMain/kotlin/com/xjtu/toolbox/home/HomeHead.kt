@@ -221,8 +221,8 @@ private fun rememberHeadline(host: HomeHost): Headline {
     val now = com.xjtu.toolbox.ui.rememberCampusNow()
     val notices = host.bulletins.takeIf { HomeCard.BULLETIN_BAR in honored }.orEmpty()
     val tip = if (HomeCard.TIPS in honored) {
-        remember(com.xjtu.toolbox.tips.TipsStore.revision, host.openableRouteIds, com.xjtu.toolbox.l10n.AppLocale.current) {
-            com.xjtu.toolbox.tips.TipsStore.today(openableRouteIds = host.openableRouteIds)
+        remember(com.xjtu.toolbox.tips.TipsStore.revision, host.openableRouteIds, host.agentEnabled, com.xjtu.toolbox.l10n.AppLocale.current) {
+            com.xjtu.toolbox.tips.TipsStore.today(openableRouteIds = host.openableRouteIds, agentEnabled = host.agentEnabled)
         }
     } else null
     val scheduled = host.nextUp.takeIf { HomeCard.NEXT_UP in honored }
@@ -295,7 +295,9 @@ private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHea
 }
 
 private fun HomeHost.openTodo(todo: HeadItem.Todo) {
-    val target = todo.item.route?.let(::appRouteOf)?.takeIf { openableRouteIds?.contains(it.id) != false }
+    val target = todo.item.route?.let(::appRouteOf)
+        ?.takeIf { openableRouteIds?.contains(it.id) != false }
+        ?.takeUnless { it == AppRoute.Agent && !agentEnabled }
     onRoute(target ?: AppRoute.Inbox)
 }
 
@@ -404,7 +406,12 @@ private fun HeadSheet(
             }
             notices.filterNot { it.urgent }.takeIf { it.isNotEmpty() }?.let { panel(it) }
             if (head.line == HeadItem.Tip && tip != null) {
-                HomeTipPanel(onRoute = { leave { host.onRoute(it) } }, bottomGap = 0.dp, openableRouteIds = host.openableRouteIds)
+                HomeTipPanel(
+                    onRoute = { leave { host.onRoute(it) } },
+                    bottomGap = 0.dp,
+                    openableRouteIds = host.openableRouteIds,
+                    agentEnabled = host.agentEnabled,
+                )
             }
             if (HomeCard.INBOX in host.honoredCards) {
                 TextLink(

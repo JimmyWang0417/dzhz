@@ -316,7 +316,7 @@ internal fun IosNotificationPage(context: IosPageContext) {
         source = if (demo) DemoNotices else iosNotices,
         onBack = context.back,
         onNavigate = context.open,
-        onAskAgent = context::askPidai,
+        onAskAgent = if (iosSettings.agentEnabled) context::askPidai else null,
         // 真实账号传 null：页面自己按账号记住选了哪些来源
         preferences = remember(demo) { if (demo) keyValueStore("notification_sources_demo") else null },
         article = if (demo) null else ({ link, close -> IosArticle(context, link, close) }),
@@ -401,14 +401,14 @@ internal fun IosInboxPage(context: IosPageContext) {
         onBack = context.back,
         onOpen = { id -> appRouteOf(id)?.let(context.open) },
         account = session.accountId,
-        onAskPidai = { item ->
+        onAskPidai = if (!iosSettings.agentEnabled) null else { item ->
             AgentPendingPrompt.set(
                 "展开说说「${item.title}」", // l10n-ignore
                 snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}", // l10n-ignore
             )
             context.open(AppRoute.Agent)
         },
-        onForwardToAgent = context::askPidai,
+        onForwardToAgent = if (iosSettings.agentEnabled) context::askPidai else null,
         termStart = termStart,
     )
 }

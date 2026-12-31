@@ -13,6 +13,7 @@ import io.github.dzhz.ui.nav.ExpandOrigins
 import com.xjtu.toolbox.nav.MobileRoutePolicy
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.settings.SettingsStore
 
 /** [AppRouter] 要问各端的几件事。 */
 interface AppRouterHost {
@@ -80,7 +81,12 @@ class AppRouter(
     /** [open] 这一页是切到底栏那格（而不是压栈）。 */
     fun landsOnBar(route: AppRoute): Boolean = tabs.bar.any { it.route == route }
 
-    fun canOpen(route: AppRoute): Boolean = routePolicy.canOpen(route, demo, host.demoActive, ::notify)
+    private val settings = SettingsStore()
+
+    private fun isEnabled(route: AppRoute): Boolean = route != AppRoute.Agent || settings.agentEnabled
+
+    fun canOpen(route: AppRoute): Boolean =
+        isEnabled(route) && routePolicy.canOpen(route, demo, host.demoActive, ::notify)
 
     fun canSelect(tab: BarTab): Boolean {
         if (isDemoTabAvailable(tab) || !demo) return canOpen(tab.route ?: AppRoute.Main)
@@ -89,7 +95,7 @@ class AppRouter(
     }
 
     /** 只有本窗口实际切到目标页面才返回 true。拒绝导航或转交其他窗口都不能确认通知。 */
-    fun tryOpen(route: AppRoute, asPage: Boolean = false): Boolean = routePolicy.tryOpen(
+    fun tryOpen(route: AppRoute, asPage: Boolean = false): Boolean = isEnabled(route) && routePolicy.tryOpen(
         route = route,
         demo = demo,
         demoActive = host.demoActive,

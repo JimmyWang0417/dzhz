@@ -14,6 +14,8 @@
   "group_general": "通用",
   "group_notice": "通知与提醒",
   "group_agent": "小岱",
+  "agent_enabled_title": "启用小岱",
+  "agent_enabled_summary": "显示小岱入口，并允许小岱主动提醒。",
   "group_data_privacy": "数据与隐私",
   "data_privacy_local": "本地数据",
   "data_privacy_individual": "单项导入与导出",

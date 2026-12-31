@@ -48,6 +48,8 @@ internal class WebSettingsHost(
     override val versionText: String get() = WebStrings.current.archiveAppVersion
 
     /** Web 端支持的设置项。 */
+    override val supportsAgentToggle: Boolean get() = serveMode
+
     override val honoredRows: Set<SettingsRow> = buildSet {
         add(SettingsRow.DARK_MODE)
         add(SettingsRow.DYNAMIC_COLOR)

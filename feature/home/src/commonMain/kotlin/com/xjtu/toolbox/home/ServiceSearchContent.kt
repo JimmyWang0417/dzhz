@@ -68,11 +68,14 @@ fun ServiceSearchContent(
     /** 由宿主将原始网址转换成 WebVPN 网址。未提供时隐藏这一项。 */
     onOpenWithWebVpn: ((String) -> Unit)? = null,
 ) {
-    val results = remember(query, accountType, extraServices, openable, AppLocale.current) {
-        GlobalSearchIndex.search(query, accountType, extraServices, openable)
+    val agentEnabled = com.xjtu.toolbox.settings.SettingsStore().agentEnabled
+    val results = remember(query, accountType, extraServices, openable, agentEnabled, AppLocale.current) {
+        val routes = if (agentEnabled) openable else
+            (openable ?: (AppServices.all + extraServices).mapTo(mutableSetOf()) { it.route.id }) - AppRoute.Agent.id
+        GlobalSearchIndex.search(query, accountType, extraServices, routes)
     }
     val chips = remember(openable, AppLocale.current) { GlobalSearchIndex.quickChips(openable) }
-    val askAgent = onAskAgent.takeIf { openable == null || AppRoute.Agent.id in openable }
+    val askAgent = onAskAgent.takeIf { agentEnabled && (openable == null || AppRoute.Agent.id in openable) }
     Column(
         modifier
             .fillMaxSize()

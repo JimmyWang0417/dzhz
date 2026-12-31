@@ -62,7 +62,11 @@ internal object NoticeNotifier {
             .setOnlyAlertOnce(true)
             .setNumber(batch.count)
             .setContentIntent(pending)
-            .addAction(R.drawable.ic_notification_notice, AppStrings.current.browserAskPidai, askPidaiIntent(context, batch))
+            .apply {
+                if (com.xjtu.toolbox.settings.SettingsStore().agentEnabled) {
+                    addAction(R.drawable.ic_notification_notice, AppStrings.current.browserAskPidai, askPidaiIntent(context, batch))
+                }
+            }
             .build()
 
         NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)

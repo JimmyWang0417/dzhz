@@ -139,7 +139,8 @@ internal fun WebServicesScreen(
             Spacer(Modifier.height(6.dp))
         }
 
-        val unusable = AppServices.all.filterNot { it.route.id in visibleRouteIds }
+        val agentEnabled = com.xjtu.toolbox.settings.SettingsStore().agentEnabled
+        val unusable = AppServices.all.filter { (agentEnabled || it.route != AppRoute.Agent) && it.route.id !in visibleRouteIds }
         if (unusable.isNotEmpty()) {
             Text(
                 if (serveMode) strings.servicesUnsupportedWeb else strings.servicesUnsupportedServer,

@@ -52,6 +52,7 @@ private const val TAG = "PidaiJobs"
 class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        if (!com.xjtu.toolbox.settings.SettingsStore().agentEnabled) return Result.success()
         val app = applicationContext
         com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
         val level = ProactiveRules.currentLevel()
@@ -141,6 +142,7 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     /** 进收纳箱「小岱简报」、记入推送记录并发通知。 */
     private fun post(context: Context, key: String, title: String, body: String, day: kotlinx.datetime.LocalDate = nowOnCampus().date) {
+        if (!com.xjtu.toolbox.settings.SettingsStore().agentEnabled) return
         val at = Clock.System.now().toEpochMilliseconds()
         InboxStore.post(
             InboxItem(
@@ -282,7 +284,7 @@ object PidaiJobScheduler {
     fun apply(context: Context) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
-        if (ProactiveRules.currentLevel() == ProactiveLevel.OFF) {
+        if (!com.xjtu.toolbox.settings.SettingsStore().agentEnabled || ProactiveRules.currentLevel() == ProactiveLevel.OFF) {
             wm.cancelUniqueWork(UNIQUE)
             return
         }

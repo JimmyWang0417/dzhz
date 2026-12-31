@@ -83,13 +83,17 @@ internal fun IosMainShell(
     val router = remember(navigator, tabs) { AppRouter(navigator, tabs, host, demo) }
     val context = remember(workspace, router) { IosPageContext(workspace, bulletins, router::back, router::open) }
     val topRoute by rememberTopSubRoute(backStack)
+    val agentEnabled = iosSettings.agentEnabled
+    LaunchedEffect(agentEnabled, topRoute) {
+        if (!agentEnabled && topRoute == AppRoute.Agent) router.back()
+    }
     val expiry = remember(router) { IosAuthExpiry(router) }
     val corner = rememberIosScreenCorner()
 
     // 两处要用同一份：戳它时回的话，来自提醒循环刚读到的内容
     val proactive = remember(workspace) { ShellProactiveSource(workspace.schedule, workspace.accountId) }
     val pidai = rememberIosPidaiStage(workspace, proactive, { topRoute }, tabs::pidaiTabTitle)
-    if (!demo) {
+    if (!demo && agentEnabled) {
         LaunchedEffect(workspace) { ChatterFactsLoader.recordOpen() }
         ProactiveReminderLoop(proactive, workspace.accountId)
     }
@@ -146,7 +150,10 @@ private fun IosMainTabs(
     val workspace = context.workspace
     val demo = workspace.demo != null
     // 放上来的功能的图标跟着主题走
-    val bar = remember(appearanceTick, workspace, AppSkins.current) { BarTab.barOf(iosBarIds(workspace.accountType)) }
+    val agentEnabled = iosSettings.agentEnabled
+    val bar = remember(appearanceTick, workspace, AppSkins.current, agentEnabled) {
+        BarTab.barOf(iosBarIds(workspace.accountType), agentEnabled)
+    }
     val accounts by workspace.accounts.changes.collectAsState(workspace.accounts.current())
     MobileMainScreen(
         router = router,
@@ -259,6 +266,7 @@ private fun IosLinkEffect(router: AppRouter, closePidai: () -> Unit) {
             return@LaunchedEffect
         }
         // 只预填，不自动发送
+        if (link.route == AppRoute.Agent && !iosSettings.agentEnabled) return@LaunchedEffect
         link.prompt?.let { AgentPendingPrompt.set(it, draftOnly = true) }
         router.tryOpenFromOutside(link.route) { close() }
     }

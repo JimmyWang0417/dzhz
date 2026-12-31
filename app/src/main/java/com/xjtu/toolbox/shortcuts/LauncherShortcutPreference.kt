@@ -41,9 +41,10 @@ internal fun LauncherShortcutPreference() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val demo = com.xjtu.toolbox.dev.DemoOptions.isActive()
-    val candidates = remember(demo) { LauncherShortcuts.candidates() }
+    val agentEnabled = com.xjtu.toolbox.settings.SettingsStore().agentEnabled
+    val candidates = remember(demo, agentEnabled) { LauncherShortcuts.candidates() }
     val limit = remember { LauncherShortcuts.limit(context) }
-    var selected by remember(demo) { mutableStateOf(LauncherShortcuts.selected(context)) }
+    var selected by remember(demo, agentEnabled) { mutableStateOf(LauncherShortcuts.selected(context)) }
     var show by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     // 去系统权限页改完回来要重新查一次

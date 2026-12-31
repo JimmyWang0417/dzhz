@@ -249,6 +249,7 @@ internal fun rememberAppHome(
         }
         override val inbox: HomeInboxSummary? get() = inboxNow.value
         override val extraServices: List<AppService> get() = pluginExtrasNow.value
+        override val agentEnabled: Boolean get() = settings.agentEnabled
 
         override val audience get() = audienceNow.value
         override val greetingName: String get() = greetingNow.value
@@ -283,7 +284,8 @@ internal fun rememberAppHome(
             }
         override val bulletins: List<Bulletin> get() = bulletinsNow.value
         override val stats: Map<String, HomeStat> get() = statsNow.value
-        override val quickRoutes: List<AppRoute> get() = quickNow.value
+        override val quickRoutes: List<AppRoute>
+            get() = if (settings.agentEnabled) quickNow.value else quickNow.value.filterNot { it == AppRoute.Agent }
         override val quickEditable get() = editableNow.value
         override fun onQuickRoutesChange(routes: List<AppRoute>) {
             pinnedQuick = routes.map { it.id }

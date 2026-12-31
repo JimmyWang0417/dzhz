@@ -115,7 +115,9 @@ fun HomeClassicScreen(
             { iconSize, contentColor ->
                 QuickActionsGrid(
                     pinned = quickRows,
-                    all = catalog.filter { host.openableRouteIds?.contains(it.route.id) != false }.map { rowOf(it, null) },
+                    all = catalog.filter { host.openableRouteIds?.contains(it.route.id) != false }
+                        .filter { host.agentEnabled || it.route != AppRoute.Agent }
+                        .map { rowOf(it, null) },
                     editable = host.quickEditable,
                     onChange = { keys -> host.onQuickRoutesChange(keys.mapNotNull { k -> catalog.firstOrNull { it.route.id == k }?.route }) },
                     iconSize = iconSize,
@@ -123,7 +125,7 @@ fun HomeClassicScreen(
                 )
             }
         } else null
-    val groups = HomeCards.groups(host.audience, host.stats, host.openableRouteIds, host.extraServices)
+    val groups = HomeCards.groups(host.audience, host.stats, host.openableRouteIds, host.extraServices, host.agentEnabled)
     val layoutStore = remember { HomeLayoutStore() }
     val background = rememberHomeBackground(layoutStore, HomeLayoutRevision.current)
 

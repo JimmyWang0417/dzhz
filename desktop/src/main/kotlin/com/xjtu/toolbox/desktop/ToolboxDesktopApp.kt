@@ -138,7 +138,6 @@ import com.xjtu.toolbox.pay.PaymentSelectionStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.shell.AppShell
-import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPidaiAccessory
 import com.xjtu.toolbox.shell.ShellPidaiBarBubble
 import com.xjtu.toolbox.shell.ShellPidaiHost
@@ -150,7 +149,6 @@ import com.xjtu.toolbox.shell.rememberShellPidaiStage
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.LocalContainerTopInset
 import com.xjtu.toolbox.shell.ShellPageHost
-import com.xjtu.toolbox.shell.ShellTarget
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import io.github.dzhz.ui.adaptive.calculateIsWideLayout
 import io.github.dzhz.ui.glass.GlassWindow
@@ -209,13 +207,17 @@ internal fun ToolboxDesktopApp(
     val realAccounts = rememberDesktopAccounts(auth)
     val accounts = remember(options, realAccounts) { options.accounts(realAccounts) }
     val audience = if (demo == null) AccountContext.activeAccountType else AccountType.UNDERGRADUATE
-    val start = if (demo == null) initialTarget else desktopDemoStartTarget(audience)
+    val agentEnabled = desktopSettings.agentEnabled
+    val agentTarget = DesktopTarget.App(AppRoute.Agent)
+    val start = (if (demo == null) initialTarget else desktopDemoStartTarget(audience))
+        .takeUnless { !agentEnabled && it == agentTarget } ?: DesktopTarget.App(AppRoute.Main)
     var target by remember(account) { mutableStateOf(start) }
     var backTarget: DesktopTarget by remember(account) { mutableStateOf(DesktopTarget.App(AppRoute.Main)) }
     val scope = rememberCoroutineScope()
 
     fun navigate(destination: DesktopTarget, returnTo: DesktopTarget = backTarget) {
         if (options.demo != (demo != null)) return
+        if (destination == agentTarget && !desktopSettings.agentEnabled) return
         if (demo != null && destination is DesktopTarget.App && !destination.route.isAvailableInDemo()) {
             com.xjtu.toolbox.platform.showBriefMessage(DEMO_UNAVAILABLE)
             return
@@ -231,6 +233,12 @@ internal fun ToolboxDesktopApp(
     }
 
     // 小岱的宿主面：进程内一份（与 `:app` 把小岱挂在导航项上同位 —— 切页不丢会话）。
+    LaunchedEffect(agentEnabled) {
+        if (!agentEnabled) {
+            if (target == agentTarget) target = DesktopTarget.App(AppRoute.Main)
+            if (backTarget == agentTarget) backTarget = DesktopTarget.App(AppRoute.Main)
+        }
+    }
     val agent = if (demo == null) agentHost ?: remember(auth) { DesktopAgentHost(auth) }
     else remember(auth, demo) { DesktopAgentHost(auth, demo = demo, current = { options.demo }) }
 
@@ -346,23 +354,11 @@ private fun DesktopMainShell(
 
     // 共享壳（`:core` 的 AppShell）：底栏 / 侧栏 / 当前页那一层 / 形态学全在它里面，
     // 与 `:app` 是同一份代码。这一端只交三样：五格、当前页、以及「留下谁」那一档。
-    val tabs = remember(appearanceTick, audience) {
-        desktopTabs(desktopSettings.bottomBar, audience)
+    val agentEnabled = desktopSettings.agentEnabled
+    val tabs = remember(appearanceTick, audience, agentEnabled) {
+        desktopTabs(desktopSettings.bottomBar, audience, agentEnabled)
     }
-    val navState = ShellNavState(
-        tabs = tabs,
-        target = target.toShell(),
-        onSelect = { tab ->
-            tab.target.toDesktop()?.let {
-                navigate(it, DesktopTarget.App(AppRoute.Main))
-            }
-        },
-        // 从「我的」进去的子页，仍让那一格高亮
-        highlightOf = { current ->
-            val subPage = current is ShellTarget.App && current.route != AppRoute.Main
-            if (subPage && backTarget == DesktopTarget.Profile) backTarget.toShell() else current
-        },
-    )
+    val navState = desktopNavState(tabs, target, backTarget) { navigate(it, DesktopTarget.App(AppRoute.Main)) }
     // 窗口形状喂给共享壳（`:app` 那边由 `AppNavigation` 算好往下提供）：窗口够宽时底栏换侧栏，
     // 判据就是 `:core` 那条 `calculateIsWideLayout` —— 与 Android 在宽屏 / 折叠屏上同一套。
     val wideLayout = calculateIsWideLayout()
@@ -377,19 +373,20 @@ private fun DesktopMainShell(
     ) {
         val account = AccountContext.activeAccountId
         val source = remember(auth, account) { ShellProactiveSource(DesktopScheduleHost(auth), account) }
-        val pidai = rememberShellPidaiStage(navState, source)
+        val pidai = if (agentEnabled) rememberShellPidaiStage(navState, source) else null
         val openRoute: (AppRoute) -> Unit = { navigate(DesktopTarget.App(it), backTarget) }
-        if (demo == null) ShellProactiveLoop(pidai, navState, source, account)
+        if (pidai != null && demo == null) ShellProactiveLoop(pidai, navState, source, account)
         // 喂光标位置给小岱的眼睛，全窗口都算
-        Box(Modifier.fillMaxSize().feedPidaiTouch(followMouse = true)) {
+        val modifier = Modifier.fillMaxSize()
+        Box(if (pidai != null) modifier.feedPidaiTouch(followMouse = true) else modifier) {
         AppShell(
             nav = navState,
-            barAccessory = { form ->
+            barAccessory = if (pidai == null) null else { form ->
                 ShellPidaiAccessory(pidai, navState, form, demo != null) { openRoute(AppRoute.Agent) }
             },
-            barBubble = { ShellPidaiBarBubble(pidai, navState, it, openRoute) },
-            sideOverlay = { ShellPidaiSideBubble(pidai, navState, it, openRoute) },
-            barAnchor = pidai.dockAnchor,
+            barBubble = { if (pidai != null) ShellPidaiBarBubble(pidai, navState, it, openRoute) },
+            sideOverlay = { if (pidai != null) ShellPidaiSideBubble(pidai, navState, it, openRoute) },
+            barAnchor = pidai?.dockAnchor,
             // 这一端的导航模型是**路由表**⇒ 只画当前这一页，
             // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
             pageHost = ShellPageHost.CURRENT_ONLY,
@@ -404,36 +401,22 @@ private fun DesktopMainShell(
                     messageClearance.value = insets.messageClearance
                     onDispose { messageClearance.value = 0.dp }
                 }
-                when (val destination = opened.target.toDesktop()) {
-                    is DesktopTarget.App -> insets.ProvideBottomPadding(destination.route) { DesktopPage(
-                        auth = auth,
-                        options = options,
-                        demo = demo,
-                        route = destination.route,
-                        bulletins = bulletins,
-                        agentHost = agent,
-                        insets = insets,
-                        onAppearanceChanged = onAppearanceChanged,
-                        onBack = { setTarget(backTarget) },
-                        onNavigate = { navigate(it, backTarget) },
-                    ) }
-                    DesktopTarget.Profile -> DesktopProfileScreen(
-                        auth = auth,
-                        demo = demo?.student,
-                        bottomPadding = insets.bottomBarReserve,
-                        onNavigate = {
-                            navigate(DesktopTarget.App(it), DesktopTarget.Profile)
-                        },
-                        onLogout = {
-                            if (demo == null) auth.logout()
-                            else if (!options.leave()) com.xjtu.toolbox.platform.showFailure(DesktopStrings.current.saveFailedRetry)
-                        },
-                    )
-                    null -> Unit
-                }
+                DesktopShellPage(
+                    destination = opened.target.toDesktop(),
+                    insets = insets,
+                    auth = auth,
+                    options = options,
+                    demo = demo,
+                    bulletins = bulletins,
+                    agent = agent,
+                    onAppearanceChanged = onAppearanceChanged,
+                    onBack = { setTarget(backTarget) },
+                    onNavigate = { navigate(it, backTarget) },
+                    onProfileNavigate = { navigate(DesktopTarget.App(it), DesktopTarget.Profile) },
+                )
             },
         )
-        ShellPidaiHost(pidai, navState, demo != null, open = openRoute) { open ->
+        if (pidai != null) ShellPidaiHost(pidai, navState, demo != null, open = openRoute) { open ->
             DesktopAgentScreen(agent, demo != null, bottomPadding = 0.dp) { (it as? DesktopTarget.App)?.let { to -> open(to.route) } }
         }
         }
@@ -453,6 +436,47 @@ private class DesktopAuthExpiry(private val auth: DesktopAuth, reopen: AuthExpir
         } catch (_: Exception) {
             false
         }
+    }
+}
+
+@Composable
+private fun DesktopShellPage(
+    destination: DesktopTarget?,
+    insets: ShellPageInsets,
+    auth: DesktopAuth,
+    options: DemoAccountSettings,
+    demo: DemoScheduleHost?,
+    bulletins: DesktopBulletins,
+    agent: AgentHost,
+    onAppearanceChanged: () -> Unit,
+    onBack: () -> Unit,
+    onNavigate: (DesktopTarget) -> Unit,
+    onProfileNavigate: (AppRoute) -> Unit,
+) {
+    when (destination) {
+        is DesktopTarget.App -> insets.ProvideBottomPadding(destination.route) { DesktopPage(
+            auth = auth,
+            options = options,
+            demo = demo,
+            route = destination.route,
+            bulletins = bulletins,
+            agentHost = agent,
+            insets = insets,
+            onAppearanceChanged = onAppearanceChanged,
+            onBack = onBack,
+            onNavigate = onNavigate,
+        ) }
+        DesktopTarget.Profile -> DesktopProfileScreen(
+            auth = auth,
+            demo = demo?.student,
+            bottomPadding = insets.bottomBarReserve,
+            onNavigate = onProfileNavigate,
+            onLogout = {
+                if (demo == null) auth.logout()
+                else if (!options.leave()) com.xjtu.toolbox.platform.showFailure(DesktopStrings.current.saveFailedRetry)
+            },
+        )
+        null -> Unit
     }
 }
 
