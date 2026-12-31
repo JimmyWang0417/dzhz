@@ -58,12 +58,9 @@ internal class SchoolCourseViewModel(private val source: SchoolCourseSource) : V
             } catch (e: Exception) {
                 // 会话失效的判据是 :core 的标记接口（:shared:data 的 AuthExpiredException 实现了它）——
                 // `catch` 抓不了接口，所以先抓 Exception 再判。
-                if (e is SessionExpiredFailure) {
-                    authExpiredChannel.send(Unit)
-                } else {
-                    Log.e(TAG, "init failed", e)
-                    initError = FriendlyError.of(e, ScheduleStrings.current.scActionInit)
-                }
+                Log.e(TAG, "init failed", e)
+                initError = FriendlyError.of(e, ScheduleStrings.current.scActionInit)
+                if (e is SessionExpiredFailure) authExpiredChannel.send(Unit)
             } finally {
                 isInitializing = false
             }
@@ -85,12 +82,10 @@ internal class SchoolCourseViewModel(private val source: SchoolCourseSource) : V
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e is SessionExpiredFailure) {
-                    authExpiredChannel.send(Unit)
-                } else {
-                    Log.e(TAG, "search failed", e)
-                    searchError = FriendlyError.of(e, ScheduleStrings.current.scActionQuery)
-                }
+                Log.e(TAG, "search failed", e)
+                // 条件和上次的结果都留着，写明这次没查到
+                searchError = FriendlyError.of(e, ScheduleStrings.current.scActionQuery)
+                if (e is SessionExpiredFailure) authExpiredChannel.send(Unit)
             } finally {
                 if (searchJob === coroutineContext[kotlinx.coroutines.Job]) isSearching = false
             }

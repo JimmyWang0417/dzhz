@@ -108,7 +108,7 @@ fun IclassfaceScreen(
                 throw e
             } catch (e: Exception) {
                 if (e is SessionExpiredFailure) {
-                    authExpiry.onAuthExpired(AppRoute.Iclassface, onBack)
+                    authExpiry.onAuthExpired(AppRoute.Iclassface, hasContent = { records.isNotEmpty() }, onBack)
                 } else {
                     error = com.xjtu.toolbox.error.FriendlyError.of(e, strings.actionQuery)
                     // 同一天刷新失败：列表留着，说一声没刷新成

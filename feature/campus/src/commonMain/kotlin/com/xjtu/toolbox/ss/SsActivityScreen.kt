@@ -93,7 +93,7 @@ fun SsActivityScreen(
 ) {
     val vm: SsActivityViewModel = viewModel { SsActivityViewModel(source, com.xjtu.toolbox.cache.savedPages(source)) }
     val authExpiry = LocalAuthExpiry.current
-    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.SsActivity, onBack) } }
+    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.SsActivity, hasContent = { vm.activities.isNotEmpty() || !vm.mine.isNullOrEmpty() }, onBack) } }
     LaunchedEffect(vm.toast) {
         vm.toast?.let {
             com.xjtu.toolbox.platform.showBriefMessage(it)
@@ -192,7 +192,7 @@ private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassT
         }
         when {
             vm.loading && vm.savedAt == null -> item(key = "loading") { SkeletonList(Modifier.fillMaxWidth().height(400.dp)) }
-            vm.error != null && vm.savedAt == null -> item(key = "error") {
+            vm.error != null -> item(key = "error") {
                 ErrorState(message = vm.error.orEmpty(), onRetry = { vm.reload() }, modifier = Modifier.fillMaxWidth().height(320.dp))
             }
             vm.activities.isEmpty() -> item(key = "empty") {
@@ -218,7 +218,7 @@ private fun MineList(vm: SsActivityViewModel, padding: PaddingValues, glassTop: 
     val strings = CampusStrings.current
     val mine = vm.mine
     when {
-        vm.mineError != null && vm.mineSavedAt == null -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) {
+        vm.mineError != null -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) {
             ErrorState(message = vm.mineError.orEmpty(), onRetry = { vm.loadMine() }, modifier = Modifier.fillMaxSize())
         }
         mine == null -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) { SkeletonList(Modifier.fillMaxSize()) }

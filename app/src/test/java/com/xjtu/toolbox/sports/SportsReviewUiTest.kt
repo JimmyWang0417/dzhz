@@ -7,6 +7,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.xjtu.toolbox.auth.AuthExpiryHandler
+import com.xjtu.toolbox.auth.LocalAuthExpiry
+import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.testing.ComposeTestApplication
 import kotlinx.coroutines.CompletableDeferred
@@ -128,5 +131,26 @@ class SportsReviewUiTest {
         compose.onNodeWithText("2024 成绩").assertExists()
         compose.onNodeWithText("肺活量").performClick()
         compose.runOnIdle { assertEquals(1, opened) }
+    }
+
+    /** 登录失效时页面留在原处：新学年没取到，不能还显示上一学年的成绩。 */
+    @Test fun expiredYearChangeDoesNotKeepThePreviousYearsScore() {
+        class Expired : RuntimeException("登录态已失效"), SessionExpiredFailure
+        val source = object : FitnessSource {
+            override suspend fun years() = listOf(recent, older)
+            override suspend fun score(yearNum: String): FitnessScore =
+                if (yearNum == older.yearNum) throw Expired() else this@SportsReviewUiTest.score(yearNum)
+        }
+        var expired = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalAuthExpiry provides AuthExpiryHandler { _, _ -> expired++ }) {
+                DzhzTheme { FitnessScreen(source, {}) }
+            }
+        }
+        compose.onNodeWithText("2025 成绩").assertExists()
+        compose.onNodeWithContentDescription("切换学年").performClick()
+        compose.onNodeWithText(older.name).performClick()
+        compose.onNodeWithText("2025 成绩").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, expired) }
     }
 }

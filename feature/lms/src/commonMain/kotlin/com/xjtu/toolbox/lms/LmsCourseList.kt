@@ -97,11 +97,11 @@ internal fun CourseListPage(
             try {
                 cache.syncCourses(source)
             } catch (e: Exception) {
+                Log.e(TAG, "loadCourses error", e)
+                // 失效也记下：待交作业那张卡靠它知道课程没同步成，才会按已有的课接着查
+                errorText = FriendlyError.uiText(e) { LmsStrings.of(it).actionLoadCourses }
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
-                    authExpiry.onAuthExpired(lmsRoute, onBack)
-                } else {
-                    Log.e(TAG, "loadCourses error", e)
-                    errorText = FriendlyError.uiText(e) { LmsStrings.of(it).actionLoadCourses }
+                    authExpiry.onAuthExpired(lmsRoute, hasContent = { cache.courses.isNotEmpty() }, onBack)
                 }
             } finally {
                 isLoading = false

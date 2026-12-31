@@ -27,6 +27,7 @@ import com.xjtu.toolbox.home.RefreshHomeOnReturn
 import com.xjtu.toolbox.main.LocalPidaiStage
 import com.xjtu.toolbox.main.LoginGate
 import com.xjtu.toolbox.main.SiteLoginHost
+import com.xjtu.toolbox.main.StayOnAuthExpiry
 import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import com.xjtu.toolbox.shell.usesSharedPageWallpaper
@@ -96,13 +97,18 @@ fun MobilePageFrame(host: MobilePageHost, type: KClass<out AppRoute>, key: AppRo
         trace("xjtu:compose:route:${type.simpleName}") {
             // 要登录的页面先进、在页面里等登录（底栏上的那几格由壳统一套门禁；思源学堂自己在第一次取数时登）
             val gate = key.mobileRouteGate(host.isDemo, nativeTab = tabRoot, pinnedTab = false)
-            if (gate == null) content() else LoginGate(
+            // 进了页面才失效的，留在原地重登（见 [StayOnAuthExpiry]）
+            val page: @Composable () -> Unit = {
+                if (host.isDemo || key.loginType == null) content()
+                else StayOnAuthExpiry(key, onBack = if (tabRoot) null else back, content = content)
+            }
+            if (gate == null) page() else LoginGate(
                 type = gate.type,
                 title = gate.title,
                 cached = gate.showsContent(host.login.hasCredentials, host::isOnline),
                 loginState = host.login,
                 onBack = back,
-                content = content,
+                content = page,
             )
         }
     }

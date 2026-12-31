@@ -112,6 +112,27 @@ class SsActivityViewModelJvmTest {
     }
 
     @Test
+    fun `刷新失败留着原来的列表；换了条件才失败的，不拿上一次的结果顶着`() = runBlocking {
+        var failing = false
+        val vm = SsActivityViewModel(object : DetachedSource() {
+            override suspend fun list(keyword: String, order: SsActivityOrder, page: Int, pageSize: Int): List<SsActivity> =
+                if (failing) throw Expired() else listOf(activity("全部"))
+        })
+        vm.settle()
+        failing = true
+        vm.reload()
+        vm.settle()
+        assertEquals(listOf("全部"), vm.activities.map { it.id })
+        assertNull(vm.error)
+        assertEquals("登录态已失效", vm.toast)
+
+        vm.sortBy(SsActivityOrder.HOT)
+        vm.settle()
+        assertTrue(vm.activities.isEmpty())
+        assertEquals("登录态已失效", vm.error)
+    }
+
+    @Test
     fun `登录失效时通知宿主`() = runBlocking {
         val vm = SsActivityViewModel(DetachedSource(Expired()))
         withTimeout(5_000) { vm.authExpired.first() }

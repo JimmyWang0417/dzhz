@@ -80,7 +80,7 @@ fun TranscriptScreen(
     val vm: TranscriptViewModel = viewModel(key = "transcript-${document.id}") {
         TranscriptViewModel(source, document)
     }
-    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.Transcript, onBack) } }
+    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.Transcript, hasContent = { vm.formContext != null }, onBack) } }
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt

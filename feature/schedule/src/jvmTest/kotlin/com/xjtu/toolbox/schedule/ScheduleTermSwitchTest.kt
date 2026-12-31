@@ -3,6 +3,7 @@ package com.xjtu.toolbox.schedule
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.core.net.TermStartData
+import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import kotlinx.coroutines.CompletableDeferred
@@ -22,6 +23,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -676,6 +678,33 @@ class ScheduleTermSwitchTest {
             }
         }
     }
+
+    @Test
+    fun expiredSessionExplainsATermWithoutCacheAndKeepsACachedOne() {
+        var expired = false
+        val source = object : TermSwitchSource() {
+            override suspend fun schedule(term: String?) =
+                if (expired) throw Expired() else SourceSchedule(listOf(CourseItem(courseName = "数学")))
+        }
+
+        withSchedule(source) { vm, _ ->
+            vm.bind()
+            runCurrent()
+            expired = true
+
+            vm.switchTerm("old")
+            runCurrent()
+            assertTrue(vm.courses.isEmpty())
+            assertNotNull(vm.errorMessage)
+
+            vm.switchTerm("new")
+            runCurrent()
+            assertEquals(listOf("数学"), vm.courses.map { it.courseName })
+            assertNull(vm.errorMessage)
+        }
+    }
+
+    private class Expired : RuntimeException("登录态已失效"), SessionExpiredFailure
 
     private abstract class TermSwitchSource : JwxtScheduleSource {
         override fun termNames() = emptyMap<String, String>()

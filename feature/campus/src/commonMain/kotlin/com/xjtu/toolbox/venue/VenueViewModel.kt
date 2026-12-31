@@ -107,7 +107,8 @@ internal class VenueViewModel(
                 throw e
             } catch (e: Exception) {
                 if (e is SessionExpiredFailure) send(VenueEvent.AuthExpired)
-                else venueError = FriendlyError.of(e, CampusStrings.current.venueActionLoadVenues)
+                // 失效时页面可能留着：这一块什么都没有就要说明原因，不能显示成没有（下面两处同）
+                if (e !is SessionExpiredFailure || venues.isEmpty()) venueError = FriendlyError.of(e, CampusStrings.current.venueActionLoadVenues)
             } finally {
                 venueLoading = false
                 venueRefreshing = false
@@ -194,7 +195,7 @@ internal class VenueViewModel(
                 throw e
             } catch (e: Exception) {
                 if (e is SessionExpiredFailure) send(VenueEvent.AuthExpired)
-                else slotsError = FriendlyError.of(e, CampusStrings.current.venueActionLoadSlots)
+                if (e !is SessionExpiredFailure || availableSlots.isEmpty()) slotsError = FriendlyError.of(e, CampusStrings.current.venueActionLoadSlots)
             } finally {
                 if (isActive) {
                     slotsLoading = false
@@ -352,7 +353,7 @@ internal class VenueViewModel(
                 throw e
             } catch (e: Exception) {
                 if (e is SessionExpiredFailure) send(VenueEvent.AuthExpired)
-                else ordersError = FriendlyError.of(e, CampusStrings.current.venueActionLoadOrders)
+                if (e !is SessionExpiredFailure || orders.isNullOrEmpty()) ordersError = FriendlyError.of(e, CampusStrings.current.venueActionLoadOrders)
             } finally {
                 if (reset) ordersLoading = false else ordersLoadingMore = false
                 if (ordersStale) {

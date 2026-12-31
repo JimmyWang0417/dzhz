@@ -73,7 +73,7 @@ fun SchoolCourseScreen(
     val authExpiry = LocalAuthExpiry.current
 
     val vm: SchoolCourseViewModel = viewModel { SchoolCourseViewModel(source) }
-    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.SchoolCourse, onBack) } }
+    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.SchoolCourse, hasContent = { vm.termList.isNotEmpty() }, onBack) } }
 
 
     // 搜索条件

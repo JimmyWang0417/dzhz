@@ -52,6 +52,7 @@ import com.xjtu.toolbox.auth.AuthExpiryHandler
 import com.xjtu.toolbox.auth.AutoReopenGuard
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.auth.siteKey
+import com.xjtu.toolbox.main.StayOnAuthExpiry
 import com.xjtu.toolbox.auth.LoginScreen
 import com.xjtu.toolbox.demo.*
 import com.xjtu.toolbox.auth.MfaCodeDialog
@@ -454,18 +455,26 @@ private fun DesktopShellPage(
     onProfileNavigate: (AppRoute) -> Unit,
 ) {
     when (destination) {
-        is DesktopTarget.App -> insets.ProvideBottomPadding(destination.route) { DesktopPage(
-            auth = auth,
-            options = options,
-            demo = demo,
-            route = destination.route,
-            bulletins = bulletins,
-            agentHost = agent,
-            insets = insets,
-            onAppearanceChanged = onAppearanceChanged,
-            onBack = onBack,
-            onNavigate = onNavigate,
-        ) }
+        is DesktopTarget.App -> insets.ProvideBottomPadding(destination.route) {
+            val route = destination.route
+            val content: @Composable () -> Unit = {
+                DesktopPage(
+                    auth = auth,
+                    options = options,
+                    demo = demo,
+                    route = route,
+                    bulletins = bulletins,
+                    agentHost = agent,
+                    insets = insets,
+                    onAppearanceChanged = onAppearanceChanged,
+                    onBack = onBack,
+                    onNavigate = onNavigate,
+                )
+            }
+            // 进了页面才失效的，留在原地重登，规则与手机同一份
+            if (demo != null || route.loginType == null) content()
+            else StayOnAuthExpiry(route, outlivesPage = true, content = content)
+        }
         DesktopTarget.Profile -> DesktopProfileScreen(
             auth = auth,
             demo = demo?.student,

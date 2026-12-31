@@ -139,7 +139,7 @@ fun FitnessScreen(
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e.isAuthExpiry()) {
-                authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
+                authExpiry.onAuthExpired(AppRoute.Fitness, hasContent = { score != null }, onBack)
                 return
             }
             error = FriendlyError.of(e, strings.fitnessActionQuery)
@@ -158,12 +158,13 @@ fun FitnessScreen(
             if (year.yearNum == latestYear) score?.let { onScoreLoaded(year, it) }
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
+            // 没取到就收起上一学年的成绩，登录失效也一样：页面留在原处，不能拿它顶着
+            score = null
+            savedAt = null
             if (e.isAuthExpiry()) {
                 authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
                 return
             }
-            score = null
-            savedAt = null
             error = FriendlyError.of(e, strings.fitnessActionQuery)
         } finally {
             loading = false
@@ -182,7 +183,7 @@ fun FitnessScreen(
                 } catch (e: CancellationException) { throw e
                 } catch (e: Exception) {
                     if (e.isAuthExpiry()) {
-                        authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
+                        authExpiry.onAuthExpired(AppRoute.Fitness, hasContent = { score != null }, onBack)
                         return
                     }
                     error = FriendlyError.of(e, strings.fitnessActionQuery)

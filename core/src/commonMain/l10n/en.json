@@ -48,6 +48,8 @@
   "zyxf_title": "Zhongying Study Support",
   "poll_voted_toast": "Vote submitted. Thanks!",
   "poll_vote_failed": "Couldn't submit vote. Try again on the Feedback page.",
+  "relogin_in_progress": "Session expired. Signing in again…",
+  "relogin_failed": "Session expired. This page is temporarily unavailable. Please try again later.",
   "login_gate_sign_in_first": "Please sign in to your campus account in Me first",
   "login_gate_timeout": "{site} connection timed out",
   "login_gate_connecting": "Connecting to {site}…",

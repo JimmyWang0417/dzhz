@@ -73,6 +73,20 @@ class CampusCardViewModelTest {
     }
 
     @Test
+    fun `换范围时只有余额失效：流水照常换上，菜单和内容对得上`() {
+        val source = FakeCardSource()
+        val vm = CampusCardViewModel(source, SavedStateHandle())
+        vm.awaitIdle()
+        source.cardExpired = true
+        vm.selectRange(TimeRange.ONE_YEAR)
+        vm.awaitIdle()
+
+        assertEquals(TimeRange.ONE_YEAR, vm.timeRange)
+        assertEquals(TimeRange.ONE_YEAR, vm.shown?.kind)
+        runBlocking { withTimeout(5_000) { vm.events.first { it == CampusCardEvent.AuthExpired } } }
+    }
+
+    @Test
     fun `两样都失败且没有缓存：整页错误`() {
         val source = FakeCardSource().apply { failTransactions = true; failCard = true }
         val vm = CampusCardViewModel(source, SavedStateHandle())
@@ -153,9 +167,12 @@ class CampusCardViewModelTest {
         }
     }
 
+    private class FakeExpired : RuntimeException("登录态已失效"), com.xjtu.toolbox.error.SessionExpiredFailure
+
     private class FakeCardSource : CampusCardSource {
         @Volatile var failTransactions = false
         @Volatile var failCard = false
+        @Volatile var cardExpired = false
         @Volatile var persistedCards = 0
         @Volatile var persistedSnapshots = 0
         @Volatile var transactionsOnly: List<Transaction>? = null
@@ -167,6 +184,7 @@ class CampusCardViewModelTest {
         override suspend fun card(): CardInfo {
             waitForCard?.await()
             if (failCard) throw java.io.IOException("卡服务超时（假）")
+            if (cardExpired) throw FakeExpired()
             return CardInfo(name = "示例同学（假）", balance = balance)
         }
 

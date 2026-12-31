@@ -102,11 +102,11 @@ internal class CouponViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // 翻页失败都要停下自动翻页，登录失效也一样
+                if (append) loadMoreError = FriendlyError.of(e, CampusStrings.current.couponActionLoadMore)
                 if (e is SessionExpiredFailure) {
                     authExpiredChannel.send(Unit)
-                } else if (append) {
-                    loadMoreError = FriendlyError.of(e, CampusStrings.current.couponActionLoadMore)
-                } else {
+                } else if (!append) {
                     errorMessage = FriendlyError.of(e, CampusStrings.current.couponActionLoad)
                 }
             } finally {

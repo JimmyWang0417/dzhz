@@ -821,8 +821,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 if (!current()) return@launch
-                if (e is SessionExpiredFailure) eventChannel.send(ScheduleEvent.AuthExpired)
-                else errorMessage = FriendlyError.of(e, ScheduleStrings.current.actionLoadSchedule)
+                onLoadFailed(e, ScheduleStrings.current.actionLoadSchedule)
             } finally {
                 if (gen == loadGen) {
                     initialLoadPending = false
@@ -840,6 +839,12 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 eventChannel.send(ScheduleEvent.Message(ScheduleStrings.current.msgSwitchedToExpectedTerm(termLabel(target)), long = true))
             }
         }
+    }
+
+    /** 整个学期没取到。登录失效时页面留在原处：有缓存就照常显示，没有缓存要说明原因，不能显示成没有课。 */
+    private suspend fun onLoadFailed(e: Exception, action: String) {
+        if (e !is SessionExpiredFailure || !scheduleShown) errorMessage = FriendlyError.of(e, action)
+        if (e is SessionExpiredFailure) eventChannel.send(ScheduleEvent.AuthExpired)
     }
 
     /**
@@ -1292,8 +1297,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 if (!current()) return@launch
-                if (e is SessionExpiredFailure) eventChannel.send(ScheduleEvent.AuthExpired)
-                else errorMessage = FriendlyError.of(e, ScheduleStrings.current.actionSwitchTerm)
+                onLoadFailed(e, ScheduleStrings.current.actionSwitchTerm)
             } finally {
                 if (gen == loadGen) {
                     isSwitching = false

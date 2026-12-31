@@ -45,7 +45,7 @@ import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit) {
     // 会话失效：与校历/体测/成绩同一条缝（:app 注入 AppLoginState.handleAuthExpired）
     val authExpiry = LocalAuthExpiry.current
-    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.Judge, onBack) } }
+    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.Judge, hasContent = { vm.unfinished.isNotEmpty() || vm.finished.isNotEmpty() }, onBack) } }
     val strings = ScoreStrings.current
     val commonStrings = CommonStrings.current
     val lang = AppLocale.current

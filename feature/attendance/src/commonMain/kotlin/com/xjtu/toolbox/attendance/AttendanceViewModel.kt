@@ -179,10 +179,11 @@ class AttendanceViewModel(
             } catch (e: Exception) {
                 if (!isCurrent) return@launch
                 if (e is AccountSwitchedFailure || e is SessionExpiredFailure) pendingCheckInDay = null
-                if (e is SessionExpiredFailure) eventChannel.send(AttendanceEvent.AuthExpired)
-                else mutable.update {
+                // 失效时页面留着：这一栏同样要说明没取到，不能显示成没有刷卡
+                mutable.update {
                     it.copy(streamsErrorText = FriendlyError.uiText(e) { lang -> AttendanceStrings.of(lang).actionLoadStreams })
                 }
+                if (e is SessionExpiredFailure) eventChannel.send(AttendanceEvent.AuthExpired)
             } finally {
                 if (isCurrent) {
                     refreshingCheckInDay = null

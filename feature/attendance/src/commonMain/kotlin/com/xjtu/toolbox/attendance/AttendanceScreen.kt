@@ -105,7 +105,7 @@ fun AttendanceScreen(
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onCheckInResume() }
     }
 
-    fun expired() = authExpiry.onAuthExpired(AppRoute.Attendance, onBack)
+    fun expired() = authExpiry.onAuthExpired(AppRoute.Attendance, hasContent = { vm.state.value.loaded }, onBack)
     LaunchedEffect(vm) {
         vm.events.collect { event ->
             when (event) {

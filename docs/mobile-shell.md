@@ -14,6 +14,7 @@
 | 主界面 | `main/MobileMainScreen.kt` | 底栏、顶栏、首页搜索、小岱球、返回键 |
 | 移出底栏的页 | `main/StandalonePages.kt` | 日程、小岱、学辅压栈打开时的顶栏和留白 |
 | 登录门禁 | `main/LoginGate.kt` | 要登录的页先进，在页面里等登录 |
+| 登录失效 | `main/StayOnAuthExpiry.kt` | 进页面后登录失效的，留在原地重登一次，页面已有的内容不收起；什么都没有时显示原因和重试。登录不随界面中断；登不上或 30 秒内又失效就停下，只有用户重试才再登。桌面共用 |
 | 公告 | `main/LaunchBulletins.kt` | 首页公告条、启动弹框、投票，和消息收纳对账 |
 | 首页 | `home/MobileHomeTab.kt` | 首页接上搜索和设置抽屉；连接状态、余额和考试那两块怎么写 |
 

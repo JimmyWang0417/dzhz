@@ -256,10 +256,6 @@ internal class CampusCardViewModel(
                 }
                 if (!isCurrent || switched()) return@restart
                 val expired = listOf(info, all).any { it.exceptionOrNull() is SessionExpiredFailure }
-                if (expired) {
-                    eventChannel.send(CampusCardEvent.AuthExpired)
-                    return@restart
-                }
                 all.onSuccess { list ->
                     show(list, ShownRange(kind, start, end, now()))
                     if (!isCurrent || switched()) return@restart
@@ -274,11 +270,13 @@ internal class CampusCardViewModel(
                     onBalanceChanged()
                     eventChannel.send(CampusCardEvent.CacheUpdated)
                 }
-                info.exceptionOrNull()?.takeIf { all.isSuccess && cardInfo != null }?.let {
+                info.exceptionOrNull()?.takeIf { !expired && all.isSuccess && cardInfo != null }?.let {
                     val strings = CampusStrings.current
                     eventChannel.send(CampusCardEvent.Message(strings.cardBalanceUpdateFailed(FriendlyError.of(it, strings.cardActionLoadBalance))))
                 }
                 all.exceptionOrNull()?.let { failure -> onTransactionsFailed(FriendlyError.of(failure, CampusStrings.current.cardActionLoadTx)) }
+                // 取到的先换上、没取到的退回原范围，再报失效：页面留着时菜单和内容要对得上
+                if (expired) eventChannel.send(CampusCardEvent.AuthExpired)
             } finally {
                 if (isCurrent) {
                     isLoading = false

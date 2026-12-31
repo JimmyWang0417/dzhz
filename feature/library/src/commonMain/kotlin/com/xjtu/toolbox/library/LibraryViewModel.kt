@@ -507,12 +507,12 @@ internal class LibraryViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e is SessionExpiredFailure) {
-                    authExpired()
-                } else if (generation == seatGeneration && !quiet) {
+                // 座位必须是此刻的：登录失效也和别的失败一样清掉、写明原因（下面平面图、楼层两处同）
+                if (generation == seatGeneration && !quiet) {
                     seats = emptyList()
                     errorText = FriendlyError.uiText(e) { LibraryStrings.of(it).actionLoadSeats }
                 }
+                if (e is SessionExpiredFailure) authExpired()
             }
             if (generation == seatGeneration) isLoading = false
         }
@@ -612,12 +612,11 @@ internal class LibraryViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e is SessionExpiredFailure) {
-                    authExpired()
-                } else if (gen == planGeneration && !quiet) {
+                if (gen == planGeneration && !quiet) {
                     planLayout = null; planImages = null
                     planErrorText = if (e is PlanLoadException) e.uiText else FriendlyError.uiText(e) { LibraryStrings.of(it).actionLoadPlan }
                 }
+                if (e is SessionExpiredFailure) authExpired()
             }
             if (gen == planGeneration) planLoading = false
         }
@@ -750,13 +749,12 @@ internal class LibraryViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e is SessionExpiredFailure) {
-                    authExpired()
-                } else if (!stale()) {
+                if (!stale()) {
                     floorAreas = emptyMap()
                     seats = emptyList()
                     errorText = FriendlyError.uiText(e) { LibraryStrings.of(it).actionLoadFloor }
                 }
+                if (e is SessionExpiredFailure) authExpired()
                 if (!stale()) isLoading = false
             }
         }

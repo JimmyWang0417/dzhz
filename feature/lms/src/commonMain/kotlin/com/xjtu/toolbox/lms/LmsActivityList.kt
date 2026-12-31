@@ -155,11 +155,14 @@ internal fun ActivityListPage(
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
             } catch (e: Exception) {
+                Log.e(TAG, "loadActivities error", e)
+                errorText = FriendlyError.uiText(e) { LmsStrings.of(it).actionLoadCourseContent }
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
-                    authExpiry.onAuthExpired(lmsRoute, onBack)
-                } else {
-                    Log.e(TAG, "loadActivities error", e)
-                    errorText = FriendlyError.uiText(e) { LmsStrings.of(it).actionLoadCourseContent }
+                    authExpiry.onAuthExpired(
+                        lmsRoute,
+                        hasContent = { !cache.activities[course.id].isNullOrEmpty() || !cache.bulletins[course.id].isNullOrEmpty() },
+                        onBack,
+                    )
                 }
             } finally {
                 isLoading = false

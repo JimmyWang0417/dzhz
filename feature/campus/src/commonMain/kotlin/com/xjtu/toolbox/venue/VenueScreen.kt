@@ -100,7 +100,7 @@ fun VenueScreen(
         vm.events.collect { event ->
             when (event) {
                 // 会话失效：与校历/体测/成绩/校园卡同一条缝（:app 注入 AppLoginState.handleAuthExpired）
-                VenueEvent.AuthExpired -> authExpiry.onAuthExpired(AppRoute.Venue, onBack)
+                VenueEvent.AuthExpired -> authExpiry.onAuthExpired(AppRoute.Venue, hasContent = { vm.venues.isNotEmpty() || !vm.orders.isNullOrEmpty() }, onBack)
                 is VenueEvent.Message -> showBriefMessage(event.text)
             }
         }

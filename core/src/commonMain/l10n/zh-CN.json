@@ -48,6 +48,8 @@
   "zyxf_title": "仲英学辅资料站",
   "poll_voted_toast": "已投票，感谢参与",
   "poll_vote_failed": "投票没发出去，可到反馈页改投",
+  "relogin_in_progress": "登录已失效，正在重新登录…",
+  "relogin_failed": "登录已失效，暂时无法访问，请稍后重试",
   "login_gate_sign_in_first": "请先在「我的」里登录校园账号",
   "login_gate_timeout": "{site}连接超时",
   "login_gate_connecting": "正在连接{site}…",

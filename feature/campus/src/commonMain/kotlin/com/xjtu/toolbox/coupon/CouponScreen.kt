@@ -69,7 +69,7 @@ fun CouponScreen(
 ) {
     val authExpiry = LocalAuthExpiry.current
     val vm: CouponViewModel = viewModel(key = "coupon") { CouponViewModel(source, com.xjtu.toolbox.cache.savedPages(source), onSummary) }
-    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.Coupon, onBack) } }
+    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.Coupon, hasContent = { vm.records.isNotEmpty() }, onBack) } }
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val selectedFilter = vm.filter
 

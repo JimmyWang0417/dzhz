@@ -106,7 +106,7 @@ fun CampusSportsScreen(
     LaunchedEffect(vm.authExpired) {
         if (vm.authExpired) {
             vm.consumeAuthExpiry()
-            authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
+            authExpiry.onAuthExpired(AppRoute.Fitness, hasContent = { vm.state.data != null }, onBack)
         }
     }
     var liveRun by rememberSaveable(accountKey) { mutableStateOf(false) }

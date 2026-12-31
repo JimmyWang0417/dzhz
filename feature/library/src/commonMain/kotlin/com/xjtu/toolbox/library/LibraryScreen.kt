@@ -113,7 +113,9 @@ fun LibraryScreen(
         }
     }
     LaunchedEffect(vm) {
-        vm.events.collect { appAuthExpiry.onAuthExpired(AppRoute.Library, onBack) }
+        vm.events.collect { appAuthExpiry.onAuthExpired(
+            AppRoute.Library, hasContent = { vm.seats.isNotEmpty() || vm.planLayout != null || vm.myBooking != null }, onBack,
+        ) }
     }
 
     LaunchedEffect(vm.bookingResult) {

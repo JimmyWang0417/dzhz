@@ -70,11 +70,18 @@ internal class SsActivityViewModel(private val source: SsActivitySource, private
     /** 「集体活动」：按讲座类关键词合并搜出未结束的活动（#465 的本意），一次给全、不分页。 */
     var groupProof by mutableStateOf(false); private set
 
-    fun sortBy(o: SsActivityOrder) { if (o != order || groupProof) { order = o; groupProof = false; reload() } }
+    fun sortBy(o: SsActivityOrder) { if (o != order || groupProof) { order = o; groupProof = false; requery() } }
 
-    fun showGroupProof() { if (!groupProof) { groupProof = true; keyword = ""; reload() } }
+    fun showGroupProof() { if (!groupProof) { groupProof = true; keyword = ""; requery() } }
 
-    fun search() { groupProof = false; reload() }
+    fun search() { groupProof = false; requery() }
+
+    /** 换了条件：先收起上一次的结果，查不到时不能拿它顶着。 */
+    private fun requery() {
+        activities = emptyList()
+        savedAt = null
+        reload()
+    }
 
     fun reload(silent: Boolean = false) {
         loadJob?.cancel()
@@ -91,7 +98,7 @@ internal class SsActivityViewModel(private val source: SsActivitySource, private
                 activities = it.value
                 savedAt = it.at
                 endReached = true
-            } else if (!plain) savedAt = null
+            }
             runCatching { io { if (groupProof) source.groupProofCandidates() else source.list(keyword, order, 1, PAGE) } }
                 .onSuccess {
                     activities = it.distinctBy { a -> a.id }; page = 1; endReached = groupProof || it.size < PAGE
@@ -99,7 +106,12 @@ internal class SsActivityViewModel(private val source: SsActivitySource, private
                     if (plain) pages?.write(LIST_PAGE, activities)
                 }
                 // 换了排法或关键词，这一轮被新的一轮取消：不算失败，加载状态归新的那轮管
-                .onFailure { if (it is CancellationException) throw it; errorText = message(it) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    val text = message(it)
+                    // 手上有列表就留着，只提示一句；显示的是上次存下的时，副标题已经写明没能更新
+                    if (activities.isEmpty()) errorText = text else if (savedAt == null) toastText = text
+                }
             loading = false; refreshing = false
         }
     }
@@ -131,7 +143,11 @@ internal class SsActivityViewModel(private val source: SsActivitySource, private
             }
             runCatching { io { source.myApplies() } }
                 .onSuccess { mine = it; mineSavedAt = null; pages?.write(MINE_PAGE, it) }
-                .onFailure { mineErrorText = message(it) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    val text = message(it)
+                    if (mine.isNullOrEmpty()) mineErrorText = text else if (mineSavedAt == null) toastText = text
+                }
             mineRefreshing = false
         }
     }

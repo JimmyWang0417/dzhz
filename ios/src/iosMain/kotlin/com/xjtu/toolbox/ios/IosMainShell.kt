@@ -30,6 +30,7 @@ import com.xjtu.toolbox.auth.AutoReopenGuard
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.cache.SavedPagesHost
 import com.xjtu.toolbox.campus.iosWebVpn
+import com.xjtu.toolbox.main.SiteLoginHost
 import com.xjtu.toolbox.main.AgentRoutePage
 import com.xjtu.toolbox.main.AppRouter
 import com.xjtu.toolbox.main.BarTab
@@ -87,7 +88,7 @@ internal fun IosMainShell(
     LaunchedEffect(agentEnabled, topRoute) {
         if (!agentEnabled && topRoute == AppRoute.Agent) router.back()
     }
-    val expiry = remember(router) { IosAuthExpiry(router) }
+    val expiry = remember(router) { IosAuthExpiry(router, host.login) }
     val corner = rememberIosScreenCorner()
 
     // 两处要用同一份：戳它时回的话，来自提醒循环刚读到的内容
@@ -221,9 +222,12 @@ private fun rememberIosPidaiStage(
     }
 }
 
-/** 页面发现登录失效：退回上一页，再重新打开它，进门时重登一次。冷却期内只退不重开。 */
+/**
+ * 登录失效的处理。子页由公共的 `StayOnAuthExpiry` 留在原地重登，只用到 [relogin]；
+ * 没套那一层的页面退回上一页，再重新打开，进门时重登一次。冷却期内只退不重开。
+ */
 @Stable
-internal class IosAuthExpiry(private val router: AppRouter) : AuthExpiryHandler {
+internal class IosAuthExpiry(private val router: AppRouter, private val login: SiteLoginHost) : AuthExpiryHandler {
     private var pending by mutableStateOf<AppRoute?>(null)
     private var rounds by mutableIntStateOf(0)
     private val roundOf = mutableMapOf<String, Int>()
@@ -236,6 +240,10 @@ internal class IosAuthExpiry(private val router: AppRouter) : AuthExpiryHandler 
         onBack()
         if (guard.decide(route.id, elapsedRealtimeMs()) == AutoReopenGuard.Decision.REOPEN) pending = route
     }
+
+    /** 取数时已经清掉失效的会话，这里登上就行。 */
+    override suspend fun relogin(route: AppRoute): Boolean =
+        route.loginType?.let { login.siteLogin(it).await().ok } == true
 
     @Composable
     fun Reopen() {
