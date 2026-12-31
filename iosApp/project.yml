@@ -49,6 +49,7 @@ targets:
       base:
         # 直接用入库的 Info.plist；不要写 XcodeGen 的 `info:`，它每次生成都会按默认值重写这个文件，手写的键会丢
         INFOPLIST_FILE: iosApp/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # App Group：把课表和余额交给小组件；钥匙串分组：没有它，存账号密码会被系统拒绝。
         # .entitlements 里不要写 XML 注释，签名后系统可能解析不了
         CODE_SIGN_ENTITLEMENTS: iosApp/iosApp.entitlements
@@ -70,8 +71,8 @@ targets:
       - name: Build ToolboxKit (Gradle)
         basedOnDependencyAnalysis: false
         script: |
-          # 从 Xcode 图形界面启动时没有 shell 的环境变量，JAVA_HOME 为空就找系统里的 JDK 21
-          if [ -z "$JAVA_HOME" ]; then export JAVA_HOME="$(/usr/libexec/java_home -v 21 2>/dev/null)"; fi
+          # 从 Xcode 图形界面启动时没有 shell 的环境变量，优先找 JDK 21，找不到时退回系统默认 JDK（Gradle Daemon 会按配置拉取工具链）
+          if [ -z "$JAVA_HOME" ]; then export JAVA_HOME="$(/usr/libexec/java_home -v 21 2>/dev/null || /usr/libexec/java_home 2>/dev/null || true)"; fi
           cd "$SRCROOT/.." && ./gradlew :ios:embedAndSignAppleFrameworkForXcode
   # 主屏与锁屏小组件。只读主 App 写进 App Group 的数据，不链接 ToolboxKit，也不联网
   ToolboxWidgets:

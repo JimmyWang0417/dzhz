@@ -80,3 +80,9 @@ kotlin {
         }
     }
 }
+
+// CI 或本机通过 -PiosSimulatorDevice=<UDID> 指定已安装的模拟器，避免固定机型名在旧/新 Xcode 镜像上找不到。
+val iosSimulatorDevice = providers.gradleProperty("iosSimulatorDevice")
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach {
+    iosSimulatorDevice.orNull?.takeIf { it.isNotBlank() }?.let { device.set(it) }
+}

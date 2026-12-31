@@ -1,11 +1,14 @@
 name: iOS Build
 
-# 在 macOS runner 上把 iOS 端编出来：Kotlin 编出 ToolboxKit 静态 framework，XcodeGen 生成工程，xcodebuild 链接成 App。
-# 产物两份：
-#   dzhz-ios-simulator —— 模拟器包（Debug，arm64），有 Mac 的人解压后拖进 Simulator 就能跑；
-#   dzhz-ios-ipa       —— 真机 ipa（Debug，arm64，临时签名 ad-hoc，不需要 Apple Developer 账号），
-#                         装不进真 iPhone，但能装进 iDroid 这类不验签的环境试用。里面有两个：
-#                         dzhz-ios.ipa 带主屏小组件；dzhz-ios-no-widget.ipa 去掉了扩展，给装不了扩展的环境。
+# 在 macOS runner 上把 iOS 端编出来并做模拟器冒烟验证：Kotlin 编出 ToolboxKit 静态 framework，
+# XcodeGen 生成工程，xcodebuild 链接成 App，在模拟器上跑原生单测并启动验证界面与深链。
+# 产物三份：
+#   dzhz-ios-simulator        —— 模拟器包（Debug，arm64），有 Mac 的人解压后拖进 Simulator 就能跑；
+#   dzhz-ios-ipa              —— 真机 ipa（Debug，arm64，临时签名 ad-hoc，不需要 Apple Developer 账号）：
+#                                dzhz-ios-no-widget.ipa 去掉了小组件扩展与 App Group，推荐经 LiveContainer
+#                                或免费 Apple Account 配合 SideStore 重签安装到真机，也适用于 iDroid；
+#                                dzhz-ios.ipa 含主屏小组件与 App Group，适合 Xcode 本地签名或付费开发者账号重签。
+#   ios-simulator-screenshots —— iPhone / iPad 模拟器冷启动与演示模式截图，用于肉眼复核渲染。
 # PR 上只在 iOS 自己的文件变动时跑，其余靠手动触发：一次约半小时，macOS runner 又常要排队，
 # 共享层的 PR 都跑会和桌面打包抢机器。代价是共享层改坏 iOS 时，要等下一次运行才会发现。
 
@@ -63,9 +66,44 @@ jobs:
           sw_vers
           brew install xcodegen
 
+      - name: 选择已安装的 iPhone / iPad 模拟器
+        id: simulators
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          def pick(prefix):
+              candidates = []
+              for runtime, devices in data.get("devices", {}).items():
+                  m = re.search(r"iOS[- ](\d+)[-.](\d+)", runtime)
+                  ver = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+                  for d in devices:
+                      name = d.get("name", "")
+                      if d.get("isAvailable") and name.startswith(prefix):
+                          # 避开折叠双屏模拟器，优先选常规机型与最高可用 iOS 版本
+                          candidates.append((0 if "Duo" in name else 1, ver, name, d["udid"]))
+              if not candidates:
+                  return ""
+              candidates.sort()
+              return candidates[-1][3]
+          iphone = pick("iPhone")
+          ipad = pick("iPad")
+          if not iphone:
+              raise SystemExit("No available iPhone simulator found on this runner")
+          print(f"Selected iPhone simulator: {iphone}")
+          print(f"Selected iPad simulator: {ipad or '(none)'}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"iphone={iphone}", file=out)
+              print(f"ipad={ipad}", file=out)
+          PY
+
       # 先单独编 klib：缺 actual、iOS API 调错这类错误在这里报，比从 Xcode 脚本里报好读
       - name: Kotlin 编译（iosArm64 / iosSimulatorArm64）
         run: ./gradlew :ios:compileKotlinIosArm64 :ios:compileKotlinIosSimulatorArm64 --continue --stacktrace
+
+      # 在已选中的模拟器上跑 :ios 原生单测，确保 iOS 专属逻辑没有回归
+      - name: iOS 原生单元测试（iosSimulatorArm64Test）
+        run: ./gradlew :ios:iosSimulatorArm64Test -PiosSimulatorDevice="${{ steps.simulators.outputs.iphone }}" --stacktrace
 
       # 版本号只在安卓那边维护，这里读出来传给 xcodebuild，盖过 project.yml 里的默认值
       - name: 读版本号
@@ -94,8 +132,100 @@ jobs:
             MARKETING_VERSION="$IOS_VERSION_NAME" CURRENT_PROJECT_VERSION="$IOS_VERSION_CODE" \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES build 2>&1 | tee build/xcode-simulator.log
 
+      # 在真实 iPhone / iPad 模拟器中拉起刚编出的 App，验证冷启动协议页、演示账号主界面、深链路由不闪退并截屏留证
+      - name: 模拟器启动与演示模式冒烟验证
+        env:
+          IPHONE_UDID: ${{ steps.simulators.outputs.iphone }}
+          IPAD_UDID: ${{ steps.simulators.outputs.ipad }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/out
+          sim=$(ls -d build/xcode/Build/Products/Debug-iphonesimulator/*.app)
+          marker="build/smoke-start.marker"
+          touch "$marker"
+
+          cleanup() {
+            xcrun simctl shutdown "$IPHONE_UDID" 2>/dev/null || true
+            if [ -n "$IPAD_UDID" ]; then xcrun simctl shutdown "$IPAD_UDID" 2>/dev/null || true; fi
+          }
+          trap cleanup EXIT
+
+          assert_running() {
+            local udid="$1"
+            local procs
+            procs=$(xcrun simctl spawn "$udid" launchctl list)
+            if ! grep -Fq "com.xjtu.toolbox" <<< "$procs"; then
+              echo "::error::DaizongBox 进程已退出（模拟器 $udid）"
+              return 1
+            fi
+          }
+
+          # 1. iPhone 冷启动（协议页）
+          xcrun simctl boot "$IPHONE_UDID"
+          xcrun simctl bootstatus "$IPHONE_UDID" -b
+          xcrun simctl install "$IPHONE_UDID" "$sim"
+          xcrun simctl launch "$IPHONE_UDID" com.xjtu.toolbox
+          sleep 6
+          assert_running "$IPHONE_UDID"
+          xcrun simctl io "$IPHONE_UDID" screenshot build/out/ios-simulator-iphone-eula.png
+          xcrun simctl terminate "$IPHONE_UDID" com.xjtu.toolbox || true
+
+          # 2. iPhone 演示账号主界面与 URL scheme 唤起（不联网，验证首页可正常渲染且 xjtu:// 已注册不崩溃）
+          container=$(xcrun simctl get_app_container "$IPHONE_UDID" com.xjtu.toolbox data)
+          seed_dir="$container/Library/Application Support/xjtu-dzhz"
+          mkdir -p "$seed_dir"
+          printf '%s' '{"eula_accepted_version":"4"}' > "$seed_dir/app_settings.json"
+          printf '%s' '{"developer_options":"true","selection":"active"}' > "$seed_dir/demo_account.json"
+          xcrun simctl launch "$IPHONE_UDID" com.xjtu.toolbox
+          sleep 6
+          assert_running "$IPHONE_UDID"
+          xcrun simctl io "$IPHONE_UDID" screenshot build/out/ios-simulator-iphone-home.png
+
+          # 无交互模拟器首次 simctl openurl 会弹出系统「Open in 岱宗盒子?」确认框，此处核验 xjtu:// 已注册且不闪退
+          xcrun simctl openurl "$IPHONE_UDID" "xjtu://settings"
+          sleep 4
+          assert_running "$IPHONE_UDID"
+          xcrun simctl io "$IPHONE_UDID" screenshot build/out/ios-simulator-iphone-deeplink.png
+          xcrun simctl shutdown "$IPHONE_UDID" || true
+
+          # 3. iPad 宽屏演示模式冒烟（若镜像装有 iPad 模拟器）
+          if [ -n "$IPAD_UDID" ]; then
+            xcrun simctl boot "$IPAD_UDID"
+            xcrun simctl bootstatus "$IPAD_UDID" -b
+            xcrun simctl install "$IPAD_UDID" "$sim"
+            pad_container=$(xcrun simctl get_app_container "$IPAD_UDID" com.xjtu.toolbox data)
+            pad_seed="$pad_container/Library/Application Support/xjtu-dzhz"
+            mkdir -p "$pad_seed"
+            printf '%s' '{"eula_accepted_version":"4"}' > "$pad_seed/app_settings.json"
+            printf '%s' '{"developer_options":"true","selection":"active"}' > "$pad_seed/demo_account.json"
+            xcrun simctl launch "$IPAD_UDID" com.xjtu.toolbox
+            sleep 6
+            assert_running "$IPAD_UDID"
+            xcrun simctl io "$IPAD_UDID" screenshot build/out/ios-simulator-ipad-home.png
+            xcrun simctl shutdown "$IPAD_UDID" || true
+          fi
+
+          # 确认本次启动期间未产生崩溃报告
+          crashes=$(find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 2 -name 'DaizongBox*' -newer "$marker" 2>/dev/null || true)
+          if [ -n "$crashes" ]; then
+            echo "::error::模拟器运行期间检测到崩溃报告：$crashes"
+            first_crash=$(printf '%s\n' "$crashes" | head -n 1)
+            head -n 80 "$first_crash" || true
+            exit 1
+          fi
+          ls -lh build/out/ios-simulator-*.png
+
+      - name: 上传模拟器截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-screenshots
+          retention-days: 7
+          path: build/out/ios-simulator-*.png
+          if-no-files-found: warn
+
       # 先用 Debug：Release 链接（整程序优化）在 7 GB 的 runner 上 Java heap space（`linkReleaseFrameworkIosArm64`），
-      # 而 Debug 链接模拟器包已经跑通。Debug 包运行慢一些，装进 iDroid 试用够了；Release 等精简依赖或换大 runner 再开。
+      # 而 Debug 链接模拟器包已经跑通。Debug 包运行慢一些，装进 LiveContainer / SideStore / iDroid 试用够了；Release 等精简依赖或换大 runner 再开。
       # 先停掉上一步留下的 Gradle 守护进程，让这次链接从干净的堆开始
       - name: 真机包（Debug）
         run: |
@@ -115,17 +245,21 @@ jobs:
           mkdir -p build/out
 
           sim=$(ls -d build/xcode/Build/Products/Debug-iphonesimulator/*.app)
-          # Compose 资源由 embedAndSign 同步进 .app，漏了不会报错、只会运行时缺图，所以在这里核对
+          # Compose 资源与图标资产由构建阶段同步进 .app，漏了不会报错、只会运行时缺图，所以在这里核对
           test -d "$sim/compose-resources"
           test -s "$sim/content/campus-guide.md"
+          test -f "$sim/Assets.car"
           test -d "$sim/PlugIns/DaizongBoxWidgets.appex"
           ditto -c -k --keepParent "$sim" build/out/dzhz-ios-simulator.zip
 
           app=$(ls -d build/xcode/Build/Products/Debug-iphoneos/*.app)
           test -d "$app/compose-resources"
           test -s "$app/content/campus-guide.md"
-          # Info.plist 里手写的键要原样进包（Compose 要求的高刷新率开关、显示名）
+          test -f "$app/Assets.car"
+          # Info.plist 里手写的键与图标配置要原样进包（Compose 要求的高刷新率开关、显示名、免加密合规声明）
           plutil -extract CADisableMinimumFrameDurationOnPhone raw "$app/Info.plist"
+          plutil -extract CFBundleIcons xml1 -o /dev/null "$app/Info.plist"
+          [ "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$app/Info.plist")" = "false" ]
           [ "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "岱宗盒子" ]
           [ "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$IOS_VERSION_NAME" ]
 
@@ -141,8 +275,18 @@ jobs:
           mkdir -p build/sign
           sed 's/\$(AppIdentifierPrefix)/DZHZLOCAL0./' iosApp/iosApp/iosApp.entitlements > build/sign/app.entitlements
           cp iosApp/Widget/Widget.entitlements build/sign/widget.entitlements
-          plutil -lint build/sign/app.entitlements build/sign/widget.entitlements
+          # 无小组件包同时去掉 App Group 权限，方便 LiveContainer 与免费账号 SideStore 重签
+          python3 -c '
+          import pathlib, plistlib
+          src = pathlib.Path("build/sign/app.entitlements")
+          dst = pathlib.Path("build/sign/app-no-widget.entitlements")
+          data = plistlib.loads(src.read_bytes())
+          data.pop("com.apple.security.application-groups", None)
+          dst.write_bytes(plistlib.dumps(data))
+          '
+          plutil -lint build/sign/app.entitlements build/sign/app-no-widget.entitlements build/sign/widget.entitlements
           if grep -q 'AppIdentifierPrefix' build/sign/app.entitlements; then exit 1; fi
+          if grep -q 'application-groups' build/sign/app-no-widget.entitlements; then exit 1; fi
 
           # 由里到外签：先动态库（Debug 包可能带），再扩展，最后主 App；外层签名会把里层的一起封进去
           sign() { codesign --force --sign - --timestamp=none "$@"; }
@@ -160,13 +304,14 @@ jobs:
           ditto "$app" "build/ipa/Payload/$(basename "$app")"
           (cd build/ipa && zip -qry ../out/dzhz-ios.ipa Payload)
 
-          # 去掉扩展的一份：包的内容变了，主 App 要重签
+          # 去掉扩展的一份：包的内容变了，主 App 用精简权限（无 App Group）重签
           mkdir -p build/ipa-no-widget/Payload
           plain="build/ipa-no-widget/Payload/$(basename "$app")"
           ditto "$app" "$plain"
           rm -rf "$plain/PlugIns"
-          sign --entitlements build/sign/app.entitlements "$plain"
+          sign --entitlements build/sign/app-no-widget.entitlements "$plain"
           codesign --verify --deep --strict "$plain"
+          if codesign -d --entitlements - "$plain" 2>&1 | grep -q 'application-groups'; then exit 1; fi
           (cd build/ipa-no-widget && zip -qry ../out/dzhz-ios-no-widget.ipa Payload)
           ls -lh build/out
 
