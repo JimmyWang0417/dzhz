@@ -13,9 +13,16 @@ import com.xjtu.toolbox.util.Sha256
 /** 将本地快照投影为无凭据、分槽位、媒体去重后的 [SyncBundle] 并判定快速 UpToDate。 */
 internal object SyncBundleBuilder {
 
-    fun buildLocalBundle(provider: SyncSnapshotProvider, options: SyncOptions): SyncBundle {
+    /** [knownAccountIds]：云端和基线里出现过的账号。旧版本把它们的内容写进过本机，不归本机管的在这里就滤掉。 */
+    fun buildLocalBundle(
+        provider: SyncSnapshotProvider,
+        options: SyncOptions,
+        knownAccountIds: Collection<String> = emptyList(),
+    ): SyncBundle {
         val effectiveSessions = options.syncSessions && provider.supportsSessions
-        val (accounts, rawStores, rawFiles) = provider.snapshot(effectiveSessions)
+        val (accounts, allStores, rawFiles) = provider.snapshot(effectiveSessions)
+        val scope = SyncScope(provider, accounts, knownAccountIds)
+        val rawStores = allStores.filter { scope.ownsStore(it.rawName) }
         val suffixes = accounts.map { it.suffix } + listOf("default", "_")
         val blobBytes = linkedMapOf<String, ByteArray>()
         val blobRefs = linkedMapOf<String, SyncBlobRef>()
@@ -24,10 +31,10 @@ internal object SyncBundleBuilder {
         // 兼容仍提供完整文件列表的端，在公共层保留会话过滤。
         val files = rawFiles.filter { f ->
             if (!effectiveSessions && SyncSessionMerger.isSessionFile(f.relPath)) false
-            else !isExcludedFileFamily(f.relPath)
+            else !isExcludedFileFamily(f.relPath) && scope.ownsFile(f.suffix, f.relPath)
         }
         val binaryFiles = if (options.syncMedia && provider.supportsBinaryFiles) {
-            provider.readBinaryFiles().onEach { bf ->
+            provider.readBinaryFiles().filter { scope.ownsFile(it.suffix, it.relPath) }.onEach { bf ->
                 val sha = Sha256.hex(bf.bytes)
                 blobBytes[sha] = bf.bytes
                 val path = ArchivePaths.filePath(bf.suffix, bf.relPath)
@@ -42,7 +49,7 @@ internal object SyncBundleBuilder {
         } else {
             emptyList()
         }
-        return SyncBundle(
+        val bundle = SyncBundle(
             accounts = accounts,
             stores = stores,
             profileKeys = profileKeys,
@@ -51,6 +58,7 @@ internal object SyncBundleBuilder {
             blobRefs = blobRefs,
             blobBytes = blobBytes,
         )
+        return scope.splitShared(bundle).copy(held = SyncHeld())
     }
 
     fun normalizeStores(

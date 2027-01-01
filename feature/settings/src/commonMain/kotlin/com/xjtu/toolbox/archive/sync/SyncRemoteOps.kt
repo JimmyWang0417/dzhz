@@ -108,6 +108,7 @@ internal object SyncRemoteOps {
         formFactor: DeviceFormFactor,
         zipCodec: SyncZipCodec,
         localBlobBytes: Map<String, ByteArray>,
+        scope: SyncScope,
         onFail: (String, Throwable?) -> SyncOutcome,
         supportsBinaryFiles: Boolean = true,
     ): SyncStepResult<SyncBundle> {
@@ -120,8 +121,12 @@ internal object SyncRemoteOps {
                     return SyncStepResult.Err(onFail(strings.syncErrLegacyUnpack, it))
                 }
             return runCatching {
-                SyncLegacyMigration.bundleFromArchiveEntries(
-                    entries, null, null, emptyMap(), options.syncMedia, includeBinaryFiles,
+                val full = scope.knowing(SyncLegacyMigration.accountIdsOf(entries))
+                val (mine, held) = full.split(entries)
+                full.splitShared(
+                    SyncLegacyMigration.bundleFromArchiveEntries(
+                        mine, null, null, emptyMap(), options.syncMedia, includeBinaryFiles,
+                    ).copy(held = held),
                 )
             }.fold(
                 onSuccess = { SyncStepResult.Ok(it) },
@@ -132,7 +137,7 @@ internal object SyncRemoteOps {
             )
         }
         val state = head.state ?: return SyncStepResult.Ok(SyncBundle())
-        val sharedEntries = if (state.sharedPath.isNotBlank()) {
+        val (sharedEntries, heldEntries) = scope.split(if (state.sharedPath.isNotBlank()) {
             val bytes = transport.getObject(config, state.sharedPath).getOrElse {
                 if (it is CancellationException) throw it
                 return SyncStepResult.Err(classifyFailure(it, onFail))
@@ -145,7 +150,8 @@ internal object SyncRemoteOps {
                     if (it is CancellationException) throw it
                     return SyncStepResult.Err(onFail(strings.syncErrSnapshotUnpack, it))
                 }
-        } else emptyMap()
+        } else emptyMap())
+        val (ownBlobs, heldBlobs) = scope.splitBlobs(state.blobs)
         val profile = if (options.syncProfile && formFactor.slotId in state.profiles) {
             fetchProfile(transport, config, formFactor.slotId, state.profiles.getValue(formFactor.slotId))
                 .getOrElse {
@@ -164,7 +170,7 @@ internal object SyncRemoteOps {
             val shas = linkedSetOf<String>().apply {
                 addAll(settingsMediaShas)
                 if (includeBinaryFiles) {
-                    state.blobs.values.filter { it.kind == SyncValueCodec.KIND_BINARY_FILE }.forEach { add(it.sha256) }
+                    ownBlobs.values.filter { it.kind == SyncValueCodec.KIND_BINARY_FILE }.forEach { add(it.sha256) }
                 }
             }
             for (sha in shas) {
@@ -204,8 +210,15 @@ internal object SyncRemoteOps {
         } else null
         return runCatching {
             SyncLegacyMigration.bundleFromArchiveEntries(
-                sharedEntries, profile, state, blobs, options.syncMedia, includeBinaryFiles,
-            ).let { b -> if (legacyProfileKeys.isNullOrEmpty()) b else b.copy(profileKeys = legacyProfileKeys) }
+                sharedEntries, profile, state.copy(blobs = ownBlobs), blobs, options.syncMedia, includeBinaryFiles,
+            ).let { b ->
+                scope.splitShared(
+                    b.copy(
+                        profileKeys = if (legacyProfileKeys.isNullOrEmpty()) b.profileKeys else legacyProfileKeys,
+                        held = heldEntries.copy(blobs = heldBlobs),
+                    ),
+                )
+            }
         }.fold(
             onSuccess = { SyncStepResult.Ok(it) },
             onFailure = {
@@ -229,6 +242,7 @@ internal object SyncRemoteOps {
         zipCodec: SyncZipCodec,
         ts: Long,
         onFail: (String, Throwable?) -> SyncOutcome,
+        held: SyncHeld = SyncHeld(),
     ): PushResult {
         val strings = SettingsStrings.current
         if (head.state != null && head.etag == null) {
@@ -247,9 +261,9 @@ internal object SyncRemoteOps {
             }
             uploadedBlobs++
         }
-        // 迁移旧版归档时，即便本机不能应用二进制文件，也要把它们转为 Blob 并保留引用，避免首个 state.json 丢失。
-        val mergedBlobs = LinkedHashMap(ok.mergedBlobs)
-        if (head.migratedLegacy && head.legacyBytes != null && options.syncMedia && !provider.supportsBinaryFiles) {
+        // 迁移旧版归档时，本机用不上的二进制文件（别的账号的，或者这一端不支持）也要转为 Blob 并保留引用，避免首个 state.json 丢失。
+        val mergedBlobs = LinkedHashMap(ok.mergedBlobs + held.blobs)
+        if (head.migratedLegacy && head.legacyBytes != null && options.syncMedia) {
             val legacyEntries = runCatching { zipCodec.decode(head.legacyBytes) }.getOrElse {
                 if (it is CancellationException) throw it
                 return PushResult.Error(onFail(strings.syncErrLegacyUnpack, it))
@@ -282,8 +296,11 @@ internal object SyncRemoteOps {
             }
         }
         val sharedBytes = zipCodec.encode(
-            SyncLegacyMigration.encodeSharedSnapshotEntries(
-                ok.mergedAccounts, provider.createdBy, provider.appVersion, ok.mergedSharedStores, ok.mergedSharedFiles, ts,
+            held.addEntriesTo(
+                SyncLegacyMigration.encodeSharedSnapshotEntries(
+                    ok.mergedAccounts, provider.createdBy, provider.appVersion,
+                    held.addKeysTo(ok.mergedSharedStores), held.addRowsTo(ok.mergedSharedFiles), ts,
+                ),
             )
         )
         val sharedSha = Sha256.hex(sharedBytes)

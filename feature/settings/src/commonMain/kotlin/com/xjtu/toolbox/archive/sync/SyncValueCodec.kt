@@ -19,6 +19,14 @@ internal object SyncValueCodec {
 
     fun entryKey(namespace: String, item: String): String = "${namespace.length}:$namespace/$item"
 
+    /** [entryKey] 的反向；不是这种写法 ⇒ null。 */
+    fun splitEntryKey(entryKey: String): Pair<String, String>? {
+        val start = entryKey.indexOf(':') + 1
+        val slash = start + (entryKey.take(maxOf(start - 1, 0)).toIntOrNull() ?: return null)
+        if (entryKey.getOrNull(slash) != '/') return null
+        return entryKey.substring(start, slash) to entryKey.substring(slash + 1)
+    }
+
     fun fileKey(suffix: String, relPath: String): String = entryKey(suffix, relPath)
 
     fun blobRefKey(kind: String, key: String): String = "$kind:$key"

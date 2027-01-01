@@ -75,6 +75,24 @@ class DesktopArchiveJvmTest {
     }
 
     @Test
+    fun `同步快照里不读的存储，也不从云端接收`() = withRoot {
+        val suffix = AccountContext.suffixFor(STUDENT_ID)
+        val skipped = listOf("jiaocai1_shelf" to "", "download_tasks" to "", "score_report" to suffix, "schedule_cache" to suffix)
+        for ((base, owner) in skipped + ("course_colors" to suffix)) keyValueStore(base + owner).putString("k", "v")
+        wipeSecureStore("xjtu_accounts")
+        AccountStore().upsert(Account(accountId = STUDENT_ID, password = PASSWORD, lastUsedAt = FIXED_NOW), setActive = false)
+
+        val provider = DesktopArchiveHost.desktopSnapshotProvider()
+        val read = provider.snapshot(includeSessions = false).stores.map { it.rawName }
+        for ((base, owner) in skipped) {
+            assertFalse(base + owner in read)
+            assertFalse(provider.acceptsStore(base, owner), base)
+        }
+        assertTrue("course_colors$suffix" in read)
+        assertTrue(provider.acceptsStore("course_colors", suffix))
+    }
+
+    @Test
     fun `A13 端内 store 名与档案路径是纯字符串拼接（正向）`() = withRoot { root ->
         val suffix = AccountContext.suffixFor(STUDENT_ID)
         assertEquals("_2253415556", suffix, "后缀规则照 AccountContext.suffixFor 逐字")

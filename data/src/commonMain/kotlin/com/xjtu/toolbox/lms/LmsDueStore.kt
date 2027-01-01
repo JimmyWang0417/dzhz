@@ -93,9 +93,15 @@ object LmsDueStore {
         val raw = readRaw(kv, account) ?: return Snapshot(emptyList())
         if (kv !is CollectionRows.Store || !kv.supportsRows(WITH_SOURCE)) return Snapshot(decode(raw))
         val extra = mutableMapOf<Triple<Int, Int, Boolean>, JsonObject>()
-        val items = AppJson.parseToJsonElement(raw).jsonArray.map { row ->
-            val item = AppJson.decodeFromJsonElement<LmsDue>(row)
-            val unknown = row.jsonObject - knownFields
+        val rows = runCatching { AppJson.parseToJsonElement(raw).jsonArray }
+            .onFailure { Log.w(TAG, "作业截止缓存解析失败", it) } // l10n-ignore
+            .getOrElse { return Snapshot(emptyList()) }
+        val items = rows.mapNotNull { row ->
+            if (row !is JsonObject) return@mapNotNull null
+            val item = runCatching { AppJson.decodeFromJsonElement<LmsDue>(row) }
+                .onFailure { Log.w(TAG, "作业截止记录解析失败", it) } // l10n-ignore
+                .getOrNull() ?: return@mapNotNull null
+            val unknown = row - knownFields
             if (unknown.isNotEmpty()) extra[item.key] = JsonObject(unknown)
             item
         }

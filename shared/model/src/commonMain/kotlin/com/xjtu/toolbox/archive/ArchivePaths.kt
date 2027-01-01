@@ -46,6 +46,12 @@ object ArchivePaths {
         return segments.all { isSafeSegment(it) }
     }
 
+    /** `<folder>/<名字>.json`；多一层目录、别的扩展名都不算。 */
+    fun isJsonIn(folder: String, relPath: String): Boolean {
+        val name = relPath.removePrefix("$folder/")
+        return name != relPath && name.endsWith(".json") && isSafeSegment(name)
+    }
+
     /** 档案路径 → `(base, suffix)`（[storePath] 的反向）；不是 `stores/` 那一层或含非法段 ⇒ `null`。 */
     fun parseStorePath(path: String): Pair<String, String>? {
         if (!isSafeRelativePath(path)) return null

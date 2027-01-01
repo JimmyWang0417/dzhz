@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.archive.sync
 
 import com.xjtu.toolbox.profile.reloadPersonalSettings
+import com.xjtu.toolbox.archive.ArchiveImportTarget
 import com.xjtu.toolbox.archive.ArchiveNames
 import com.xjtu.toolbox.archive.ArchiveRedLines
 import com.xjtu.toolbox.archive.ArchiveRegistry
@@ -23,7 +24,7 @@ internal data class TypedEntry(
 internal object SyncLocalApply {
 
     private class ApplyPlan(
-        val target: com.xjtu.toolbox.archive.ArchiveImportTarget,
+        val target: ArchiveImportTarget,
         val keyMutations: List<KeyMutation>,
         val fileMutations: List<FileMutation>,
     )
@@ -33,18 +34,26 @@ internal object SyncLocalApply {
         val target = provider.importTarget()
         val accountIdBySuffix = ok.mergedAccounts.associate { it.suffix to it.accountId.takeIf(String::isNotBlank) }
         val keyMutations = ok.localKeyMutations.filterNot { SyncValueCodec.isForbiddenStore(it.rawName, it.rawName) }
-        val fileMutations = ok.localFileMutations.mapNotNull { m ->
-            val accountId = accountIdBySuffix[m.suffix]
-            val localRelPath = target.fileRelPath(m.suffix, accountId, m.relPath) ?: return@mapNotNull null
-            val localContent = if (m.content == null) null else {
-                target.fileContent(m.suffix, accountId, m.relPath, m.content) ?: return@mapNotNull null
-            }
-            FileMutation(m.suffix, localRelPath, localContent)
-        }
+        val fileMutations = ok.localFileMutations.mapNotNull { it.forLocal(target, accountIdBySuffix[it.suffix]) }
         if (keyMutations.isEmpty() && fileMutations.isEmpty() && ok.localBinaryMutations.isEmpty() && ok.localRowMutations.isEmpty()) {
             return null
         }
         return ApplyPlan(target, keyMutations, fileMutations)
+    }
+
+    /** 换成本机的文件名和写法；本机写不了 ⇒ null。 */
+    private fun FileMutation.forLocal(target: ArchiveImportTarget, accountId: String?): FileMutation? {
+        val localRelPath = target.fileRelPath(suffix, accountId, relPath) ?: return null
+        val localContent = content?.let { target.fileContent(suffix, accountId, relPath, it) ?: return null }
+        return FileMutation(suffix, localRelPath, localContent)
+    }
+
+    /** 云端有、本机却写不进去的文件。不能记进基线，否则下次同步会当成本机删了。 */
+    fun unwritableFiles(provider: SyncSnapshotProvider, ok: MergeOutcome.Ok): Set<String> {
+        val target = provider.importTarget()
+        val accountIdBySuffix = ok.mergedAccounts.associate { it.suffix to it.accountId.takeIf(String::isNotBlank) }
+        return ok.localFileMutations.filter { it.content != null && it.forLocal(target, accountIdBySuffix[it.suffix]) == null }
+            .mapTo(mutableSetOf()) { SyncValueCodec.fileKey(it.suffix, it.relPath) }
     }
 
     private fun record(rollbackStore: SyncRollbackStore, plan: ApplyPlan, ok: MergeOutcome.Ok, rev: Long, ts: Long) {

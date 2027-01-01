@@ -25,6 +25,7 @@ import com.xjtu.toolbox.agent.ChatterFactsLoader
 import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.PidaiStageEnv
 import com.xjtu.toolbox.agent.PidaiStageHost
+import com.xjtu.toolbox.agent.pidaiHome
 import com.xjtu.toolbox.agent.ProactiveReminderLoop
 import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.agent.ProactiveSource
@@ -132,7 +133,7 @@ internal fun IosMainShell(
                     ) { IosMainTabs(context, router, tabs, host, expiry, appearanceTick, look, corner) }
                 },
                 pidai = {
-                    PidaiStageHost(stage = pidai, top = topRoute, open = router::open, demo = demo) { onNavigate, onBack ->
+                    PidaiStageHost(stage = pidai, home = pidaiHome(topRoute), open = router::open, demo = demo) { onNavigate, onBack ->
                         AgentRoutePage(onBack, inHoverPanel = true) { frame, header ->
                             IosAgentContent(workspace, onNavigate, frame, header)
                         }

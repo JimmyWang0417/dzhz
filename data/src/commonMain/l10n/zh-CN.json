@@ -303,8 +303,6 @@
   "pidai_weekly_report_toggle": "小岱周报",
   "pidai_weekly_report_desc": "每周日晚汇总本周作业、下周 DDL 和校园卡消费，只读本机缓存",
   "pidai_proactive_budget_note": "后台简报与定时任务每天最多调用模型 {budget} 次",
-  "pidai_brief_morning_title": "今日简报",
-  "pidai_brief_evening_title": "明日预告",
   "pidai_brief_weekly_title": "本周小结",
   "pidai_brief_source": "小岱",
   "pidai_brief_label_morning": "今日简报",
