@@ -66,7 +66,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
     from("../../feature/notice/src/commonMain/kotlin") { include("**/inbox/OwnInbox.kt", "**/notice/l10n/NoticeModelL10n.kt") }
     from("../../data/src/ktorMain/kotlin") {
         include("**/agent/PidaiDeferredPayload.kt", "**/notification/DynamicSchedulePlan.kt", "**/mobile/KtorFaceCheckInPolicy.kt")
-        include("**/mobile/KtorLaunchReceiver.kt")
+        include("**/mobile/KtorLaunchReceiver.kt", "**/mobile/KtorArchiveSelection.kt")
     }
     from("../../shared/navigation/src/commonMain/kotlin") { include("**/nav/XjtuDeepLink.kt") }
     into(layout.buildDirectory.dir("campusSources"))

@@ -31,6 +31,11 @@ internal class HarmonyReportViewer(
     private val token = Host.newSignalId()
     private var loaded by mutableStateOf<Boolean?>(null)
     private var onLoad: (() -> Unit)? = null
+    private var onGone: (() -> Unit)? = null
+
+    override fun setRendererGoneListener(listener: (() -> Unit)?) {
+        onGone = listener
+    }
 
     override val modern get() = loaded
     override val isAttached get() = loaded != null && current()
@@ -151,7 +156,9 @@ internal class HarmonyReportViewer(
                 viewer.onLoad?.invoke()
             } else {
                 viewer.loaded = null
-                Host.notify("无法显示本机报告")
+                val close = viewer.onGone
+                viewer.onGone = null
+                if (close != null) close() else Host.notify("无法显示本机报告")
             }
         }
     }

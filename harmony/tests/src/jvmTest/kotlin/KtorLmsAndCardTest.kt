@@ -256,11 +256,22 @@ class KtorLmsAndCardTest {
         assertEquals(62.5f, BalanceCardStore(accountId).current(widgetDay).balance)
         assertEquals(beforeLedger, widgetUpdates)
 
+        // An equal detail write does not replace StateFlow.value, but still supersedes the home read.
+        val older = card.homeSource()
+        val unchanged = assertNotNull(card.homeSnapshot(accountId))
+        card.persistCard(unchanged.cardInfo.copy(), accountId)
+        val afterEqual = widgetUpdates
+        older.persistCard(fetched.copy(balance = 1.0), accountId)
+        assertEquals(unchanged, card.homeSnapshot(accountId))
+        assertEquals(62.5f, BalanceCardStore(accountId).current(widgetDay).balance)
+        assertEquals(beforeLedger + 1, afterEqual)
+        assertEquals(afterEqual, widgetUpdates)
+
         // Switching epoch invalidates snapshot visibility and blocks stale writes.
         AccountContext.switchEpoch = epoch + 1
         assertNull(card.homeSnapshot(accountId))
         card.persistCard(fetched.copy(balance = 0.1), accountId)
-        assertEquals(beforeLedger, widgetUpdates)
+        assertEquals(afterEqual, widgetUpdates)
     }
 
     private companion object {
