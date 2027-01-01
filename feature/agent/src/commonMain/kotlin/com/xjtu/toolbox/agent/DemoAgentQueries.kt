@@ -1,22 +1,19 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.schedule.ScheduleCache
 import kotlinx.serialization.json.JsonObject
 
-/** 偏好里记的校区（键名含「校区」的那条）。 */
-fun AgentMemory.preferredCampus(): String? =
-    all().firstOrNull { (key, _) -> "校区" in key }?.second?.takeIf { it.isNotBlank() }
-
 /** 演示账号的空教室。 */
-fun demoAgentRooms(demo: DemoScheduleHost, memory: AgentMemory): RoomAgentQueries = RoomAgentQueries.of(
-    demo.emptyRooms, memory.preferredCampus(), demo.student.campus, mySeatLine = { agentSeatLine(demo.login.accountId) },
+fun demoAgentRooms(demo: DemoScheduleHost): RoomAgentQueries = RoomAgentQueries.of(
+    demo.emptyRooms, UsualCampus.Choice(UsualCampus.chosen(DEMO_ACCOUNT_ID) ?: demo.student.campus, UsualCampus.Basis.PROFILE), mySeatLine = { agentSeatLine(demo.login.accountId) },
 )
 
 /** 演示账号的查询，全部读内置的演示数据，不登录。后面几项是公开站点，给了才有。 */
 fun demoAgentQueries(
     demo: DemoScheduleHost,
-    memory: AgentMemory,
     notices: (suspend (JsonObject) -> ScheduleAgentResult)? = null,
     yellowPage: (suspend (String?, String?, Int) -> String)? = null,
     faculty: (suspend (JsonObject) -> String)? = null,
@@ -48,7 +45,7 @@ fun demoAgentQueries(
         calendar = { args -> calendar.query(args) },
         textbooks = { course, term -> ScheduleAgentResult(TextbookAgentQuery.load(course, term, cache, account, source = { source })) },
         notices = notices,
-        rooms = { args -> demoAgentRooms(demo, memory).answer(args).let { ScheduleAgentResult(it.text, it.widget) } },
+        rooms = { args -> demoAgentRooms(demo).answer(args).let { ScheduleAgentResult(it.text, it.widget) } },
         yellowPage = yellowPage,
         schoolCourses = { args -> SchoolCourseAgentQuery.search(args, open = { demo.student.schoolCourses }) },
         attendance = { limit -> AttendanceAgentQuery.query(demo.student.attendance, cache, limit) },

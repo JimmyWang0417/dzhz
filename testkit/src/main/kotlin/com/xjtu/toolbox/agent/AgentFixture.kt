@@ -20,8 +20,8 @@ object AgentFixture {
     const val SESSION_TITLE = "夹具起的标题"
 
     /** 一条记忆（`GET /api/agent/memory` 那两格）。 */
-    const val MEMORY_KEY = "常去的校区"
-    const val MEMORY_VALUE = "兴庆"
+    const val MEMORY_KEY = "常去的食堂"
+    const val MEMORY_VALUE = "康桥"
 
     /** 一轮对话里发出去的那句话、模型回的正文、思维链。 */
     const val USER_TEXT = "夹具问的那一句"

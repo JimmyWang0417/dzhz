@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.profile.reloadPersonalSettings
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import kotlin.time.Clock
 
@@ -316,7 +317,9 @@ object StoreArchive {
      * 默认档保留导入侧的老容错（坏一条只丢这一条，别的键照写）；
      * 镜像档会删数据，所以它**不容错** —— 有一笔不顺就整体回滚并报 [ImportResult.Failed]。
      */
-    fun apply(plan: ArchiveImportPlan, target: ArchiveImportTarget): ImportResult {
+    fun apply(plan: ArchiveImportPlan, target: ArchiveImportTarget): ImportResult = land(plan, target).also { reloadPersonalSettings() }
+
+    private fun land(plan: ArchiveImportPlan, target: ArchiveImportTarget): ImportResult {
         val tolerant = plan.mode == ArchiveImportMode.MERGE
         val undo = mutableListOf<ArchiveUndo>()
         var keysWritten = 0

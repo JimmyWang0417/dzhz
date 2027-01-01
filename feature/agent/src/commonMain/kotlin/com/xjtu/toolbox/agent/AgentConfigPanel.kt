@@ -499,7 +499,7 @@ internal fun ConfigPanel(
 @Composable
 private fun AgentMemorySection(host: AgentHost) {
     val memory = remember(host) { host.memory() }
-    var memories by remember { mutableStateOf(memory.all()) }
+    var memories by remember { mutableStateOf(memory.used()) }
     var confirmingClear by remember { mutableStateOf(false) }
     // 清空后下面整块会消失，弹窗放在外面才收得完
     RoundDialog(
@@ -509,7 +509,7 @@ private fun AgentMemorySection(host: AgentHost) {
         DialogButtons("全部清空", {
             confirmingClear = false
             memory.clear()
-            memories = memory.all()
+            memories = memory.used()
         }, cancel = "取消", onCancel = { confirmingClear = false }, danger = true)
     }
     if (memories.isNotEmpty()) {
@@ -525,7 +525,7 @@ private fun AgentMemorySection(host: AgentHost) {
                     ListRow(
                         k, note = v, titleLines = Int.MAX_VALUE, noteLines = Int.MAX_VALUE, contentPadding = PaddingValues(vertical = 4.dp),
                         trailing = {
-                            AppIconButton({ memory.forget(k); memories = memory.all() }, danger = true) {
+                            AppIconButton({ memory.forget(k); memories = memory.used() }, danger = true) {
                                 Icon(Icons.Outlined.DeleteOutline, "删除偏好：$k", modifier = Modifier.size(18.dp))
                             }
                         },

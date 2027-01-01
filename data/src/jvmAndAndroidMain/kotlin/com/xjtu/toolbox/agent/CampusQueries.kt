@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.JsSession
@@ -90,8 +91,7 @@ class CampusQueries(
         store: EmptyRoomStore? = null,
         sourcePref: () -> String? = { null },
         here: suspend () -> Pair<Double, Double>? = { null },
-        preferredCampus: () -> String? = { null },
-        profileCampus: () -> String? = { null },
+        usualCampus: () -> UsualCampus.Choice? = { null },
         seatAccount: () -> String? = { AccountContext.activeAccountId },
     ) = RoomAgentQueries(
         timetable = { campus, buildings, date, direct ->
@@ -102,8 +102,7 @@ class CampusQueries(
         liveSnapshot = { campus -> classrooms()?.let { LiveRoomApi(it, store).fetchCampus(campus) } },
         liveUnavailable = { "未登录" }, // l10n-ignore
         here = here,
-        preferredCampus = preferredCampus,
-        profileCampus = profileCampus,
+        usualCampus = usualCampus,
         sourcePref = sourcePref,
         mySeatLine = { agentSeatLine(seatAccount()) },
     )

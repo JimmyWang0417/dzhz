@@ -716,6 +716,7 @@ private fun DesktopPage(
                     agentModelPage = { title, close -> AgentSettingsStandalone(agentHost, title, close) },
                     agentAppearanceSection = agentAppearance.takeIf { demo == null },
                     agentReminderSection = agentReminders.takeIf { demo == null },
+                    readFullName = auth::savedFullName,
                 ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
             },
             onBack = back,

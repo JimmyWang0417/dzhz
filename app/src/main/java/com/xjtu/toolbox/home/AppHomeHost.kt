@@ -209,7 +209,7 @@ internal fun rememberAppHome(
     // 组合里算出的值经 rememberUpdatedState 交进去，读到它的地方各自跟着更新。
     val inboxNow = rememberUpdatedState(inboxSummary)
     val audienceNow = rememberUpdatedState(audience)
-    val greetingNow = rememberUpdatedState(
+    val fullNameNow = rememberUpdatedState(
         demo?.student?.name ?: loginState.cachedNickname.orEmpty()
             .ifBlank { loginState.ywtbUserInfo?.userName.orEmpty() }
             .ifBlank { loginState.activeUsername },
@@ -249,7 +249,7 @@ internal fun rememberAppHome(
         override val agentEnabled: Boolean get() = settings.agentEnabled
 
         override val audience get() = audienceNow.value
-        override val greetingName: String get() = greetingNow.value
+        override val fullName: String get() = fullNameNow.value
         override val showsCampusWeather: Boolean get() = demo == null
         @Composable
         override fun weatherDay(): HomeWeatherDay? =

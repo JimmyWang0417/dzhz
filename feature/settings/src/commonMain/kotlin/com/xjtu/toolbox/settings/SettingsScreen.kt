@@ -471,6 +471,10 @@ fun SettingsScreen(
     val generalGroup: @Composable () -> Unit = {
         SmallTitle(strings.groupGeneral)
         SettingsCard {
+            host.account?.let { account ->
+                if (SettingsRow.CALL_NAME in host.honoredRows) CallNamePreference(account, host.fullName)
+                if (SettingsRow.USUAL_CAMPUS in host.honoredRows) UsualCampusPreference(account)
+            }
             // 触感和下面两个隐藏的开关自带偏好存储，不经 SettingsStore
             if (showHaptics) HapticsSettingItem()
             SwitchPreference(

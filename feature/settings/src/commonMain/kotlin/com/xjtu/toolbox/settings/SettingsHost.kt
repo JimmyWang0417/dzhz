@@ -49,6 +49,12 @@ enum class SettingsRow {
     /** 触感反馈。 */
     HAPTICS,
 
+    /** 怎么称呼你：首页和小岱用。 */
+    CALL_NAME,
+
+    /** 常用校区：天气、小岱和空闲教室的默认校区。 */
+    USUAL_CAMPUS,
+
     /** 连接模式（自动检测 / 强制直连 / 强制 WebVPN）。 */
     NETWORK_MODE,
 
@@ -70,6 +76,12 @@ data class ScheduleSourceOption(val key: String, val label: String)
 
 /** 设置页的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface SettingsHost {
+
+    /** 称呼和常用校区记在哪个账号下；没登录是 null。 */
+    val account: String? get() = com.xjtu.toolbox.account.AccountContext.activeAccountId
+
+    /** 学校登记的姓名；没有是空串。 */
+    val fullName: String get() = ""
 
     val accountType: AccountType get() = com.xjtu.toolbox.account.AccountContext.activeAccountType
 

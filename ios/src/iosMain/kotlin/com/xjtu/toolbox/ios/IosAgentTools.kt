@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.ios
 
-import com.xjtu.toolbox.account.ProvinceCode
+import com.xjtu.toolbox.agent.agentUserProfile
+import com.xjtu.toolbox.profile.UsualCampus
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.agent.AgentAppSettings
 import com.xjtu.toolbox.agent.AgentCapability
 import com.xjtu.toolbox.agent.AgentDocumentCache
@@ -22,7 +25,6 @@ import com.xjtu.toolbox.agent.argStr
 import com.xjtu.toolbox.agent.demoAgentQueries
 import com.xjtu.toolbox.agent.emitImage
 import com.xjtu.toolbox.agent.lmsRef
-import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.campus.IosAgentCampus
 import com.xjtu.toolbox.campus.IosCampusSession
@@ -69,12 +71,12 @@ private val DEMO_AGENT_TOOLS = setOf(
 
 /** 演示账号的工具：查询之外只有偏好和打开页面。 */
 internal class IosDemoAgentTools(
-    demo: DemoScheduleHost,
+    private val demo: DemoScheduleHost,
     memory: AgentMemory,
     interactive: Boolean,
 ) : AgentToolBase(memory, interactive, Dispatchers.IO) {
-    private val queries = demoAgentQueries(demo, memory)
-    private val profile = demo.student.profileLines().joinToString("\n")
+    private val queries = demoAgentQueries(demo)
+    private val profile get() = demo.student.profileLines(CallNames.of(DEMO_ACCOUNT_ID, demo.student.name)).joinToString("\n")
 
     override val toolDefinitions: String by lazy {
         val all = AppJson.parseToJsonElement(iosToolDefinitions(IOS_DEMO_AGENT_CAPABILITIES)).jsonArray
@@ -134,22 +136,17 @@ internal class IosAgentTools(
 
     /** 首条系统提示里的用户画像：只用本机已有的资料，不为它联网。 */
     override suspend fun userContext(allowNetwork: Boolean): String {
-        val profile = session.cachedProfile()
         val id = session.accountId
-        val enrolled = ProvinceCode.enrollYear(id, todayOnCampus().year)
-        return listOfNotNull(
-            (profile?.name?.ifBlank { null } ?: workspace.nickname)?.let { "- 姓名：$it" }, // l10n-ignore
-            // 登录名可能是手机号，那就不当学号写
-            id.takeUnless { it.length == 11 && it.startsWith("1") }
-                ?.let { "- 学号：$it" + enrolled?.let { year -> "（$year 级，$year 年秋入学）" }.orEmpty() }, // l10n-ignore
-            "- 身份：" + if (session.accountType == AccountType.POSTGRADUATE) "研究生" else "本科生", // l10n-ignore
-            ScheduleCache.readCurrentTerm(workspace.cache)?.let { "- 当前学期：$it" }, // l10n-ignore
-            profile?.departmentName?.ifBlank { null }?.let { "- 学院：$it" }, // l10n-ignore
-            profile?.academyName?.ifBlank { null }?.let { "- 书院：$it" }, // l10n-ignore
-            profile?.professionName?.ifBlank { null }?.let { "- 专业：$it" }, // l10n-ignore
-            profile?.className?.ifBlank { null }?.let { "- 班级：$it" }, // l10n-ignore
-            profile?.campusName?.ifBlank { null }?.let { "- 校区：$it" }, // l10n-ignore
-        ).joinToString("\n")
+        return agentUserProfile(
+            callName = CallNames.forAgent(id, workspace.fullName),
+            campus = UsualCampus.of(id).campus,
+            accountType = session.accountType,
+            studentId = id,
+            term = ScheduleCache.readCurrentTerm(workspace.cache),
+            profile = session.cachedProfile(),
+            college = null,
+            thisYear = todayOnCampus().year,
+        )
     }
 
     private suspend fun addEvent(args: JsonObject): String = agentAddScheduleEvent(

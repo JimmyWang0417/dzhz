@@ -110,6 +110,7 @@ import com.xjtu.toolbox.ui.l10n.CommonStrings
 fun rememberAppSettingsHost(
     credentialStore: CredentialStore,
     onNetworkModeChanged: suspend () -> Unit,
+    fullName: () -> String = { "" },
     agentModelPage: (@Composable (title: String, onBack: () -> Unit) -> Unit)? = null,
     agentAppearanceSection: (@Composable () -> Unit)? = null,
     agentReminderSection: (@Composable () -> Unit)? = null,
@@ -119,7 +120,7 @@ fun rememberAppSettingsHost(
     val uriHandler = LocalUriHandler.current
     return remember(credentialStore, context, scope, uriHandler, agentModelPage, agentAppearanceSection, agentReminderSection) {
         AppSettingsHost(
-            context, credentialStore, scope, onNetworkModeChanged,
+            context, credentialStore, scope, onNetworkModeChanged, fullName,
             agentModelPage, agentAppearanceSection, agentReminderSection,
         ) { uriHandler.openUri(it) }
     }
@@ -130,11 +131,13 @@ private class AppSettingsHost(
     private val credentialStore: CredentialStore,
     private val scope: CoroutineScope,
     private val notifyNetworkModeChanged: suspend () -> Unit,
+    private val readFullName: () -> String,
     override val agentModelPage: (@Composable (title: String, onBack: () -> Unit) -> Unit)?,
     override val agentAppearanceSection: (@Composable () -> Unit)?,
     override val agentReminderSection: (@Composable () -> Unit)?,
     private val openUri: (String) -> Unit,
 ) : SettingsHost {
+    override val fullName: String get() = readFullName()
 
     /** 插件管理整页；只有 Android 端能加载 dex。 */
     override val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit) = { onBack ->
