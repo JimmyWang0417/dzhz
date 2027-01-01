@@ -2,6 +2,7 @@ package com.xjtu.toolbox.notification
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.datetime.LocalDate
 
 /** 列表页保留各来源条目；搜索结果按相同链接去重合并。 */
 object NoticeResults {
@@ -11,6 +12,7 @@ object NoticeResults {
     ): MergedNotificationPage {
         val skipped = mutableSetOf<NotificationSource>()
         val items = mutableListOf<Notification>()
+        val reached = mutableMapOf<NotificationSource, LocalDate>()
         var more = false
         for ((source, result) in results) {
             val page = result.getOrNull()
@@ -19,9 +21,11 @@ object NoticeResults {
             } else {
                 items.addAll(page.items)
                 more = more || page.hasMore
+                // 取站点原来顺序里的最后一条，不取最早的：置顶的旧通知排在页首，不代表翻到了那天
+                if (page.hasMore) page.items.lastOrNull { it.dated }?.let { reached[source] = it.date }
             }
         }
-        return MergedNotificationPage(items.sortedByDescending { it.date }, skipped, more)
+        return MergedNotificationPage(items.sortedByDescending { it.date }, skipped, more, reached)
     }
 
     fun filterTitles(items: List<Notification>, keyword: String): List<Notification> {

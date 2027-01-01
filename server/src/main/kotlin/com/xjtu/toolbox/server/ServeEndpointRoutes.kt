@@ -418,6 +418,7 @@ internal fun Route.notificationRoutes(source: NoticeSource = AppNoticeSource()) 
                         items = result.items.map { it.toDto() },
                         skipped = result.skipped.map { it.name },
                         hasMore = result.hasMore,
+                        reached = result.reached.entries.associate { (source, date) -> source.name to date.toString() },
                     ),
                 ),
             )
@@ -480,6 +481,8 @@ internal data class NotificationListPayload(
     val items: List<NotificationDto>,
     val skipped: List<String>,
     val hasMore: Boolean,
+    /** 还有下一页的来源（枚举名）各翻到了哪天，ISO 日期。 */
+    val reached: Map<String, String> = emptyMap(),
 )
 
 /** [Notification] 的线上形状；`date` 是 ISO 日期，`source` 是枚举名。 */
