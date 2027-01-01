@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.util
 
 import com.xjtu.toolbox.home.Greeting
+import com.xjtu.toolbox.home.GreetingPeriod
 import com.xjtu.toolbox.inbox.SelfTodoRules
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -99,8 +100,8 @@ class BeijingTimeTest {
     @Test
     fun greetingFollowsBeijingClock() {
         // 00:00Z = 北京 08:00；洛杉矶此时是前一天傍晚，问候仍按北京
-        assertEquals("早上好", Greeting.of(nowOnCampus(at("2026-10-19T00:00:00Z")).time))
-        assertEquals("晚上好", Greeting.of(nowOnCampus(at("2026-10-19T12:30:00Z")).time))
+        assertEquals(GreetingPeriod.MORNING, Greeting.period(nowOnCampus(at("2026-10-19T00:00:00Z")).time))
+        assertEquals(GreetingPeriod.EVENING, Greeting.period(nowOnCampus(at("2026-10-19T12:30:00Z")).time))
     }
 
     @Test

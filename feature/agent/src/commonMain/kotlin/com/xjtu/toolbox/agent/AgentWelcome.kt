@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.l10n.AppLocale
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -139,7 +141,7 @@ internal fun AgentWelcome(
 
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp)) {
         hero(
-            if (greetingName.isBlank()) greeting else "$greeting，$greetingName",
+            if (greetingName.isBlank()) greeting else "$greeting${if (AppLocale.current == ResolvedLanguage.ZH_CN) "，" else ", "}$greetingName",
             facts,
             now,
         )

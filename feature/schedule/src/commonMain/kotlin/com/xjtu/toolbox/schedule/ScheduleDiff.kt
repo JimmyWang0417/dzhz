@@ -251,8 +251,30 @@ object ScheduleDiff {
     }
 
     /** 检出的变更暂存一条给屁岱气泡用；冒过就清掉，不重复念。 */
-    fun setPending(prefs: KeyValueStore, text: String?) {
-        prefs.putString("pending", text)
+    fun setPending(prefs: KeyValueStore, text: String?) = synchronizedBlock(pendingLock) {
+        prefs.withFreshSnapshot {
+            if (text != null) prefs.putLong(PENDING_REVISION, prefs.getLong(PENDING_REVISION, 0L) + 1L)
+            prefs.putString("pending", text)
+        }
+    }
+
+    private val pendingLock = Any()
+    private const val PENDING_REVISION = "pending_revision"
+
+    data class PendingChange(val text: String, val revision: Long)
+
+    private fun readPending(prefs: KeyValueStore): PendingChange? =
+        pending(prefs)?.let { PendingChange(it, prefs.getLong(PENDING_REVISION, 0L)) }
+
+    fun pendingChange(prefs: KeyValueStore): PendingChange? = synchronizedBlock(pendingLock) {
+        prefs.withFreshSnapshot { readPending(prefs) }
+    }
+
+    /** 旧气泡展示时可能刚好又调了一次课，即使文字相同也要保留新的一条。 */
+    fun consumePending(prefs: KeyValueStore, expected: PendingChange) = synchronizedBlock(pendingLock) {
+        prefs.withFreshSnapshot {
+            if (readPending(prefs) == expected) prefs.putString("pending", null)
+        }
     }
 
     fun pending(prefs: KeyValueStore): String? =

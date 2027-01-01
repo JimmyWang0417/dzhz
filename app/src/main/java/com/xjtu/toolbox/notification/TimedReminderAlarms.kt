@@ -38,6 +38,7 @@ internal object TimedReminderAlarms {
             if (DemoOptions.isActive()) return cancelWakeup(context)
             val account = AccountStore().activeAccountId()
             ReminderNotifier.cancelTimedExcept(context, account)
+            BusRepeatWorker.sync(context, account)
             if (account == null || !ReminderNotifier.canPost(context)) return cancelWakeup(context)
             TimedReminders.deliver(account) { ReminderNotifier.notifyTimed(context, account, it) }
             val at = TimedReminders.nextAt(account) ?: return cancelWakeup(context)

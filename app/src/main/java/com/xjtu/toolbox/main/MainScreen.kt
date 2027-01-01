@@ -26,9 +26,10 @@ import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.data.CredentialStore
+import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.feedback.FeedbackPromptSheet
 import com.xjtu.toolbox.home.HomeSignals
-import com.xjtu.toolbox.home.HomeStatsRefresher
+import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.home.HomeTab
 import com.xjtu.toolbox.nav.AppPageAsTab
 import com.xjtu.toolbox.nav.AppPageDeps
@@ -37,6 +38,7 @@ import com.xjtu.toolbox.nav.rememberScreenCornerPx
 import com.xjtu.toolbox.plugin.rememberPluginServices
 import com.xjtu.toolbox.profile.ProfileTab
 import io.github.dzhz.ui.glass.live.rememberGlassSearchBarState
+import com.xjtu.toolbox.search.campusDirectories
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
@@ -129,6 +131,7 @@ internal fun MainScreen(
         searchHost = MobileSearchHost(
             accountType = if (demo != null) AccountType.UNDERGRADUATE else loginState.accountType,
             extraServices = { rememberPluginServices() },
+            directories = remember(loginState.accountId, demo) { campusDirectories(if (demo == null) DataCache(context, loginState.accountId.ifBlank { null }) else null) },
             openWithWebVpn = { pageDeps.onOpenWithWebVpn(WebVpnUtil.toVpnUrl(it)) },
         ),
         isLoggedIn = demo != null || loginState.isLoggedIn,
@@ -277,7 +280,7 @@ private suspend fun refreshHomeStats(
     focus: com.xjtu.toolbox.nav.AppRoute? = null,
 ) {
     com.xjtu.toolbox.dev.DemoOptions.normalOperation {
-        HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType, force = force, focus = focus)
+        HomeStats.refreshDue(context, loginState.sessionManager, loginState.accountType, force = force, focus = focus)
         com.xjtu.toolbox.auth.checkSessionGuard()
         HomeSignals.bumpStatsVersion()
     }

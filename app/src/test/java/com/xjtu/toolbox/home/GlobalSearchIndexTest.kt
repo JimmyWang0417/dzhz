@@ -49,7 +49,7 @@ class GlobalSearchIndexTest {
 
     @Test
     fun noMatch_returnsEmpty() {
-        val results = GlobalSearchIndex.search("完全不可能匹配的字符串xyz123")
+        val results = GlobalSearchIndex.search("完全无关的字符串xyz123")
         assertEquals(0, results.size)
     }
 

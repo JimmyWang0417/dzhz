@@ -483,9 +483,9 @@ fun SettingsScreen(
             SwitchPreference(
                 title = strings.hideAmountsTitle,
                 summary = strings.hideAmountsSummary,
-                checked = PrivacyVeilPrefs.hides(PrivateThings.Amounts),
+                checked = PrivateThings.hidesAmounts,
                 startAction = { SettingsIcon(Icons.Default.AccountBalanceWallet, cOrange) },
-                onCheckedChange = { PrivacyVeilPrefs.setHides(PrivateThings.Amounts, it) }
+                onCheckedChange = { PrivateThings.hidesAmounts = it }
             )
             if (showNetworkMode) {
                 AppDropdownPreference(

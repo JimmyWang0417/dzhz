@@ -38,7 +38,7 @@ fun MobileHomeTab(
         topActions = frame.topActions,
         topBarSearch = frame.searchBar,
         searching = frame.searching,
-        searchContent = frame.searchResults,
+        searchContent = { top -> frame.searchResults(top, host) },
     )
 }
 

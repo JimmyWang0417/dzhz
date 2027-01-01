@@ -101,7 +101,7 @@ internal fun rememberIosScreenCorner(): Float {
 internal object IosSignals {
     private val schedule = MutableStateFlow(0)
 
-    /** 课表、考试、自建日程、待办变了就加一：首页重读缓存，提醒和小组件重排。 */
+    /** 课表、考试、自建日程、待办、「隐藏余额和成绩」变了就加一：首页重读缓存，提醒和小组件重排。 */
     val scheduleRevision: StateFlow<Int> = schedule.asStateFlow()
 
     fun scheduleChanged() = schedule.update { it + 1 }

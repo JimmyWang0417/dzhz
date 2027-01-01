@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.attendance
 
+import com.xjtu.toolbox.schedule.termTitle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -121,7 +122,7 @@ fun AttendanceScreen(
     PageScaffold(
         title = strings.title,
         // 副标题是页面上这份数据的学期（只读）；切换在右上角，没切成功之前这里不变
-        subtitle = savedSubtitle(state.savedAt, updating = state.loading, normal = state.termName),
+        subtitle = savedSubtitle(state.savedAt, updating = state.loading, normal = state.termName?.let(::termTitle)),
         onBack = onBack,
         // 大标题下面挂一排分段胶囊（#888）；页面放在 App 底栏上时也在顶栏下沿，不在底部叠两排
         bottomContent = {
@@ -162,7 +163,7 @@ fun AttendanceScreen(
                         icon = { Icon(Icons.Default.DateRange, contentDescription = strings.actionSwitchTermDesc) },
                     ) {
                         state.terms.forEach { term ->
-                            option(term.name, selected = term.bh == state.menuTermBh) { vm.selectTerm(term.bh) }
+                            option(termTitle(term.name), selected = term.bh == state.menuTermBh) { vm.selectTerm(term.bh) }
                         }
                     }
                 }

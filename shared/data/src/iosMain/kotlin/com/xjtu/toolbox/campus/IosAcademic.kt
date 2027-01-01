@@ -111,8 +111,8 @@ suspend fun IosCampusSession.refreshLmsDue(publish: (List<LmsDue>) -> Unit) {
     }
 }
 
-/** 全国节假日，公开数据。 */
-fun iosHolidays(): HolidaySource = HolidayCalendar { url -> IosPublicHttp.text(url) }
+/** 全国节假日，公开数据。取到的留在实例里，日程和校车共用这一份。 */
+val iosHolidays: HolidaySource by lazy { HolidayCalendar { url -> IosPublicHttp.text(url) } }
 
 /** 每日更新的全校教室表，查座位数用。当天的数据留在实例里，请只建一份。 */
 fun iosRoomTable(): EmptyRoomSource = publicRoomSource(IosPublicHttp.client)

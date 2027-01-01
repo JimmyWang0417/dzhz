@@ -1,17 +1,17 @@
 package com.xjtu.toolbox.feedback
 
-import com.xjtu.toolbox.home.AppServices
+import com.xjtu.toolbox.home.SearchWords
+import com.xjtu.toolbox.home.foldWidth
+import com.xjtu.toolbox.home.trimQueryEdges
 import io.github.xjtudzhz.pinyin.PinyinSearch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** 离线词条见 feature/community/dictionary/。服务名仍来自 AppServices。 */
+/** 问答自己的词条见 feature/community/dictionary/。同义词、功能叫法和套话用 [SearchWords] 的。 */
 @Serializable
 internal data class QaLexicon(
-    val synonyms: List<List<String>>,
     val expandWhenAlone: Map<String, List<String>>,
     val filters: Filters,
-    val serviceKeywords: Map<String, List<String>>,
     val phrases: Map<String, List<String>>,
     val tokenization: Tokenization,
     val ranking: Ranking,
@@ -56,26 +56,19 @@ internal data class QaLexicon(
 
     @Serializable
     data class Filters(
-        val stopWords: List<String>,
         val draftOnly: Set<String>,
-        val noServiceExpansion: Set<String>,
     )
 }
 
 internal val lexicon = Json.decodeFromString<QaLexicon>(QA_DICTIONARY_JSON)
-private val aliases = lexicon.synonyms
-private val byAlias = buildMap {
-    for (group in aliases) for (term in group) {
-        check(put(term, group) == null) { "问答同义词重复：$term" } // l10n-ignore
-    }
-}
+private val aliases = SearchWords.synonyms
+private val byAlias = SearchWords.synonymsOf
 // 按字面值匹配，长词优先。中文和拉丁字母混写的别名在切词前独立出来。
 private fun literals(terms: Collection<String>) =
     terms.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
 
 private val rules = lexicon.tokenization
 private val phrases = lexicon.phrases.keys.takeIf { it.isNotEmpty() }?.let { Regex(literals(it)) }
-private val filler = lexicon.filters.stopWords.takeIf { it.isNotEmpty() }?.let { Regex(literals(it)) }
 private val mixedWords = byAlias.keys.filter { word ->
     word.any { it.isLatinWord() } && word.any { it in '一'..'鿿' }
 }.takeIf { it.isNotEmpty() }?.let { Regex("(?:${literals(it)})(?![a-z0-9])") }
@@ -83,35 +76,10 @@ private val words = Regex("[a-z0-9]+|[一-鿿]+") // l10n-ignore
 private val campusWord = byAlias.keys.filter { word -> word.all { it in '一'..'鿿' } }
     .takeIf { it.isNotEmpty() }?.let { Regex(literals(it)) }
 
-// 按字符归一化以保留原文下标，匹配到全角英文时也能标亮。
-internal fun String.foldWidth() = buildString(length) {
-    for (ch in this@foldWidth) append((if (ch in '！'..'～') ch - 0xfee0 else ch).lowercaseChar())
-}
-
-// 只去掉首尾标点和空白，不能把带其他实词的查询也当作独立词。
-internal fun String.trimQueryEdges() = trim {
-    it.isWhitespace() || when (it.category) {
-        CharCategory.START_PUNCTUATION, CharCategory.END_PUNCTUATION,
-        CharCategory.INITIAL_QUOTE_PUNCTUATION, CharCategory.FINAL_QUOTE_PUNCTUATION,
-        CharCategory.OTHER_PUNCTUATION, CharCategory.DASH_PUNCTUATION,
-        CharCategory.CONNECTOR_PUNCTUATION -> true
-        else -> false
-    }
-}
-
-// 与全局搜索共用内置服务目录。按中文规范名索引，避免英文界面下与中文 lexicon.serviceKeywords 失配，同时支持英文服务名反查。
+// 每种叫法归哪些服务，与首页搜索同一份。
 private val serviceNames by lazy {
-    val zhServices = AppServices.allFor(com.xjtu.toolbox.l10n.ResolvedLanguage.ZH_CN)
-    val enByRouteId = AppServices.allFor(com.xjtu.toolbox.l10n.ResolvedLanguage.EN).associateBy { it.route.id }
     buildMap<String, MutableSet<String>> {
-        for (service in zhServices) {
-            val title = service.title.foldWidth()
-            val enService = enByRouteId[service.route.id]
-            val names = service.aliases + service.features.map { it.substringBefore('：') } +
-                lexicon.serviceKeywords[service.title].orEmpty() + title +
-                listOfNotNull(enService?.title)
-            for (name in names) getOrPut(name.trim().foldWidth()) { mutableSetOf() }.add(title)
-        }
+        for (service in SearchWords.services) for (name in service.names) getOrPut(name) { mutableSetOf() }.add(service.title)
     }
 }
 
@@ -142,7 +110,7 @@ internal fun queryParts(query: String, drafting: Boolean): List<List<String>> {
     val separated = mixedWords?.replace(remaining) { match ->
         " " + byAlias.getValue(match.value).first() + " "
     } ?: remaining
-    val cleaned = (filler?.replace(separated, " ") ?: separated).trimQueryEdges()
+    val cleaned = SearchWords.dropFiller(separated).trimQueryEdges()
     if (tokens.isEmpty()) {
         lexicon.expandWhenAlone[cleaned]?.let { targets ->
             return listOf((equivalents(cleaned) + targets.flatMap { byAlias[it] ?: listOf(it) }).distinct())
@@ -185,7 +153,7 @@ internal fun queryParts(query: String, drafting: Boolean): List<List<String>> {
 internal fun isServiceTerm(phrase: String) = phrase in serviceNames
 
 // 仅搜索时扩展到唯一所属服务。「课件」有多个归属，「今天」等通用词不推断服务。
-private val genericTerms = lexicon.filters.noServiceExpansion
+private val genericTerms = SearchWords.genericWords
 internal fun relatedService(phrase: String): String? =
     serviceNames[phrase]?.singleOrNull()?.takeIf {
         it != phrase && phrase !in byAlias && phrase !in genericTerms

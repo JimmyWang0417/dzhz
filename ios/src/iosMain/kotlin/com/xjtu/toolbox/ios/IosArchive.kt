@@ -18,6 +18,7 @@ import com.xjtu.toolbox.platform.ProcessSnapshotStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.settings.HomeLayoutRevision
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.ui.skin.AppSkins
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
@@ -171,6 +172,7 @@ internal fun refreshAfterIosArchive(refreshAppearance: () -> Unit) {
         AppSkins.select(AppSkins.find(skin))
         iosSettings.skinHero = hero
     }
+    PrivateThings.reload()
     HomeLayoutRevision.bump()
     IosSignals.scheduleChanged()
     refreshAppearance()

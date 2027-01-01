@@ -161,7 +161,10 @@ sealed interface SyncOutcome {
         val blobsUploaded: Int = 0,
         val migratedLegacy: Boolean = false,
         val summary: String = "",
-    ) : SyncOutcome
+    ) : SyncOutcome {
+        /** 本机数据真的动了，界面和小组件要重读。 */
+        val changedLocal: Boolean get() = appliedKeys + deletedKeys + appliedFiles > 0
+    }
 
     data class UpToDate(val rev: Long) : SyncOutcome
 

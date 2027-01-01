@@ -710,7 +710,10 @@ sealed interface ImportResult {
         val rows: List<RowFamilyChange> = emptyList(),
         /** 默认档里没写进去的行族（整族一行没动）。 */
         val rowsFailed: List<ArchiveRowFamilies.Family> = emptyList(),
-    ) : ImportResult
+    ) : ImportResult {
+        /** 本机数据真的动了，界面和小组件要重读。 */
+        val changedLocal: Boolean get() = keysWritten + keysDeleted + filesWritten + filesDeleted + rows.size > 0
+    }
 
     /** 明确失败；端内一笔都没写。 */
     data class Failed(val reason: String) : ImportResult

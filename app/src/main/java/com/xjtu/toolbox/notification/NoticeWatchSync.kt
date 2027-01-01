@@ -2,7 +2,6 @@ package com.xjtu.toolbox.notification
 
 import android.content.Context
 import android.util.Log
-import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.widget.NoticeWidgetStore
 import com.xjtu.toolbox.widget.NoticeWidgetUpdater
 import kotlinx.coroutines.Dispatchers
@@ -91,15 +90,9 @@ internal object NoticeWatchSync {
         }
         val bubble = toPush.firstOrNull()
         if (bubble != null && notify && !posted) {
-            HomeStats.putLatestNoticeTitle(
-                app,
-                bubble.title,
-                markUnseen = true,
-                unseenLink = bubble.link,
-                unseenSource = bubble.source,
-            )
+            UnseenNotice.put(app, bubble.title, bubble.link, bubble.source)
         } else if (!newest.isNullOrBlank()) {
-            HomeStats.putLatestNoticeTitle(app, newest, markUnseen = false)
+            UnseenNotice.seen(app, newest)
         }
 
         Result(titles, newest, fresh.size, usedCache = false)
