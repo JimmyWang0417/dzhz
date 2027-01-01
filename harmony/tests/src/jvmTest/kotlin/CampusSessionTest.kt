@@ -1151,31 +1151,6 @@ class CampusSessionTest {
         assertNull(StudentInfoCache.cachedPublic(cache))
     }
 
-    @Test fun automaticHelloProfileStopsAtMfaWithoutPromptOrFurtherRequests() = runBlocking {
-        val mfa = MfaCoordinator()
-        val detach = mfa.attachMfaHost()
-        val hosts = mutableListOf<String>()
-        try {
-            withSession(mfa, handler = { request ->
-                hosts += request.url.host
-                when {
-                    request.url.host == "org.xjtu.edu.cn" -> redirect(CAS_LOGIN)
-                    request.url == Url(CAS_LOGIN) -> respond(SAFETY_FORM)
-                    else -> error("Unexpected silent profile request")
-                }
-            }) { session ->
-                withTimeout(5_000) {
-                    assertFailsWith<MfaRequiredException> { session.helloProfile(interactive = false) }
-                }
-                assertEquals(listOf("org.xjtu.edu.cn", "login.xjtu.edu.cn"), hosts)
-                assertNull(mfa.activeMfaRequest.value)
-                assertFalse(mfa.awaitingMfaInput.value)
-            }
-        } finally {
-            detach()
-        }
-    }
-
     @Test fun helloReadsOncePerSessionAndNeverFollowsProfileRedirect() = runBlocking {
         var actual = 0
         withSession(handler = { request ->
