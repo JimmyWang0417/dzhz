@@ -22,7 +22,10 @@ import io.github.dzhz.ui.rive.RiveBinding
 import io.github.dzhz.ui.rive.RiveProperty
 import io.github.dzhz.ui.rive.RiveSession
 import io.github.dzhz.ui.rive.RiveSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.time.TimeSource
 
 /** Shared Rive binding matching [PidaiRigContract]. */
@@ -40,14 +43,22 @@ private fun PidaiRigContract.Kind.toRiveProperty(): RiveProperty = when (this) {
 /** Lazy static preview image loader shared by Desktop, Web, and HarmonyOS. */
 class LazyStill(private val load: suspend () -> ImageBitmap?) {
     private var cached by mutableStateOf<ImageBitmap?>(null)
-    private var loaded = false
+    private val loading = Mutex()
 
     @Composable
     operator fun invoke(modifier: Modifier) {
         LaunchedEffect(this) {
-            if (loaded) return@LaunchedEffect
-            loaded = true
-            cached = runCatching { load() }.getOrNull()
+            // Animation readiness can remove the loading preview while a thumbnail still needs it.
+            loading.withLock {
+                if (cached != null) return@withLock
+                try {
+                    cached = load()
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    // A later mount can retry a failed fetch or decode.
+                }
+            }
         }
         val image = cached
         if (image == null) Spacer(modifier) else Image(image, contentDescription = null, modifier = modifier)
@@ -116,7 +127,9 @@ class RivePidaiRigRenderer(
                 session = null
                 fail()
             },
-            fallback = {},
+            // BloubBotIcon supplies the first preview. Once ready, it no longer does so
+            // when reduced motion replaces the player or the player is being remounted.
+            fallback = { if (session != null) Still(Modifier) },
         )
     }
 }
