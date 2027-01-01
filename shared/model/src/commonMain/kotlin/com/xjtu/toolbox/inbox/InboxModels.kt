@@ -295,8 +295,9 @@ object InboxRules {
     private fun showTodo(item: InboxItem, data: InboxData, now: Long): Boolean =
         item.availableAt <= now && visible(item, now) && item.id !in data.ignored
 
-    /** 角标：未读的消息组 + 没看过的待办。看过还没办的不再催，列表里照常留着。 */
-    fun badge(data: InboxData, now: Long): Int {
+    /** 首页和角标只要未读消息组数，不必像 [groups] 那样排好每一组、收齐所有消息 ID。 */
+    fun unreadGroupCount(data: InboxData, now: Long): Int {
+        if (data.messages.isEmpty()) return 0
         val latest = mutableMapOf<Pair<String, String>, InboxItem>()
         for (item in data.messages) {
             if (!showMessage(item, data, now)) continue
@@ -305,7 +306,12 @@ object InboxRules {
             // 与 groups 的稳定排序一致，同一时刻保留先出现的消息。
             if (previous == null || previous.time < item.time) latest[key] = item
         }
-        var count = latest.values.count { it.id !in data.readAt }
+        return latest.values.count { it.id !in data.readAt }
+    }
+
+    /** 角标：未读的消息组 + 没看过的待办。看过还没办的不再催，列表里照常留着。 */
+    fun badge(data: InboxData, now: Long): Int {
+        var count = unreadGroupCount(data, now)
         for ((category, items) in data.todos) {
             if (category !in data.off) count += items.count { showTodo(it, data, now) && it.id !in data.seenTodos }
         }

@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.data
 
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
 import com.xjtu.toolbox.account.AccountContext
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -20,6 +22,57 @@ class DataCacheConcurrencyTest {
     private val app: Application = RuntimeEnvironment.getApplication()
     private val account = "cache-concurrency-test"
     private val dir = File(app.cacheDir, "data_cache" + AccountContext.suffixFor(account))
+
+    @Test
+    fun firstFrameReusesPreloadedBytesWithoutWaitingForTheDecoder() {
+        val cache = DataCache(app, account)
+        val started = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val snapshot = DataCache.Snapshot("snapshot", Long.MAX_VALUE) { raw ->
+            assertFalse(Thread.holdsLock(DataCache.directoryLock(dir)))
+            if (started.count != 0L) {
+                started.countDown()
+                check(resume.await(15, TimeUnit.SECONDS))
+            }
+            raw
+        }
+        val workers = Executors.newFixedThreadPool(2)
+        try {
+            assertTrue(cache.put("snapshot", "old"))
+            val preloading = workers.submit<String?> { snapshot.read(app, account) }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            // 预载已读完，还没解码。移走文件，首屏若重新读盘会拿到 null。
+            assertTrue(cache.invalidate("snapshot"))
+            val firstFrame = workers.submit<String?> { snapshot.read(app, account) }
+            assertEquals("old", firstFrame.get(5, TimeUnit.SECONDS))
+            assertTrue(cache.put("snapshot", "fresh"))
+            snapshot.publish(account, "fresh")
+            resume.countDown()
+            assertEquals("fresh", preloading.get(5, TimeUnit.SECONDS))
+            assertEquals("fresh", snapshot.read(app, account))
+            assertNull(snapshot.read(app, "$account-other"))
+            assertEquals("fresh", snapshot.read(app, account))
+        } finally {
+            resume.countDown()
+            workers.shutdownNow()
+            cache.clearAll()
+        }
+    }
+
+    @Test
+    fun pendingReadDoesNotEvictAnotherAccountsMemoryOnlyUpdate() {
+        val snapshot = DataCache.Snapshot("account-switch", Long.MAX_VALUE) { it }
+        val other = "$account-other"
+        val pending = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context {
+                // 旧账号开始读盘时，另一账号已经刷新，但写盘失败，只剩内存里的新值。
+                snapshot.publish(other, "fresh")
+                return app
+            }
+        }
+        assertNull(snapshot.read(pending, account))
+        assertEquals("fresh", snapshot.read(app, other))
+    }
 
     @Test
     fun allInstancesAndClearUseTheDirectoryLock() {
