@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.nav
 
-import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.nav.PageTransition
 import io.github.dzhz.ui.nav.PageEntries
 import io.github.dzhz.ui.nav.PageStack
@@ -991,7 +990,7 @@ private class PageEnv(
         val agentAppearance: @Composable () -> Unit = { com.xjtu.toolbox.agent.PidaiAppearancePanel() }
         val agentReminders: @Composable () -> Unit = {
             io.github.dzhz.ui.lists.SettingsCard {
-                com.xjtu.toolbox.agent.PidaiPushPreferences(inset = 16.dp)
+                com.xjtu.toolbox.agent.PidaiPushPreferences()
             }
         }
         SettingsScreen(
