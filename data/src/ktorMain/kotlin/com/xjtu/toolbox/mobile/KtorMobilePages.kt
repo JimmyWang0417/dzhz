@@ -1439,10 +1439,20 @@ private fun KtorFacultyPage(context: KtorPageContext) {
         onOpenUrl = context::openWeb,
         photo = { member, modifier ->
             val url = FacultyUrls.absoluteUrl(member.picUrl)
-            val bmp by produceState<ImageBitmap?>(images.cached(url), url, images) {
-                if (value == null && url.isNotBlank()) value = images.load(url)
+            key(images, url) {
+                val bmp by produceState<ImageBitmap?>(images.cached(url)) {
+                    if (value != null || url.isBlank()) return@produceState
+                    value = try {
+                        images.load(url)
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        // 头像是可选内容，限流或解码失败时保留占位，重进页面仍可重试。
+                        null
+                    }
+                }
+                bmp?.let { Image(it, contentDescription = null, modifier = modifier) }
             }
-            bmp?.let { Image(it, contentDescription = null, modifier = modifier) }
         },
     )
 }
