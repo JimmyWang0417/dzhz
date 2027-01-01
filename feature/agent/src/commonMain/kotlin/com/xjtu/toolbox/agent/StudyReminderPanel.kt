@@ -19,6 +19,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -52,6 +53,8 @@ import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.OverlayLayer
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.page.PageLevelContent
+import io.github.dzhz.ui.page.rememberPageLevel
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.Corners
@@ -74,10 +77,17 @@ data class StudyApp(val id: String, val name: String, val minutes: Int = 0)
 fun StudySettingsEntry(running: Boolean, page: @Composable (close: () -> Unit) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     ArrowPreference(title = "小岱督学", summary = if (running) "督学中" else "未开启", onClick = { open = true })
-    if (!open) return
+    val level = rememberPageLevel(open)
+    val visible by remember(level) { derivedStateOf { level.cover > 0f } }
+    if (!open && !visible) return
+
     val close = { open = false }
-    val content: @Composable () -> Unit = { OpaquePageOverWallpaper { page(close) } }
-    if (!OverlayLayer(interactive = true, onBack = close) { content() }) {
+    val content: @Composable () -> Unit = {
+        PageLevelContent(level, onBack = close) {
+            OpaquePageOverWallpaper { page(close) }
+        }
+    }
+    if (!OverlayLayer(interactive = open) { content() }) {
         // 独立窗口里的推送设置没有主窗口的覆盖层。
         Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) { content() }
     }

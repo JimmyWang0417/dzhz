@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import com.xjtu.toolbox.testing.ComposeTestApplication
 import io.github.dzhz.ui.overlay.OverlayHost
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +48,29 @@ class StudySettingsUiTest {
         compose.onNodeWithText("选择检测方式").assertDoesNotExist()
         compose.onNodeWithText("切换到无障碍检测？").assertExists()
         compose.onNodeWithText("系统提示「受限设置」，可返回选择低频检测", substring = true).assertExists()
+    }
+
+    @Test fun studyPageSlidesInAndOut() {
+        compose.setContent { DzhzTheme(dark = false) { OverlayHost { PidaiPushPreferences() } } }
+        val preview = compose.onNodeWithText("提醒预览 · 点气泡换一句")
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText("小岱督学").performClick()
+            compose.mainClock.advanceTimeBy(96)
+            val entering = preview.getUnclippedBoundsInRoot().left
+            compose.mainClock.advanceTimeBy(400)
+            val settled = preview.getUnclippedBoundsInRoot().left
+            assertTrue(entering > settled)
+
+            compose.onNodeWithContentDescription("返回").performClick()
+            compose.mainClock.advanceTimeBy(96)
+            assertTrue(preview.getUnclippedBoundsInRoot().left > settled)
+            compose.mainClock.advanceTimeBy(400)
+            preview.assertDoesNotExist()
+            compose.onNodeWithText("小岱督学").assertExists()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test fun experimentalChoiceIsConfirmedAndEndsWithSettingsPage() {
