@@ -153,8 +153,10 @@ internal class AndroidAgentHost(
 
     /** 打招呼用缓存昵称，退一站通姓名。 */ // l10n-ignore
     override val greetingName: String
-        get() = demo?.student?.name ?: loginState.cachedNickname.orEmpty()
-            .ifBlank { loginState.ywtbUserInfo?.userName.orEmpty() }
+        get() = com.xjtu.toolbox.profile.CallNames.of(
+            accountId,
+            demo?.student?.name ?: loginState.cachedNickname.orEmpty().ifBlank { loginState.ywtbUserInfo?.userName.orEmpty() },
+        )
 
     override val loginKey: String get() = if (demo != null) accountId else "${loginState.isLoggedIn}|${loginState.activeUsername}"
 

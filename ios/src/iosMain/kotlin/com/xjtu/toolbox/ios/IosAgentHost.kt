@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.profile.CallNames
 import androidx.compose.ui.graphics.ImageBitmap
 import com.xjtu.toolbox.agent.AgentAppSettings
 import com.xjtu.toolbox.agent.AgentCapability
@@ -65,7 +66,7 @@ import com.xjtu.toolbox.ios.l10n.IosStrings
 internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
     override val accountId: String = workspace.accountId
     override val loginKey: String get() = accountId
-    override val greetingName: String get() = workspace.nickname.orEmpty()
+    override val greetingName: String get() = CallNames.of(workspace.accountId, workspace.fullName)
 
     override val io: CoroutineDispatcher = Dispatchers.IO
 

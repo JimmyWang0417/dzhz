@@ -166,8 +166,11 @@ class AppRouter(
 
 private val routePolicy get() = MobileRoutePolicy(AppRoute::isAvailableInDemo, DEMO_UNAVAILABLE)
 
-/** 真正落到了这一页（小游戏解锁、常用排序据此记）。 */
-fun recordLanded(route: AppRoute) = com.xjtu.toolbox.game.GameStore.recordOpened(route.id)
+/** 真正落到了这一页（小游戏解锁、常用排序、通知看没看过据此记）。 */
+fun recordLanded(route: AppRoute) {
+    com.xjtu.toolbox.game.GameStore.recordOpened(route.id)
+    if (route is AppRoute.Browser) com.xjtu.toolbox.notification.recordNoticeOpened(route.url)
+}
 
 /** 演示账号能不能选底栏这一格。 */
 fun isDemoTabAvailable(tab: BarTab?): Boolean = when (tab?.core) {

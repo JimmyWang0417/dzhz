@@ -101,7 +101,7 @@ internal fun WebHomeScreen(
         host = WebHomeHost(
             openableRouteIds = visibleRouteIds,
             state = state,
-            greetingName = demo?.student?.name.orEmpty(),
+            fullName = demo?.student?.name.orEmpty(),
             showsCampusWeather = demo == null,
             sheetDay = { rememberWebWeatherDay(client, mode, serveAuthorized, cache, campusNow.date) },
             inboxSummary = inbox,
@@ -176,7 +176,7 @@ internal class WebHomeHost(
     private val inboxSummary: HomeInboxSummary?,
     private val today: () -> LocalDate,
     private val onNavigate: (WebTarget) -> Unit,
-    override val greetingName: String = "",
+    override val fullName: String = "",
     override val showsCampusWeather: Boolean = false,
     private val sheetDay: @Composable () -> HomeWeatherDay? = { null },
 ) : HomeHost {

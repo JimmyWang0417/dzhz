@@ -142,6 +142,8 @@ fun DeveloperOptions(
 }
 
 fun SettingsHost.withDemoCapabilities(): SettingsHost = object : SettingsHost by this {
+    override val account = com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+    override val fullName = com.xjtu.toolbox.demo.DemoScheduleSource.NAME
     override val accountType = com.xjtu.toolbox.auth.AccountType.UNDERGRADUATE
     override val honoredRows = this@withDemoCapabilities.honoredRows + SettingsRow.SCHEDULE_ATTENDANCE - setOf(
         SettingsRow.NETWORK_MODE, SettingsRow.SCHEDULE_SOURCE,

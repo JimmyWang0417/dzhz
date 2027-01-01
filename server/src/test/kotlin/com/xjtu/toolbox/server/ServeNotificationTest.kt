@@ -80,6 +80,7 @@ class ServeNotificationTest {
         assertEquals(3, singleData.optInt("size"), "JWC 第一页 3 条（夹具原文）")
         assertEquals(3, singleData.optInt("total"))
         assertTrue(singleData.optBoolean("hasMore") == true, "JWC 第一页有下一页")
+        assertEquals(setOf("JWC"), (singleData["reached"] as JsonObject).keys, "还有下一页的来源要说明翻到了哪天")
         assertEquals(0, singleData.arrOf("skipped").size)
         val jwcItems = singleData.arrOf("items")
         assertTrue(jwcItems.all { it.let { o -> o as JsonObject }.optString("source") == "JWC" })

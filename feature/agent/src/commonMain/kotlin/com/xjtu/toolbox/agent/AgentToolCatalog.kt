@@ -60,11 +60,11 @@ fun agentToolDefinitions(
         )))
     arr.add(agentTool("get_empty_rooms",
         "空闲教室，可按教学楼、日期、节次筛选；有起点时按步行距离由近到远，只查最近的 5 栋。" +
-            "结果首行写明起点和校区的来历（given/origin/preference/profile/default）以及当前节次；用户标记过「我坐这儿」时带 my_seat（哪间、能坐到几点）。" +
+            "结果首行写明起点和校区的来历（given/origin/setting/courses/profile/default）以及当前节次；用户标记过「我坐这儿」时带 my_seat（哪间、能坐到几点）。" +
             "能坐到几点按当天课表算，课表里没有的临时借用（考试、活动）看不到。",
         agentParams(*buildList {
             add("from" to agentStrProp(if (!roomLocation) "起点：楼名、教室、食堂、宿舍。需提供地点名称。" else "起点：楼名、教室（主楼A-403）、食堂、宿舍、「我的位置」。缺省：不给 campus 和 building 时为用户此刻位置（能定位的端）。"))
-            add("campus" to agentEnumProp("缺省：起点所在校区，其次偏好里的校区、学籍校区，都没有为兴庆校区。", "兴庆校区", "雁塔校区", "曲江校区", "创新港校区"))
+            add("campus" to agentEnumProp("缺省：起点所在校区，其次用户的常用校区。", "兴庆校区", "雁塔校区", "曲江校区", "创新港校区"))
             add("building" to agentStrProp("楼名，课表、地图的叫法都认，如 主楼A、中心二楼、1号巨构。缺省：全校区。"))
             add("date" to agentStrProp("今天/明天/yyyy-MM-dd。缺省：今天。"))
             add("view" to if (!liveRoomStatus) agentEnumProp("按课表查询空闲节次，不代表现场占用。", "auto", "slots") else agentEnumProp("slots=按课表的全天各节空闲，可查未来；status=此刻实时占用，仅今天且仅兴庆、雁塔、创新港；both=两者；auto=自动。", "auto", "slots", "status", "both"))
@@ -108,10 +108,10 @@ fun agentToolDefinitions(
         agentParams()))
     arr.add(agentTool("preference",
         "本机长期记住的用户偏好与个人信息：列出、写入、改名或删除，返回改后的完整清单。" +
-            "键名为校区、学院、专业、年级、书院的条目会覆盖学校系统里的信息。",
+            "键名为学院、专业、年级、书院的条目会覆盖学校系统里的信息。常用校区和怎么称呼用户不记在这里，在应用设置里改。",
         agentParams(
             "action" to agentEnumProp("list=只列出。缺省：按 key/value 写入或删除。", "list"),
-            "key" to agentStrProp("偏好名。与已有键相同或互相包含（所在校区/校区）时覆盖那一条。"),
+            "key" to agentStrProp("偏好名。与已有键相同或互相包含（喜欢的食堂/食堂）时覆盖那一条。"),
             "value" to agentStrProp("内容，一句。缺省：删除这一条。"),
             "old_key" to agentStrProp("改名时的旧键名。"),
         )))
@@ -154,7 +154,7 @@ fun agentToolDefinitions(
     arr.add(agentTool("get_library",
         "图书馆：本人当前座位预约和各区域空座；给 area 返回该区域的空座和平面图。需图书馆登录。",
         agentParams(
-            "campus" to agentEnumProp(if (!switchLibraryCampus) "仅查询图书馆账号的当前校区，不切换校区。" else "缺省：偏好里的校区，没有时为账号在图书馆系统里的当前校区。", "兴庆", "雁塔", "创新港"),
+            "campus" to agentEnumProp(if (!switchLibraryCampus) "仅查询图书馆账号的当前校区，不切换校区。" else "缺省：账号在图书馆系统里的当前校区。", "兴庆", "雁塔", "创新港"),
             "area" to agentStrProp("区域名，模糊，如 北楼二层外文库。缺省：列出全部区域和空座数。"),
         )))
     arr.add(agentTool("list_zyxf",

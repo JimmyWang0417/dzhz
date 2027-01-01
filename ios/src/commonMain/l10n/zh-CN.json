@@ -241,7 +241,6 @@
   "profile_action_logout": "退出",
   "reminder_class_title": "{ahead} 分钟后上课：{name}",
   "reminder_event_title": "{ahead} 分钟后：{name}",
-  "reminder_exam_title": "1 小时后考试：{name}",
   "reminder_lib_checked_in": "已签到请忽略",
   "reminder_lib_returned": "已返座请忽略",
   "replays_files_location": "「文件」App 中的「岱宗盒子」",

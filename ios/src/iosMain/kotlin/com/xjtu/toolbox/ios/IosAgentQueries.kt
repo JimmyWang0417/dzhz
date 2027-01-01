@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.agent.APP_GUIDE
 import com.xjtu.toolbox.agent.AcademicQueries
 import com.xjtu.toolbox.agent.AgentGradesResult
@@ -24,7 +25,6 @@ import com.xjtu.toolbox.agent.agentSeatLine
 import com.xjtu.toolbox.agent.argStr
 import com.xjtu.toolbox.agent.cachedScheduleLmsLinks
 import com.xjtu.toolbox.agent.fitnessAgentQuery
-import com.xjtu.toolbox.agent.preferredCampus
 import com.xjtu.toolbox.agent.systemCalendarNote
 import com.xjtu.toolbox.agent.yellowPageAgentQuery
 import com.xjtu.toolbox.auth.LoginType
@@ -132,7 +132,7 @@ internal fun iosAgentQueries(
         notices = notices::query,
         rooms = { args ->
             RoomAgentQueries.query(
-                campus.rooms, args, memory.preferredCampus(), session.cachedProfile()?.campusName,
+                campus.rooms, args, UsualCampus.of(session.accountId),
                 mySeatLine = { agentSeatLine(session.accountId) },
             ).let { ScheduleAgentResult(it.text, it.widget) }
         },

@@ -27,6 +27,9 @@ sealed interface HeadItem {
     /** 饭点、空堂这类顺带一提的建议，不算一件事。 */
     data class Hint(val text: String) : HeadItem
 
+    /** 问一次怎么称呼用户；[suggestion] 是建议的叫法，没有为 null。 */
+    data class AskName(val suggestion: String?) : HeadItem
+
     /** 小贴士的内容由界面自己取，这里只说「该它出场了」。 */
     data object Tip : HeadItem
 
@@ -43,6 +46,8 @@ data class HomeExam(
     val label: String,
     /** 考场与座号。 */
     val place: String? = null,
+    /** 开考时的天气，前一晚才有。 */
+    val weather: String? = null,
 )
 
 /**
@@ -60,7 +65,7 @@ data class HomeHeadline(
 /**
  * 头部的取舍（纯规则，不碰界面）：
  * - 大卡给最先到的那一件：课和日程、待办截止、考试、自习的教室有课按时间比；登录、同步这类提示不让。
- * - 小行只露一条，按重要公告 → 今天截止或明天以内的考试 → 顺带提示 → 其余待办和考试 → 普通公告 → 小贴士挑。
+ * - 小行只露一条，按重要公告 → 今天截止或明天以内的考试 → 顺带提示 → 其余待办和考试 → 问称呼 → 普通公告 → 小贴士挑。
  */
 object HomeHeadlines {
 
@@ -74,6 +79,7 @@ object HomeHeadlines {
         now: LocalDateTime,
         /** 「我坐这儿」标的教室。 */
         seat: StudySeat? = null,
+        askName: HeadItem.AskName? = null,
     ): HomeHeadline {
         val exams = listOfNotNull(exam)
         val timedTodos = todos.map { HeadItem.Todo(it, it.deadline()) }
@@ -94,7 +100,11 @@ object HomeHeadlines {
 
         val line = rest.firstOrNull { it is HeadItem.Notice && it.urgent }
             ?: dated.firstOrNull { it.isPressing(now) }
+            // 大卡里考场那一行已经很挤，开考时的天气写在它下面
+            ?: leadExam?.weather?.let { HeadItem.Hint(it) }
             ?: hint?.takeIf { it.isNotBlank() }?.let { HeadItem.Hint(it) }
+            ?: dated.firstOrNull()
+            ?: askName
             ?: rest.firstOrNull()
             ?: HeadItem.Tip.takeIf { hasTip }
             ?: HeadItem.Empty.takeIf { lead == null && scheduled != null }

@@ -16,10 +16,11 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 /**
- * 后台盯课表：被调课了、考试快到了，就发一条通知。判定在共享的 [ReminderChecks.schedule]，这里只管排程。
+ * 后台盯课表：被调课、考试安排有变就发一条通知，并把最新的考试表交给 [TimedReminderAlarms] 到点提醒。
+ * 判定在共享的 [ReminderChecks.schedule]，这里只管排程。
  *
  * 周期 4 小时、弹性 1 小时，没网 / 电量低 / 存储紧张不跑，不申请忽略电池优化、不用精确闹钟、不拉前台服务：
- * 课表变更和考试倒计时都不是按分钟算的事，跟着系统的批次跑就够。
+ * 课表和考试安排的变更不是按分钟算的事，跟着系统的批次跑就够。
  */
 class ScheduleWatchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 

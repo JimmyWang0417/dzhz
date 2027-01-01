@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.demo.DemoEmptyRoomSource
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.emptyroom.*
@@ -69,9 +70,9 @@ class RoomAgentQueriesTest {
             put("date", "明天")
             put("sections", buildJsonArray { add(1); add(3) })
             put("min_free_sections", 2)
-        }, preferredCampus = "兴庆", now = now)
+        }, usualCampus = UsualCampus.Choice("兴庆校区", UsualCampus.Basis.CHOSEN), now = now)
         assertEquals("2026-11-11", source.requests.single().third)
-        assertContains(result.text, "兴庆校区（preference）")
+        assertContains(result.text, "兴庆校区（setting）")
         assertEquals("主楼A-101", assertIs<RoomWidget>(result.widget).rooms.single().name)
         assertFalse("主楼A-102" in result.text)
         assertEquals(0, source.liveCalls)

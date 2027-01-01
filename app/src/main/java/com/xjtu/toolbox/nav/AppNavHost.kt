@@ -1000,6 +1000,7 @@ private class PageEnv(
             ) else rememberAppSettingsHost(
                 credentialStore = credentialStore,
                 onNetworkModeChanged = { loginState.onNetworkChanged() },
+                fullName = { loginState.cachedNickname.orEmpty().ifBlank { loginState.ywtbUserInfo?.userName.orEmpty() } },
                 agentSections = AgentSettingsSections(
                     modelPage = { title, onAgentBack ->
                         val agentContext = androidx.compose.ui.platform.LocalContext.current

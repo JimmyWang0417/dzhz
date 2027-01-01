@@ -32,6 +32,7 @@ object RequestCodes {
     const val NOTICE_ASK_PIDAI = 2001
     const val REMINDER_LIBRARY = 2101
     const val REMINDER_SCHEDULE = 2102
+    /** 所有考试提醒都进日程页，共用一个。 */
     const val REMINDER_EXAM = 2103
     const val REMINDER_LMS = 2104
     /** 所有自建待办的提醒都进收纳页，共用一个。 */

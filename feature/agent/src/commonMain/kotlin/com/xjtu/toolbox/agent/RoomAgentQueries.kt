@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.emptyroom.*
 import com.xjtu.toolbox.error.SessionExpiredFailure
@@ -19,23 +20,22 @@ class RoomAgentQueries(
     private val liveSnapshot: suspend (String) -> LiveSnapshot?,
     private val liveUnavailable: suspend () -> String = { "仅提供课表" },
     private val here: suspend () -> Pair<Double, Double>? = { null },
-    private val preferredCampus: () -> String? = { null },
-    private val profileCampus: () -> String? = { null },
+    private val usualCampus: () -> UsualCampus.Choice? = { null },
     private val sourcePref: () -> String? = { null },
     private val mySeatLine: () -> String = { "" },
 ) {
     companion object {
         suspend fun query(
             source: EmptyRoomSource, args: JsonObject,
-            preferredCampus: String? = null, profileCampus: String? = null,
+            usualCampus: UsualCampus.Choice? = null,
             now: LocalDateTime = nowOnCampus(),
             mySeatLine: () -> String = { "" },
-        ): RoomAgentResult = of(source, preferredCampus, profileCampus, mySeatLine).answer(args, now)
+        ): RoomAgentResult = of(source, usualCampus, mySeatLine).answer(args, now)
 
         /** 数据全由一个 [EmptyRoomSource] 给的端（iOS、演示账号）。 */
         fun of(
             source: EmptyRoomSource,
-            preferredCampus: String? = null, profileCampus: String? = null,
+            usualCampus: UsualCampus.Choice? = null,
             mySeatLine: () -> String = { "" },
         ) = RoomAgentQueries(
             timetable = { campus, buildings, date, direct ->
@@ -44,7 +44,7 @@ class RoomAgentQueries(
             liveSnapshot = { campus ->
                 if (RoomSource.LIVE in source.availableSources) source.liveSnapshot(campus, false) else null
             },
-            preferredCampus = { preferredCampus }, profileCampus = { profileCampus },
+            usualCampus = { usualCampus },
             mySeatLine = mySeatLine,
         )
 
@@ -230,9 +230,8 @@ class RoomAgentQueries(
                 val (targetCampus, campusBasis) = when {
                     givenCampus != null -> givenCampus to "given"
                     origin != null -> normalizeCampus(origin.map.campus) to "origin"
-                    else -> listOf("preference" to preferredCampus(), "profile" to profileCampus())
-                        .firstNotNullOfOrNull { (basis, c) -> c?.let(::normalizeCampus)?.takeIf { it in CAMPUS_BUILDINGS }?.let { it to basis } }
-                        ?: ("兴庆校区" to "default")
+                    else -> usualCampus()?.takeIf { it.campus in CAMPUS_BUILDINGS }?.let { it.campus to it.basis.key }
+                        ?: (UsualCampus.DEFAULT to UsualCampus.Basis.DEFAULT.key)
                 }
                 val buildings = CAMPUS_BUILDINGS[targetCampus]
                     ?: return ToolReply.notFound("campus", targetCampus, CAMPUS_BUILDINGS.keys)

@@ -100,9 +100,9 @@ class ServeAgentToolsTest {
         }
 
         // 记忆是**落在 store 上**的：换一份工具层（新一份 AgentMemory）读得回来
-        runBlocking { tools.execute("preference", """{"key":"校区","value":"兴庆"}""") }
+        runBlocking { tools.execute("preference", """{"key":"食堂","value":"康桥"}""") }
         assertTrue(
-            newTools().memoryBlock().contains("- 校区：兴庆"),
+            newTools().memoryBlock().contains("- 食堂：康桥"),
             "偏好没落到 store 上：${newTools().memoryBlock()}",
         )
     }
