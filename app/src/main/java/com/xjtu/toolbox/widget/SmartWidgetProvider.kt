@@ -29,6 +29,7 @@ import com.xjtu.toolbox.schedule.ScheduleDiff
 import com.xjtu.toolbox.schedule.attendanceMarksOf
 import com.xjtu.toolbox.schedule.scheduleDiffStore
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.RequestCodes
 import com.xjtu.toolbox.util.todayOnCampus
@@ -117,9 +118,10 @@ object SmartWidgetUpdater {
         val today = now.toLocalDate().toString()
         val schedule = runCatching { ScheduleWidgetUpdater.smartSchedule(context) }.getOrNull()
         val courses = schedule?.today.orEmpty()
+        val hidden = PrivateThings.hidesAmounts
         com.xjtu.toolbox.dev.DemoOptions.schedule?.let { demo ->
             return SmartFacts(nowMinute = nowMinute, nowMs = nowMs, date = today, courses = courses, nextClass = schedule?.next,
-                balance = "¥%.2f".format(demo.student.cardInfo.balance), exam = ExamCountdown.next(demo.currentSchedule().exams))
+                balance = CampusCardWidgetUpdater.formatMoney(demo.student.cardInfo.balance.toFloat(), hidden), exam = ExamCountdown.next(demo.currentSchedule().exams))
         }
         // 后台自查问到的那条刷卡 + 上次问的时刻：卡片据此说「已刷卡 · 待结算」「08:05 查过」
         val swipe = runCatching { AttendanceWidgetSync.todaySwipe(context, today) }.getOrNull()
@@ -161,7 +163,7 @@ object SmartWidgetUpdater {
             hasNotices = runCatching {
                 NoticeWidgetStore.read(context).entries.any { (it.day ?: 0L) >= now.toLocalDate().toEpochDay() - 1 }
             }.getOrDefault(false),
-            money = { "¥%.2f".format(it) },
+            money = { CampusCardWidgetUpdater.formatMoney(it, hidden) },
             clock = ::clockOf,
         )
     }
@@ -393,7 +395,7 @@ object SmartWidgetUpdater {
             .map { requestCode(widgetId, it) }
 
     private fun RemoteViews.putText(id: Int, value: String?) {
-        setTextViewText(id, value.orEmpty())
+        setAmountText(id, value.orEmpty())
         setViewVisibility(id, if (value.isNullOrBlank()) View.GONE else View.VISIBLE)
     }
 

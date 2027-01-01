@@ -17,8 +17,10 @@ import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.demo.rememberGuestSettingsHost
 import com.xjtu.toolbox.demo.withDemoCapabilities
+import com.xjtu.toolbox.desktop.archive.DesktopArchiveHost
 import com.xjtu.toolbox.platform.dataRootOverride
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.wipeSecureStore
@@ -31,10 +33,13 @@ import com.xjtu.toolbox.settings.SettingsRow
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.SettingsStore
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.platform.UiStore
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.nio.file.Files
 import javax.swing.SwingUtilities
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -201,6 +206,40 @@ class SettingsDataPrivacyEntryJvmTest {
         }
     }
 
+
+    @Test
+    fun `在设置里改隐藏余额和成绩会通知小组件刷新`() = withTempStore { store ->
+        val before = PrivateThings.hidesAmounts
+        val seen = mutableListOf<Boolean>()
+        try {
+            PrivateThings.hidesAmounts = false
+            PrivateThings.onHidesAmountsChanged = { seen += PrivateThings.hidesAmounts }
+            runScene(frames = 12, onFrame = { frame, scene ->
+                when (frame) {
+                    2 -> assertTrue(click(scene, "通用"))
+                    8, 10 -> assertTrue(click(scene, "隐藏余额和成绩"))
+                }
+            }) { SettingsScreen(store = store, host = fakeHost(), onBack = {}) }
+            assertEquals(listOf(true, false), seen)
+        } finally {
+            PrivateThings.onHidesAmountsChanged = {}
+            PrivateThings.hidesAmounts = before
+        }
+    }
+
+    @Test
+    fun `同步改了本机数据后重读隐藏余额和成绩`() = withTempStore {
+        val before = PrivateThings.hidesAmounts
+        try {
+            PrivateThings.hidesAmounts = false
+            UiStore.open("privacy_veil_prefs").putBoolean("amounts", true)
+            val engine = DesktopArchiveHost.createDesktopSyncEngine(DesktopArchiveHost.createDesktopSyncStore())
+            engine.onOutcome(SyncOutcome.Synced(rev = 1L, uploaded = true, appliedKeys = 1, deletedKeys = 0, appliedFiles = 0))
+            assertTrue(PrivateThings.hidesAmounts)
+        } finally {
+            PrivateThings.hidesAmounts = before
+        }
+    }
 
     @Test
     fun `模型密钥入口打开模型设置页`() = withTempStore { store ->

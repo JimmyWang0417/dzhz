@@ -13,6 +13,8 @@ import com.xjtu.toolbox.schedule.colorOf
 import com.xjtu.toolbox.schedule.courseColorMap
 import com.xjtu.toolbox.schedule.termCourseColorNames
 import com.xjtu.toolbox.schedule.withoutSaved
+import com.xjtu.toolbox.ui.PrivateThings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
@@ -102,10 +104,22 @@ internal data class IosWidgetSchedule(
 @Serializable
 internal data class IosWidgetCard(
     val savedAt: Long,
-    val balance: Double,
-    /** 今天花了多少；没查到流水时是 null。 */
+    /** 遮住时是 null，金额不写进共享目录。 */
+    val balance: Double?,
+    /** 今天花了多少；没查到流水、或遮住时是 null。 */
     val todaySpend: Double? = null,
+    /** 「隐藏余额和成绩」开着时代替金额显示的字；没开是 null。 */
+    val mask: String? = null,
+    /** 遮住时读屏念的字；没遮是 null。 */
+    val maskLabel: String? = null,
 )
+
+/** 余额卡写给小组件的内容；没查过余额是 null。 */
+internal fun BalanceCard.toIosWidget(hidden: Boolean): IosWidgetCard? = when {
+    cacheTime == 0L -> null
+    hidden -> IosWidgetCard(savedAt = cacheTime, balance = null, mask = BalanceCard.HIDDEN, maskLabel = CommonStrings.current.amountHidden)
+    else -> IosWidgetCard(cacheTime, balance.toDouble(), todaySpend.takeIf { it >= 0f }?.toDouble())
+}
 
 /**
  * 给主屏小组件准备数据：写进 App Group 的共享目录，再请系统重画。
@@ -203,15 +217,8 @@ internal object IosWidgets {
         }
 
     /** 余额卡：只有查到过才写，没查过的让小组件提示打开应用。 */
-    fun card(accountId: String): IosWidgetCard? {
-        val saved: BalanceCard = BalanceCardStore(accountId).current()
-        if (saved.cacheTime == 0L) return null
-        return IosWidgetCard(
-            savedAt = saved.cacheTime,
-            balance = saved.balance.toDouble(),
-            todaySpend = saved.todaySpend.takeIf { it >= 0f }?.toDouble(),
-        )
-    }
+    fun card(accountId: String): IosWidgetCard? =
+        BalanceCardStore(accountId).current().toIosWidget(PrivateThings.hidesAmounts)
 
     /** 记下刚查到的余额，[summary] 是今天的消费（没查流水传 null）。 */
     fun saveBalance(workspace: IosWorkspace, balance: Double, summary: TodaySpendSummary?) {

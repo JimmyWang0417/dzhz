@@ -9,6 +9,7 @@ import com.xjtu.toolbox.profile.StudentFieldLevel
 import com.xjtu.toolbox.profile.StudentInfoCache
 import com.xjtu.toolbox.profile.StudentInfoPrivacy
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.ui.PrivateThings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -847,6 +848,21 @@ class ReviewedAcademicToolsTest {
         assertEquals(2, appearance)
         assertEquals(1, network)
         assertContains(settings.read(), "网络模式）：vpn")
+    }
+
+    @Test fun hidingAmountsFromChatNotifiesWidgets() = runBlocking {
+        val store = com.xjtu.toolbox.settings.SettingsStore(AgentMemoryTest.FakeStore())
+        val settings = AgentAppSettings(store, com.xjtu.toolbox.auth.AccountType.UNDERGRADUATE, dispatcher = Dispatchers.Unconfined)
+        val before = PrivateThings.hidesAmounts
+        val seen = mutableListOf<Boolean>()
+        PrivateThings.onHidesAmountsChanged = { seen += PrivateThings.hidesAmounts }
+        try {
+            for (value in listOf("true", "false")) settings.query(buildJsonObject { put("key", "hide_amounts"); put("value", value) })
+            assertEquals(listOf(true, false), seen)
+        } finally {
+            PrivateThings.onHidesAmountsChanged = {}
+            PrivateThings.hidesAmounts = before
+        }
     }
 
     @Test fun sharedPageNavigationResolvesOnlyListedServicesAndRequiresLiveChat() = runBlocking {

@@ -153,6 +153,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             // 否则桌面上会挂着一条已经交掉的作业
             runCatching { com.xjtu.toolbox.widget.SmartWidgetUpdater.requestUpdate(this) }
         }
+        com.xjtu.toolbox.widget.followHiddenAmounts(this)
         // 自建待办的截止提醒：存储在 :shared:model（各端共用），排期要 WorkManager（只在 :app）⇒ 同样挂回调。
         com.xjtu.toolbox.inbox.SelfTodoHooks.onChanged = { account, before, after ->
             com.xjtu.toolbox.inbox.SelfTodoReminders.sync(this, account, before, after)

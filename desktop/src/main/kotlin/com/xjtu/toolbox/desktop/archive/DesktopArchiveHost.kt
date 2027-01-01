@@ -36,6 +36,7 @@ import com.xjtu.toolbox.archive.ArchiveSyncZipCodec
 import com.xjtu.toolbox.archive.FileSyncBaselineStorage
 import com.xjtu.toolbox.archive.FileSyncRollbackStorage
 import com.xjtu.toolbox.archive.sync.SyncOptions
+import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
 import com.xjtu.toolbox.archive.sync.SyncSourceSnapshot
 import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
@@ -54,6 +55,7 @@ import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRoot
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.ui.PrivateThings
 import java.io.File
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
@@ -234,7 +236,7 @@ object DesktopArchiveHost {
         check(!file.exists() || file.delete()) { "同步记录没删干净" } // l10n-ignore
     }
 
-    /** 构建桌面端 [UnifiedSyncEngine]；默认 `onOutcome` 留空，避免与 `performSyncNow` 重复记账。 */
+    /** 构建桌面端 [UnifiedSyncEngine]；`onOutcome` 不记账，避免与 `performSyncNow` 重复。 */
     fun createDesktopSyncEngine(syncStore: WebDavSyncStore): UnifiedSyncEngine {
         val root = dataRoot()
         return UnifiedSyncEngine(
@@ -247,6 +249,8 @@ object DesktopArchiveHost {
             zipCodec = ArchiveSyncZipCodec,
             baselineStorage = FileSyncBaselineStorage(File(root, BASELINE_FILE)) { StoreWriteGate.allowsWrites },
             rollbackStorage = FileSyncRollbackStorage(File(root, ROLLBACK_PATH)) { StoreWriteGate.allowsWrites },
+            // 同步直接改存储，隐藏开关要重读
+            onOutcome = { if (it is SyncOutcome.Synced && it.changedLocal) PrivateThings.reload() },
         )
     }
 
@@ -283,6 +287,7 @@ object DesktopArchiveHost {
                 withContext(Dispatchers.IO) {
                     if (plan.mode == ArchiveImportMode.MIRROR) forgetSyncBaseline()
                     DesktopArchiveImport.applyPlan(plan)
+                        .also { if (it is ImportResult.Ok && it.changedLocal) PrivateThings.reload() }
                 }
 
             override fun onAutoSyncConfigChanged(options: SyncOptions) {
@@ -290,6 +295,7 @@ object DesktopArchiveHost {
             }
 
             override fun onUserLocalDataChanged() {
+                PrivateThings.reload()
                 DesktopAutoSyncService.markDirtyActive()
             }
         }
@@ -519,7 +525,9 @@ object DesktopArchiveHost {
     /** 第二步：用户确认后才落地（镜像档中途失败已在共享层整体回滚）。 */
     fun confirmImport(planned: DesktopArchivePlanOutcome.Planned): DesktopImportOutcome {
         if (planned.plan.mode == ArchiveImportMode.MIRROR) forgetSyncBaseline()
-        return DesktopArchiveImport.apply(planned)
+        return DesktopArchiveImport.apply(planned).also {
+            if (it is DesktopImportOutcome.Imported && it.result.changedLocal) PrivateThings.reload()
+        }
     }
 
     /** 导入的触发点（`Main.kt` 启动时调一次，设置页那一行也走它）：有档案才跑，没有就静默返回 `null`。 */

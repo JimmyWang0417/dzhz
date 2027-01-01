@@ -17,6 +17,7 @@ import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.ui.PrivateThings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -42,6 +43,7 @@ internal object IosSystem {
         IosNotify.install()
         IosBackground.register()
         SelfTodoHooks.onChanged = { _, _, _ -> IosSignals.scheduleChanged() }
+        PrivateThings.onHidesAmountsChanged = { IosSignals.scheduleChanged() }
         StudySeatHooks.canRemind = { IosNotify.allowed }
         StudySeatHooks.onChanged = { IosSignals.scheduleChanged() }
         TimedReminders.supported = true
