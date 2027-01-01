@@ -2,6 +2,7 @@
 // 头图、大卡怎么画在组件库里；显示什么由 HomeHeadline.kt 的规则定，这里把两边接起来。
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeOut
@@ -157,9 +158,10 @@ internal fun HomeGreeting(
             val week = host.weekNumber.takeIf { HomeCard.WEEK_NUMBER in host.honoredCards && it in 1..MAX_TEACHING_WEEK }
             // 天气单独接收点击，日期可以省略，给右侧网络状态和版本按钮留出空间。
             Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
+                // 节气只有中文名，英文界面不显示
                 val date = if (week != null) strings.weekWithWeekday(week, L10nFormat.weekdayShort(today.dayOfWeek)) else host.dateLabel
                 Text(
-                    listOfNotNull(date, SolarTerms.today()).joinToString(" · "),
+                    listOfNotNull(date, SolarTerms.today().takeIf { AppLocale.current == ResolvedLanguage.ZH_CN }).joinToString(" · "),
                     fontSize = TextSizes.Note,
                     color = head.head.muted,
                     maxLines = 1,
@@ -478,7 +480,7 @@ private fun GreetingWeather(host: HomeHost, tint: Color, touchable: Boolean) {
     val forecast = remember(weather, minute) {
         weather?.takeIf { it.isUsable(Clock.System.now()) }
     } ?: return
-    val label = forecast.current.label ?: return
+    val label = forecast.current.shownLabel ?: return
     var open by remember { mutableStateOf(false) }
     if (touchable && open) {
         HomeWeatherSheet(forecast, host.weatherDay()) { open = false }

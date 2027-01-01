@@ -87,7 +87,7 @@ internal fun weatherTimeline(weather: CampusWeather, day: HomeWeatherDay?, now: 
         val time = reading.campusTime
         if (time.date < today) continue
         rows += WeatherMoment(time.date, time.hour * 60 + time.minute, WeatherMoment.Kind.FORECAST,
-            reading.label ?: continue)
+            reading.shownLabel ?: continue)
     }
     if (day != null && day.date == today) {
         val strings = HomeStrings.current

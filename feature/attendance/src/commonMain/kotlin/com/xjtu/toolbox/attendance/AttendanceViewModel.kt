@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.attendance
 
+import com.xjtu.toolbox.schedule.termTitle
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -136,7 +137,7 @@ class AttendanceViewModel(
                     e is SessionExpiredFailure -> eventChannel.send(AttendanceEvent.AuthExpired)
                     !before.loaded -> mutable.update { it.copy(errorText = errorText, termBh = term) }
                     before.switchingTo != null -> {
-                        val name = before.terms.firstOrNull { it.bh == before.switchingTo }?.name ?: strings.termFallbackName
+                        val name = before.terms.firstOrNull { it.bh == before.switchingTo }?.name?.let(::termTitle) ?: strings.termFallbackName
                         eventChannel.send(AttendanceEvent.Message(strings.switchTermFailed(name, errorText.resolve())))
                     }
                     else -> eventChannel.send(AttendanceEvent.Message(strings.refreshFailed(errorText.resolve())))
