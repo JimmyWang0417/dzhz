@@ -48,6 +48,7 @@ import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.profile.CertificatesScreen
 import com.xjtu.toolbox.schedule.ScheduleScreen
 import com.xjtu.toolbox.schedule.ScheduleWallpaperEditor
+import com.xjtu.toolbox.schedule.SystemCalendarExtras
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
@@ -103,7 +104,7 @@ internal fun IosScheduleContent(context: IosPageContext, frame: PageFrame, heade
                     )
                 },
                 systemCalendarPanel = if (demo != null) null else { onIcs, onExport, dismiss ->
-                    IosScheduleCalendarPanel(onIcs, onExport, dismiss)
+                    SystemCalendarExtras(IosCalendar, onIcs, onExport, dismiss)
                 },
             )
         }

@@ -6,6 +6,7 @@ import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.agent.AgentAppSettings
 import com.xjtu.toolbox.agent.AgentCapability
+import com.xjtu.toolbox.agent.AgentDocReader
 import com.xjtu.toolbox.agent.AgentDocumentCache
 import com.xjtu.toolbox.agent.AgentMemory
 import com.xjtu.toolbox.agent.AgentToolBase
@@ -33,7 +34,7 @@ import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.isAvailableInDemo
 import com.xjtu.toolbox.inbox.SelfTodoAgentTools
 import com.xjtu.toolbox.ios.l10n.IosStrings
-import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.lms.LmsUpload
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -111,7 +112,7 @@ internal class IosAgentTools(
 ) : AgentToolBase(memory, interactive, Dispatchers.IO) {
     private val schedule = IosAgentSchedule(workspace, session, campus)
     private val queries = iosAgentQueries(workspace, session, campus, schedule, memory)
-    private val lmsQueries = LmsAgentQueries(campus.lms, workspace.cache, { LmsDeadlineCache.load(session.accountId) })
+    private val lmsQueries = LmsAgentQueries(campus.lms, workspace.cache, { LmsDueStore.load(session.accountId) })
     private val documents = AgentDocumentCache()
 
     override val appSettings: AgentAppSettings? get() = settings.takeIf { interactive }
@@ -155,12 +156,12 @@ internal class IosAgentTools(
 
     // ── 文件 ──
 
-    private fun options(args: JsonObject) = IosDocOptions(
+    private fun options(args: JsonObject) = AgentDocReader.Options(
         args.argStr("pages"), args.argStr("mode") ?: "auto", args.argInt("text_offset") ?: 0, args.argStr("query"),
     )
 
     private suspend fun read(document: AgentDocumentCache.Document, args: JsonObject): String {
-        val doc = IosAgentDocs.read(document.name, document.bytes, options(args))
+        val doc = AgentDocReader.read(IosAgentDocs, document.name, document.bytes, options(args), ocr = null)
         images.emitImage(doc.images)
         return doc.text
     }

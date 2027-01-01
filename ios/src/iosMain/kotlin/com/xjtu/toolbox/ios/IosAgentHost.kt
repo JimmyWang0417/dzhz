@@ -164,7 +164,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
         networkChanged = { applyNetworkMode(workspace.accounts) },
         extras = iosAgentReminderSettings() + com.xjtu.toolbox.agent.agentLocalSettingsPages() +
             com.xjtu.toolbox.agent.AgentSetting.Page("notification_permission", com.xjtu.toolbox.agent.l10n.AgentStrings.current.settingNotificationPermission) {
-                IosCameraAccess.openSettings()
+                openIosSettings()
                 true
             },
     )

@@ -112,7 +112,7 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         currentCoroutineContext().ensureActive()
         val output = buildList {
             if (reading.todos != null && canReadDue())
-                addAll(reminders.checkDue(reading.todos, owner, due))
+                addAll(reminders.checkDue(reading.todos, owner, due, reading.messages.orEmpty()))
             if (reading.messages != null && canReadMessages())
                 addAll(reminders.checkMessages(reading.messages, owner, messages))
         }

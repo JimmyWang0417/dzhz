@@ -183,5 +183,8 @@
   "call_name_hidden": "不显示",
   "call_name_edit": "修改称呼",
   "theme_font_format_unsupported": "只支持 ttf 和 otf",
-  "list_separator": "、"
+  "list_separator": "、",
+  "open_settings": "打开设置",
+  "allow_again": "重新授权",
+  "text_file_too_large": "文件超过 {limit} MB，无法读取"
 }

@@ -189,7 +189,7 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
         status = s
         progress = s.ended?.let { t ->
             runCatching {
-                TermReportGrades.ensureCredits(env.cache(account), env.jwxt(), t)
+                TermReportGrades.ensureCredits(env.cache(account), env::jwxt, t)
                 TermReportGrades.progress(env, account, t)
             }.getOrNull()
         }

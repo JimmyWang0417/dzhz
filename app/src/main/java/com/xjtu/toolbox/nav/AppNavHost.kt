@@ -463,9 +463,9 @@ private class PageEnv(
                     onScan = { onSeat -> onScannedSeat = onSeat },
                     source = remember(site) { AppLibrarySource(site, libraryContext.cacheDir) },
                     onBack = back,
-                    onBookingChanged = { booking, atDesk -> LibraryStatus.publish(libraryContext, booking, bookedAtDesk = atDesk) },
+                    onBookingChanged = { booking, atDesk, at -> LibraryStatus.publish(libraryContext, booking, bookedAtDesk = atDesk, fetchedAtMs = at) },
                     initialTimer = remember(libraryContext) { com.xjtu.toolbox.library.LibrarySeatStore.loadTimer(libraryContext) },
-                    onTimerChanged = { timer ->
+                    onActed = { timer ->
                         val activeAccount = com.xjtu.toolbox.account.AccountContext.activeAccountId
                         com.xjtu.toolbox.library.LibrarySeatStore.saveTimer(libraryContext, timer, fromLocalAction = true)
                         com.xjtu.toolbox.notification.LibraryCountdownNotifier.sync(libraryContext, timer, account = activeAccount)

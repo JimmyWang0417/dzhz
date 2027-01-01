@@ -7,6 +7,8 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.termreport.TermReportGrades
+import com.xjtu.toolbox.termreport.YearReportReminder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -27,6 +29,8 @@ suspend fun <T> withExamReminderCacheCleared(account: String, remove: suspend ()
         GradeCursorStore.clearAccount(account)
         // 键里带着学号和 GitHub 用户名，不删会留在本机
         CommunityWatch().clearAccount(account)
+        TermReportGrades.clearAccount(account)
+        YearReportReminder.clearAccount(account)
         remove()
     }
 

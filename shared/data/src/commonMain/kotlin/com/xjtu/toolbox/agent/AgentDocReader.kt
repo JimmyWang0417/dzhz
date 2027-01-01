@@ -1,12 +1,14 @@
-// l10n-ignore-file
+// l10n-ignore-file: 给模型看的工具结果
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.auth.decodeCampusGbk
 import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.synchronizedBlock
 import io.ktor.http.decodeURLQueryComponent
 import kotlin.io.encoding.Base64
+import kotlinx.coroutines.CancellationException
 
-/** OCR 识别客户端接口（纯 KMP，不绑定 OkHttp 或特定平台）。 */
+/** 把扫描页、老式 Office 文件识别成文字。 */
 interface AgentOcrClient {
     sealed interface Result {
         class Ok(val pages: List<String>) : Result
@@ -16,49 +18,50 @@ interface AgentOcrClient {
     suspend fun recognize(fileName: String, bytes: ByteArray): Result
 }
 
-/** [text] 进工具结果；[images] 为 `data:image/jpeg;base64,...`，由调度循环交给模型看。 */
-class KmpAgentDoc(val text: String, val images: List<String> = emptyList())
+/** 文档损坏或加了密码，解不开。 */
+class BrokenDocument(cause: Throwable) : IllegalArgumentException("文件损坏或已加密，无法读取", cause)
 
-/** 文档读取参数：页码（或段号）、模式、PDF 单页续读偏移、PDF 检索词。 */
-class KmpAgentDocOptions(
-    val pages: String?,
-    val mode: String = "auto",
-    val textOffset: Int = 0,
-    val query: String? = null,
-)
+/** 文档解开后超过读取上限。 */
+class OversizedDocument : IllegalArgumentException("文件过大，解开后超出读取上限")
 
-/** 各平台后端只需提供 PDF 与图片两类解码能力；Office XML / 纯文本均在公共层完成。 */
-interface KmpAgentDocBackend {
-    suspend fun pdf(
-        name: String,
-        bytes: ByteArray,
-        options: KmpAgentDocOptions,
-        ocr: AgentOcrClient?,
-        offlineOcr: Boolean,
-    ): KmpAgentDoc
+/** 读文档时要各端自己做的：解压、PDF、图片。 */
+interface AgentDocBackend {
+    val zip: BoundedZip.Codec
 
-    fun image(name: String, bytes: ByteArray): KmpAgentDoc
+    /** 没有 OCR 可用时，读不了老式 doc、ppt 的说明，写清用户能怎么办。 */
+    val legacyOfficeNote: String get() = "老式 doc/ppt 要在小岱设置里开联网搜索并填 DeepSeek Key 才能识别；也可以另存为 docx、pptx 或 PDF 再读"
+
+    suspend fun pdf(name: String, bytes: ByteArray, options: AgentDocReader.Options, ocr: AgentOcrClient?): AgentDocReader.Doc
+
+    fun image(name: String, bytes: ByteArray): AgentDocReader.Doc
 }
 
 /**
- * 纯 KMP 文档读取器，与 `data/.../AgentDocReader.kt` 保持一致的解析与返回格式。
- * - Office OpenXML (`.docx`/`.pptx`/`.xlsx`) 经 [BoundedZip] 有界内存解压。
- * - 老式 `.doc`/`.ppt`：当 `offlineOcr == true` 时绝不调用 [ocr]，明确返回 `needs_cloud_ocr`。
- * - 纯文本：优先 UTF-8，替换符过多时走注入的 [decodeGbk] 回落。
+ * 小岱读文档，各端同一份：docx、pptx、xlsx 有上限地解压后取正文，纯文本按 UTF-8 或 GBK 解；
+ * PDF 和图片交给 [AgentDocBackend]；老式 doc、ppt 本机读不了，有 OCR 才能识别。
  */
-object KmpAgentDocReader {
+object AgentDocReader {
+    /** [text] 进工具结果；[images] 是 `data:image/jpeg;base64,…`，由调度循环随后交给模型看。 */
+    class Doc(val text: String, val images: List<String> = emptyList())
+
+    /** 工具参数：页码（或段号）、模式、PDF 单页续读偏移、PDF 检索词。 */
+    class Options(val pages: String?, val mode: String = "auto", val textOffset: Int = 0, val query: String? = null)
+
     private const val TEXT_CHARS = 6000
     private const val SLIDE_PAGE_LIMIT = 20
     private const val MAX_OCR_CACHE_ENTRIES = 64
-    private const val MAX_ZIP_ENTRIES = 1024
-    private const val MAX_ZIP_ENTRY_BYTES = 8L * 1024 * 1024
-    private const val MAX_TOTAL_XML_BYTES = 16L * 1024 * 1024
+    private const val MAX_ZIP_ENTRIES = 4096
+
+    /** 压缩包可以很小、解开却极大，所以取用的部件单个和合计都有上限；图片、视频不取用，不受限。 */
+    private const val MAX_ENTRY_BYTES = 16 * 1024 * 1024
+    private const val MAX_TOTAL_XML_BYTES = 32L * 1024 * 1024
+    private const val WORD_DOCUMENT = "word/document.xml"
 
     private val TEXT_EXTS = setOf(
         "txt", "md", "markdown", "csv", "json", "html", "htm", "xml", "tex",
         "py", "java", "c", "cpp", "h", "kt", "js", "m", "log",
     )
-    private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
+    private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
     private val OCR_EXTS = setOf("doc", "ppt")
     private val SLIDE_INDEX_RE = Regex("""slide(\d+)\.xml""")
     private val SHEET_INDEX_RE = Regex("""sheet(\d+)\.xml""")
@@ -74,46 +77,36 @@ object KmpAgentDocReader {
         it in TEXT_EXTS || it in IMAGE_EXTS || it in OCR_EXTS || it in setOf("pdf", "docx", "pptx", "xlsx")
     }
 
-    fun selectPages(raw: String?, total: Int, limit: Int, defaultCount: Int = 2): List<Int> =
-        AgentDocumentPages.select(raw, total, limit, defaultCount)
-
-    suspend fun read(
-        backend: KmpAgentDocBackend,
-        name: String,
-        bytes: ByteArray,
-        options: KmpAgentDocOptions,
-        ocr: AgentOcrClient?,
-        codec: BoundedZip.Codec,
-        offlineOcr: Boolean = false,
-        decodeGbk: (ByteArray) -> String? = { null },
-        cachePrefix: String = "",
-    ): KmpAgentDoc = when (ext(name)) {
-        "pdf" -> backend.pdf(name, bytes, options, if (offlineOcr) null else ocr, offlineOcr)
-        "docx" -> try {
-            chunk(name, docxText(bytes, codec), options.pages)
-        } catch (e: Exception) {
-            KmpAgentDoc(ToolReply.failed("read_docx", e.message ?: "invalid_zip"))
-        }
-        "pptx" -> {
-            val extracted = try {
-                pptxSlides(bytes, codec)
-            } catch (e: Exception) {
-                return KmpAgentDoc(ToolReply.failed("read_pptx", e.message ?: "invalid_zip"))
+    /** 读不了、参数写错都在结果里说明，不往外抛；说明原样交给模型，好让它改参数或告诉用户。 */
+    suspend fun read(backend: AgentDocBackend, name: String, bytes: ByteArray, options: Options, ocr: AgentOcrClient?): Doc = try {
+        when (ext(name)) {
+            "pdf" -> backend.pdf(name, bytes, options, ocr)
+            "docx" -> chunk(name, docxText(bytes, backend.zip), options.pages)
+            "pptx" -> slides(name, pptxSlides(bytes, backend.zip), options.pages)
+            "xlsx" -> {
+                val sheet = xlsxText(bytes, backend.zip)
+                val notice = if (sheet.truncated) "【表格已截断】已达到文字读取上限，后续内容未读取，不能据此统计整张表。\n" else ""
+                chunk(name, sheet.text, options.pages, notice)
             }
-            slides(name, extracted, options.pages)
+            in OCR_EXTS -> legacyOffice(backend, name, bytes, options.pages, ocr)
+            in IMAGE_EXTS -> backend.image(name, bytes)
+            in TEXT_EXTS -> chunk(name, decodeText(bytes), options.pages)
+            else -> Doc("result: unsupported_type; file: $name; supported: pdf, docx, pptx, xlsx, 图片, 纯文本")
         }
-        "xlsx" -> try {
-            val sheet = xlsxText(bytes, codec)
-            val notice = if (sheet.truncated) "【表格已截断】已达到文字读取上限，后续内容未读取，不能据此统计整张表。\n" else ""
-            chunk(name, sheet.text, options.pages, notice)
-        } catch (e: Exception) {
-            KmpAgentDoc(ToolReply.failed("read_xlsx", e.message ?: "invalid_zip"))
-        }
-        in OCR_EXTS -> legacyOffice(name, bytes, options.pages, ocr, offlineOcr, cachePrefix)
-        in IMAGE_EXTS -> backend.image(name, bytes)
-        in TEXT_EXTS -> chunk(name, decodeText(bytes, decodeGbk), options.pages)
-        else -> KmpAgentDoc("result: unsupported_type; file: $name; supported: pdf, doc(x), ppt(x), xlsx, 图片, 纯文本")
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        Doc(ToolReply.failed("read_${ext(name)}", failure.message ?: "invalid_file"))
     }
+
+    /** docx、pptx、xlsx 的全部文字，不分段；别的类型和读不出文字的返回 null，文件损坏、过大时抛异常。 */
+    fun officeText(name: String, bytes: ByteArray, zip: BoundedZip.Codec): String? = when (ext(name)) {
+        "docx" -> docxText(bytes, zip)
+        "pptx" -> pptxSlides(bytes, zip).mapIndexedNotNull { index, text -> text.takeIf { it.isNotBlank() }?.let { "【第 ${index + 1} 页】$it" } }
+            .joinToString("\n")
+        "xlsx" -> xlsxText(bytes, zip).text
+        else -> null
+    }?.takeIf { it.isNotBlank() }
 
     /** 同一份内容的 OCR 结果 LRU 缓存（最多 64 条），翻页、续读不重复计费。 */
     suspend fun cachedOcr(
@@ -144,62 +137,52 @@ object KmpAgentDocReader {
 
     fun contentKey(bytes: ByteArray): String = "${bytes.size}:${bytes.contentHashCode()}"
 
-    private suspend fun legacyOffice(
-        name: String,
-        bytes: ByteArray,
-        pages: String?,
-        ocr: AgentOcrClient?,
-        offlineOcr: Boolean,
-        cachePrefix: String,
-    ): KmpAgentDoc {
-        // 离线 OCR 模式下绝对不上传老式 doc/ppt，即使调用方误传了非空 ocr 客户端。
-        if (offlineOcr) {
-            return KmpAgentDoc(
-                "result: needs_cloud_ocr; file: $name; 当前为「本机离线识别」，老式 doc/ppt 无法本机解析且未上传。" +
-                    "请在小岱设置中将「扫描件识别方式」切换为「DeepSeek 云端识别」并配置 DeepSeek Key 后重试。",
-            )
-        }
-        if (ocr == null) {
-            return KmpAgentDoc(
-                "result: needs_cloud_ocr; file: $name; 老式 doc/ppt 无法本机解析，" +
-                    "请在小岱设置中选择「DeepSeek 云端识别」并配置 DeepSeek Key 后重试。",
-            )
-        }
-        val key = if (cachePrefix.isEmpty()) contentKey(bytes) else "$cachePrefix:${contentKey(bytes)}"
-        return when (val r = cachedOcr(ocr, key, name, bytes)) {
-            is AgentOcrClient.Result.Failed -> KmpAgentDoc(ToolReply.failed("ocr", r.reason))
+    private suspend fun legacyOffice(backend: AgentDocBackend, name: String, bytes: ByteArray, pages: String?, ocr: AgentOcrClient?): Doc {
+        if (ocr == null) return Doc("result: needs_ocr; file: $name; ${backend.legacyOfficeNote}")
+        return when (val r = cachedOcr(ocr, contentKey(bytes), name, bytes)) {
+            is AgentOcrClient.Result.Failed -> Doc(ToolReply.failed("ocr", r.reason))
             is AgentOcrClient.Result.Ok ->
                 if (ext(name) == "ppt") slides(name, r.pages, pages) else chunk(name, r.pages.joinToString("\n"), pages)
         }
     }
 
-    private fun chunk(name: String, text: String, pages: String?, notice: String = ""): KmpAgentDoc {
-        if (text.isBlank()) return KmpAgentDoc(notice + ToolReply.empty("text: $name"))
+    private fun chunk(name: String, text: String, pages: String?, notice: String = ""): Doc {
+        if (text.isBlank()) return Doc(notice + ToolReply.empty("text: $name"))
         val requested = FIRST_INT_RE.find(pages.orEmpty())?.value?.toIntOrNull() ?: 1
         val (part, parts, body) = agentTextChunk(text, requested, TEXT_CHARS)
         val more = if (part < parts) "\n…（共 $parts 段，这是第 $part 段；要看下一段带 pages=${part + 1}）" else ""
-        return KmpAgentDoc("${notice}「$name」内容${if (parts > 1) "（第 $part/$parts 段）" else ""}：\n$body$more\n${ToolReply.EXTERNAL_DATA}")
+        return Doc("${notice}「$name」内容${if (parts > 1) "（第 $part/$parts 段）" else ""}：\n$body$more\n${ToolReply.EXTERNAL_DATA}")
     }
 
-    private fun slides(name: String, slides: List<String>, pages: String?): KmpAgentDoc {
-        if (slides.none { it.isNotBlank() }) return KmpAgentDoc(ToolReply.empty("slides: $name"))
-        val r = selectPages(pages, slides.size, SLIDE_PAGE_LIMIT)
+    private fun slides(name: String, slides: List<String>, pages: String?): Doc {
+        if (slides.none { it.isNotBlank() }) return Doc(ToolReply.empty("slides: $name"))
+        val r = AgentDocumentPages.select(pages, slides.size, SLIDE_PAGE_LIMIT)
         val body = r.joinToString("\n") { "【第 $it 页】${slides[it - 1]}" }
-        return KmpAgentDoc("「$name」幻灯片文字：\n$body\n共 ${slides.size} 页；本次页码：${r.joinToString(",")}\n${ToolReply.EXTERNAL_DATA}")
+        return Doc("「$name」幻灯片文字：\n$body\n共 ${slides.size} 页；本次页码：${r.joinToString(",")}\n${ToolReply.EXTERNAL_DATA}")
     }
 
-    private fun pptxSlides(bytes: ByteArray, codec: BoundedZip.Codec): List<String> =
-        zipEntries(bytes, codec) { it.startsWith("ppt/slides/slide") && it.endsWith(".xml") }
-            .sortedBy { (n, _) -> SLIDE_INDEX_RE.find(n)?.groupValues?.get(1)?.toIntOrNull() ?: 0 }
-            .map { (_, xml) -> xmlTexts(xml, "a:t").joinToString(" ") }
+    /** 按放映顺序。调整过顺序的演示文稿，文件名里的编号和放映顺序对不上；索引读不出时才按编号排。 */
+    private fun pptxSlides(bytes: ByteArray, codec: BoundedZip.Codec): List<String> {
+        val zip = OfficeZip(bytes, codec)
+        val slides = zip.names.filter { it.startsWith("ppt/slides/slide") && it.endsWith(".xml") }
+        fun tags(part: String, tag: String) = if (part in zip.names) partTags(zip.read(part), tag) else emptySequence()
+        val targets = tags("ppt/_rels/presentation.xml.rels", "Relationship").associate { it["Id"] to it["Target"] }
+        val shown = tags("ppt/presentation.xml", "sldId")
+            .mapNotNull { slide -> targets[slide.entries.firstOrNull { it.key.endsWith(":id") }?.value] }
+            .map { if (it.startsWith('/')) it.drop(1) else "ppt/$it" }
+            .filter { it in slides }.distinct().toList()
+        val ordered = shown.ifEmpty { slides.sortedBy { SLIDE_INDEX_RE.find(it)?.groupValues?.get(1)?.toIntOrNull() ?: 0 } }
+        return ordered.map { xmlTexts(zip.read(it), "a:t").joinToString(" ") }
+    }
 
-    private fun docxText(bytes: ByteArray, codec: BoundedZip.Codec): String =
-        zipEntries(bytes, codec) { it == "word/document.xml" }.firstOrNull()?.second
-            ?.split("</w:p>")
-            ?.map { p -> xmlTexts(p, "w:t").joinToString("") }
-            ?.filter { it.isNotBlank() }
-            ?.joinToString("\n")
-            .orEmpty()
+    private fun docxText(bytes: ByteArray, codec: BoundedZip.Codec): String {
+        val zip = OfficeZip(bytes, codec)
+        if (WORD_DOCUMENT !in zip.names) return ""
+        return zip.read(WORD_DOCUMENT).split("</w:p>")
+            .map { p -> xmlTexts(p, "w:t").joinToString("") }
+            .filter { it.isNotBlank() }
+            .joinToString("\n")
+    }
 
     internal data class XlsxText(val text: String, val truncated: Boolean)
 
@@ -238,8 +221,8 @@ object KmpAgentDocReader {
     private val SHARED_CELL_RE = Regex("""\st\s*=\s*(?:"s"|'s')""")
     private val XML_ATTRIBUTE_RE = Regex("""\s([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
-    /** 只提取工作簿索引中的指定标签，允许命名空间前缀、任意属性顺序和两种引号。 */
-    private fun workbookTags(xml: String, tag: String): Sequence<Map<String, String>> =
+    /** 只提取索引部件中的指定标签，允许命名空间前缀、任意属性顺序和两种引号。 */
+    private fun partTags(xml: String, tag: String): Sequence<Map<String, String>> =
         Regex("""<!--.*?-->|<(?:[\w.-]+:)?$tag(?=[\s/>])([^<]*)>""", RegexOption.DOT_MATCHES_ALL)
             .findAll(xml).mapNotNull { match ->
                 val attrs = match.groups[1]?.value ?: return@mapNotNull null
@@ -259,14 +242,14 @@ object KmpAgentDocReader {
             return WorkbookParts(sheets, defaultStrings)
         }
         val ids = linkedSetOf<String>()
-        for (sheet in workbookTags(zip.read(WORKBOOK), "sheet")) {
+        for (sheet in partTags(zip.read(WORKBOOK), "sheet")) {
             val id = sheet.entries.singleOrNull { it.key.endsWith(":id") }?.value
             require(!id.isNullOrBlank() && ids.size < MAX_ZIP_ENTRIES && ids.add(id)) { "Excel 工作表索引无效" }
         }
         require(ids.isNotEmpty()) { "Excel 工作表索引为空" }
         val targets = mutableMapOf<String, String?>()
         var strings: String? = null
-        for (rel in workbookTags(zip.read(WORKBOOK_RELS), "Relationship")) {
+        for (rel in partTags(zip.read(WORKBOOK_RELS), "Relationship")) {
             val id = rel["Id"] ?: continue
             val type = rel["Type"]?.substringAfterLast('/')
             if (id in ids) {
@@ -365,18 +348,10 @@ object KmpAgentDocReader {
         return SheetCell(value ?: xmlTexts(body, "t").joinToString(""))
     }
 
-    private fun zipEntries(
-        bytes: ByteArray,
-        codec: BoundedZip.Codec,
-        want: (String) -> Boolean,
-    ): List<Pair<String, String>> {
-        val zip = OfficeZip(bytes, codec)
-        return zip.names.filter { !it.endsWith('/') && want(it) }.map { it to zip.read(it) }
-    }
-
     /** 元数据和内容共用解压预算，不能分两次读取各算一次上限。 */
     private class OfficeZip(bytes: ByteArray, codec: BoundedZip.Codec, private val strictUtf8: Boolean = false) {
-        private val zip = BoundedZip(bytes, MAX_ZIP_ENTRIES, MAX_ZIP_ENTRY_BYTES, codec)
+        // 加了密码的 Office 文件不是压缩包，和损坏的一样在这里打不开
+        private val zip = intact { BoundedZip(bytes, MAX_ZIP_ENTRIES, Int.MAX_VALUE.toLong(), codec) }
         val names = zip.names.toSet()
         private var totalBytes = 0L
 
@@ -384,14 +359,22 @@ object KmpAgentDocReader {
             require(name in names && !name.endsWith('/')) { "文档引用的部件缺失" }
             val expected = zip.size(name)
             totalBytes += expected
-            require(totalBytes <= MAX_TOTAL_XML_BYTES) { "文档解压体积超限" }
-            val data = ByteArray(expected)
-            var offset = 0
-            zip.read(name) { chunk, count ->
-                chunk.copyInto(data, offset, 0, count)
-                offset += count
+            if (expected > MAX_ENTRY_BYTES || totalBytes > MAX_TOTAL_XML_BYTES) throw OversizedDocument()
+            return intact {
+                val data = ByteArray(expected)
+                var offset = 0
+                zip.read(name) { chunk, count ->
+                    chunk.copyInto(data, offset, 0, count)
+                    offset += count
+                }
+                data.decodeToString(0, offset, throwOnInvalidSequence = strictUtf8)
             }
-            return data.decodeToString(0, offset, throwOnInvalidSequence = strictUtf8)
+        }
+
+        private inline fun <T> intact(block: () -> T): T = try {
+            block()
+        } catch (failure: Exception) {
+            throw BrokenDocument(failure)
         }
     }
 
@@ -405,17 +388,17 @@ object KmpAgentDocReader {
         .replace("&apos;", "'")
         .replace("&amp;", "&")
 
-    /** UTF-8 解出来乱码（替换符多）就用 [decodeGbk] 再解一次：老课件常是 GBK。 */
-    internal fun decodeText(bytes: ByteArray, decodeGbk: (ByteArray) -> String?): String {
+    /** UTF-8 解出来乱码（替换符多）就按 GBK 再解一次：老课件常是 GBK。 */
+    private fun decodeText(bytes: ByteArray): String {
         val utf8 = bytes.decodeToString()
         if (utf8.count { it == '\uFFFD' } <= utf8.length / 200) return utf8
-        return runCatching { decodeGbk(bytes) }.getOrNull() ?: utf8
+        return runCatching { decodeCampusGbk(bytes) }.getOrDefault(utf8)
     }
 
     /** 图片文档：[jpeg] 是已缩放压缩好的 JPEG 字节，失败传 null。 */
-    fun imageDoc(name: String, jpeg: ByteArray?): KmpAgentDoc =
-        if (jpeg == null) KmpAgentDoc(ToolReply.failed("read_image", "decode"))
-        else KmpAgentDoc("「$name」是图片，在下一条消息里", listOf(dataUrl(jpeg)))
+    fun imageDoc(name: String, jpeg: ByteArray?): Doc =
+        if (jpeg == null) Doc(ToolReply.failed("read_image", "decode"))
+        else Doc("「$name」是图片，在下一条消息里", listOf(dataUrl(jpeg)))
 
     fun dataUrl(jpeg: ByteArray): String = "data:image/jpeg;base64," + Base64.encode(jpeg)
 }

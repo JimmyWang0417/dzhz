@@ -8,6 +8,7 @@ import com.xjtu.toolbox.lms.AppLmsSource
 import com.xjtu.toolbox.lms.LmsAcademicYear
 import com.xjtu.toolbox.lms.LmsActivity
 import com.xjtu.toolbox.lms.LmsActivityType
+import com.xjtu.toolbox.lms.LmsApi
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.LmsDueCollector
@@ -187,7 +188,7 @@ internal fun Route.lmsRoutes(session: ServeSession) {
             }
         }
 
-        // ── 作业截止（B-5）：缓存过了 TTL 先静默采一轮学堂，再读 `:data` 那份落盘缓存 ──
+        // ── 作业截止（B-5）：缓存过了 TTL 先静默采一轮学堂，再读本机记录 ──
         get(LMS_DUE) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             val account = AccountContext.activeAccountId?.trim().orEmpty()
@@ -196,7 +197,7 @@ internal fun Route.lmsRoutes(session: ServeSession) {
             // `load` 自己吞错（读不到就是空表），所以这里不会因为存储没装或学堂登不上而 502。
             LmsDueCollector.refreshIfStale(
                 account = account,
-                site = { session.sessionManager.ensureSite(ServeSession.LMS_SITE_KEY, silent = true) },
+                todos = { LmsApi(session.sessionManager.ensureSite(ServeSession.LMS_SITE_KEY, silent = true)).getTodos() },
                 isCurrent = { AccountContext.activeAccountId?.trim() == account },
             )
             val items = LmsDueStore.load(account)

@@ -1,10 +1,8 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.platform.BoundedZip
+import com.xjtu.toolbox.platform.JvmZipCodec
 import java.io.ByteArrayOutputStream
 import java.nio.charset.Charset
-import java.util.zip.CRC32
-import java.util.zip.Inflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.io.encoding.Base64
@@ -15,45 +13,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
-class KmpAgentDocReaderTest {
-
-    private val jvmZipCodec = object : BoundedZip.Codec {
-        override fun crc32(previous: UInt, chunk: ByteArray, count: Int): UInt {
-            if (previous == 0u) {
-                val crc = CRC32()
-                crc.update(chunk, 0, count)
-                return crc.value.toUInt()
-            }
-            return updateCrc32(previous, chunk, count)
-        }
-
-        override fun inflateRaw(input: ByteArray, offset: Int, length: Int, emit: (ByteArray, Int) -> Unit) {
-            val inflater = Inflater(true)
-            try {
-                inflater.setInput(input, offset, length)
-                val buffer = ByteArray(4096)
-                while (!inflater.finished()) {
-                    val count = inflater.inflate(buffer)
-                    if (count > 0) emit(buffer, count)
-                    else if (inflater.needsInput() || inflater.needsDictionary()) break
-                }
-            } finally {
-                inflater.end()
-            }
-        }
-    }
-
-    private fun updateCrc32(previous: UInt, chunk: ByteArray, count: Int): UInt {
-        var crc = previous.inv()
-        for (i in 0 until count) {
-            crc = crc xor (chunk[i].toInt() and 0xff).toUInt()
-            repeat(8) {
-                val mask = if (crc and 1u != 0u) 0xedb88320u else 0u
-                crc = (crc shr 1) xor mask
-            }
-        }
-        return crc.inv()
-    }
+class AgentDocReaderTest {
 
     private fun makeZip(entries: List<Pair<String, String>>): ByteArray {
         val out = ByteArrayOutputStream()
@@ -67,24 +27,20 @@ class KmpAgentDocReaderTest {
         return out.toByteArray()
     }
 
-    private fun noopBackend(
-        onPdf: suspend (AgentOcrClient?, Boolean) -> KmpAgentDoc = { _, _ -> KmpAgentDoc("pdf") },
-    ): KmpAgentDocBackend = object : KmpAgentDocBackend {
-        override suspend fun pdf(
-            name: String,
-            bytes: ByteArray,
-            options: KmpAgentDocOptions,
-            ocr: AgentOcrClient?,
-            offlineOcr: Boolean,
-        ): KmpAgentDoc = onPdf(ocr, offlineOcr)
+    private object Backend : AgentDocBackend {
+        override val zip = JvmZipCodec
+        override suspend fun pdf(name: String, bytes: ByteArray, options: AgentDocReader.Options, ocr: AgentOcrClient?) =
+            AgentDocReader.Doc("pdf")
 
-        override fun image(name: String, bytes: ByteArray): KmpAgentDoc =
-            KmpAgentDocReader.imageDoc(name, bytes)
+        override fun image(name: String, bytes: ByteArray) = AgentDocReader.imageDoc(name, bytes)
     }
+
+    private suspend fun read(name: String, bytes: ByteArray, pages: String? = null, ocr: AgentOcrClient? = null) =
+        AgentDocReader.read(Backend, name, bytes, AgentDocReader.Options(pages), ocr)
 
     @BeforeTest
     fun resetCache() {
-        KmpAgentDocReader.clearOcrCache()
+        AgentDocReader.clearOcrCache()
     }
 
     @Test
@@ -94,7 +50,7 @@ class KmpAgentDocReaderTest {
                 "word/document.xml" to "<w:document><w:body><w:p><w:r><w:t>Hello &amp; 世界</w:t></w:r></w:p><w:p><w:r><w:t>第二段</w:t></w:r></w:p></w:body></w:document>",
             ),
         )
-        val docResult = KmpAgentDocReader.read(noopBackend(), "notes.docx", docx, KmpAgentDocOptions(null), null, jvmZipCodec)
+        val docResult = read("notes.docx", docx)
         assertTrue(docResult.text.contains("Hello & 世界\n第二段"))
         assertTrue(docResult.text.contains(ToolReply.EXTERNAL_DATA))
 
@@ -104,7 +60,7 @@ class KmpAgentDocReaderTest {
                 "ppt/slides/slide1.xml" to "<p:sld><a:t>标题</a:t></p:sld>",
             ),
         )
-        val pptResult = KmpAgentDocReader.read(noopBackend(), "deck.pptx", pptx, KmpAgentDocOptions("1-2"), null, jvmZipCodec)
+        val pptResult = read("deck.pptx", pptx, "1-2")
         assertTrue(pptResult.text.contains("【第 1 页】标题"))
         assertTrue(pptResult.text.contains("【第 2 页】第二页 内容"))
         assertTrue(pptResult.text.contains("共 2 页；本次页码：1,2"))
@@ -120,10 +76,10 @@ class KmpAgentDocReaderTest {
                     "</sheetData></worksheet>",
             ),
         )
-        val xlsResult = KmpAgentDocReader.read(noopBackend(), "grades.xlsx", xlsx, KmpAgentDocOptions(null), null, jvmZipCodec)
+        val xlsResult = read("grades.xlsx", xlsx)
         assertTrue(xlsResult.text.contains("课程\t学分\t备注\n4\t\t备注"), xlsResult.text)
         assertFalse("已截断" in xlsResult.text || "未读取" in xlsResult.text)
-        assertFalse(KmpAgentDocReader.xlsxText(xlsx, jvmZipCodec).truncated)
+        assertFalse(AgentDocReader.xlsxText(xlsx, JvmZipCodec).truncated)
     }
 
     @Test
@@ -140,7 +96,7 @@ class KmpAgentDocReaderTest {
                 "xl/worksheets/sheet1.xml" to "<worksheet><sheetData>$rows</sheetData></worksheet>",
             ),
         )
-        val result = KmpAgentDocReader.xlsxText(xlsx, jvmZipCodec)
+        val result = AgentDocReader.xlsxText(xlsx, JvmZipCodec)
         assertTrue(result.truncated)
         assertTrue(result.text.length <= xlsxLimit, "expected bounded XLSX output, got ${result.text.length}")
         assertTrue(result.text.startsWith(bigCell))
@@ -165,7 +121,7 @@ class KmpAgentDocReaderTest {
     }
 
     private suspend fun readXlsx(bytes: ByteArray, pages: String? = null): String =
-        KmpAgentDocReader.read(noopBackend(), "table.xlsx", bytes, KmpAgentDocOptions(pages), null, jvmZipCodec).text
+        read("table.xlsx", bytes, pages).text
 
     private fun workbook(
         relationships: String,
@@ -201,7 +157,7 @@ class KmpAgentDocReaderTest {
             "xl/strings/words.xml" to "<sst><si><t>第一页</t></si></sst>",
             order = listOf("first", "graph", "second"),
         )
-        assertEquals(KmpAgentDocReader.XlsxText("第一页\n第二页", false), KmpAgentDocReader.xlsxText(bytes, jvmZipCodec))
+        assertEquals(AgentDocReader.XlsxText("第一页\n第二页", false), AgentDocReader.xlsxText(bytes, JvmZipCodec))
     }
 
     @Test
@@ -229,23 +185,21 @@ class KmpAgentDocReaderTest {
 
     @Test
     fun xlsxMetadataAndSheetsShareTheUncompressedByteBudget() = runTest {
-        val xml = worksheet("1").padEnd(8 * 1024 * 1024)
+        val xml = worksheet("1").padEnd(16 * 1024 * 1024)
         val bytes = workbook(
             relation("first", "a.xml") + relation("second", "b.xml"),
             "xl/a.xml" to xml,
             "xl/b.xml" to xml,
         )
-        assertTrue("文档解压体积超限" in readXlsx(bytes))
+        assertTrue("文件过大" in readXlsx(bytes))
     }
 
     @Test
     fun textChunkContinuesWithTheWholeEmojiAndTheCorrectPageNumber() = runTest {
         val prefix = "A".repeat(5999)
         val bytes = (prefix + "🧪").encodeToByteArray()
-        suspend fun read(page: String) =
-            KmpAgentDocReader.read(noopBackend(), "notes.txt", bytes, KmpAgentDocOptions(page), null, jvmZipCodec).text
-        val first = read("1")
-        val last = read("2")
+        val first = read("notes.txt", bytes, "1").text
+        val last = read("notes.txt", bytes, "2").text
         assertTrue("（第 1/2 段）：\n$prefix\n" in first && "pages=2" in first)
         assertTrue("（第 2/2 段）：\n🧪\n" in last && "pages=" !in last)
     }
@@ -253,7 +207,7 @@ class KmpAgentDocReaderTest {
     @Test
     fun xlsxExactlyAtLimitWithOnlyBlankRowsLeftIsComplete() = runTest {
         val bytes = boundaryXlsx(secondSheetRows = "<row><c/></row><row><c><v> </v></c></row>")
-        val result = KmpAgentDocReader.xlsxText(bytes, jvmZipCodec)
+        val result = AgentDocReader.xlsxText(bytes, JvmZipCodec)
         assertEquals(xlsxLimit, result.text.length)
         assertTrue(result.text.endsWith(lastCell))
         assertFalse(result.truncated)
@@ -265,7 +219,7 @@ class KmpAgentDocReaderTest {
     @Test
     fun xlsxExactlyFullFirstSheetStillDetectsUnreadTextOnNextSheet() {
         val bytes = boundaryXlsx(secondSheetRows = "<row><c/></row><row><c><v>42</v></c></row>")
-        val result = KmpAgentDocReader.xlsxText(bytes, jvmZipCodec)
+        val result = AgentDocReader.xlsxText(bytes, JvmZipCodec)
         assertTrue(result.truncated)
         assertEquals(xlsxLimit, result.text.length)
         assertTrue(result.text.endsWith(lastCell))
@@ -275,7 +229,7 @@ class KmpAgentDocReaderTest {
     fun xlsxCutInsideSurrogatePairDoesNotLeaveHalfACharacter() {
         val prefix = lastCell.dropLast(1)
         val bytes = boundaryXlsx(tail = prefix + "🧪")
-        val result = KmpAgentDocReader.xlsxText(bytes, jvmZipCodec)
+        val result = AgentDocReader.xlsxText(bytes, JvmZipCodec)
         assertTrue(result.truncated)
         assertEquals(xlsxLimit - 1, result.text.length)
         assertTrue(result.text.endsWith(prefix))
@@ -284,7 +238,7 @@ class KmpAgentDocReaderTest {
     @Test
     fun xlsxCutInsideLastCellWarnsOnFirstAndLastChunk() = runTest {
         val bytes = boundaryXlsx(tail = lastCell + "未提取的内容")
-        val result = KmpAgentDocReader.xlsxText(bytes, jvmZipCodec)
+        val result = AgentDocReader.xlsxText(bytes, JvmZipCodec)
         assertEquals(xlsxLimit, result.text.length)
         assertTrue(result.text.endsWith(lastCell))
         assertTrue(result.truncated)
@@ -302,42 +256,75 @@ class KmpAgentDocReaderTest {
     }
 
     @Test
-    fun textFallbackUsesGbkWhenUtf8HasTooManyReplacements() = runTest {
-        val gbkText = "西交大老课件".repeat(40)
-        val gbkBytes = gbkText.toByteArray(Charset.forName("GBK"))
-        var fallbackCalls = 0
-        val res = KmpAgentDocReader.read(
-            backend = noopBackend(),
-            name = "old.txt",
-            bytes = gbkBytes,
-            options = KmpAgentDocOptions(null),
-            ocr = null,
-            codec = jvmZipCodec,
-            decodeGbk = { bytes ->
-                fallbackCalls++
-                String(bytes, Charset.forName("GBK"))
-            },
-        )
-        assertEquals(1, fallbackCalls)
-        assertTrue(res.text.contains("西交大老课件"))
+    fun textFallsBackToGbkWhenUtf8HasTooManyReplacements() = runTest {
+        val gbk = "西交大老课件".repeat(40).toByteArray(Charset.forName("GBK"))
+        assertTrue("西交大老课件" in read("old.txt", gbk).text)
+        assertTrue("正常 UTF-8 文本" in read("new.txt", "正常 UTF-8 文本".encodeToByteArray()).text)
+    }
 
-        val utf8Bytes = "正常 UTF-8 文本".toByteArray(Charsets.UTF_8)
-        val utf8Res = KmpAgentDocReader.read(
-            backend = noopBackend(),
-            name = "new.txt",
-            bytes = utf8Bytes,
-            options = KmpAgentDocOptions(null),
-            ocr = null,
-            codec = jvmZipCodec,
-            decodeGbk = { error("should not invoke gbk fallback") },
+    /** 调整过顺序的演示文稿，文件名编号和放映顺序对不上；用户说的「第几页」是放映的页。 */
+    @Test
+    fun slidesAreNumberedInShowOrderNotByFileName() = runTest {
+        val pptx = makeZip(
+            listOf(
+                "ppt/presentation.xml" to """<p:sldIdLst><p:sldId id="257" r:id="rId3"/><p:sldId id="256" r:id="rId2"/></p:sldIdLst>""",
+                "ppt/_rels/presentation.xml.rels" to
+                    """<Relationships><Relationship Id="rId2" Target="slides/slide1.xml"/><Relationship Target="/ppt/slides/slide2.xml" Id="rId3"/></Relationships>""",
+                "ppt/slides/slide1.xml" to "<a:t>后放</a:t>",
+                "ppt/slides/slide2.xml" to "<a:t>先放</a:t>",
+            ),
         )
-        assertTrue(utf8Res.text.contains("正常 UTF-8 文本"))
+        assertEquals("【第 1 页】先放\n【第 2 页】后放", AgentDocReader.officeText("a.pptx", pptx, JvmZipCodec))
+        assertTrue("【第 1 页】先放" in read("a.pptx", pptx, "1").text)
+    }
+
+    /** 分享进来的文档取全部文字，读不出的给 null。 */
+    @Test
+    fun officeTextReturnsNullWhenThereIsNothingToRead() {
+        val docx = makeZip(listOf("word/document.xml" to "<w:p><w:r><w:t>第一段</w:t></w:r></w:p><w:p><w:r><w:t>第二段</w:t></w:r></w:p>"))
+        assertEquals("第一段\n第二段", AgentDocReader.officeText("a.docx", docx, JvmZipCodec))
+        assertEquals(null, AgentDocReader.officeText("a.docx", makeZip(listOf("word/other.xml" to "x")), JvmZipCodec))
+        assertEquals(null, AgentDocReader.officeText("a.doc", docx, JvmZipCodec))
+    }
+
+    @Test
+    fun oversizedPartsAreRefusedButUnreadMediaIsNot() = runTest {
+        val big = " ".repeat(17 * 1024 * 1024)
+        val body = "<w:p><w:t>正文</w:t></w:p>"
+        assertTrue("文件过大" in read("bomb.docx", makeZip(listOf("word/document.xml" to big))).text)
+        assertTrue("正文" in read("video.docx", makeZip(listOf("word/document.xml" to body, "word/media/a.mp4" to big))).text)
+    }
+
+    /** 单个部件的上限是 16 MB，刚好到上限要能读，多一个字节才拒绝。 */
+    @Test
+    fun partSizeLimitIsExact() = runTest {
+        val body = "<w:p><w:t>正文</w:t></w:p>"
+        fun docx(extra: Int) = makeZip(
+            listOf("word/document.xml" to body + " ".repeat(16 * 1024 * 1024 - body.encodeToByteArray().size + extra)),
+        )
+        assertTrue("正文" in read("full.docx", docx(0)).text)
+        assertTrue("文件过大" in read("over.docx", docx(1)).text)
+    }
+
+    /** 加密的 docx 外面是 OLE 容器，不是压缩包；损坏的压缩包目录还在，内容解不开。 */
+    @Test
+    fun encryptedAndDamagedFilesAreExplained() = runTest {
+        val ole = byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte(), 0xA1.toByte(), 0xB1.toByte(), 0x1A, 0xE1.toByte()) + ByteArray(2048)
+        val damaged = makeZip(listOf("word/document.xml" to "<w:p><w:t>${"正文".repeat(200)}</w:t></w:p>"))
+        for (i in 50..60) damaged[i] = (damaged[i].toInt() xor 0x5A).toByte()
+        for (bytes in listOf(ole, damaged)) assertTrue("文件损坏或已加密" in read("a.docx", bytes).text)
+    }
+
+    @Test
+    fun wrongPageNumberIsExplainedInsteadOfThrown() = runTest {
+        val pptx = makeZip(listOf("ppt/slides/slide1.xml" to "<a:t>标题</a:t>"))
+        assertTrue("页码需在 1-1 内" in read("deck.pptx", pptx, "9").text)
     }
 
     @Test
     fun imageReturnsDataUrlAndLruCacheEvictsOldestBeyond64() = runTest {
         val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x01, 0x02, 0xFF.toByte(), 0xD9.toByte())
-        val img = KmpAgentDocReader.read(noopBackend(), "scan.jpg", jpeg, KmpAgentDocOptions(null), null, jvmZipCodec)
+        val img = read("scan.jpg", jpeg)
         assertEquals(listOf("data:image/jpeg;base64," + Base64.encode(jpeg)), img.images)
 
         var calls = 0
@@ -347,77 +334,24 @@ class KmpAgentDocReaderTest {
                 return AgentOcrClient.Result.Ok(listOf("page-$fileName"))
             }
         }
-        KmpAgentDocReader.cachedOcr(fakeOcr, "k0", "f0", byteArrayOf(0))
+        AgentDocReader.cachedOcr(fakeOcr, "k0", "f0", byteArrayOf(0))
         for (i in 1..63) {
-            KmpAgentDocReader.cachedOcr(fakeOcr, "k$i", "f$i", byteArrayOf(i.toByte()))
+            AgentDocReader.cachedOcr(fakeOcr, "k$i", "f$i", byteArrayOf(i.toByte()))
         }
-        KmpAgentDocReader.cachedOcr(fakeOcr, "k0", "f0", byteArrayOf(0))
+        AgentDocReader.cachedOcr(fakeOcr, "k0", "f0", byteArrayOf(0))
         assertEquals(64, calls)
-        KmpAgentDocReader.cachedOcr(fakeOcr, "k64", "f64", byteArrayOf(64))
+        AgentDocReader.cachedOcr(fakeOcr, "k64", "f64", byteArrayOf(64))
         assertEquals(65, calls)
-        KmpAgentDocReader.cachedOcr(fakeOcr, "k0", "f0", byteArrayOf(0))
+        AgentDocReader.cachedOcr(fakeOcr, "k0", "f0", byteArrayOf(0))
         assertEquals(65, calls)
-        KmpAgentDocReader.cachedOcr(fakeOcr, "k1", "f1", byteArrayOf(1))
+        AgentDocReader.cachedOcr(fakeOcr, "k1", "f1", byteArrayOf(1))
         assertEquals(66, calls)
     }
 
     @Test
-    fun offlineOcrNeverCallsCloudOcrForLegacyOfficeOrPdf() = runTest {
-        var cloudCalls = 0
-        val trapOcr = object : AgentOcrClient {
-            override suspend fun recognize(fileName: String, bytes: ByteArray): AgentOcrClient.Result {
-                cloudCalls++
-                error("cloud OCR must never be invoked when offlineOcr=true")
-            }
-        }
-        for (name in listOf("legacy.doc", "slides.ppt")) {
-            val res = KmpAgentDocReader.read(
-                backend = noopBackend(),
-                name = name,
-                bytes = byteArrayOf(1, 2, 3),
-                options = KmpAgentDocOptions(null),
-                ocr = trapOcr,
-                codec = jvmZipCodec,
-                offlineOcr = true,
-            )
-            assertTrue(res.text.contains("needs_cloud_ocr"))
-            assertTrue(res.text.contains("本机离线识别"))
-            assertEquals(0, cloudCalls)
-        }
-
-        var passedOcr: AgentOcrClient? = trapOcr
-        var passedOffline = false
-        KmpAgentDocReader.read(
-            backend = noopBackend { ocr, offline ->
-                passedOcr = ocr
-                passedOffline = offline
-                KmpAgentDoc("local")
-            },
-            name = "paper.pdf",
-            bytes = byteArrayOf(1, 2, 3),
-            options = KmpAgentDocOptions(null),
-            ocr = trapOcr,
-            codec = jvmZipCodec,
-            offlineOcr = true,
-        )
-        assertEquals(null, passedOcr)
-        assertEquals(true, passedOffline)
-        assertEquals(0, cloudCalls)
-    }
-
-    @Test
-    fun cloudModeLegacyOfficeWorksWithKeyAndExplainsWithoutKey() = runTest {
-        val noKey = KmpAgentDocReader.read(
-            backend = noopBackend(),
-            name = "legacy.doc",
-            bytes = byteArrayOf(9, 9, 9),
-            options = KmpAgentDocOptions(null),
-            ocr = null,
-            codec = jvmZipCodec,
-            offlineOcr = false,
-        )
-        assertTrue(noKey.text.contains("needs_cloud_ocr"))
-        assertTrue(noKey.text.contains("DeepSeek Key"))
+    fun legacyOfficeUsesOcrOnceAndExplainsWithoutIt() = runTest {
+        val without = read("legacy.doc", byteArrayOf(9, 9, 9)).text
+        assertTrue(without.startsWith("result: needs_ocr;") && Backend.legacyOfficeNote in without, without)
 
         var calls = 0
         val ocr = object : AgentOcrClient {
@@ -426,14 +360,8 @@ class KmpAgentDocReaderTest {
                 return AgentOcrClient.Result.Ok(listOf("第一页文字", "第二页文字"))
             }
         }
-        val r1 = KmpAgentDocReader.read(
-            noopBackend(), "old.ppt", byteArrayOf(7, 8, 9), KmpAgentDocOptions("1-2"), ocr, jvmZipCodec, offlineOcr = false,
-        )
-        val r2 = KmpAgentDocReader.read(
-            noopBackend(), "old.ppt", byteArrayOf(7, 8, 9), KmpAgentDocOptions("2"), ocr, jvmZipCodec, offlineOcr = false,
-        )
+        assertTrue("【第 1 页】第一页文字" in read("old.ppt", byteArrayOf(7, 8, 9), "1-2", ocr).text)
+        assertTrue("【第 2 页】第二页文字" in read("old.ppt", byteArrayOf(7, 8, 9), "2", ocr).text)
         assertEquals(1, calls)
-        assertTrue(r1.text.contains("【第 1 页】第一页文字"))
-        assertTrue(r2.text.contains("【第 2 页】第二页文字"))
     }
 }

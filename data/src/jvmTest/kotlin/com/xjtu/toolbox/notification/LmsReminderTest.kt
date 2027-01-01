@@ -3,7 +3,7 @@ package com.xjtu.toolbox.notification
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.lms.LMS_MESSAGE_PAGE_SIZE
-import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.lms.LmsNotification
 import com.xjtu.toolbox.lms.LmsTodo
 import com.xjtu.toolbox.platform.keyValueStore
@@ -36,7 +36,7 @@ class LmsReminderTest {
     )
 
     @Test fun collectedDueAndMessagesAreIndependentAcrossAccountSwitches() {
-        val items = LmsDeadlineCache.merge(listOf(homework), emptyList(), now)
+        val items = LmsDueStore.merge(listOf(homework), emptyList(), now)
         fun prepare(account: String): List<ReminderMessage> {
             val session = if (account.isBlank()) "" else state.beginLmsCheck(account)
             return reminder.prepareCollectedDue(items, account, state.generation(due), session) +
@@ -73,7 +73,7 @@ class LmsReminderTest {
     @Test fun removalDuringFetchLeavesNoAccountKeyAndRejectsResultsAfterReadding() {
         val account = "fixture12345"
         val session = state.beginLmsCheck(account)
-        val items = LmsDeadlineCache.merge(listOf(homework), emptyList(), now)
+        val items = LmsDueStore.merge(listOf(homework), emptyList(), now)
         val late = reminder.prepareCollectedDue(items, account, state.generation(due), session).single()
         state.clearLmsAccount(account)
         assertTrue(reminder.prepareVisibleMessages(listOf(message(1)), account, state.generation(messages), session).isEmpty())
@@ -94,7 +94,7 @@ class LmsReminderTest {
     @AfterTest fun cleanup() {
         prefs.clear()
         for (account in listOf(owner, another)) {
-            LmsDeadlineCache.clear(account)
+            LmsDueStore.clear(account)
             InboxStore.clearAccount(account)
         }
     }
@@ -122,7 +122,7 @@ class LmsReminderTest {
         assertTrue("未交" in batch.lines.single())
         val ids = InboxStore.readForWidget(owner).todos.getValue(InboxCategories.LMS).map { it.id }
         assertEquals(setOf("lms:2:1", "lms:2:2", "lms:exam:2:1"), ids.toSet())
-        assertEquals(3, LmsDeadlineCache.load(owner).size)
+        assertEquals(3, LmsDueStore.load(owner).size)
         assertTrue(reminder.checkFilteredDue(rows, owner, state.generation(due), { true }) { setOf(1, 2) }.isEmpty())
     }
 
@@ -255,9 +255,20 @@ class LmsReminderTest {
         assertTrue(reminder.checkMessages(rows, owner).isEmpty())
     }
 
+    /** 学校待办没给截止时，用学堂消息里的补上，照常提醒。 */
+    @Test fun missingDeadlineIsFilledFromMessages() = runBlocking {
+        val expiring = message(1, "homework_expiring").copy(courseId = homework.courseId, activityId = homework.id, deadline = (now + 2.hours).toString())
+        val rows = listOf(homework.copy(endTime = null))
+        suspend fun check(messages: List<LmsNotification>) =
+            reminder.checkFilteredDue(rows, owner, state.generation(due), { true }, messages) { emptySet() }
+        assertTrue(check(emptyList()).isEmpty())
+        assertEquals(1, check(listOf(expiring)).single().lines.size)
+        assertEquals(expiring.deadline, LmsDueStore.load(owner).single().deadline)
+    }
+
     @Test fun failedInboxWritesLeaveBothCursorsRetryable() {
         val failed = LmsReminder(state, { now }, post = { _, _ -> error("write failed") },
-            setTodos = { _, _ -> error("write failed") })
+            save = { _, _ -> error("write failed") })
         val rows = listOf(message(1))
         assertFailsWith<IllegalStateException> { failed.checkMessages(rows, owner) }
         assertFailsWith<IllegalStateException> { failed.checkDue(listOf(homework), owner) }
@@ -272,7 +283,7 @@ class LmsReminderTest {
         assertTrue(reminder.checkMessages(listOf(message(1)), owner).isEmpty())
         state.setEnabled(due, true)
         assertTrue(reminder.checkDue(listOf(homework), owner, previous).isEmpty())
-        assertTrue(LmsDeadlineCache.load(owner).isEmpty())
+        assertTrue(LmsDueStore.load(owner).isEmpty())
         assertTrue(InboxStore.load(owner).messages.isEmpty())
     }
 

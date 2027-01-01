@@ -16,42 +16,53 @@ object LibrarySeatStore {
     private const val KEY_TIMER_KIND = "timer_kind"
     private const val KEY_TIMER_DEADLINE = "timer_deadline"
     private const val KEY_TIMER_OBSERVED = "timer_observed"
+
+    /** 用户上次操作成功的时刻；已经记下的那份结果是什么时候查的。见 [LibraryBookingOrder]。 */
     private const val KEY_TIMER_LOCAL_AT = "timer_local_at"
+    private const val KEY_ACCEPTED_AT = "accepted_at"
 
     private fun prefs(context: Context, suffix: String = AccountContext.safeSuffix()) =
         context.getSharedPreferences("$PREFS$suffix", Context.MODE_PRIVATE)
 
+    /** [fetchedAtMs] 发出的查询现在还作不作数。 */
+    @Synchronized
+    fun accepts(
+        context: Context,
+        fetchedAtMs: Long,
+        suffix: String = AccountContext.safeSuffix(),
+        now: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val p = prefs(context, suffix)
+        return LibraryBookingOrder.accepts(fetchedAtMs, p.getLong(KEY_ACCEPTED_AT, 0L), p.getLong(KEY_TIMER_LOCAL_AT, 0L), now)
+    }
+
+    /** 记下 [fetchedAtMs] 发出的那次查询的结果；已经不作数的整份丢掉，返回 false。 */
     @Synchronized
     fun save(
         context: Context,
         booking: MyBookingInfo?,
         now: Long = System.currentTimeMillis(),
         fetchedAtMs: Long = now,
-    ) {
+    ): Boolean {
+        if (!accepts(context, fetchedAtMs, now = now)) return false
         val seat = booking?.seatId?.takeIf { it.isNotBlank() }
         val p = prefs(context)
-        val localActionAt = p.getLong(KEY_TIMER_LOCAL_AT, 0L)
-        val superseded = fetchedAtMs < localActionAt
         if (seat == null) {
-            if (superseded) {
-                // 这份「无预约」是更早发起的后台观察，不能抹掉刚在前台建立的新锚点。
-                return
-            }
-            // 没有预约（或刚签到失败被学校撤了）：整份作废，别让卡片显示一个不存在的座
-            p.edit().clear().apply()
-            return
+            // 没有预约（或刚签到失败被学校撤了）：整份作废，别让卡片显示一个不存在的座。两个时刻要留着，好认出更早的查询
+            val actedAt = p.getLong(KEY_TIMER_LOCAL_AT, 0L)
+            p.edit().clear().putLong(KEY_TIMER_LOCAL_AT, actedAt).putLong(KEY_ACCEPTED_AT, fetchedAtMs).apply()
+            return true
         }
         val editor = p.edit()
+            .putLong(KEY_ACCEPTED_AT, fetchedAtMs)
             .putString("seat", seat)
             .putString("area", booking.area.orEmpty())
             .putString("status", booking.statusText.orEmpty())
             .putString("actions", booking.actionUrls.keys.joinToString("\u0001"))
             .putLong("at", now)
-        if (!superseded) {
-            val reconciled = LibraryCountdownRules.reconcile(booking, loadTimer(context), now)
-            writeTimer(editor, reconciled)
-        }
+        writeTimer(editor, LibraryCountdownRules.reconcile(booking, loadTimer(context), now))
         editor.apply()
+        return true
     }
 
     /** 持久化或清除本账号的倒计时锚点，供图书馆页、首页概览与通知栏共享。 */
@@ -71,20 +82,10 @@ object LibrarySeatStore {
         editor.apply()
     }
 
-    /** 仅当后台观察时间不早于最新前台本地操作时才清除计时器；返回是否实际清除了计时器。 */
+    /** 在通知上签到、返座成功了。 */
     @Synchronized
-    fun clearTimerIfNotSuperseded(
-        context: Context,
-        suffix: String = AccountContext.safeSuffix(),
-        fetchedAtMs: Long,
-    ): Boolean {
-        val p = prefs(context, suffix)
-        val localActionAt = p.getLong(KEY_TIMER_LOCAL_AT, 0L)
-        if (fetchedAtMs < localActionAt) return false
-        val editor = p.edit()
-        writeTimer(editor, null)
-        editor.apply()
-        return true
+    fun markActed(context: Context, suffix: String) {
+        prefs(context, suffix).edit().putLong(KEY_TIMER_LOCAL_AT, System.currentTimeMillis()).apply()
     }
 
     @Synchronized

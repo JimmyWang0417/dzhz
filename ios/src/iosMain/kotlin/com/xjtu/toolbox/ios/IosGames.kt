@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.ios
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +14,9 @@ import com.xjtu.toolbox.game.g2048.Gpa2048Screen
 import com.xjtu.toolbox.game.go.GoScreen
 import com.xjtu.toolbox.game.gomoku.GomokuScreen
 import com.xjtu.toolbox.game.hop.HopScreen
+import com.xjtu.toolbox.game.net.MobileBleLobbyHost
+import com.xjtu.toolbox.game.net.MobileOnlineLobby
+import com.xjtu.toolbox.game.net.OnlineLobby
 import com.xjtu.toolbox.game.xiangqi.XiangqiScreen
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.platform.decodeImageFull
@@ -42,6 +46,14 @@ internal fun IosGamePage(context: IosPageContext, route: AppRoute) {
         AppRoute.GameMerge -> IosMergeGame(context)
         else -> IosUnsupportedScreen(route, back)
     }
+}
+
+/** 公共的联机大厅接上这台手机的蓝牙与相机，能和安卓对战。离开棋盘页时断开蓝牙。 */
+@Composable
+private fun rememberIosOnlineLobby(): OnlineLobby {
+    val ble = remember { IosBleGatt() }
+    DisposableEffect(ble) { onDispose { ble.close() } }
+    return remember(ble) { MobileOnlineLobby(MobileBleLobbyHost(ble), bluetooth = ble, camera = IosQrCamera) }
 }
 
 /** 顺序与公共层的 LANDMARK_NAMES 一致。 */

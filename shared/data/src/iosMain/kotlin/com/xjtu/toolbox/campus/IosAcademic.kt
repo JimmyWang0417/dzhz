@@ -39,8 +39,7 @@ import com.xjtu.toolbox.judge.JudgeSource
 import com.xjtu.toolbox.judge.QmsQuestionnaire
 import com.xjtu.toolbox.jwapp.JwappScoreSource
 import com.xjtu.toolbox.jwapp.JwxtScoreSupplement
-import com.xjtu.toolbox.lms.LmsDeadlineCache
-import com.xjtu.toolbox.lms.LmsDue
+import com.xjtu.toolbox.lms.LmsTodo
 import com.xjtu.toolbox.schedule.CourseLinkAccess
 import com.xjtu.toolbox.schedule.HolidayCalendar
 import com.xjtu.toolbox.schedule.HolidaySource
@@ -58,7 +57,6 @@ import io.ktor.http.HttpHeaders
 import io.ktor.utils.io.readRemaining
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
-import kotlin.time.Clock
 
 // ── 课表 ──
 
@@ -99,17 +97,9 @@ fun IosCampusSession.courseLinks(): CourseLinkAccess {
     )
 }
 
-/**
- * 静默拉一次学堂待办，与本机旧记录合并后存下。[publish] 收合并后的结果，与落盘在同一把锁里，换了账号就不执行。
- * 失败抛错，旧记录不动。
- */
-suspend fun IosCampusSession.refreshLmsDue(publish: (List<LmsDue>) -> Unit) {
-    val todos = call { LmsApi(it.channel(LoginType.LMS, interactive = false)).getTodos() }
-    publishIfCurrent {
-        val merged = LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(accountId), Clock.System.now())
-        LmsDeadlineCache.save(merged, accountId)?.let(publish)
-    }
-}
+/** 静默拉一次学堂待办，不弹登录。 */
+suspend fun IosCampusSession.lmsTodos(): List<LmsTodo> =
+    call { LmsApi(it.channel(LoginType.LMS, interactive = false)).getTodos() }
 
 /** 全国节假日，公开数据。取到的留在实例里，日程和校车共用这一份。 */
 val iosHolidays: HolidaySource by lazy { HolidayCalendar { url -> IosPublicHttp.text(url) } }

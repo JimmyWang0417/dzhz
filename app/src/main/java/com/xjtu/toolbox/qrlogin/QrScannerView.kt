@@ -11,7 +11,9 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -19,7 +21,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 相机取景 + 实时二维码解码的 Compose 组件。
@@ -31,7 +32,9 @@ import com.xjtu.toolbox.app.l10n.AppStrings
 fun QrScannerView(
     modifier: Modifier = Modifier,
     onResult: (String) -> Unit,
+    onFailure: () -> Unit,
 ) {
+    val failed by rememberUpdatedState(onFailure)
     val lifecycleOwner = LocalLifecycleOwner.current
     val decoded = remember { AtomicBoolean(false) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
@@ -60,7 +63,7 @@ fun QrScannerView(
                 // 相机被策略禁用、相机服务异常时这里会抛，主线程回调里没人接就整个 App 退出
                 val provider = runCatching { providerFuture.get() }.getOrElse {
                     android.util.Log.w("QrScanner", "相机初始化失败", it) // l10n-ignore
-                    com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.qrCameraOpenFailed)
+                    failed()
                     return@addListener
                 }
                 cameraProviderRef.set(provider)
@@ -106,6 +109,9 @@ fun QrScannerView(
                         preview,
                         analysis,
                     )
+                }.onFailure {
+                    android.util.Log.w("QrScanner", "相机绑定失败", it) // l10n-ignore
+                    failed()
                 }
             }, ContextCompat.getMainExecutor(ctx))
             previewView

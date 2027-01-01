@@ -4,8 +4,8 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.agent.AgentDocBackend
 import com.xjtu.toolbox.agent.AgentDocReader
+import com.xjtu.toolbox.agent.AgentOcrClient
 import com.xjtu.toolbox.agent.AgentToolEnv
-import com.xjtu.toolbox.agent.DeepSeekOcr
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
@@ -13,6 +13,7 @@ import com.xjtu.toolbox.card.CampusCardStore
 import com.xjtu.toolbox.card.CardInfo
 import com.xjtu.toolbox.emptyroom.EmptyRoomStore
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.platform.JvmZipCodec
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.schedule.CustomCourseStore
 import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
@@ -69,8 +70,9 @@ internal class DesktopAgentToolEnv(private val auth: DesktopAuth) : AgentToolEnv
 
 /** 桌面的文档读法：没有 PDF 解析库，直说读不了；图片缩到 1600px 长边再交给模型。 */
 internal object DesktopDocBackend : AgentDocBackend {
+    override val zip = JvmZipCodec
 
-    override suspend fun pdf(name: String, bytes: ByteArray, options: AgentDocReader.Options, ocr: DeepSeekOcr?) =
+    override suspend fun pdf(name: String, bytes: ByteArray, options: AgentDocReader.Options, ocr: AgentOcrClient?) =
         AgentDocReader.Doc(DesktopStrings.current.docPdfUnsupported(name))
 
     override fun image(name: String, bytes: ByteArray): AgentDocReader.Doc =

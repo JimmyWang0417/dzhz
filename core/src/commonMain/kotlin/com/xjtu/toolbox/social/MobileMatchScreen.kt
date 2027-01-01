@@ -14,7 +14,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -26,6 +25,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.core.l10n.CoreStrings
+import com.xjtu.toolbox.platform.PermissionResult
+import com.xjtu.toolbox.platform.rememberPermissionGate
 import com.xjtu.toolbox.qrlogin.QrCamera
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.page.LocalPageVisible
@@ -109,18 +110,14 @@ fun MobileMatchScreen(
 
 @Composable
 private fun MatchCameraOverlay(camera: QrCamera, onResult: (String) -> Unit, onClose: () -> Unit) {
-    var attempts by remember { mutableStateOf(0) }
-    var granted by remember { mutableStateOf<Boolean?>(null) }
+    val gate = rememberPermissionGate(camera.permission)
+    LaunchedEffect(gate) { if (gate.result == null) gate.ask() }
+    val granted = gate.result == PermissionResult.Granted
     var cameraFailed by remember { mutableStateOf(false) }
-    if (granted == null || granted == false) {
-        key(attempts) {
-            camera.RequestPermission { granted = it }
-        }
-    }
-    camera.NavigationAppearance(granted == true)
+    camera.NavigationAppearance(granted)
     BackHandler(onBack = onClose)
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (granted == true && !cameraFailed) {
+        if (granted && !cameraFailed) {
             camera.Preview(Modifier.fillMaxSize(), onResult, onFailure = { cameraFailed = true })
         }
         Column(
@@ -131,19 +128,16 @@ private fun MatchCameraOverlay(camera: QrCamera, onResult: (String) -> Unit, onC
             Text(
                 when {
                     cameraFailed -> strings.matchCameraFailed
-                    granted == true -> strings.matchCameraAimQr
-                    else -> strings.matchCameraPermissionNeeded
+                    granted -> strings.matchCameraAimQr
+                    else -> strings.scanCameraPermission
                 },
                 style = DzhzTheme.type.small,
                 color = Color.White,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(12.dp))
-            if (granted == false) {
-                PillButton(
-                    text = strings.matchCameraAllow, onClick = { attempts++ },
-                    modifier = Modifier.fillMaxWidth(), primary = true,
-                )
+            if (gate.result != null && !granted) {
+                PillButton(gate.resolveText, onClick = gate::resolve, modifier = Modifier.fillMaxWidth(), primary = true)
                 Spacer(Modifier.height(8.dp))
             }
             PillButton(text = CommonStrings.current.cancel, onClick = onClose, modifier = Modifier.fillMaxWidth())

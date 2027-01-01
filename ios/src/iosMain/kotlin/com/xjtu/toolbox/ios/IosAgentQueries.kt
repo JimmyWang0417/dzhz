@@ -41,7 +41,7 @@ import com.xjtu.toolbox.campus.schoolCourses
 import com.xjtu.toolbox.campus.timetable
 import com.xjtu.toolbox.emptyroom.text
 import com.xjtu.toolbox.library.LibraryService
-import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.schedule.JwxtScheduleSource
 import com.xjtu.toolbox.schedule.SystemCalendarRules
 import com.xjtu.toolbox.zyxf.ZyxfAgentQuery
@@ -69,7 +69,7 @@ internal class IosAgentSchedule(
         custom = { term -> workspace.schedule.customCourses.getByTerm(session.accountId, term) },
         readHolidays = { workspace.schedule.holidays.peekCached(workspace.cache) },
         changes = campus::scheduleChanges,
-        lmsLinks = { cachedScheduleLmsLinks(workspace.cache, session.accountId, workspace::isCurrent) },
+        lmsLinks = { cachedScheduleLmsLinks(workspace.cache, session.accountId, workspace::isCurrent, loadDues = LmsDueStore::load) },
         systemCalendarNote = ::calendarNote,
         nextTermNote = { day -> CalendarAgentQueries(workspace.cache, iosSchoolCalendar()).nextTermNote(day) },
         loadMissing = ::load,
@@ -108,7 +108,7 @@ internal fun iosAgentQueries(
         { sources, deadline -> iosLatestNotices(sources, deadline) },
         { sources, keyword -> iosNotices.search(sources, keyword) },
     )
-    val lms = LmsAgentQueries(campus.lms, cache, storedDues = { LmsDeadlineCache.load(session.accountId) })
+    val lms = LmsAgentQueries(campus.lms, cache, storedDues = { LmsDueStore.load(session.accountId) })
     val materials = ZyxfAgentQuery(ZyxfTransfer(IosPublicHttp.client))
 
     return AcademicQueries(

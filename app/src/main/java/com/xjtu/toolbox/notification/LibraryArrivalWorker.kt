@@ -195,7 +195,10 @@ internal object LibraryBookingProbe {
             val startedAt = System.currentTimeMillis()
             val booking = LibraryApi(AppLibrarySession(site)).fetchMyBooking().getOrThrow()
             DemoOptions.publishIfCurrent(generation) {
-                if (owns()) {
+                if (owns() && !LibrarySeatStore.accepts(context, startedAt, AccountContext.suffixFor(owner))) {
+                    // 查询期间用户又操作过，这份不作数，下一轮再查
+                    result = LibraryProbeResult.Failed
+                } else if (owns()) {
                     if (!LibraryArrivalWatch.waiting(booking)) {
                         LibrarySeatStore.markArrivalChecked(context, AccountContext.suffixFor(owner), startedAt)
                     }

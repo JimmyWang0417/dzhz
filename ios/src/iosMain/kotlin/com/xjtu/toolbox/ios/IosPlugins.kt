@@ -358,7 +358,7 @@ private fun triggerIosHaptic(style: String): Boolean {
 /**
  * Bounded raw-DEFLATE + CRC32 codec backed by Apple's system `zlib`.
  */
-private val iosZipCodec = object : BoundedZip.Codec {
+internal val iosZipCodec: BoundedZip.Codec = object : BoundedZip.Codec {
     override fun inflateRaw(input: ByteArray, offset: Int, length: Int, emit: (ByteArray, Int) -> Unit) {
         if (length <= 0) return
         memScoped {

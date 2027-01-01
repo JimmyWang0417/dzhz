@@ -38,6 +38,8 @@ object LibraryStatus {
      * （[com.xjtu.toolbox.home.HomeStatsRefresher]），它拿到的状态仍然是「已预约」、
      * 也天然没有 `bookedAtDesk` 这个上下文。不落盘的话，下一轮刷新就会把刚开的勿扰关掉。
      * 落的是**座位号**，只有"还是同一张预约"才算数，换座 / 取消 / 离馆都会让它失效。
+     *
+     * @param fetchedAtMs 这次查询发出的时刻。之后用户又操作过、或已经有更晚的结果，这一份整个不发。
      */
     fun publish(
         context: Context,
@@ -46,22 +48,22 @@ object LibraryStatus {
         bookedAtDesk: Boolean = false,
         fetchedAtMs: Long = System.currentTimeMillis(),
     ) {
+        val isCurrent = account == AccountContext.activeAccountId
+        val prevFact = if (isCurrent) LibrarySeatStore.load(context) else null
+        val prevTimer = if (isCurrent) LibrarySeatStore.loadTimer(context) else null
+        // 卡片那一屏要「坐哪个座、还能点哪几个按钮」：当场落盘，小组件进程冷启动时才有得读。只存动作名，不存 URL
+        if (isCurrent && !LibrarySeatStore.save(context, booking, fetchedAtMs = fetchedAtMs)) return
+
         LibraryReminderScheduler.sync(context, booking, account)
         publishPresence(context, booking, account, bookedAtDesk)
         // 人还没进馆：后台盯着，闸机一刷就开勿扰（不依赖签到提醒开没开）
         LibraryArrivalWatch.sync(context, booking, account)
 
-        val isCurrent = account == AccountContext.activeAccountId
         val action = urgentAction(booking)
         if (isCurrent) HomeSignals.libraryUrgentAction = action
         InboxStore.setTodos(InboxCategories.LIBRARY, listOfNotNull(action?.let { OwnInbox.library(it, booking) }), account)
 
-        // 卡片那一屏要「坐哪个座、还能点哪几个按钮」：**当场落盘**，小组件进程冷启动时才有得读
-        // （见 LibrarySeatStore 的注释）。只存动作名，不存 URL。
         if (isCurrent) {
-            val prevFact = LibrarySeatStore.load(context)
-            val prevTimer = LibrarySeatStore.loadTimer(context)
-            LibrarySeatStore.save(context, booking, fetchedAtMs = fetchedAtMs)
             val nextTimer = LibrarySeatStore.loadTimer(context)
             LibraryCountdownNotifier.sync(context, nextTimer, account = account)
             if (prevTimer != nextTimer || prevFact?.seat != booking?.seatId || prevFact?.status != booking?.statusText) {

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.agent.AgentDocReader
 import com.xjtu.toolbox.agent.AgentSessionFiles
 import com.xjtu.toolbox.agent.AgentFileSessions
 import com.xjtu.toolbox.campus.iosAccountSuffix
@@ -11,7 +12,6 @@ import platform.Foundation.NSFileModificationDate
 import platform.Foundation.dataWithContentsOfFile
 import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.writeToFile
-import kotlin.io.encoding.Base64
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import com.xjtu.toolbox.ios.l10n.IosStrings
@@ -99,7 +99,7 @@ internal class IosAgentFiles(
     fun imageBytes(path: String): ByteArray? =
         imagePath(path)?.let { NSData.dataWithContentsOfFile(it) }?.toByteArray()?.takeIf { it.isNotEmpty() }
 
-    fun imageDataUri(path: String): String? = imageBytes(path)?.let(::jpegDataUri)
+    fun imageDataUri(path: String): String? = imageBytes(path)?.let(AgentDocReader::dataUrl)
 
     /** 存下压好的 JPEG，返回路径；账号换了或写不下时跳过那几张。 */
     @OptIn(ExperimentalUuidApi::class)
@@ -119,5 +119,3 @@ internal class IosAgentFiles(
         val IMAGE_NAME = Regex("""agent-[0-9a-f-]{36}\.jpg""")
     }
 }
-
-internal fun jpegDataUri(jpeg: ByteArray): String = "data:image/jpeg;base64," + Base64.encode(jpeg)

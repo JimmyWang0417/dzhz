@@ -3,10 +3,13 @@ package com.xjtu.toolbox.termreport
 import com.xjtu.toolbox.jwapp.ScoreItem
 import com.xjtu.toolbox.jwapp.TermScore
 import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.schedule.ScheduleCache
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 
 class TermReportGradesTest {
 
@@ -75,6 +78,55 @@ class TermReportGradesTest {
         assertEquals(null, TermReportGrades.decide(TermReportGrades.Notified.COMPLETE, "26 春", complete = true, expectedEmpty = false, missing = 0))
         // 一结束成绩就齐了：只发一条，直接到 COMPLETE
         assertEquals(TermReportGrades.Notified.COMPLETE, TermReportGrades.decide(TermReportGrades.Notified.NONE, "26 春", true, false, 0)!!.first)
+    }
+
+    /** iPhone 刚有手账提醒：升级前就结束的学期不补发「写好了」，没出齐的成绩出齐时照常告诉；之后结束的学期照常发。 */
+    @Test
+    fun termsEndedBeforeTheFirstCheckAreNotAnnouncedAgain() = runBlocking<Unit> {
+        val account = "first-check"
+        val cache = FakeTermReportEnv().cache(account)
+        ScheduleCache.writeOptimizedCourses(cache, term.code, listOf(course("PHYS405309", "核物理导论")))
+        ScheduleCache.writeCredits(cache, term.code, mapOf("PHYS405309" to 2.0))
+        val since = LocalDate(2026, 7, 20)
+        suspend fun check(t: KnownTerm, today: LocalDate) = TermReportGrades.notificationFor(t, cache, account, { null }, today, since)
+
+        assertEquals(null, check(term, since))
+        TermReportGrades.recordGraded(
+            listOf(TermScore(termCode = term.code, scoreList = listOf(ScoreItem(courseName = "核物理导论", courseCode = "PHYS405309")))), account,
+        )
+        assertEquals("成绩出齐了", check(term, LocalDate(2026, 7, 25))?.title)
+        val fall = KnownTerm("2026-2027-1", "26 秋", "2026-09-07", "2027-01-17", 19)
+        assertEquals("学期手账写好了", check(fall, LocalDate(2027, 1, 18))?.title)
+    }
+
+    /** 开始的日子在打开 App 时就记下：后台晚很多天才第一次查成绩，期间结束的学期照常提醒。 */
+    @Test
+    fun startDayIsTheDayTheAppWasOpenedNotTheFirstGradeCheck() = runBlocking<Unit> {
+        val account = "opened-early"
+        TermReportGrades.startedOn(account, LocalDate(2027, 1, 10))
+        val fall = KnownTerm("2026-2027-1", "26 秋", "2026-09-07", "2027-01-17", 19)
+        val checkDay = LocalDate(2027, 1, 25)
+        val since = TermReportGrades.startedOn(account, checkDay)
+        val reminder = TermReportGrades.notificationFor(fall, FakeTermReportEnv().cache(account), account, { null }, checkDay, since)
+        assertEquals("学期手账写好了", reminder?.title)
+    }
+
+    /** 学分没查到时分不清差的是不是 1 学分的小课：先不记，免得以后查到学分，给旧学期补发「成绩出齐了」。 */
+    @Test
+    fun oldTermIsNotSettledUntilCreditsAreKnown() = runBlocking<Unit> {
+        val account = "credits-later"
+        val cache = FakeTermReportEnv().cache(account)
+        ScheduleCache.writeOptimizedCourses(cache, term.code, listOf(course("PHYS405309", "核物理导论"), course("PE001", "体育")))
+        TermReportGrades.recordGraded(
+            listOf(TermScore(termCode = term.code, scoreList = listOf(ScoreItem(courseName = "核物理导论", courseCode = "PHYS405309")))), account,
+        )
+        val since = LocalDate(2026, 7, 20)
+        suspend fun check(today: LocalDate) = TermReportGrades.notificationFor(term, cache, account, { null }, today, since)
+
+        assertEquals(null, check(since))
+        ScheduleCache.writeCredits(cache, term.code, mapOf("PHYS405309" to 2.0, "PE001" to 1.0))
+        assertEquals(null, check(LocalDate(2026, 7, 21)))
+        assertEquals(TermReportGrades.Notified.COMPLETE, TermReportGrades.notified(account, term.code))
     }
 
     @Test

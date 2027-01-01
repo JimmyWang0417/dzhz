@@ -19,6 +19,7 @@ import com.xjtu.toolbox.auth.withSessionGuard
 import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.library.AppLibrarySession
 import com.xjtu.toolbox.library.LibraryApi
+import com.xjtu.toolbox.library.LibrarySeatStore
 import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.CancellationException
@@ -51,7 +52,7 @@ class LibraryReminderWorker(
         val generation = DemoOptions.generation
         if (DemoOptions.isActive()) return Result.retry()
 
-        try {
+        val settled = try {
             withContext(Dispatchers.IO + com.xjtu.toolbox.auth.SilentReAuth()) { checkBooking(owner, generation, action, attempt) }
         } catch (_: StaleSessionOperation) {
             return if (generation != DemoOptions.generation) Result.retry() else Result.success()
@@ -66,42 +67,46 @@ class LibraryReminderWorker(
             Log.w(TAG, "查预约失败，稍后重试：${e.message}") // l10n-ignore
             return Result.retry()
         }
-        return if (generation != DemoOptions.generation) Result.retry() else Result.success()
+        return if (!settled || generation != DemoOptions.generation) Result.retry() else Result.success()
     }
 
-    private suspend fun checkBooking(owner: String, generation: Long, action: String, attempt: Int) {
-        HeadlessSessions.manager() ?: return
+    /** 查一次并按结果提醒。查询期间别处已有更晚的结果时返回 false，要重查。 */
+    private suspend fun checkBooking(owner: String, generation: Long, action: String, attempt: Int): Boolean {
+        HeadlessSessions.manager() ?: return true
         val current = DemoOptions.captureNormalSession()
         fun ownsCheck() = current() && generation == DemoOptions.generation && AccountContext.activeAccountId == owner
+        var settled = true
         withSessionGuard(::ownsCheck) {
             val site = HeadlessSessions.site(LoginType.LIBRARY) ?: return@withSessionGuard
             val fetchedAtMs = System.currentTimeMillis()
             val booking = LibraryApi(AppLibrarySession(site)).fetchMyBooking().getOrThrow()
             DemoOptions.publishIfCurrent(generation) {
-                if (ownsCheck()) publishBooking(booking, action, attempt, owner, fetchedAtMs)
+                if (!ownsCheck()) return@publishIfCurrent
+                val reading = readingFor(applicationContext, AccountContext.suffixFor(owner), booking, fetchedAtMs, runAttemptCount)
+                if (reading == null) settled = false else remind(reading, action, attempt, owner)
             }
         }
+        return settled
     }
 
-    private fun publishBooking(booking: MyBookingInfo?, action: String, attempt: Int, owner: String, fetchedAtMs: Long) {
+    private fun remind(reading: Reading, action: String, attempt: Int, owner: String) {
         val app = applicationContext
+        val suffix = AccountContext.suffixFor(owner)
         // 顺带告诉自动勿扰：到点一查发现已经在闸机签过到（「使用中」）就该开了，离馆了就该关
-        com.xjtu.toolbox.library.LibraryStatus.publishPresence(app, booking, owner)
-        val pending = pendingAction(action, booking?.actionUrls?.keys.orEmpty())
+        if (reading.fresh) com.xjtu.toolbox.library.LibraryStatus.publishPresence(app, reading.booking, owner)
+        val pending = pendingAction(action, reading.actions)
         if (pending == null) {
             ReminderNotifier.cancelLibrary(app)
-            if (com.xjtu.toolbox.library.LibraryCountdownRules.kindOf(booking) == null) {
-                val cleared = com.xjtu.toolbox.library.LibrarySeatStore.clearTimerIfNotSuperseded(
-                    app, AccountContext.suffixFor(owner), fetchedAtMs,
-                )
-                if (cleared && owner == AccountContext.activeAccountId) {
+            if (com.xjtu.toolbox.library.LibraryCountdownRules.kindOf(reading.status, reading.actions) == null) {
+                LibrarySeatStore.saveTimer(app, null, suffix)
+                if (owner == AccountContext.activeAccountId) {
                     LibraryCountdownNotifier.cancel(app)
                     com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
                 }
             }
             return
         }
-        ReminderNotifier.notifyLibrary(app, owner, pending, booking?.seatId)
+        ReminderNotifier.notifyLibrary(app, owner, pending, reading.seat)
         // 恢复只补发通知，不动既有的复查排程和倒计时
         if (action == ACTION_RETURN && attempt < MAX_RETURN_CHECKS) {
             LibraryReminderScheduler.scheduleReturnCheck(app, attempt + 1, owner)
@@ -112,7 +117,32 @@ class LibraryReminderWorker(
         }
     }
 
+    /** 按哪份预约提醒。[fresh] 是这次查到的，[booking] 只有它才有。 */
+    internal class Reading(
+        val seat: String?,
+        val status: String?,
+        val actions: Set<String>,
+        val fresh: Boolean,
+        val booking: MyBookingInfo? = null,
+    )
+
     companion object {
+        /**
+         * 查询期间用户又操作过、或别处已有更晚的结果时，这次查到的不作数，返回 null 重查一次：
+         * 提醒是按唯一任务排的，这里就此结束的话，没有别人会补上。
+         * 重查的次数用完，就照本机记下的那份提醒，它比这次查到的新。
+         */
+        internal fun readingFor(
+            context: Context, suffix: String, booking: MyBookingInfo?, fetchedAtMs: Long, runAttempt: Int,
+        ): Reading? = when {
+            LibrarySeatStore.accepts(context, fetchedAtMs, suffix) ->
+                Reading(booking?.seatId, booking?.statusText, booking?.actionUrls?.keys.orEmpty(), fresh = true, booking)
+            runAttempt < MAX_ERROR_RETRIES -> null
+            else -> LibrarySeatStore.load(context, suffix).let { saved ->
+                Reading(saved?.seat, saved?.status, saved?.actions.orEmpty().toSet(), fresh = false)
+            }
+        }
+
         const val KEY_ACTION = "action"
         const val KEY_ACCOUNT = "library_reminder_account"
         const val KEY_ATTEMPT = "attempt"
