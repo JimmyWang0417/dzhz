@@ -241,15 +241,16 @@ internal class CampusCardViewModel(
         val (start, end) = range
         requests.restart {
             try {
+                val request = source.forRefresh()
                 val (info, all) = coroutineScope {
                     // 阻塞式 IO 由端口实现自己包，这里只剩合并/去重/排序的纯计算。
-                    val txs = async(Dispatchers.Default) { attempt { fetchRange(start, end, accountId) } }
-                    val info = attempt { source.card() }
+                    val txs = async(Dispatchers.Default) { attempt { request.fetchRange(start, end, accountId) } }
+                    val info = attempt { request.card() }
                     info.onSuccess {
                         if (isCurrent && !switched()) {
                             cardInfo = it
                             // 余额先写：流水失败时它照样落盘。
-                            source.persistCard(it, accountId)
+                            request.persistCard(it, accountId)
                         }
                     }
                     info to txs.await()
@@ -262,8 +263,8 @@ internal class CampusCardViewModel(
                     transactionsError = null
                     // 失败时页面上的旧余额可能已落后于磁盘，只把新流水交给存储层。
                     val card = info.getOrNull()
-                    if (card == null) source.persistTransactions(list, start, end, accountId)
-                    else source.persist(card, list, start, end, accountId)
+                    if (card == null) request.persistTransactions(list, start, end, accountId)
+                    else request.persist(card, list, start, end, accountId)
                 }
                 if (!isCurrent || switched()) return@restart
                 if (info.isSuccess) {
@@ -306,15 +307,15 @@ internal class CampusCardViewModel(
      * 缓存覆盖了这段范围就从最新往回拉，接上缓存为止（平时一页）；否则整段拉。
      * 以前固定补最近 7 天，隔了一周以上没打开，中间那段就漏了。
      */
-    private suspend fun fetchRange(start: LocalDate, end: LocalDate, accountId: String?): List<Transaction> {
-        val cached = source.snapshot(start, end, accountId)
+    private suspend fun CampusCardSource.fetchRange(start: LocalDate, end: LocalDate, accountId: String?): List<Transaction> {
+        val cached = snapshot(start, end, accountId)
         val cachedStart = cached?.rangeStart?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         // 旧版本最多缓存 12 页，却标记整段已覆盖；完整拉取后再覆盖快照，修复这类旧缓存。
         if (cached == null || !cached.transactionsComplete || cachedStart == null || cachedStart > start || cached.transactions.isEmpty()) {
-            return source.allTransactions(start, end, maxPages = 400)
+            return allTransactions(start, end, maxPages = 400)
         }
         val known = cached.transactions.mapTo(HashSet()) { it.uniqueKey() }
-        val fresh = source.transactionsUntilKnown(start, end, maxPages = 400, pageSize = PAGE_SIZE) { it.uniqueKey() in known }
+        val fresh = transactionsUntilKnown(start, end, maxPages = 400, pageSize = PAGE_SIZE) { it.uniqueKey() in known }
         return (fresh + cached.transactions.filter { tx -> tx.date()?.let { it in start..end } == true })
             .distinctBy { it.uniqueKey() }
             .sortedByDescending { it.time }

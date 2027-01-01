@@ -241,7 +241,7 @@ private class KtorTermReportEnvAdapter(
     }
 
     override suspend fun attendance(): AttendanceApi? = try {
-        AttendanceApi(workspace.accounts.attendanceSite(workspace.epoch, interactive = true))
+        AttendanceApi(workspace.accounts.attendanceSite(workspace.epoch, interactive = false))
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (_: Exception) {

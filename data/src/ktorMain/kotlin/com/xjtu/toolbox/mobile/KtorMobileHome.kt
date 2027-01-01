@@ -361,7 +361,7 @@ internal class KtorHomeState(pinned: List<String>?) {
             if (saved != null) remote = remote.withSavedSummaries(SAVED_KTOR_STAT_ROUTES, saved)
             if (!force && workspace.platform.isOnline() == false) return
             val nowMs = Clock.System.now().toEpochMilliseconds()
-            if (!force && lastCompletedAtMs > 0L && nowMs - lastCompletedAtMs in 0 until SILENT_COOLDOWN_MS) return
+            val coolingDown = !force && lastCompletedAtMs > 0L && nowMs - lastCompletedAtMs in 0 until SILENT_COOLDOWN_MS
             val latest = withContext(Dispatchers.Default) {
                 val out = remote.toMutableMap()
                 fun saveStat(route: AppRoute, stat: HomeStat?) {
@@ -377,17 +377,18 @@ internal class KtorHomeState(pinned: List<String>?) {
                 val sources = KtorHomeSources(
                     accounts = workspace.accounts,
                     epoch = workspace.epoch,
-                    account = workspace.accountId,
                     cache = workspace.cache,
-                    onSeatCardUpdated = { owner, booking ->
-                        workspace.platform.notifications.updateSeatCard(owner, booking)
-                    },
                 )
                 try {
                     // Rebuild the account's in-memory ledger on cold start. Do not persist raw
                     // transactions in an exportable preferences partition or a reusable session.
                     val cachedCard = workspace.card.homeSnapshot(workspace.accountId)
-                    if ((force || cachedCard?.transactionsComplete != true) && workspace.isCurrent() &&
+                    val today = todayOnCampus()
+                    val from = today.minus(29, DateTimeUnit.DAY)
+                    val due = force || workspace.card.needsHomeLedger(workspace.accountId, from, today, nowMs)
+                    // A payment can change the balance during the general home cooldown.
+                    if (coolingDown && (!due || cachedCard == null)) return@withContext out
+                    if (due && workspace.isCurrent() &&
                         workspace.accounts.canRefreshSilently(workspace.epoch, workspace.accountId)
                     ) {
                         val source = workspace.card.homeSource()
@@ -396,8 +397,6 @@ internal class KtorHomeState(pinned: List<String>?) {
                             if (workspace.isCurrent()) source.persistCard(info, workspace.accountId)
                         }
                         if (workspace.isCurrent()) {
-                            val today = todayOnCampus()
-                            val from = today.minus(29, DateTimeUnit.DAY)
                             try {
                                 val txs = source.allTransactions(from, today, maxPages = 10)
                                 if (workspace.isCurrent()) source.persistTransactions(txs, from, today, workspace.accountId)
@@ -416,6 +415,7 @@ internal class KtorHomeState(pinned: List<String>?) {
                     throw cancel
                 } catch (_: Exception) {
                 }
+                if (coolingDown) return@withContext out
                 try {
                     val stat = sources.attendanceStat()
                     if (stat != null && workspace.isCurrent()) saveStat(AppRoute.Attendance, stat)
@@ -424,7 +424,7 @@ internal class KtorHomeState(pinned: List<String>?) {
                 } catch (_: Exception) {
                 }
                 try {
-                    val booking = sources.library()
+                    val booking = checkNotNull(workspace.library).readForHome()
                     saveStat(AppRoute.Library, sources.libraryStat(booking))
                 } catch (cancel: CancellationException) {
                     throw cancel
@@ -626,7 +626,7 @@ internal class KtorHomeState(pinned: List<String>?) {
             }
             if (workspace.isCurrent()) {
                 remote = latest
-                lastCompletedAtMs = Clock.System.now().toEpochMilliseconds()
+                if (!coolingDown) lastCompletedAtMs = Clock.System.now().toEpochMilliseconds()
             }
         } finally {
             inFlight = false

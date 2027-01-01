@@ -501,6 +501,14 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
     }
 }
 
+private suspend fun KtorWorkspace.loadProfileSilently(): HelloProfile? = try {
+    accounts.withAccount(epoch) { it.helloProfile(interactive = false) }
+} catch (cancel: CancellationException) {
+    throw cancel
+} catch (_: Exception) {
+    null
+}
+
 @Composable
 private fun KtorStudentInfoPage(context: KtorPageContext) {
     val workspace = context.workspace
@@ -546,7 +554,7 @@ private fun KtorStudentInfoPage(context: KtorPageContext) {
         initialProfile = initialProfile,
         loadProfile = {
             if (demo == null && accountId.isNotBlank()) {
-                runCatching { workspace.accounts.withAccount(workspace.epoch) { it.helloProfile() } }.getOrNull()
+                workspace.loadProfileSilently()
             } else null
         },
         cachedDoc = { publicCache?.let(StudentInfoCache::cachedPublic) },
@@ -782,7 +790,7 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
         snapshotFlow { pageVisible.value }.first { it }
         if (!workspace.isCurrent()) return@LaunchedEffect
         launch { runCatching { workspace.accounts.refreshProfile(workspace.epoch) } }
-        val loaded = runCatching { workspace.accounts.withAccount(workspace.epoch) { it.helloProfile() } }.getOrNull()
+        val loaded = workspace.loadProfileSilently()
         if (loaded != null && workspace.isCurrent()) {
             helloProfile = loaded
             val portraitUrl = loaded.pictureUrl

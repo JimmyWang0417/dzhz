@@ -199,7 +199,15 @@ internal object KtorTelemetryReporter {
         )
         val ok = try {
             withContext(Dispatchers.IO) {
-                if (events.any { it.name == EVENT_ACTIVE } && !preferences(platform).isEnabled) return@withContext false
+                val current = synchronizedBlock(decisionLock) {
+                    val enabled = preferences(platform).isEnabled
+                    val expected = if (enabled) CONSENT_ENABLED else CONSENT_DISABLED
+                    val eventKind = if (enabled) EVENT_ACTIVE else EVENT_OPT_OUT
+                    val pending = loadPending().associateBy { it.id }
+                    consent() == expected && existingInstallId() == installId &&
+                        events.all { it.name == eventKind && pending[it.id] == it }
+                }
+                if (!current) return@withContext false
                 val response = ktorCampusPublicClient.post("$endpoint/v1/events") {
                     header("User-Agent", "dzhz-${platform.platformTag}-telemetry/1")
                     contentType(ContentType.Application.Json)

@@ -28,7 +28,7 @@ import com.xjtu.toolbox.html.dom.HtmlDom
 /** 图书馆座位系统（`rg.lib.xjtu.edu.cn:8086`）的取数：读（校区/区域/座位/平面图/我的预约）与写（预约/换座/签到/取消/切校区）。 */
 class LibraryService private constructor(
     private val exchange: suspend (LibraryRequest) -> LibraryResponse,
-    private val onMyPage: (String, String, MyBookingInfo?) -> Unit,
+    private val beginBookingQuery: () -> (String, String, MyBookingInfo?) -> Unit,
     private val authExpired: () -> SessionExpiredException,
     private val floorSelection: Mutex,
 ) {
@@ -36,7 +36,7 @@ class LibraryService private constructor(
         exchange: suspend (LibraryRequest) -> LibraryResponse,
         onMyPage: (String, String, MyBookingInfo?) -> Unit = { _, _, _ -> },
         authExpired: () -> SessionExpiredException = { SessionExpiredException("图书馆") },
-    ) : this(exchange, onMyPage, authExpired, Mutex())
+    ) : this(exchange, { onMyPage }, authExpired, Mutex())
 
     /** qspace 会在服务端会话中记录所选楼层；共享该会话的全部读取与预约操作都必须串行执行。 */
     fun silentReader(): LibraryService = LibraryService(
@@ -44,12 +44,18 @@ class LibraryService private constructor(
             require(request.mode == LibraryRequest.Mode.READ || request.mode == LibraryRequest.Mode.IMAGE)
             exchange(request.copy(interactive = false))
         },
-        onMyPage = { _, _, _ -> },
+        beginBookingQuery = { { _, _, _ -> } },
         authExpired = authExpired,
         floorSelection = floorSelection,
     )
 
     companion object {
+        /** Capture a per-query observer before the first request, including any login retry. */
+        fun observingBookings(
+            exchange: suspend (LibraryRequest) -> LibraryResponse,
+            begin: () -> (String, String, MyBookingInfo?) -> Unit,
+        ) = LibraryService(exchange, begin, { SessionExpiredException("图书馆") }, Mutex())
+
         private const val BASE_URL = LibraryPages.BASE_URL
         private const val TAG = "LibraryApi"
         internal val IMAGE_NAME = LibraryRequests.imageName
@@ -665,7 +671,7 @@ class LibraryService private constructor(
             if (!response.isSuccessful) throw IOException("预约查询失败：HTTP ${response.code}")
             LibraryBookingQuery.Page(html, response.url)
         },
-        onRecognized = onMyPage,
+        onRecognized = beginBookingQuery(),
     )
 
     /** 执行操作（签到/离馆/回馆/取消） */
