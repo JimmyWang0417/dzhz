@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.feedback
 
+import com.xjtu.toolbox.home.foldWidth
+import com.xjtu.toolbox.home.trimQueryEdges
 import io.github.xjtudzhz.pinyin.PinyinSearch
 
 internal fun Char?.isLatinWord() = this != null && (this in 'a'..'z' || this in '0'..'9')

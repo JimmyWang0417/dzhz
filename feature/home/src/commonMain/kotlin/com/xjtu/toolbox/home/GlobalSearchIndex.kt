@@ -82,9 +82,12 @@ object GlobalSearchIndex {
         extra: List<AppService> = emptyList(),
         openable: Set<String>? = null,
     ): List<SearchEntry> {
-        return entries(accountType, extra, openable).searchRanked(query) { entry ->
-            listOf(entry.title, entry.subtitle) + entry.aliases
-        }
+        val entries = entries(accountType, extra, openable)
+        val found = entries.searchRanked(query) { entry -> listOf(entry.title, entry.subtitle) + entry.aliases }
+        // 目录里没写的说法按词表认，接在后面
+        val screens = entries.filterIsInstance<SearchEntry.Screen>().associateBy { it.route.id }
+        val spoken = SearchWords.routesFor(query, loose = found.none { it is SearchEntry.Screen }).mapNotNull(screens::get)
+        return (found + spoken).distinct()
     }
 }
 

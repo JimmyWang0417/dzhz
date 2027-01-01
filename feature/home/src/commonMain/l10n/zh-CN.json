@@ -72,6 +72,8 @@
   "search_url_open_webvpn": "通过 WebVPN 访问",
   "search_url_open_webvpn_desc": "校外访问校内网站",
   "search_section_features": "功能",
+  "search_answer_next": "接下来",
+  "search_answer_week": "教学周",
   "search_ask_with_query": "用这句话提问",
   "search_no_matches": "没有匹配的服务",
   "search_a11y_ask_agent": "问小岱：{title}",

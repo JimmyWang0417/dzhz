@@ -48,7 +48,10 @@ import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.feedback.EmptyState
+import com.xjtu.toolbox.ui.PrivateThings
+import com.xjtu.toolbox.ui.rememberCampusNow
 import com.xjtu.toolbox.ui.theme.serviceColor
+import io.github.dzhz.ui.effect.PrivateContent
 
 /** 顶栏和搜索展开状态由宿主管理。两端共用同一份目录、快捷词、匹配和结果列表。 */
 @Composable
@@ -62,6 +65,8 @@ fun ServiceSearchContent(
     /** 非空时只展示当前宿主能打开的入口。 */
     openable: Set<String>? = null,
     accountType: AccountType? = null,
+    /** 首页手上的数据：问余额、第几周、下节课、下场考试时直接答。 */
+    home: HomeHost? = null,
     extraServices: List<AppService> = emptyList(),
     onAskAgent: ((String) -> Unit)? = null,
     onOpenUrl: (String) -> Unit = { onRoute(AppRoute.Browser(it)) },
@@ -75,6 +80,8 @@ fun ServiceSearchContent(
         GlobalSearchIndex.search(query, accountType, extraServices, routes)
     }
     val chips = remember(openable, AppLocale.current) { GlobalSearchIndex.quickChips(openable) }
+    val now = rememberCampusNow()
+    val answers = home?.let { searchAnswers(query, it, now) }.orEmpty().filter { openable == null || it.route.id in openable }
     val askAgent = onAskAgent.takeIf { agentEnabled && (openable == null || AppRoute.Agent.id in openable) }
     Column(
         modifier
@@ -100,6 +107,7 @@ fun ServiceSearchContent(
             } else {
                 SearchResultList(
                     query = query,
+                    answers = answers,
                     results = results,
                     onNavigate = onRoute,
                     onAskAgent = askAgent,
@@ -149,6 +157,7 @@ private fun SearchEmptyHints(
 @Composable
 private fun SearchResultList(
     query: String,
+    answers: List<SearchAnswer>,
     results: List<SearchEntry>,
     onNavigate: (AppRoute) -> Unit,
     onAskAgent: ((String) -> Unit)?,
@@ -164,6 +173,12 @@ private fun SearchResultList(
     // 末尾让出小白条和键盘，最后一条结果能滚到它们上面
     val bottomInset = WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
     LazyColumn(contentPadding = PaddingValues(top = topPadding + 16.dp, bottom = 12.dp + bottomInset)) {
+        if (answers.isNotEmpty()) {
+            item(key = "answers") {
+                ResultGroup { answers.forEach { answer -> AnswerRow(answer) { onNavigate(answer.route) } } }
+                Spacer(Modifier.height(SEARCH_GROUP_GAP))
+            }
+        }
         if (url != null) {
             item(key = "url") {
                 SectionLabel(strings.searchSectionUrl)
@@ -197,7 +212,7 @@ private fun SearchResultList(
                     SearchResultRow(SearchIcon.Agent, query, strings.searchAskWithQuery, onClick = { onAskAgent(query) })
                 }
             }
-        } else if (url == null && screens.isEmpty()) {
+        } else if (url == null && screens.isEmpty() && answers.isEmpty()) {
             item(key = "empty") { EmptyState(strings.searchNoMatches) }
         }
     }
@@ -226,6 +241,27 @@ private fun SectionLabel(text: String) {
 /** 一组结果收进一张卡，行间细线。 */
 @Composable
 private fun ResultGroup(content: @Composable ColumnScope.() -> Unit) = SolidCard(Modifier.fillMaxWidth(), content = content)
+
+@Composable
+private fun AnswerValue(answer: SearchAnswer, value: String) {
+    if (answer.amount) PrivateContent(PrivateThings.Amounts, answer.title, color = DzhzTheme.colors.ink) { AnswerText(value) }
+    else AnswerText(value)
+}
+
+@Composable
+private fun AnswerText(text: String) = Text(text, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+
+@Composable
+private fun AnswerRow(answer: SearchAnswer, onClick: () -> Unit) = ListRow(
+    answer.title,
+    overline = answer.overline,
+    note = answer.note,
+    noteLines = 1,
+    leading = { IconTile(HomeIcons.of(answer.route), serviceColor(answer.route.id), size = 34.dp) },
+    trailing = if (answer.value == null) null else ({ AnswerValue(answer, answer.value) }),
+    chevron = true,
+    onClick = onClick,
+)
 
 @Composable
 private fun SearchResultRow(
