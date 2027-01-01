@@ -195,5 +195,11 @@
   "favorite_seats_empty_hint": "在预约页选中座位后，点座位旁的星标收藏。",
   "show_all_favorite_seats": "查看全部",
   "favorite_status_loading": "查询中",
-  "find_socket_seat": "找有插座的空位"
+  "find_socket_seat": "找有插座的空位",
+  "recommended_seats": "推荐座位",
+  "recommendation_socket": "有插座 · {seatId}",
+  "recommendation_comfort": "好坐 · {seatId}",
+  "recommendation_last": "上次坐过 · {seatId}",
+  "recommendation_nearby": "上次座位附近 · {seatId}",
+  "recommendation_free": "空位 · {seatId}"
 }
