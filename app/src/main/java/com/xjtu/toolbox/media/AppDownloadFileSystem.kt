@@ -22,6 +22,8 @@ class AppDownloadFileSystem(context: Context) : DownloadFileSystem {
 
     override val downloadRoot: String get() = downloadDir.absolutePath
 
+    override fun ownsPrivateDownload(path: String): Boolean = ownsReplayDownload(downloadDir, path)
+
     override suspend fun ensureDirectory(path: String): Boolean = withContext(Dispatchers.IO) {
         val dir = File(path)
         dir.mkdirs() || dir.isDirectory

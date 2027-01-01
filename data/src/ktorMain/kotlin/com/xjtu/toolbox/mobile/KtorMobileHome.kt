@@ -352,9 +352,15 @@ internal class KtorHomeState(pinned: List<String>?) {
         try {
             val latest = withContext(Dispatchers.Default) {
                 val out = remote.toMutableMap()
-                fun saveStat(route: AppRoute, stat: HomeStat) {
-                    out[route.id] = stat
-                    MobileHomeSummaries.push(workspace.cache, route, stat.value, stat.detail, stat.lines, stat.count)
+                fun saveStat(route: AppRoute, stat: HomeStat?) {
+                    if (!workspace.isCurrent()) return
+                    if (stat == null) {
+                        out.remove(route.id)
+                        workspace.cache.dropJson(MobileHomeSummaries.summaryKey(route.id))
+                    } else {
+                        out[route.id] = stat
+                        MobileHomeSummaries.push(workspace.cache, route, stat)
+                    }
                 }
                 val sources = KtorHomeSources(
                     accounts = workspace.accounts,
@@ -383,11 +389,7 @@ internal class KtorHomeState(pinned: List<String>?) {
                 }
                 try {
                     val booking = sources.library()
-                    if (workspace.isCurrent()) {
-                        val stat = sources.libraryStat(booking)
-                        if (stat != null) saveStat(AppRoute.Library, stat)
-                        else out.remove(AppRoute.Library.id)
-                    }
+                    saveStat(AppRoute.Library, sources.libraryStat(booking))
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (_: Exception) {
@@ -435,7 +437,7 @@ internal class KtorHomeState(pinned: List<String>?) {
                             isCurrent = workspace::isCurrent,
                             collectDeadlines = {},
                         )
-                        if (stat != null && workspace.isCurrent()) saveStat(AppRoute.Lms(), stat)
+                        saveStat(AppRoute.Lms(), stat)
                     }
                 } catch (cancel: CancellationException) {
                     throw cancel

@@ -6,6 +6,14 @@ import kotlin.test.assertSame
 
 class ResampleTest {
     @Test
+    fun invalidRateLeavesSamplesUntouched() {
+        val samples = floatArrayOf(0f, 1f)
+        for (rate in listOf(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            assertSame(samples, resample(samples, rate))
+        }
+    }
+
+    @Test
     fun `rate 1 原样返回，2 倍速长度减半，0_5 倍速长度翻倍`() {
         val x = FloatArray(100) { it / 100f }
         assertSame(x, resample(x, 1f))

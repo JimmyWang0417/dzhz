@@ -158,7 +158,7 @@ fun HomeClassicScreen(
         Box(Modifier.matchParentSize().then(if (glass) (pageBackdrop?.recordInto(Modifier) ?: Modifier) else Modifier)) {
         HomeWallpaper(background, Modifier.matchParentSize())
         HeadPicture(head.head, animated = !head.showAppearance)
-        // 打开别的页时只有内容往后退，壁纸和头图铺满不动（见 PageRecede）
+        // 打开别的页时只有内容往后退，壁纸、头图和顶栏不动（见 PageRecede）
         RecedingContent(Modifier.matchParentSize()) {
             // 下拉刷新（#950）：圈出在顶栏下面
             HomePullRefresh(refresh, head, contentTopPadding, if (topActions != null) BOARD_BAR_HEIGHT else 0.dp) {
@@ -225,7 +225,7 @@ fun HomeClassicScreen(
         }
         }
         if (topActions != null) {
-            RecedingContent(Modifier.padding(sideInsets)) {
+            Box(Modifier.padding(sideInsets)) {
                 HomeBar(host, refresh, head, scroll, if (glass) pageBackdrop else null, contentTopPadding, topActions, topBarSearch, searching)
             }
         }

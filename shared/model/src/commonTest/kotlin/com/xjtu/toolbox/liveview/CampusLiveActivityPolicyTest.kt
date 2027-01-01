@@ -10,6 +10,7 @@ import com.xjtu.toolbox.venue.OrderInfo
 import com.xjtu.toolbox.venue.VenueReminders
 import com.xjtu.toolbox.venue.bookings
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.atStartOfDayIn
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -75,7 +76,7 @@ class CampusLiveActivityPolicyTest {
         assertEquals("上课地点", prePayload.pickupTitle)
         assertEquals("教2楼-西403", prePayload.pickupContent)
         assertEquals("20分", prePayload.badgeText)
-        assertEquals(1_000_000L + 20 * 60_000L, prePayload.countdownEndMs)
+        assertEquals(960_000L + 20 * 60_000L, prePayload.countdownEndMs)
 
         val during = assertIs<CampusLiveActivityPolicy.Snapshot.NextClass>(
             CampusLiveActivityPolicy.resolve(
@@ -402,5 +403,33 @@ class CampusLiveActivityPolicyTest {
         assertEquals(1, venueCandidates.size)
         assertEquals("羽毛球场", venueCandidates[0].venueName)
         assertEquals("5号场", venueCandidates[0].courtLabel)
+    }
+
+    @Test
+    fun minuteAlignmentAndChangingDetailsUpdateExistingCards() {
+        val seq = CampusLiveActivityPolicy.Sequencer()
+        val course = CampusLiveActivityPolicy.Snapshot.NextClass("数学", "A", 480, 580, 1, false)
+        val first = assertIs<CampusLiveActivityPolicy.Sequencer.Update.Publish>(seq.next(course, 119_999L))
+        assertEquals(120_000L, first.payload.countdownEndMs)
+        assertIs<CampusLiveActivityPolicy.Sequencer.Update.Publish>(seq.next(course.copy(timeRangeText = "08:00–09:40")))
+        val seat = CampusLiveActivityPolicy.Snapshot.LibrarySeat("A", "B", CampusLiveActivityPolicy.LibraryMode.AWAY, 61, 1800)
+        seq.next(seat)
+        assertIs<CampusLiveActivityPolicy.Sequencer.Update.Publish>(seq.next(seat.copy(remainingSeconds = 60)))
+        assertIs<CampusLiveActivityPolicy.Sequencer.Update.Publish>(seq.next(seat.copy(remainingSeconds = 60, totalSeconds = 3600)))
+        assertEquals("", CampusLiveActivityPolicy.estimateWalkHint("主楼C-104", "主楼C-204"))
+    }
+
+    @Test
+    fun lastMinuteAndNextDayReservationsKeepTheirRealStart() {
+        val today = LocalDate(2026, 12, 31)
+        val midnight = LocalDate(2027, 1, 1).atStartOfDayIn(com.xjtu.toolbox.util.CampusTimeZone).toEpochMilliseconds()
+        val events = listOf(-1, 10).map { offset ->
+            val start = midnight + offset * 60_000L
+            com.xjtu.toolbox.notification.TimedReminder("id", "球场", "1号场", start - 1_800_000L, start, "venue")
+        }
+        val venues = CampusLiveActivityPolicy.venuesFromTimedReminders(events, today, midnight - 600_000L)
+        assertEquals(listOf(1439, 1450), venues.map { it.startMinuteOfDay })
+        assertTrue(venues.all { it.endMinuteOfDay > it.startMinuteOfDay })
+        assertEquals("00:10 入场", venues.last().slotText)
     }
 }

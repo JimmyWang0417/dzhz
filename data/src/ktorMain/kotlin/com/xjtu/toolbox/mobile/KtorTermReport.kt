@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -109,9 +110,10 @@ private class KtorTermReportHost(
     ) {
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         val visible = LocalPageVisible.current
+        val currentPlaying by rememberUpdatedState(playing)
         var attempt by remember(songId) { mutableIntStateOf(0) }
         LaunchedEffect(songId, lifecycle, visible, attempt) {
-            val enabled = lifecycle.currentStateFlow.combine(snapshotFlow { playing && visible.value }) { stage, shown ->
+            val enabled = lifecycle.currentStateFlow.combine(snapshotFlow { currentPlaying && visible.value }) { stage, shown ->
                 shown && stage.isAtLeast(Lifecycle.State.RESUMED)
             }
             playReportMusic(
@@ -136,7 +138,7 @@ private class KtorTermReportHost(
             onDispose { events.onPage(null) }
         }
         surface.Mount(
-            html = content.prepared(),
+            html = remember(content.html) { content.prepared() },
             annual = content.paper,
             modifier = modifier,
             onLoad = { events.onLoaded(bridgePage) },

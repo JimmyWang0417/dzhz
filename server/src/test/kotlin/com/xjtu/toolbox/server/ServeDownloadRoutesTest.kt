@@ -707,6 +707,8 @@ private class TempFileSystem(private val root: File) : DownloadFileSystem {
 
     override val downloadRoot: String = root.absolutePath
 
+    override fun ownsPrivateDownload(path: String) = com.xjtu.toolbox.media.ownsReplayDownload(root, path)
+
     override suspend fun ensureDirectory(path: String): Boolean {
         val dir = File(path)
         return dir.isDirectory || dir.mkdirs()

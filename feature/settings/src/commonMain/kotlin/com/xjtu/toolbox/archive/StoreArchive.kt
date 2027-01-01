@@ -317,7 +317,7 @@ object StoreArchive {
                 if ((unmapped[family] ?: 0) > 0) return@forEach
                 val (suffix, name) = family
                 val local = runCatching { target.listFiles(suffix, name) }.getOrElse { emptyList<String>() }
-                local.filterNot { it in keep }.forEach { stale ->
+                local.filterNot { it in keep || (!source.includesBinaryFiles && ArchiveBinaryPaths.isBinaryRelPath(it)) }.forEach { stale ->
                     steps += ArchiveImportStep.RemoveFile(suffix, stale)
                     diff = diff.copy(filesDeleted = diff.filesDeleted + 1)
                 }
@@ -432,7 +432,7 @@ object StoreArchive {
                     }
                     // 一族行一次写完（Android 是一个事务）：要么整族落地，要么这一族一行没动
                     is ArchiveImportStep.WriteRows ->
-                        undo += ArchiveUndo.Rows(step.relPath, target.writeRows(step.relPath, step.add, step.replace))
+                        undo += target.writeRowsForImport(step)
                 }
             }.isSuccess
 
@@ -586,7 +586,7 @@ object StoreArchive {
                         target.removeFile(op.suffix, op.relPath) ||
                             target.readFile(op.suffix, op.relPath) == null &&
                             target.readBinaryFile(op.suffix, op.relPath) == null
-                    is ArchiveUndo.Rows -> target.undoRows(op.relPath, op.undo)
+                    is ArchiveUndo.Rows -> op.restore(target)
                 }
             }.getOrDefault(false)
             if (!restored) unrestored++
@@ -634,9 +634,13 @@ object StoreArchive {
         val records = mutableListOf<ArchiveCodec.StoreRecord>()
         storePaths.forEach { path ->
             val json = source.readStore(path) ?: return Validated.Failed(strings.archiveValidateStoreUnreadable(path))
-            records += runCatching { ArchiveCodec.decodeStore(json) }.getOrElse {
+            val record = runCatching { ArchiveCodec.decodeStore(json) }.getOrElse {
                 return Validated.Failed(strings.archiveValidateStoreDecode(path, it.message ?: it::class.simpleName.orEmpty()))
             }
+            if (ArchivePaths.parseStorePath(path) != (record.base to record.suffix)) {
+                return Validated.Failed(strings.archiveValidateStoreDecode(path, strings.archiveCodecInvalidStore(record.snapshot.rawName)))
+            }
+            records += record
         }
         return Validated.Ok(manifest, storePaths.sorted(), records)
     }

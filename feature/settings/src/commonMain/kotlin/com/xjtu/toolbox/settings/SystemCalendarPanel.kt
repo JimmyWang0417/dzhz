@@ -17,6 +17,8 @@ import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.SettingsCard
 import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.overlay.ElementSheet
+import com.xjtu.toolbox.platform.showFailure
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** 宿主注册系统文件选择器，只有用户点击「导入」才启动。取消或读取失败时不回传正文。 */
@@ -68,6 +70,10 @@ fun SystemCalendarPanelContent(
                         scope.launch {
                             try {
                                 picker.launch()
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                showFailure(SettingsStrings.current.calendarPickerFailed)
                             } finally {
                                 busy = false
                             }

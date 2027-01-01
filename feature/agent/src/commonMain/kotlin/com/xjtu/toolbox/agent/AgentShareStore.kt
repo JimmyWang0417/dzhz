@@ -51,11 +51,19 @@ class AgentShareStore(
     fun all(): List<AgentSharedMaterial> = transaction(emptyList(), ::load)
 
     private fun load(dropped: MutableList<String>): List<AgentSharedMaterial> {
-        val saved = AppJson.decodeFromString<List<AgentSharedMaterial>>(prefs.getString(KEY) ?: "[]")
-        val kept = saved.filter { now() - it.updatedAt < EXPIRY_MS }.sortedByDescending { it.updatedAt }.take(MAX_ITEMS)
+        val raw = prefs.getString(KEY) ?: return emptyList()
+        val saved = try {
+            AppJson.decodeFromString<List<AgentSharedMaterial>>(raw)
+        } catch (_: IllegalArgumentException) {
+            // A damaged index must not break composition or authorize deleting attachments.
+            return emptyList()
+        }
+        val cutoff = now() - EXPIRY_MS
+        val kept = saved.filter { it.updatedAt > cutoff }.sortedByDescending { it.updatedAt }
+            .distinctBy { it.id }.take(MAX_ITEMS)
         if (kept != saved) {
             write(kept)
-            dropped += saved.filter { old -> kept.none { it.id == old.id } }.flatMap { it.images }
+            dropped += saved.flatMap { it.images } - kept.flatMap { it.images }.toSet()
         }
         return kept
     }
@@ -64,11 +72,14 @@ class AgentShareStore(
         if (text.isBlank() && images.isEmpty()) return null
         return transaction(null) { dropped ->
             val saved = load(dropped)
-            val stamp = maxOf(now(), (saved.maxOfOrNull { it.id } ?: 0) + 1)
+            val stamp = maxOf(now(), (saved.maxOfOrNull { maxOf(it.id, it.updatedAt) } ?: 0L) + 1)
             val item = AgentSharedMaterial(stamp, SharedMaterialText.limit(text.trim()), images.take(AgentVision.MAX_IMAGES_PER_MESSAGE), stamp)
             val next = listOf(item) + saved
-            write(next.take(MAX_ITEMS))
+            val kept = next.take(MAX_ITEMS)
+            write(kept)
+            dropped += images.drop(AgentVision.MAX_IMAGES_PER_MESSAGE)
             dropped += next.drop(MAX_ITEMS).flatMap { it.images }
+            dropped.removeAll(kept.flatMap { it.images }.toSet())
             item
         }
     }
@@ -90,7 +101,7 @@ class AgentShareStore(
             val remaining = saved.filterNot { it.id == id }
             if (text == null) {
                 write(remaining)
-                dropped += item.images
+                dropped += item.images - remaining.flatMap { it.images }.toSet()
             } else {
                 val stamp = maxOf(now(), saved.first().updatedAt + 1)
                 write(listOf(item.copy(text = SharedMaterialText.limit(text), updatedAt = stamp)) + remaining)

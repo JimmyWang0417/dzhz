@@ -55,11 +55,15 @@ import com.xjtu.toolbox.account.scores
 import com.xjtu.toolbox.account.siteChannel
 import com.xjtu.toolbox.account.timetable
 import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.auth.SilentReAuth
 import com.xjtu.toolbox.auth.MfaDialogHost
 import com.xjtu.toolbox.auth.ktorCampusPublicClient
 import com.xjtu.toolbox.lms.AppLmsSource
+import com.xjtu.toolbox.lms.LMS_NON_DEADLINE_TYPES
 import com.xjtu.toolbox.lms.LmsApi
+import com.xjtu.toolbox.lms.LmsBulletin
 import com.xjtu.toolbox.lms.LmsDownloadJob
 import com.xjtu.toolbox.lms.LmsDownloadResult
 import com.xjtu.toolbox.lms.LmsFiles
@@ -86,13 +90,9 @@ import com.xjtu.toolbox.game.board.LeaderboardHost
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.legal.EulaScreen
 import com.xjtu.toolbox.library.KtorLibraryHost
-import com.xjtu.toolbox.lms.KtorLmsIdentity
-import com.xjtu.toolbox.lms.KtorLmsSource
-import com.xjtu.toolbox.lms.KtorLmsTransport
 import com.xjtu.toolbox.lms.LmsDeadlineCache
 import com.xjtu.toolbox.lms.LmsSource
 import com.xjtu.toolbox.lms.StoreLmsCache
-import com.xjtu.toolbox.lms.readLmsReplay
 import com.xjtu.toolbox.main.LaunchBulletins
 import com.xjtu.toolbox.main.LaunchUpdateHost
 import com.xjtu.toolbox.media.ExportedFileHistory
@@ -512,6 +512,36 @@ internal class KtorWorkspace(
         }
     }
 
+    // Only the foreground LMS page receives this adapter. Background readers, the
+    // schedule and agent keep the non-interactive source and cannot send receipts.
+    val foregroundLms: LmsSource? by lazy {
+        val reads = lms ?: return@lazy null
+        if (isDemo) return@lazy reads
+        object : LmsSource by reads {
+            // Mobile export prompts for a destination per file. The batch queue
+            // serializes these requests instead of opening concurrent pickers.
+            override val chooseDownloadLocation = true
+
+            private fun requireOwner() {
+                if (!scope.isActive || !isCurrent() || accounts.state.value.active?.accountType != accountType) {
+                    throw AccountSwitchedException(LoginType.LMS.label)
+                }
+            }
+
+            private suspend fun receipt(send: suspend (LmsApi) -> Boolean): Boolean =
+                withContext(Dispatchers.IO + SilentReAuth()) {
+                    requireOwner()
+                    val site = accounts.siteChannel(epoch, LoginType.LMS, interactive = true)
+                    send(LmsApi(site)).also { requireOwner() }
+                }
+
+            override suspend fun markBulletinRead(bulletin: LmsBulletin) = receipt { it.markBulletinRead(bulletin) }
+            override suspend fun markNotificationsRead() = receipt { it.markNotificationsRead() }
+            override suspend fun markNonDeadlineNotificationsRead() =
+                receipt { it.markNotificationsRead(LMS_NON_DEADLINE_TYPES) }
+        }
+    }
+
     val ktorSchedule: KtorScheduleHost? by lazy {
         if (demo != null) null
         else KtorScheduleHost(
@@ -684,9 +714,11 @@ private fun KtorAccountRoot(
             val id = if (isLoggedIn) (active?.accountId ?: DEMO_ACCOUNT_ID) else ""
             val type = active?.accountType ?: AccountType.UNDERGRADUATE
             val epoch = if (demo != null) AccountContext.switchEpoch else state.epoch
-            AccountPageScope(if (demo != null) DEMO_ACCOUNT_ID else if (hasSession) active.accountId else null, demo != null) {
+            // A corrected profile type can change the available routes without an epoch change.
+            val session = Triple(id, epoch, type)
+            AccountPageScope(session, demo != null) {
                 val accountScope = rememberCoroutineScope()
-                val workspace = remember(id, epoch, demo != null) {
+                val workspace = remember(session, demo != null) {
                     KtorWorkspace(
                         platform = platform,
                         accounts = accounts,

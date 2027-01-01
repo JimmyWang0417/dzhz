@@ -450,17 +450,20 @@ private fun WebCustomPage(
         WebRoutes.SERVICES -> WebServicesScreen(serveMode, onNavigate, visibleRouteIds)
         WebRoutes.PROFILE -> {
             val accountStrings = AccountStrings.current
-            val activeId = demo?.studentId ?: accounts.real?.activeAccountId.orEmpty()
+            val available = accounts.available?.takeIf { serveMode && serveAuthorized }
+            val activeId = demo?.studentId ?: available?.activeAccountId.orEmpty()
             val isLoggedIn = demo != null || activeId.isNotEmpty()
-            val accountCount = (accounts.real?.accountList()?.size ?: 0) + if (demo != null) 1 else 0
+            val accountCount = (available?.accountList()?.size ?: 0) + if (demo != null) 1 else 0
             val displayName = demo?.name ?: activeId.ifEmpty { accountStrings.appName }
             val heroSubtitle = if (isLoggedIn) {
                 listOfNotNull(
                     activeId.takeIf { it != displayName },
                     demo?.major?.takeIf { it.isNotBlank() },
                 ).joinToString("\n")
-            } else {
+            } else if (serveMode) {
                 accountStrings.heroLoginPrompt
+            } else {
+                accountStrings.profileOpenSettings
             }
             val heroTags = if (demo != null) {
                 listOfNotNull(
@@ -468,6 +471,7 @@ private fun WebCustomPage(
                     demo.className.takeIf { it.isNotBlank() },
                 )
             } else emptyList()
+            val logout = if (demo != null) accountStrings.profileExitDemo else accountStrings.profileUnifiedLogout
             val canLogout = isLoggedIn && (demo != null || (serveMode && serveAuthorized))
             ProfileScreen(
                 isLoggedIn = isLoggedIn,
@@ -475,6 +479,10 @@ private fun WebCustomPage(
                 subtitle = heroSubtitle,
                 tags = heroTags,
                 onNavigate = { route -> onNavigate(WebTarget.App(route)) },
+                onHeroClick = {
+                    val route = if (demo != null || serveMode) AppRoute.Accounts else AppRoute.Settings
+                    onNavigate(WebTarget.App(route))
+                },
                 accountCount = accountCount,
                 showStudentInfo = false,
                 showAccounts = demo != null || serveMode,
@@ -485,11 +493,11 @@ private fun WebCustomPage(
                 showCommunity = demo == null,
                 showSettings = true,
                 showSponsor = false,
-                logoutLabel = if (canLogout) accountStrings.profileUnifiedLogout else null,
+                logoutLabel = if (canLogout) logout else null,
                 logoutDialog = ProfileLogoutDialogState(
-                    title = accountStrings.profileUnifiedLogoutConfirmTitle,
-                    summary = accountStrings.profileUnifiedLogoutConfirmBody,
-                    confirmLabel = accountStrings.profileUnifiedLogout,
+                    title = if (demo != null) accountStrings.profileExitDemoTitle else accountStrings.profileUnifiedLogoutConfirmTitle,
+                    summary = if (demo != null) accountStrings.profileExitDemoSummary else accountStrings.profileUnifiedLogoutConfirmBody,
+                    confirmLabel = logout,
                 ),
                 onLogoutClick = if (canLogout) onLogout else null,
                 bottomPadding = bottomPadding,

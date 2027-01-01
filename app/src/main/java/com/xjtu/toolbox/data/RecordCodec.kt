@@ -22,7 +22,7 @@ internal object RecordCodec {
         "(library_log|inbox|self_todos|agent_sessions|lms_submit_log|attendance_records_ug|" +
             "attendance_records_pg|lms_due|major_history)(?:default|_[A-Za-z0-9_]*)?",
     )
-    private val friendList = Regex("list(?:default|_[A-Za-z0-9_]*)?")
+    private val friendList = Regex("list(?:default|_[A-Za-z0-9_]*|v2_[A-Za-z0-9_=-]+)?")
 
     private fun family(store: String): String? = when (store) {
         "feedback", "feedback_demo" -> "feedback"

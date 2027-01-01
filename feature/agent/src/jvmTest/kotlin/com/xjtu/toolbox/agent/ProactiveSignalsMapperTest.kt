@@ -21,6 +21,23 @@ class ProactiveSignalsMapperTest {
     private val now = LocalDateTime(2026, 4, 20, 9, 0)
     private val nowMs = 1_776_646_800_000L
 
+    @Test fun localizedNoticeUsesSiteHostAndOnlyLibraryActionIdsCanBeConsumed() {
+        val notice = InboxItem("notice:https://dean.xjtu.edu.cn/info/123.htm", InboxCategories.NOTICE,
+            "Academic Affairs Office", "Exam")
+        val unrelated = InboxItem("other:check_in", InboxCategories.LIBRARY, "Library", "Wrong source")
+        fun snapshot(vararg todos: InboxItem) = ProactiveSignalsMapper.map(
+            now, nowMs, null, emptyList(), null, null, null, null,
+            InboxData(messages = listOf(notice), todos = mapOf(InboxCategories.LIBRARY to todos.toList())), emptySet(),
+        )
+        val ignored = snapshot(unrelated, unrelated.copy(id = "library:"))
+        assertEquals(NotificationSource.JWC, ignored.signals.latestNoticeSource)
+        assertNull(ignored.libraryId)
+        assertNull(ignored.signals.libraryPendingAction)
+        val valid = snapshot(unrelated, unrelated.copy(id = "library:check_in"))
+        assertEquals("library:check_in", valid.libraryId)
+        assertEquals("check_in", valid.signals.libraryPendingAction)
+    }
+
     @Test
     fun mapsAllCachedSignalsAndFiltersConsumedReadAndStaleItems() {
         val noticeUrl = "https://dean.xjtu.edu.cn/info/123.htm"

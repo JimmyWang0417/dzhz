@@ -35,10 +35,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.datetime.DateTimeUnit
+import com.xjtu.toolbox.schedule.TermWeeks
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.plus
 
 /*
  * 鸿蒙/Ktor 宿主与 `:feature:termreport` 之间的薄适配契约。
@@ -359,7 +358,7 @@ class TermReportCalendar(
         }
         val fetched = source.mapNotNull { t ->
             val code = TermCodeMapper.termCodeOf(t.yearName, t.termName).ifBlank { return@mapNotNull null }
-            val weeksEnd = t.startDate.plus(t.totalWeeks * 7 - 1, DateTimeUnit.DAY)
+            val weeksEnd = TermWeeks.dateOf(t.startDate, t.totalWeeks, 7)
             KnownTerm(code, t.termName, t.startDate.toString(), maxOf(t.endDate, weeksEnd).toString(), t.totalWeeks)
         }
         val all = (remembered.filter { r -> fetched.none { it.code == r.code } } + fetched).sortedBy { it.start }.takeLast(16)

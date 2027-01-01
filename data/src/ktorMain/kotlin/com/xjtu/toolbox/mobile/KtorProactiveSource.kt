@@ -34,6 +34,7 @@ internal class KtorProactiveSource(
 
     override val tellsAppFeatures: Boolean get() = true
 
+    private val changes by lazy { scheduleDiffStore(workspace.accountId) }
     private var cachedFacts = ChatterFacts()
     private val lock = Any()
     private val consumedIds = linkedSetOf<String>()
@@ -43,15 +44,17 @@ internal class KtorProactiveSource(
 
     override suspend fun signals(): ProactiveSignals {
         val first = read()
+        if (!workspace.isCurrent()) return ProactiveSignals()
         if (canBubble()) return first
         snapshotFlow { canBubble() }.first { it }
-        return read()
+        return read().takeIf { workspace.isCurrent() } ?: ProactiveSignals()
     }
 
     private fun canBubble(): Boolean =
         ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
 
     private suspend fun read(): ProactiveSignals = withContext(workspace.schedule.io) {
+        if (!workspace.isCurrent()) return@withContext ProactiveSignals()
         val accountId = workspace.accountId
         val cache = workspace.schedule.cache(accountId)
         val holidays = workspace.schedule.holidays.peekCached(cache)
@@ -77,10 +80,11 @@ internal class KtorProactiveSource(
             balance = balance,
             nextCourseName = next?.title,
             minutesToClass = minutesToClass,
-            scheduleChange = ScheduleDiff.pending(scheduleDiffStore()),
+            scheduleChange = if (workspace.isDemo) null else ScheduleDiff.pending(changes),
             inbox = inbox,
             consumedIds = consumedCopy,
         )
+        if (!workspace.isCurrent()) return@withContext ProactiveSignals()
         synchronizedBlock(lock) { lastSnapshot = snapshot }
         snapshot.signals
     }
@@ -95,8 +99,9 @@ internal class KtorProactiveSource(
     }
 
     override fun consumed(id: String) {
+        if (!workspace.isCurrent()) return
         when (id) {
-            "schedule_change" -> ScheduleDiff.setPending(scheduleDiffStore(), null)
+            "schedule_change" -> if (!workspace.isDemo) ScheduleDiff.setPending(changes, null)
             "grade" -> synchronizedBlock(lock) { lastSnapshot?.gradeIds?.let(consumedIds::addAll) }
             "notice" -> synchronizedBlock(lock) { lastSnapshot?.noticeId?.let(consumedIds::add) }
             "attendance" -> synchronizedBlock(lock) { lastSnapshot?.attendanceId?.let(consumedIds::add) }

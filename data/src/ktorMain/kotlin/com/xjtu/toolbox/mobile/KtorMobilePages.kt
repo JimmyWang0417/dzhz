@@ -96,6 +96,7 @@ import com.xjtu.toolbox.attendance.AttendanceWaterRecord
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.auth.MfaCancelledException
 import com.xjtu.toolbox.auth.MfaRequiredException
 import com.xjtu.toolbox.auth.SafetyVerifyRequiredException
 import com.xjtu.toolbox.auth.ktorCampusPublicClient
@@ -559,20 +560,23 @@ private fun KtorStudentInfoPage(context: KtorPageContext) {
         io = Dispatchers.IO,
         classifyError = { error ->
             when (error) {
-                is MfaRequiredException, is SafetyVerifyRequiredException -> StudentInfoError.VERIFICATION_REQUIRED
+                is MfaRequiredException, is MfaCancelledException, is SafetyVerifyRequiredException -> StudentInfoError.VERIFICATION_REQUIRED
                 is AuthExpiredException -> StudentInfoError.AUTH_EXPIRED
                 else -> StudentInfoError.UNAVAILABLE
             }
         },
-        onRequestAuth = { title, description, onResult ->
-            scope.launch {
-                val mapped = when (workspace.platform.verifyDevice(title, description)) {
-                    DeviceVerificationResult.VERIFIED -> StudentInfoVerifyResult.VERIFIED
-                    DeviceVerificationResult.MISSING -> StudentInfoVerifyResult.MISSING
-                    DeviceVerificationResult.DENIED -> StudentInfoVerifyResult.DENIED
+        rememberAuthLauncher = { onResult ->
+            val verify: (String, String) -> Unit = { title, description ->
+                scope.launch {
+                    val mapped = when (workspace.platform.verifyDevice(title, description)) {
+                        DeviceVerificationResult.VERIFIED -> StudentInfoVerifyResult.VERIFIED
+                        DeviceVerificationResult.MISSING -> StudentInfoVerifyResult.MISSING
+                        DeviceVerificationResult.DENIED -> StudentInfoVerifyResult.DENIED
+                    }
+                    if (workspace.isCurrent()) onResult(mapped)
                 }
-                onResult(mapped)
             }
+            verify
         },
         onAcquirePrivacy = workspace.platform::acquireWindowPrivacy,
         onReportSnapshot = { p, publicFields ->
@@ -1344,7 +1348,13 @@ private fun KtorLibraryQrOverlay(
                 true -> camera.Preview(
                     modifier = Modifier.fillMaxSize(),
                     onResult = { code ->
-                        parseLibrarySeatQr(code)?.let { qr -> onSeat(qr.focusTarget()) }
+                        val qr = parseLibrarySeatQr(code)
+                        if (qr == null) {
+                            onDismiss()
+                            showFailure(DataStrings.current.ktorLibraryInvalidSeatQr)
+                        } else {
+                            onSeat(qr.focusTarget())
+                        }
                     },
                     onFailure = onDismiss,
                 )
@@ -1526,7 +1536,7 @@ private fun KtorLmsPage(context: KtorPageContext, route: AppRoute.Lms) {
         return
     }
     KtorSiteGate(context, LoginType.LMS) { workspace ->
-        val source = workspace.lms ?: return@KtorSiteGate
+        val source = workspace.foregroundLms ?: return@KtorSiteGate
         val hints = remember { keyValueStore("feature_hints") }
         val lmsScope = rememberCoroutineScope()
         var lmsWebOpen by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }

@@ -31,6 +31,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +67,7 @@ import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.input.copyOnLongPress
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.nav.RecedingBody
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.surface.AppInsetColor
@@ -75,6 +78,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -115,7 +120,7 @@ fun StudentInfoScreen(
     onBack: () -> Unit,
     io: CoroutineDispatcher = Dispatchers.Default,
     classifyError: (Exception) -> StudentInfoError = { StudentInfoError.UNAVAILABLE },
-    onRequestAuth: ((title: String, description: String, onResult: (StudentInfoVerifyResult) -> Unit) -> Unit)? = null,
+    rememberAuthLauncher: (@Composable ((StudentInfoVerifyResult) -> Unit) -> (String, String) -> Unit)? = null,
     onAcquirePrivacy: (() -> () -> Unit)? = null,
     onReportSnapshot: (@Composable (HelloProfile?, List<StudentInfoField>) -> Unit)? = null,
 ) {
@@ -133,6 +138,12 @@ fun StudentInfoScreen(
         io = io,
         classifyError = classifyError,
     )
+    val requestAuth = key(accountId) {
+        rememberAuthLauncher?.invoke { result ->
+            ss.keyguardMissing = result == StudentInfoVerifyResult.MISSING
+            if (result == StudentInfoVerifyResult.VERIFIED) ss.reveal()
+        }
+    }
     // hello 已经展示的值：学工档案里值相同的那条不再重复
     val shown = remember(p) { p?.shownValues().orEmpty() }
     val sections = remember(ss.doc, shown, p?.cardId, strings) {
@@ -152,49 +163,57 @@ fun StudentInfoScreen(
                 onBack = onBack,
             )
         },
+        recedeBody = false,
     ) { padding ->
-        Column(
+        Box(
             Modifier
                 .fillMaxSize()
                 .nestedScroll(scroll.nestedScrollConnection)
                 .overScrollVertical()
-                .glassSource(glass)
-                .verticalScroll(rememberReportedScrollState(scroll))
-                .padding(horizontal = 16.dp)
-                .padding(
-                    top = padding.glassTop(glass) + 12.dp,
-                    bottom = padding.calculateBottomPadding() + 24.dp,
-                ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .glassSource(glass),
         ) {
-            if (p != null) {
-                IdentityCard(p, Modifier.enterOnce())
-                if (p.hasMentor()) MentorCard(p, Modifier.enterOnce())
-            }
-            if (sections != null) {
-                if (sections.public.isNotEmpty()) {
-                    InfoCard(strings.profileEnrollmentSection, Modifier.enterOnce()) {
-                        FieldGrid(sections.public, copyable = true)
+            RecedingBody {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberReportedScrollState(scroll))
+                        .padding(horizontal = 16.dp)
+                        .padding(
+                            top = padding.glassTop(glass) + 12.dp,
+                            bottom = padding.calculateBottomPadding() + 24.dp,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (p != null) {
+                        IdentityCard(p, Modifier.enterOnce())
+                        if (p.hasMentor()) MentorCard(p, Modifier.enterOnce())
                     }
-                }
-                if (sections.personal.isNotEmpty()) {
-                    InfoCard(strings.profileContactSection, Modifier.enterOnce()) {
-                        sections.personal.forEach { MaskedLine(it) }
+                    if (sections != null) {
+                        if (sections.public.isNotEmpty()) {
+                            InfoCard(strings.profileEnrollmentSection, Modifier.enterOnce()) {
+                                FieldGrid(sections.public, copyable = true)
+                            }
+                        }
+                        if (sections.personal.isNotEmpty()) {
+                            InfoCard(strings.profileContactSection, Modifier.enterOnce()) {
+                                sections.personal.forEach { MaskedLine(it) }
+                            }
+                        }
                     }
-                }
-            }
-            // 只有公开缓存时，完整档案的加载提示和重试入口仍然可见。
-            when {
-                sections?.hasSensitive == true -> SensitiveCard(
-                    sections = sections,
-                    ss = ss,
-                    onRequestAuth = onRequestAuth,
-                    onAcquirePrivacy = onAcquirePrivacy,
-                    modifier = Modifier.enterOnce(),
-                )
-                ss.loading -> InfoCard(null) { LoadingState(strings.profileLoadingStudentInfo, compact = true) }
-                ss.error != null -> InfoCard(null) {
-                    ErrorState(ss.error.orEmpty(), onRetry = { ss.load(interactive = true) }, compact = true)
+                    // 只有公开缓存时，完整档案的加载提示和重试入口仍然可见。
+                    when {
+                        sections?.hasSensitive == true -> SensitiveCard(
+                            sections = sections,
+                            ss = ss,
+                            onRequestAuth = requestAuth,
+                            onAcquirePrivacy = onAcquirePrivacy,
+                            modifier = Modifier.enterOnce(),
+                        )
+                        ss.loading -> InfoCard(null) { LoadingState(strings.profileLoadingStudentInfo, compact = true) }
+                        ss.error != null -> InfoCard(null) {
+                            ErrorState(ss.error.orEmpty(), onRetry = { ss.load(interactive = true) }, compact = true)
+                        }
+                    }
                 }
             }
         }
@@ -421,7 +440,7 @@ private fun MentorRow(role: String, name: String, office: String, phone: String)
 private fun SensitiveCard(
     sections: StudentInfoSections,
     ss: StudentInfoState,
-    onRequestAuth: ((title: String, description: String, onResult: (StudentInfoVerifyResult) -> Unit) -> Unit)?,
+    onRequestAuth: ((String, String) -> Unit)?,
     onAcquirePrivacy: (() -> () -> Unit)?,
     modifier: Modifier,
 ) {
@@ -448,7 +467,6 @@ private fun SensitiveCard(
         val release = if (revealed) onAcquirePrivacy?.invoke() else null
         onDispose { release?.invoke() }
     }
-    var keyguardMissing by remember { mutableStateOf(false) }
     var authUnavailable by remember { mutableStateOf(false) }
 
     InfoCard(
@@ -478,7 +496,9 @@ private fun SensitiveCard(
                     }
                 }
             }
-            Text(strings.profileScreenshotBlocked, style = DzhzTheme.type.note, color = cs.muted)
+            if (onAcquirePrivacy != null) {
+                Text(strings.profileScreenshotBlocked, style = DzhzTheme.type.note, color = cs.muted)
+            }
         } else {
             Text(
                 strings.profileSensitiveSummaryPrefix +
@@ -488,7 +508,7 @@ private fun SensitiveCard(
                 color = cs.muted,
             )
             ss.error?.let { NoticeBar(it, tone = NoticeTone.Danger) }
-            if (keyguardMissing) {
+            if (ss.keyguardMissing) {
                 NoticeBar(strings.profileNoScreenLock, tone = NoticeTone.Danger)
             }
             if (authUnavailable) {
@@ -501,18 +521,12 @@ private fun SensitiveCard(
                         authUnavailable = true
                         return@PillButton
                     }
-                    keyguardMissing = false
+                    ss.keyguardMissing = false
                     authUnavailable = false
                     onRequestAuth(
                         strings.profileAuthPromptTitle,
                         strings.profileAuthPromptDesc(REVEAL_SECONDS),
-                    ) { result ->
-                        when (result) {
-                            StudentInfoVerifyResult.VERIFIED -> ss.reveal()
-                            StudentInfoVerifyResult.MISSING -> keyguardMissing = true
-                            StudentInfoVerifyResult.DENIED -> Unit
-                        }
-                    }
+                    )
                 },
                 modifier = Modifier.fillMaxWidth(),
                 primary = true,
@@ -544,44 +558,37 @@ internal class StudentInfoState(
     /** 敏感项展开的代次；0 = 锁着。 */
     var revealToken by mutableIntStateOf(0)
 
-    fun load(interactive: Boolean = false) {
+    var keyguardMissing by mutableStateOf(false)
+    private var pending: Job? = null
+    private var generation = 0L
+
+    fun load(interactive: Boolean = false) = request(interactive, reveal = false)
+
+    /** 通过系统验证后现取一次，只有最新请求可以展开。 */
+    fun reveal() = request(interactive = true, reveal = true)
+
+    private fun request(interactive: Boolean, reveal: Boolean) {
+        val requestId = ++generation
+        pending?.cancel()
         loading = true
         error = null
-        scope.launch {
+        pending = scope.launch {
             try {
                 val fresh = fetch(interactive)
-                if (fresh != null) {
-                    doc = fresh
-                    withContext(io) { save(fresh) }
-                } else {
+                ensureActive()
+                if (fresh == null) {
                     error = AccountStrings.current.profileStudentInfoUnavailable
+                } else {
+                    doc = fresh
+                    if (reveal) revealToken++ else withContext(io) { save(fresh) }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 error = studentInfoErrorText(classifyError(e))
             } finally {
-                loading = false
-            }
-        }
-    }
-
-    /** 验证通过：现取一次再展开（每次查看都现取），倒计时从头开始。 */
-    fun reveal() {
-        scope.launch {
-            error = null
-            try {
-                val fresh = fetch(true)
-                if (fresh != null) {
-                    doc = fresh
-                    revealToken++
-                } else {
-                    error = AccountStrings.current.profileStudentInfoUnavailable
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = studentInfoErrorText(classifyError(e))
+                if (generation == requestId) loading = false
             }
         }
     }
@@ -606,19 +613,27 @@ private fun rememberStudentInfo(
     io: CoroutineDispatcher,
     classifyError: (Exception) -> StudentInfoError,
 ): StudentInfoState {
-    val scope = rememberCoroutineScope()
-    val state = remember(accountId, io) {
-        StudentInfoState(
-            scope = scope,
-            fetch = fetchDoc,
-            save = savePublicDoc,
-            io = io,
-            classifyError = classifyError,
-            cached = cachedDoc(),
-        )
+    return key(accountId, io) {
+        val scope = rememberCoroutineScope()
+        val fetch by rememberUpdatedState(fetchDoc)
+        val save by rememberUpdatedState(savePublicDoc)
+        val classify by rememberUpdatedState(classifyError)
+        val state = remember {
+            StudentInfoState(
+                scope = scope,
+                fetch = { fetch(it) },
+                save = { save(it) },
+                io = io,
+                classifyError = { classify(it) },
+                cached = cachedDoc(),
+            )
+        }
+        DisposableEffect(state) {
+            state.load()
+            onDispose { state.hide() }
+        }
+        state
     }
-    LaunchedEffect(accountId) { state.load() }
-    return state
 }
 
 /** 页面上的分组：公开（含 hello 补的校园卡号）、个人、基本信息里的敏感项、整栏从严的栏目。 */

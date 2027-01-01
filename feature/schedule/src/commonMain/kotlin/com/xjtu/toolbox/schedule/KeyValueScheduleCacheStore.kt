@@ -23,11 +23,13 @@ class KeyValueScheduleCacheStore(
     fun visitCache(clear: Boolean): Long {
         val persisted = timetable?.visitCachedEntries(clear) ?: 0L
         val session = store.withFreshSnapshot {
-            store.keys().filter { it.endsWith(AGE_SUFFIX) }.sumOf { timestamp ->
+            store.keys().filter { it.endsWith(AGE_SUFFIX) && !it.startsWith("dismissed_") }.sumOf { timestamp ->
                 val key = timestamp.removeSuffix(AGE_SUFFIX)
                 val size = store.getString(key)?.encodeToByteArray()?.size?.toLong() ?: 0L
                 if (clear) {
+                    timetable?.requireCurrent()
                     store.remove(key)
+                    timetable?.requireCurrent()
                     store.remove(timestamp)
                 }
                 size
@@ -72,11 +74,11 @@ class KeyValueScheduleCacheStore(
     }
 
     override fun dropJson(key: String) {
-        val privateStore = privateStorageFor(key)
-        if (privateStore != null) {
-            privateStore.writeCachedEntry(key, null)
-        } else {
+        privateStorageFor(key)?.writeCachedEntry(key, null)
+        store.withFreshSnapshot {
+            timetable?.requireCurrent()
             store.remove(key)
+            timetable?.requireCurrent()
             store.remove(ageKeyOf(key))
         }
         changes.update { it + 1 }
@@ -103,9 +105,9 @@ class KeyValueScheduleCacheStore(
 
     private fun ageKeyOf(key: String) = "$key$AGE_SUFFIX"
 
-    private companion object {
+    internal companion object {
         /** 与 `ScheduleCache` 的 `FOREVER` 同值：`ttlMs == Long.MAX_VALUE` 表示永不过期。 */
-        const val NEVER = Long.MAX_VALUE
+        private const val NEVER = Long.MAX_VALUE
 
         /** 原键值缓存的时间戳键后缀。 */
         const val AGE_SUFFIX = "#written_at"

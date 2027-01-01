@@ -296,6 +296,8 @@
   "ktor_plugins_market_empty_sub": "The catalog is empty",
   "ktor_plugins_filter_empty_title": "No matching plugins",
   "ktor_plugins_filter_empty_sub": "Try another keyword or clear filters",
+  "ktor_library_invalid_seat_qr": "Not a library seat code. Please scan again.",
+  "ktor_plugins_refresh_failed": "The plugin was installed, but the list could not refresh. Reopen the plugins page.",
   "ktor_plugins_market_load_failed": "Failed to load catalog",
   "ktor_plugins_status_broken": "Package missing — uninstall and reinstall",
   "ktor_plugins_status_disabled": "Disabled",

@@ -8,6 +8,7 @@ import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS
 import com.xjtu.toolbox.emptyroom.EmptyRoomSource
 import com.xjtu.toolbox.emptyroom.RoomInfo
+import com.xjtu.toolbox.lms.withLmsDue
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.NoticeWatchResult
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -44,7 +45,11 @@ object MobileHomeSummaries {
     fun summaryKey(routeId: String): String = PUSHED_PREFIX + routeId
 
     fun read(cache: ScheduleCacheStore, routeId: String): HomeStat? =
-        cache.readAs<HomeStat>(summaryKey(routeId), PUSHED_TTL_MS)
+        cache.readAs<HomeStat>(summaryKey(routeId), PUSHED_TTL_MS)?.withLmsDue()
+
+    fun push(cache: ScheduleCacheStore, route: AppRoute, stat: HomeStat) {
+        cache.writeAs(summaryKey(route.id), stat)
+    }
 
     fun push(
         cache: ScheduleCacheStore,
@@ -54,7 +59,7 @@ object MobileHomeSummaries {
         lines: List<HomeLine> = emptyList(),
         count: Int? = null,
     ) {
-        cache.writeAs(summaryKey(route.id), HomeStat(value = value, detail = detail, lines = lines, count = count))
+        push(cache, route, HomeStat(value = value, detail = detail, lines = lines, count = count))
     }
 }
 

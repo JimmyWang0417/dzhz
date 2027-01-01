@@ -8,6 +8,11 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+/** Result ownership and consent checks must survive catalog composition and filtering. */
+interface ToolResultReview {
+    suspend fun beforeSend(history: List<JsonElement>)
+}
+
 /**
  * 把几份工具层并成一份交给调度循环：工具清单首尾相接，执行按工具名找到报了它的那一份。
  *
@@ -18,9 +23,13 @@ import kotlinx.serialization.json.jsonPrimitive
 class CompositeAgentTools(
     private val primary: AgentTools,
     private val extras: List<AgentTools>,
-) : AgentTools {
+) : AgentTools, ToolResultReview {
 
     private val all = listOf(primary) + extras
+
+    override suspend fun beforeSend(history: List<JsonElement>) {
+        for (tools in all) (tools as? ToolResultReview)?.beforeSend(history)
+    }
 
     private data class Catalog(
         val sources: List<String>,

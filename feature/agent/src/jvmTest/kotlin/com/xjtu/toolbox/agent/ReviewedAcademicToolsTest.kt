@@ -79,6 +79,69 @@ class ReviewedAcademicToolsTest {
 
     private fun transcript() = AgentVision.visibleChatHistory(listOf(ChatMessage("user", "query")), false)
 
+    @Test fun readOnlyViewsExcludeSettingsAndUntrustedModuleActionsEvenWithConsent() = runBlocking {
+        val writes = object : AgentTools {
+            override val toolDefinitions = """[{"function":{"name":"save_file"}},{"function":{"name":"add_schedule_event"}}]"""
+            override fun rateLimitKeyOf(toolName: String) = null
+            override suspend fun execute(name: String, argsJson: String): String = fail("module invoked")
+        }
+        val source = AcademicQueries(queries.schedule, queries.grades, settings = settingFixture(), modules = listOf(writes))
+        val automatic = readOnlyAcademicTools(source) { true }
+        val reviewed = readOnlyAcademicTools(source, { true }) { true }
+        for (tools in listOf(automatic, reviewed)) {
+            for (name in listOf("app_setting", "save_file", "add_schedule_event")) {
+                assertFalse(name in tools.toolDefinitions)
+                assertFailsWith<IllegalArgumentException> { tools.execute(name, "{}") }
+            }
+        }
+        assertFalse("get_grades" in automatic.toolDefinitions)
+        assertFailsWith<IllegalArgumentException> { automatic.execute("get_grades", "{}") }
+        assertContains(reviewed.toolDefinitions, "get_grades")
+    }
+
+    @Test fun publicInsightRunsAndChecksResultOwnershipThroughBothWrappers() = runBlocking {
+        var valid = true
+        var guards = 0
+        val source = AcademicQueries(queries.schedule, queries.grades, rooms = {
+            ScheduleAgentResult("rooms", checkBeforeSend = {
+                guards++
+                if (!valid) throw CancellationException("stale room response")
+            })
+        })
+        fun tools() = FilteredAgentTools(
+            CompositeAgentTools(readOnlyAcademicTools(source) { true }, emptyList()),
+            setOf("get_empty_rooms"), StringBuilder(),
+        )
+        assertEquals("ok", AgentRunner(tools(), Wire("get_empty_rooms")).run(transcript(), AgentConfig()))
+        assertTrue(guards > 0)
+        valid = false
+        val rejected = Wire("get_empty_rooms")
+        assertFailsWith<CancellationException> {
+            AgentRunner(tools(), rejected).run(transcript(), AgentConfig())
+        }
+        assertEquals(1, rejected.bodies.size)
+    }
+
+    @Test fun personalReadOnlyQueriesRequirePerSendConsentAndRecheckAccountAfterIt() = runBlocking {
+        for (allow in listOf(false, true)) {
+            val wire = Wire("get_schedule")
+            val approved = mutableListOf<String>()
+            val tools = readOnlyAcademicTools(queries, { true }) { approved += it; allow }
+            val runner = AgentRunner(tools, wire)
+            if (allow) assertEquals("ok", runner.run(transcript(), AgentConfig()))
+            else assertFailsWith<CancellationException> { runner.run(transcript(), AgentConfig()) }
+            assertContains(approved.single(), "synthetic-get_schedule")
+            assertEquals(if (allow) 2 else 1, wire.bodies.size)
+        }
+        val wire = Wire("get_schedule")
+        var current = true
+        val tools = readOnlyAcademicTools(queries, { current }) { current = false; true }
+        assertFailsWith<com.xjtu.toolbox.auth.StaleSessionOperation> {
+            AgentRunner(tools, wire).run(transcript(), AgentConfig())
+        }
+        assertEquals(1, wire.bodies.size)
+    }
+
     private val profile = HelloProfile(
         departmentName = "fixture-department", professionName = "fixture-major",
         name = "unrequested-name", sno = "unrequested-student", campusName = "unrequested-campus",

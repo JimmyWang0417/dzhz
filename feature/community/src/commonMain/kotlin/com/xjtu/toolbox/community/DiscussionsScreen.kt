@@ -15,9 +15,6 @@ import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.media.PictureStrip
-import io.github.dzhz.ui.media.PictureState
-import io.github.dzhz.ui.media.PictureBox
-import com.xjtu.toolbox.ui.markdown.markdownThumbCacheKey
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.Byline
 import io.github.dzhz.ui.controls.LikeButton
@@ -33,7 +30,6 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.GlassToolbarTextButton
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import io.github.dzhz.ui.feedback.DropRefresh
-import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.foundation.layout.*
@@ -49,7 +45,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -441,14 +436,7 @@ private fun DiscussionImageStrip(id: String, images: List<String>) = PictureStri
 
 @Composable
 private fun DiscussionThumb(url: String, modifier: Modifier = Modifier) {
-    val shape = ContinuousRoundedShape(10.dp)
-    Box(
-        modifier
-            .clip(shape)
-            .background(DzhzTheme.colors.fillStrong),
-    ) {
-        CommunityImage(url, null, Modifier.fillMaxSize(), thumbnail = true)
-    }
+    CommunityImage(url, null, modifier, thumbnail = true)
 }
 
 /** 列表卡片内的投票预览：展示前 2 个选项的比例条与参与人数。 */

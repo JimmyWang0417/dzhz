@@ -504,7 +504,7 @@ internal fun KtorDataPrivacySection(
     suspend fun refreshCacheSize(): Long? {
         val activePlatform = platform ?: return null
         return withContext(Dispatchers.IO) {
-            runCatching { visitKtorClearableCache(workspace, activePlatform, clear = false) }.getOrNull()
+            tryVisitKtorCache(workspace, activePlatform, clear = false)
         }
     }
 
@@ -629,7 +629,7 @@ internal fun KtorDataPrivacySection(
                     showClearCacheDialog = false
                     scope.launch {
                         val cleared = withContext(Dispatchers.IO) {
-                            runCatching { visitKtorClearableCache(workspace, platform, clear = true) }.getOrNull()
+                            tryVisitKtorCache(workspace, platform, clear = true)
                         }
                         if (cleared != null) {
                             showBriefMessage(s.ktorSettingsCacheCleared(formatByteSize(cleared)))
@@ -732,31 +732,34 @@ internal fun KtorDataPrivacySection(
     }
 }
 
+private suspend fun tryVisitKtorCache(workspace: KtorWorkspace?, platform: KtorMobilePlatform, clear: Boolean): Long? =
+    try {
+        visitKtorClearableCache(workspace, platform, clear)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
 private suspend fun visitKtorClearableCache(workspace: KtorWorkspace?, platform: KtorMobilePlatform, clear: Boolean): Long {
     var total = 0L
     if (workspace != null && !workspace.isDemo) {
-        total += runCatching {
-            visitOfficialServicesCache(workspace.accountId, clear, platform::appCacheDirectory)
-        }.getOrDefault(0L)
-        total += runCatching {
-            workspace.privateStorage.visitCachedEntries(clear)
-        }.getOrDefault(0L)
+        total += visitOfficialServicesCache(workspace.accountId, clear, platform::appCacheDirectory)
+        total += workspace.privateStorage.visitCachedEntries(clear)
     }
-    val root = runCatching { platform.appCacheDirectory() }.getOrNull()
+    val root = platform.appCacheDirectory()
     if (root != null) {
         val disposable = setOf(
             LibraryPlanCache.DIRECTORY,
             platform.textbooks.textbookPageCacheDir,
         ) + if (workspace == null || workspace.isDemo) setOf(OFFICIAL_SERVICE_ICON_CACHE_DIR) else emptySet()
         val tempPrefix = platform.textbooks.pageTempPrefix
-        total += runCatching {
-            visitAppCache(
-                root = root,
-                clear = clear,
-                directories = disposable,
-                include = { path -> !path.last().startsWith(tempPrefix) },
-            )
-        }.getOrDefault(0L)
+        total += visitAppCache(
+            root = root,
+            clear = clear,
+            directories = disposable,
+            include = { path -> !path.last().startsWith(tempPrefix) },
+        )
     }
     return total
 }

@@ -8,7 +8,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.media.PictureBox
 import io.github.dzhz.ui.media.PictureState
 import io.github.dzhz.ui.platform.BitmapLruCache
@@ -46,19 +45,18 @@ internal class CommunityByteImages(
                 }?.also { pictures[url] = it }
                 value = if (decoded != null) CommunityLoadResult(PictureState.Ready, decoded)
                 else CommunityLoadResult(PictureState.Failed)
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
+            } catch (failure: Throwable) {
+                if (failure is CancellationException || failure is Error) throw failure
                 value = CommunityLoadResult(PictureState.Failed)
             }
         }
         if (thumbnail) {
-            PictureBox(result.state, modifier, corner = 10.dp) {
+            PictureBox(result.state, modifier) {
                 result.bitmap?.let { Image(it, description, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             }
         } else {
             Crossfade(result.bitmap, modifier, label = "communityImage") { image ->
-                if (image != null) Image(image, description, modifier, contentScale = ContentScale.Crop)
+                if (image != null) Image(image, description, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         }
     }

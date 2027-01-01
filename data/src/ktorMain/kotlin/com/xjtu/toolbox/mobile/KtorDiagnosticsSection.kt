@@ -87,12 +87,10 @@ internal fun KtorDiagnosticsSection(
         checked = localCrashEnabled,
         startAction = { SettingsIcon(Icons.Outlined.BugReport, SettingsColors.Pink) },
         onCheckedChange = { enabled ->
-            if (diagnosticsPrefs.setLocalCrashLogEnabled(enabled, crashLogStore)) {
-                localCrashEnabled = enabled
-                logsRevision++
-            } else {
-                showFailure(s.ktorSaveFailedRetry)
-            }
+            val saved = diagnosticsPrefs.setLocalCrashLogEnabled(enabled, crashLogStore)
+            localCrashEnabled = diagnosticsPrefs.localCrashLogEnabled
+            logsRevision++
+            if (!saved) showFailure(s.ktorSaveFailedRetry)
         },
     )
 

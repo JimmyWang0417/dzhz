@@ -113,6 +113,9 @@ jobs:
           gradle-home-cache-excludes: caches/*/transforms
 
       # 两个都是独立构建，不配置业务模块，所以不用装 Android SDK、不用取子模块
+      - name: 检查各平台界面代码规模
+        run: python3 -B tools/check_platform_shells.py
+
       - name: 全仓库规则检查
         run: ./gradlew -p guard test
 

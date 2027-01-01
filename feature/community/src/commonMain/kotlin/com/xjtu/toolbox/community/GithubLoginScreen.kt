@@ -241,7 +241,7 @@ private fun ManualTokenLogin(
                                 onMessage(when {
                                     e.message?.contains("401") == true -> s.tokenInvalidOrExpired
                                     e.message?.contains("403") == true -> s.tokenInsufficientScope
-                                    e.message?.contains("network", ignoreCase = true) == true -> s.githubNetworkError
+                                    e is kotlinx.io.IOException -> s.githubNetworkError
                                     else -> s.signInFailedWithReason(e.message.orEmpty())
                                 })
                             }

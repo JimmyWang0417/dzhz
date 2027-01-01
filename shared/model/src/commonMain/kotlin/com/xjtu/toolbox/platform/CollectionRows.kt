@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.safeGet
 import kotlinx.serialization.json.*
 
 import kotlin.concurrent.Volatile
@@ -76,7 +78,7 @@ object CollectionRows {
 
     private fun identity(item: JsonElement): String? {
         val obj = item as? JsonObject
-        val id = obj?.get("id") ?: obj?.get("ssno") ?: (obj?.get("item") as? JsonObject)?.get("id")
+        val id = obj?.safeGet("id") ?: obj?.safeGet("ssno") ?: (obj?.get("item") as? JsonObject)?.safeGet("id")
         return when {
             id != null -> "id:$id"
             obj != null && "activityId" in obj ->
@@ -90,7 +92,7 @@ object CollectionRows {
             obj != null && "date" in obj && "seat" in obj ->
                 "card:${obj["date"]}:${obj["area"]}:${obj["seat"]}"
             obj != null && "q" in obj && "a" in obj -> "qa:${obj["q"]}"
-            item is JsonPrimitive -> "value:$item"
+            item is JsonPrimitive && item !is JsonNull -> "value:$item"
             else -> null
         }
     }
@@ -101,7 +103,7 @@ object CollectionRows {
 
     private fun keys(entry: String, kind: Char): List<String> {
         require(entry.first() == kind) { "Unexpected collection row type" }
-        return Json.parseToJsonElement(entry.substring(1)).jsonArray.map { it.jsonPrimitive.content }
+        return AppJson.parseToJsonElement(entry.substring(1)).jsonArray.map { it.jsonPrimitive.content }
     }
 
     /** Paths contain object keys, with the empty path naming the document root. */
@@ -166,7 +168,7 @@ object CollectionRows {
         fun lastRow(path: List<String>): JsonElement? {
             val p = address(path)
             val key = rowKeys(path)?.lastOrNull() ?: return null
-            return Json.parseToJsonElement(checkNotNull(read(child(p, key))))
+            return AppJson.parseToJsonElement(checkNotNull(read(child(p, key))))
         }
 
         fun objectKeys(path: List<String>): List<String> =
@@ -176,7 +178,7 @@ object CollectionRows {
         fun <T : Any> mapRows(path: List<String>, transform: (JsonElement) -> T?): List<T> {
             val p = address(path)
             return arrayKeys(p).mapNotNull { key ->
-                transform(Json.parseToJsonElement(checkNotNull(read(child(p, key)))))
+                transform(AppJson.parseToJsonElement(checkNotNull(read(child(p, key)))))
             }
         }
 
@@ -228,17 +230,22 @@ object CollectionRows {
                 entry.startsWith('a') -> keys(entry, 'a')
                 else -> return false
             }
-            val existing = keys.toHashSet()
             val removed = mutableListOf<String>()
             val kept = ArrayList<String>(keys.size + 1)
             for (key in keys) {
                 val rowPath = child(p, key)
-                if (shouldExpire(key) { Json.parseToJsonElement(checkNotNull(read(rowPath))) }) {
+                if (shouldExpire(key) { AppJson.parseToJsonElement(checkNotNull(read(rowPath))) }) {
                     removed += key
                 } else {
                     kept += key
                 }
             }
+            val dropCount = kept.size - limit + 1
+            if (dropCount > 0) {
+                removed.addAll(kept.subList(0, dropCount))
+                kept.subList(0, dropCount).clear()
+            }
+            val existing = kept.toHashSet()
             val candidate = identity(value) ?: "position:${keys.size}"
             var index = keys.size
             var newKey = candidate
@@ -247,11 +254,6 @@ object CollectionRows {
             for (key in removed) write(child(p, key), null)
             write(child(p, newKey), value.toString())
             kept += newKey
-            if (kept.size > limit) {
-                val dropCount = kept.size - limit
-                repeat(dropCount) { write(child(p, kept[it]), null) }
-                kept.subList(0, dropCount).clear()
-            }
             write(p, manifest('a', kept))
             return true
         }
@@ -278,11 +280,11 @@ object CollectionRows {
             val deadline = id.startsWith("due:")
             val missingActivity = deadline && id.substringBeforeLast(':').endsWith(":0")
             return keys.asSequence().filter {
-                it == id || it.startsWith("duplicate:") ||
+                it == id || it == "id:null" || it.startsWith("duplicate:") ||
                     deadline && canonicalDueKey(it) == id ||
                     missingActivity && it.startsWith("position:")
             }.mapNotNull { key ->
-                val value = Json.parseToJsonElement(checkNotNull(read(child(path, key))))
+                val value = AppJson.parseToJsonElement(checkNotNull(read(child(path, key))))
                 (key to value).takeIf { rowIdentity(value, id) == id }
             }
         }
@@ -323,7 +325,7 @@ object CollectionRows {
         }
     }
 
-    fun split(raw: String): Map<String, String> = split(Json.parseToJsonElement(raw), "")
+    fun split(raw: String): Map<String, String> = split(AppJson.parseToJsonElement(raw), "")
 
     private fun split(root: JsonElement, rootPath: String): Map<String, String> {
         val rows = linkedMapOf<String, String>()
@@ -352,12 +354,12 @@ object CollectionRows {
 
     private fun decode(path: String, entry: String, read: (String) -> String?): JsonElement =
         when (entry.first()) {
-            'a' -> JsonArray(keys(entry, 'a').map { Json.parseToJsonElement(checkNotNull(read(child(path, it)))) })
+            'a' -> JsonArray(keys(entry, 'a').map { AppJson.parseToJsonElement(checkNotNull(read(child(path, it)))) })
             'm' -> JsonObject(keys(entry, 'm').associateWith {
                 val p = child(path, it)
                 decode(p, checkNotNull(read(p)), read)
             })
-            'v' -> Json.parseToJsonElement(entry.substring(1))
+            'v' -> AppJson.parseToJsonElement(entry.substring(1))
             else -> error("无法读取本地记录")
         }
 

@@ -13,6 +13,8 @@ class JvmDownloadFileSystem(
 
     override val downloadRoot: String get() = root.absolutePath
 
+    override fun ownsPrivateDownload(path: String): Boolean = ownsReplayDownload(root, path)
+
     override suspend fun ensureDirectory(path: String): Boolean = withContext(Dispatchers.IO) {
         val dir = File(path)
         runCatching { Files.createDirectories(dir.toPath()) }
