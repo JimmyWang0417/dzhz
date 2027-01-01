@@ -273,7 +273,7 @@ class SharedArchiveImportTest {
         val shelf = AppJson.parseToJsonElement(target.rowRaw(ArchiveRowFamilies.JIAOCAI_SHELF_REL)!!) as JsonArray
         val titles = shelf.associate { obj ->
             val o = obj as JsonObject
-            ((o["ssno"] as JsonPrimitive).content) to ((o["title"] as JsonPrimitive).content)
+            (o["ssno"] as JsonPrimitive).content to (o["title"] as JsonPrimitive).content
         }
         assertEquals(mapOf("12345" to "New Title", "99999" to "Local Only"), titles)
     }
@@ -441,7 +441,7 @@ private object TestJvmZipCodec : BoundedZip.Codec {
         var value = previous.inv()
         for (i in 0 until count) {
             value = value xor chunk[i].toUByte().toUInt()
-            repeat(8) { value = (value shr 1) xor (if (value and 1u != 0u) 0xedb88320u else 0u) }
+            repeat(8) { value = (value shr 1) xor if (value and 1u != 0u) 0xedb88320u else 0u }
         }
         return value.inv()
     }
