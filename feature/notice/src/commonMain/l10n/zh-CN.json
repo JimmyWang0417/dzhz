@@ -174,7 +174,7 @@
   "empty_search_remote_no_match": "站内也没搜到，换个关键词试试",
   "empty_tag_no_match": "已加载的通知里没有这个分类",
   "empty_try_other_keyword": "请尝试更改搜索关键词",
-  "load_more_failed_retry": "没加载出来，点击重试",
+  "load_more_failed_retry": "加载失败，点击重试",
   "keep_looking_for_tag": "继续往前找",
   "chip_add_source": "＋ 来源",
   "chip_all_sources": "全部来源",

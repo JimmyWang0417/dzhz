@@ -72,7 +72,7 @@
   "zyxf_msg_downloading": "正在下载，稍等一下",
   "zyxf_msg_reopen_failed": "本机那份打不开了，重新下载",
   "zyxf_msg_todo_added": "已加入待办",
-  "zyxf_msg_todo_failed": "没加上",
+  "zyxf_msg_todo_failed": "添加失败",
   "zyxf_search_truncated": "检索结果（较多，已截断；关键词更具体能看到更多）",
   "zyxf_search_count": "{count, plural, other {检索结果 · # 条}}",
   "zyxf_empty_search_title": "没有匹配的资料",

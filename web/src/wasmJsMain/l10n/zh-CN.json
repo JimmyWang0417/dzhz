@@ -127,7 +127,7 @@
   "accounts_action_failed": "{action}失败",
   "accounts_loading_real": "正在加载真实账号…",
   "archive_app_version": "Web 构建（wasm）",
-  "archive_zip_read_failed": "压缩包读不出来：{reason}",
+  "archive_zip_read_failed": "无法读取压缩包：{reason}",
   "archive_webdav_notice": "网页版直连 WebDAV 受浏览器 CORS、HTTPS/localhost 与 Mixed Content 限制（需服务端放行跨域头），密码仅本次会话有效；小岱对话记录保存在 serve 后端，不随网页版本地存档导出。",
   "archive_exported": "已导出 {total} 个条目（{stores} 个 store），浏览器把它存到默认下载位置",
   "archive_import_failed": "导入失败：{reason}",

@@ -258,7 +258,7 @@
   "action_search_notifications": "站内搜索",
   "action_refresh_inbox": "刷新消息收纳",
   "emptyroom_campus_required": "参数 campus 必填：校区名，如 兴庆校区",
-  "emptyroom_unknown_campus_or_building": "不认识的校区或教学楼：{campus}",
+  "emptyroom_unknown_campus_or_building": "没有这个校区或教学楼：{campus}",
   "emptyroom_room_required": "参数 room 必填：教室名，如 主楼A-101",
   "action_query_seat_count": "查询教室座位数",
   "emptyroom_invalid_source": "参数 source 只认 direct / live，实际：{tier}",
