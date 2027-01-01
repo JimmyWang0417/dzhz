@@ -9,6 +9,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.cache.SavedPagesHost
 import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.util.singletonState
 import kotlin.concurrent.Volatile
@@ -39,8 +40,14 @@ object UsualCampus {
 
     private class Memo(val account: String?, val at: Long, val choice: Choice)
 
+    private val lock = Any()
+
     @Volatile
     private var memo: Memo? = null
+
+    /** 课表、设置换过几次。算到一半换了，算出来的就是旧的，不能留。 */
+    @Volatile
+    private var generation = 0
     private var changes by singletonState { mutableIntStateOf(0) }
 
     /** 改过一次加一，界面据此重读。 */
@@ -53,7 +60,10 @@ object UsualCampus {
 
     /** 存储被存档、同步改过，让界面重读。 */
     fun reload() {
-        memo = null
+        synchronizedBlock(lock) {
+            generation++
+            memo = null
+        }
         changes++
     }
 
@@ -69,12 +79,15 @@ object UsualCampus {
         chosen(account)?.let { return Choice(it, Basis.CHOSEN) }
         val now = Clock.System.now().toEpochMilliseconds()
         memo?.takeIf { it.account == account && now - it.at in 0 until KEEP_MS }?.let { return it.choice }
+        val started = generation
         val locations = runCatching {
             cache?.let { ScheduleCache.readCurrentTerm(it) }?.let { ScheduleCache.readCourses(cache, it, rememberCourseNames = false) }
         }.getOrNull().orEmpty().map { it.location }
         return infer(locations, runCatching { profileCampus(account) }.getOrNull())
             // 课表还没取到时先用档案或默认的，不留着：刚登录时课表随后就到
-            .also { if (it.basis == Basis.COURSES) memo = Memo(account, now, it) }
+            .also {
+                if (it.basis == Basis.COURSES) synchronizedBlock(lock) { if (generation == started) memo = Memo(account, now, it) }
+            }
     }
 
     internal fun infer(courseLocations: List<String>, profile: String?): Choice =

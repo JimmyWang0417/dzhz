@@ -5,6 +5,7 @@ import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.profile.UsualCampus.Choice
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,6 +52,28 @@ class UsualCampusTest {
         ScheduleCache.writeOptimizedCourses(cache, "fixture", listOf(course("主楼A-403")))
         assertEquals("兴庆校区", UsualCampus.of(account, cache).campus)
         ScheduleCache.writeOptimizedCourses(cache, "fixture", listOf(course("1-2050")))
+        assertEquals(harbour, UsualCampus.of(account, cache).campus)
+    }
+
+    /** 读到旧课表以后、记住结果之前，别处换上了新课表。 */
+    @Test
+    fun aTimetableReplacedWhileReadingIsNotRemembered() {
+        val account = "campus_${Random.nextLong()}"
+        val base = DemoScheduleHost().cache(null)
+        fun course(place: String) = CourseItem(courseName = "数学", location = place, weekBits = "1", dayOfWeek = 1, startSection = 1, endSection = 2)
+        ScheduleCache.writeCurrentTerm(base, "fixture")
+        ScheduleCache.writeOptimizedCourses(base, "fixture", listOf(course("主楼A-403")))
+        var replaced = false
+        val cache = object : ScheduleCacheStore by base {
+            override fun readJson(key: String, ttlMs: Long): String? = base.readJson(key, ttlMs).also { old ->
+                if (!replaced && old != null && "主楼A-403" in old) {
+                    replaced = true
+                    ScheduleCache.writeOptimizedCourses(base, "fixture", listOf(course("1-2050")))
+                }
+            }
+        }
+        UsualCampus.of(account, cache)
+        assertEquals(true, replaced)
         assertEquals(harbour, UsualCampus.of(account, cache).campus)
     }
 
