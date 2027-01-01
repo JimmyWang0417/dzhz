@@ -12,6 +12,25 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /** 工具层的纯逻辑那半边：工具清单（[agentToolDefinitions]）、它按 [AgentCapability] 做的取舍、参数访问器（[argStr] / [argInt] / [argBool]）、闹钟判据（[agentAlarmPlan]）、算术（[agentCalculate]）与缓存时刻（[agentAsOf]）。 */
 class AgentToolCatalogTest {
+    @Test fun alarmApprovalAndExecutionValidateTheSameLocalAction() = kotlinx.coroutines.test.runTest {
+        var calls = 0
+        val tools = alarmAgentTools({ true }) { h, m, _, _ -> calls++; "$h:$m" }
+        for (invalid in listOf(
+            """{"hour":7}""", """{"hour":7,"minute":null}""", """{"hour":7,"minute":60}""",
+            """{"hour":24,"minute":5}""", """{"hour":7.5,"minute":5}""",
+        )) {
+            assertNull(tools.approvalFor("set_alarm", invalid, ToolCallContext()))
+            tools.execute("set_alarm", invalid)
+        }
+        assertEquals(0, calls)
+        val valid = """{"hour":7,"minute":5,"days":"MON"}"""
+        val approval = checkNotNull(tools.approvalFor("set_alarm", valid, ToolCallContext()))
+        assertEquals(ToolApproval.Kind.LOCAL, approval.kind)
+        assertTrue("7:05" in approval.detail && "周一" in approval.detail)
+        assertEquals("7:5", tools.execute("set_alarm", valid))
+        assertEquals(1, calls)
+    }
+
 
     /** 工具清单里画出来的工具名，按画出来的顺序。 */
     private fun tools(honored: Set<AgentCapability>, settings: AgentAppSettings? = null): List<String> =

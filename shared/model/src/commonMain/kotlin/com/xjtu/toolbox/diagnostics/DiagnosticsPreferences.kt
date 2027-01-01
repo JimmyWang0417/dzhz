@@ -2,9 +2,13 @@ package com.xjtu.toolbox.diagnostics
 
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.synchronizedBlock
 
 /** Shared preference store name for H22e-compliant local diagnostics settings. */
 const val DIAGNOSTICS_PREFS_STORE = "diagnostics_preferences"
+
+// The preferences screen and the crash handler can use separate store instances.
+internal val crashLogLock = Any()
 
 /**
  * Platform-neutral local diagnostics preferences.
@@ -31,16 +35,11 @@ class DiagnosticsPreferences(
     fun setLocalCrashLogEnabled(
         enabled: Boolean,
         crashLogStore: LocalCrashLogStore? = null,
-    ): Boolean {
+    ): Boolean = synchronizedBlock(crashLogLock) {
         val saved = runCatching {
             store.putStringDurably(KEY_LOCAL_CRASH_LOG_ENABLED, enabled.toString())
         }.isSuccess
-        if (!saved) return false
-        return if (!enabled && crashLogStore != null) {
-            crashLogStore.clear()
-        } else {
-            true
-        }
+        saved && (enabled || crashLogStore == null || crashLogStore.clearLocked())
     }
 
     private companion object {

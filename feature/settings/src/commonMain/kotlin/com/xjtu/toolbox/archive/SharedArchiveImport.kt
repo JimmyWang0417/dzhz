@@ -119,11 +119,13 @@ object SharedArchiveImport {
         val identity = identityOf(manifest)
         if (alreadyImported(ledger, identity)) return SharedArchivePlanOutcome.AlreadyImported(identity)
 
-        checkRows(entries)?.let { return SharedArchivePlanOutcome.Failed(it) }
-
         val prepared = filterEntries(entries, skippedRowFamilies, skipCredentialStores, skipLocalPdfShelfRows)
+        checkRows(prepared.entries)?.let { return SharedArchivePlanOutcome.Failed(it) }
         val target = targetOf(manifest)
-        return when (val planned = StoreArchive.plan(archiveSourceOf(prepared.entries), target, mode)) {
+        val planned = StoreArchive.plan(
+            archiveSourceOf(prepared.entries), target, mode, allowCredentials = !skipCredentialStores,
+        )
+        return when (planned) {
             is ArchivePlanOutcome.Failed -> SharedArchivePlanOutcome.Failed(planned.reason)
             is ArchivePlanOutcome.Ok -> {
                 val adjustedDiff = adjustDiff(
@@ -248,7 +250,7 @@ object SharedArchiveImport {
                         }
                     }
                     is ArchiveImportStep.WriteRows -> {
-                        undo += ArchiveUndo.Rows(step.relPath, target.writeRows(step.relPath, step.add, step.replace))
+                        undo += target.writeRowsForImport(step)
                     }
                 }
             }.exceptionOrNull()
@@ -261,6 +263,9 @@ object SharedArchiveImport {
             }
         }
 
+        if (!current()) {
+            return failedWithRollback(SettingsStrings.current.sharedArchiveImportAccountSessionChanged, undo, target)
+        }
         // 账本写入失败不影响已提交的用户数据，后续再导仍会由业务身份/时间戳去重。
         runCatching { planned.ledger?.record(planned.identity) }
         return SharedArchiveImportOutcome.Imported(
@@ -378,8 +383,8 @@ object SharedArchiveImport {
 
     private fun checkRows(entries: Map<String, String>): String? {
         entries.forEach { (path, content) ->
-            val (relPath, _) = ArchivePaths.parseFilePath(path) ?: return@forEach
-            if (ArchiveRowFamilies.of(relPath) == null) return@forEach
+            val (relPath, suffix) = ArchivePaths.parseFilePath(path) ?: return@forEach
+            if (suffix.isNotEmpty() || ArchiveRowFamilies.of(relPath) == null) return@forEach
             val parsed = runCatching { AppJson.parseToJsonElement(content) as? JsonArray }.getOrNull()
             if (parsed == null) return SettingsStrings.current.sharedArchiveImportCannotDecodeExpectedJsonArray(path)
         }
@@ -395,9 +400,9 @@ object SharedArchiveImport {
         val tail = if (unrestored == 0) {
             SettingsStrings.current.archiveRollbackAll
         } else {
-            SettingsStrings.current.sharedArchiveImportCouldNotRollBackChanges(unrestored)
+            SettingsStrings.current.archiveRollbackPartial(unrestored)
         }
-        return SharedArchiveImportOutcome.Failed("$reason；$tail")
+        return SharedArchiveImportOutcome.Failed(SettingsStrings.current.archiveApplyFailed(reason, tail))
     }
 
     private fun rollback(undo: List<ArchiveUndo>, target: ArchiveImportTarget): Int {
@@ -424,7 +429,7 @@ object SharedArchiveImport {
                         target.removeFile(op.suffix, op.relPath) ||
                             target.readFile(op.suffix, op.relPath) == null &&
                             target.readBinaryFile(op.suffix, op.relPath) == null
-                    is ArchiveUndo.Rows -> target.undoRows(op.relPath, op.undo)
+                    is ArchiveUndo.Rows -> op.restore(target)
                 }
             }.getOrDefault(false)
             if (!restored) unrestored++

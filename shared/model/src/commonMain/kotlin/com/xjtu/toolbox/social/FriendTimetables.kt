@@ -43,8 +43,8 @@ class FriendTimetables private constructor(
 
         fun clearAccount(accountId: String) = synchronizedBlock(lock) {
             val key = AccountContext.scheduleSuffix(accountId)
-            store.putString("list$key", null)
-            store.putString("overlay$key", null)
+            store.putStringDurably("list$key", null)
+            store.putStringDurably("overlay$key", null)
             changes += 1
         }
     }

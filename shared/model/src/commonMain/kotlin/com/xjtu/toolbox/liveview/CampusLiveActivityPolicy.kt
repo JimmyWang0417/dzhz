@@ -9,7 +9,6 @@ import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.ExamSchedule
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.campusClockText
-import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.datetime.LocalDate
@@ -195,7 +194,7 @@ object CampusLiveActivityPolicy {
         room.trim().replace(" ", "").replace("\t", "").lowercase()
 
     private fun formatHm(minuteOfDay: Int): String {
-        val clamped = minuteOfDay.coerceIn(0, 24 * 60 - 1)
+        val clamped = minuteOfDay.coerceAtLeast(0) % (24 * 60)
         return "${formatTwoDigits(clamped / 60)}:${formatTwoDigits(clamped % 60)}"
     }
 
@@ -212,10 +211,17 @@ object CampusLiveActivityPolicy {
         val from = fromLocation.trim()
         val to = toLocation.trim()
         if (from.isEmpty() || to.isEmpty() || normalizedRoom(from) == normalizedRoom(to)) return ""
-        val origin = CampusMaps.find(from)?.second ?: return ""
-        val target = CampusMaps.find(to)?.second ?: return ""
+        val (fromCampus, origin) = CampusMaps.find(from) ?: return ""
+        val (toCampus, target) = CampusMaps.find(to) ?: return ""
+        if (fromCampus.campus != toCampus.campus || origin === target) return ""
         val mins = CampusMaps.walkMinutes(origin, target)
         return if (mins > 0) "步行约 ${mins} 分钟" else ""
+    }
+
+    private fun sameBuilding(from: String, to: String): Boolean {
+        val origin = CampusMaps.find(from) ?: return false
+        val target = CampusMaps.find(to) ?: return false
+        return origin.first.campus == target.first.campus && origin.second === target.second
     }
 
     /** Converts cached schedule exams occurring on [date] into LiveView exam candidates. */
@@ -240,8 +246,8 @@ object CampusLiveActivityPolicy {
         nowEpochMs: Long,
     ): List<BusCandidate> = reminders.mapNotNull { item ->
         if (item.route != "campus_bus" || item.until <= nowEpochMs) return@mapNotNull null
-        val dt = campusDateTimeOf(item.until)
-        if (dt.date != today) return@mapNotNull null
+        val minute = (item.until - today.atStartOfDayIn(CampusTimeZone).toEpochMilliseconds()) / 60_000L
+        if (minute !in 0L until 1440L + BUS_LEAD_MINUTES) return@mapNotNull null
         val sep = when {
             "→" in item.text -> "→"
             "->" in item.text -> "->"
@@ -252,7 +258,7 @@ object CampusLiveActivityPolicy {
         BusCandidate(
             origin = parts[0],
             destination = parts[1],
-            departureMinuteOfDay = dt.hour * 60 + dt.minute,
+            departureMinuteOfDay = minute.toInt(),
             departureTimeText = campusClockText(item.until),
             departureEpochMs = item.until,
         )
@@ -265,21 +271,21 @@ object CampusLiveActivityPolicy {
         nowEpochMs: Long,
     ): List<VenueCandidate> = reminders.mapNotNull { item ->
         if (item.route != "venue" || item.until <= nowEpochMs) return@mapNotNull null
-        val dt = campusDateTimeOf(item.until)
-        if (dt.date != today) return@mapNotNull null
+        val minute = (item.until - today.atStartOfDayIn(CampusTimeZone).toEpochMilliseconds()) / 60_000L
+        if (minute !in 0L until 1440L + VENUE_LEAD_MINUTES) return@mapNotNull null
         val venueName = item.title.trim().replace(LEADING_CLOCK_PREFIX, "").ifBlank { "体育场馆" }
         val courtLabel = item.text.trim()
             .removePrefix("半小时后开始，")
             .removePrefix("半小时后开始,")
             .removePrefix("半小时后开始")
             .trim()
-        val startMinute = dt.hour * 60 + dt.minute
+        val startMinute = minute.toInt()
         VenueCandidate(
             venueName = venueName,
             courtLabel = courtLabel,
             slotText = "${formatHm(startMinute)} 入场",
             startMinuteOfDay = startMinute,
-            endMinuteOfDay = (startMinute + 60).coerceAtMost(24 * 60 - 1),
+            endMinuteOfDay = startMinute + 60,
             startEpochMs = item.until,
         )
     }
@@ -304,7 +310,7 @@ object CampusLiveActivityPolicy {
         val totalSeconds = when (mode) {
             LibraryMode.CHECK_IN -> LibraryCountdownRules.CHECK_IN_WINDOW_MINUTES * 60L
             LibraryMode.AWAY -> {
-                val baseMin = LibraryCountdownRules.leaveDurationMinutes(
+                val baseMin = current.leaveMinutes ?: LibraryCountdownRules.leaveDurationMinutes(
                     LibraryCountdownRules.campusMinuteOfDay(current.observedAtEpochMs),
                 )
                 maxOf(baseMin * 60L, remainingSeconds)
@@ -416,15 +422,14 @@ object CampusLiveActivityPolicy {
 
         if (!inProgress) {
             val prev = sortedClasses
-                .filter { it.endMinuteOfDay <= nowMinuteOfDay && active.startMinuteOfDay - it.endMinuteOfDay in 0..CROSS_ROOM_BREAK_MAX_MINUTES }
+                .filter { it.location.isNotBlank() && it.endMinuteOfDay <= nowMinuteOfDay && active.startMinuteOfDay - it.endMinuteOfDay in 0..CROSS_ROOM_BREAK_MAX_MINUTES }
                 .maxByOrNull { it.endMinuteOfDay }
-            if (prev != null && prev.location.isNotBlank() && active.location.isNotBlank()) {
+            if (prev != null && active.location.isNotBlank()) {
                 if (normalizedRoom(prev.location) != activeRoomNorm) {
                     previousLocation = prev.location.trim()
                     previousEndMinuteOfDay = prev.endMinuteOfDay
                     if (walkHintText.isBlank()) {
-                        walkHintText = prev.walkHintText.trim()
-                            .ifBlank { estimateWalkHint(previousLocation, active.location) }
+                        walkHintText = estimateWalkHint(previousLocation, active.location)
                     }
                 } else {
                     sameRoomBackToBack = true
@@ -432,9 +437,9 @@ object CampusLiveActivityPolicy {
             }
         } else if (remaining <= CROSS_ROOM_PREVIEW_MINUTES) {
             val next = sortedClasses
-                .filter { it.startMinuteOfDay >= active.endMinuteOfDay && it.startMinuteOfDay - active.endMinuteOfDay in 0..CROSS_ROOM_BREAK_MAX_MINUTES }
+                .filter { it.location.isNotBlank() && it.startMinuteOfDay >= active.endMinuteOfDay && it.startMinuteOfDay - active.endMinuteOfDay in 0..CROSS_ROOM_BREAK_MAX_MINUTES }
                 .minByOrNull { it.startMinuteOfDay }
-            if (next != null && next.location.isNotBlank() && active.location.isNotBlank() &&
+            if (next != null && active.location.isNotBlank() &&
                 normalizedRoom(next.location) != activeRoomNorm
             ) {
                 followingCrossRoomCourse = next.courseName.trim()
@@ -465,7 +470,7 @@ object CampusLiveActivityPolicy {
 
     /** Deduplicates unchanged updates and assigns monotonically increasing sequence numbers. */
     class Sequencer {
-        private var lastKey: String? = null
+        private var lastKey: Snapshot? = null
         private var lastId: Int? = null
         private var sequence: Int = 0
 
@@ -478,28 +483,13 @@ object CampusLiveActivityPolicy {
         fun next(snapshot: Snapshot, nowEpochMs: Long = 0L): Update {
             val (nextId, key) = when (snapshot) {
                 Snapshot.None -> null to null
-                is Snapshot.NextClass -> CLASS_LIVE_VIEW_ID to buildString {
-                    append("c:").append(snapshot.courseName)
-                        .append('|').append(snapshot.location)
-                        .append('|').append(snapshot.startMinuteOfDay)
-                        .append('|').append(snapshot.endMinuteOfDay)
-                        .append('|').append(snapshot.remainingMinutes)
-                        .append('|').append(snapshot.inProgress)
-                        .append('|').append(snapshot.previousLocation.orEmpty())
-                        .append('|').append(snapshot.followingCrossRoomLocation.orEmpty())
-                        .append('|').append(snapshot.sameRoomBackToBack)
-                        .append('|').append(snapshot.walkHintText)
-                }
-                is Snapshot.SportsRun -> RUN_LIVE_VIEW_ID to
-                    "r:${snapshot.elapsedSeconds / 5}|${snapshot.distanceText}|${snapshot.paused}|${snapshot.progressPercent}|${snapshot.paceText}"
+                is Snapshot.NextClass -> CLASS_LIVE_VIEW_ID to snapshot
+                is Snapshot.SportsRun -> RUN_LIVE_VIEW_ID to snapshot.copy(elapsedSeconds = snapshot.elapsedSeconds / 5)
                 is Snapshot.LibrarySeat -> LIBRARY_LIVE_VIEW_ID to
-                    "l:${snapshot.seatLabel}|${snapshot.areaName}|${snapshot.mode}|${snapshot.remainingSeconds / 30}|${snapshot.deadlineEpochMs}"
-                is Snapshot.ShuttleBus -> BUS_LIVE_VIEW_ID to
-                    "b:${snapshot.origin}|${snapshot.destination}|${snapshot.departureTimeText}|${snapshot.remainingMinutes}"
-                is Snapshot.UpcomingExam -> EXAM_LIVE_VIEW_ID to
-                    "e:${snapshot.courseName}|${snapshot.location}|${snapshot.seatNumber}|${snapshot.showExamPlace}|${snapshot.remainingMinutes}"
-                is Snapshot.VenueBooking -> VENUE_LIVE_VIEW_ID to
-                    "v:${snapshot.venueName}|${snapshot.courtLabel}|${snapshot.slotText}|${snapshot.remainingMinutes}"
+                    snapshot.copy(remainingSeconds = (snapshot.remainingSeconds + 29L) / 30L)
+                is Snapshot.ShuttleBus -> BUS_LIVE_VIEW_ID to snapshot
+                is Snapshot.UpcomingExam -> EXAM_LIVE_VIEW_ID to snapshot
+                is Snapshot.VenueBooking -> VENUE_LIVE_VIEW_ID to snapshot
             }
             if (key == lastKey) return Update.NoChange
             val previousId = lastId
@@ -525,9 +515,9 @@ object CampusLiveActivityPolicy {
         private fun buildClassPayload(snapshot: Snapshot.NextClass, seq: Int, nowEpochMs: Long): Payload {
             val place = snapshot.location.ifBlank { "查看课表" }
             val countdownEnd = if (nowEpochMs > 0L && snapshot.remainingMinutes > 0) {
-                nowEpochMs + snapshot.remainingMinutes * 60_000L
+                nowEpochMs - nowEpochMs % 60_000L + snapshot.remainingMinutes * 60_000L
             } else null
-            val alive = aliveSecondsFor(snapshot.remainingMinutes * 60L)
+            val alive = aliveSecondsFor(countdownEnd?.let { (it - nowEpochMs) / 1000L } ?: (snapshot.remainingMinutes * 60L))
             if (snapshot.inProgress) {
                 val duration = (snapshot.endMinuteOfDay - snapshot.startMinuteOfDay).coerceAtLeast(1)
                 val elapsed = (duration - snapshot.remainingMinutes).coerceIn(0, duration)
@@ -580,7 +570,7 @@ object CampusLiveActivityPolicy {
                     flightLastTitle = "前往教室",
                     flightLastContent = place.take(16),
                     flightAdditionalText = "$prevEndText 下课 · $startText 上课",
-                    badgeText = "跨楼换教室",
+                    badgeText = if (sameBuilding(snapshot.previousLocation, snapshot.location)) "换教室" else "跨楼换教室",
                     aliveSeconds = alive,
                 )
             }
@@ -693,7 +683,7 @@ object CampusLiveActivityPolicy {
 
         private fun buildBusPayload(snapshot: Snapshot.ShuttleBus, seq: Int, nowEpochMs: Long): Payload {
             val countdownEnd = snapshot.departureEpochMs ?: if (nowEpochMs > 0L && snapshot.remainingMinutes > 0) {
-                nowEpochMs + snapshot.remainingMinutes * 60_000L
+                nowEpochMs - nowEpochMs % 60_000L + snapshot.remainingMinutes * 60_000L
             } else null
             return Payload(
                 id = BUS_LIVE_VIEW_ID,
@@ -718,7 +708,7 @@ object CampusLiveActivityPolicy {
 
         private fun buildExamPayload(snapshot: Snapshot.UpcomingExam, seq: Int, nowEpochMs: Long): Payload {
             val countdownEnd = snapshot.startEpochMs ?: if (nowEpochMs > 0L && snapshot.remainingMinutes > 0) {
-                nowEpochMs + snapshot.remainingMinutes * 60_000L
+                nowEpochMs - nowEpochMs % 60_000L + snapshot.remainingMinutes * 60_000L
             } else null
             val badge = "${snapshot.remainingMinutes}分"
             val pickupTitle: String
@@ -754,7 +744,7 @@ object CampusLiveActivityPolicy {
 
         private fun buildVenuePayload(snapshot: Snapshot.VenueBooking, seq: Int, nowEpochMs: Long): Payload {
             val countdownEnd = snapshot.startEpochMs ?: if (nowEpochMs > 0L && snapshot.remainingMinutes > 0) {
-                nowEpochMs + snapshot.remainingMinutes * 60_000L
+                nowEpochMs - nowEpochMs % 60_000L + snapshot.remainingMinutes * 60_000L
             } else null
             val badge = "${snapshot.remainingMinutes}分"
             val content = listOfNotNull(

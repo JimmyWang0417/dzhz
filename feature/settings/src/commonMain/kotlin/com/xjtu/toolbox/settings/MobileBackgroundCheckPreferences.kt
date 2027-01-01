@@ -9,6 +9,14 @@ import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.xjtu.toolbox.platform.showFailure
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,24 +30,24 @@ import io.github.dzhz.ui.lists.SwitchPreference
 
 internal class BackgroundCheckRow(
     val kind: ReminderKind,
-    val summary: String,
+    private val summary: () -> String,
     val icon: ImageVector,
     val color: Color,
 ) {
     fun summaryFor(separateLmsChannels: Boolean): String =
         if (kind == ReminderKind.LMS_MESSAGE && separateLmsChannels)
-            summary + SettingsStrings.current.mobileBackgroundCheckPreferencesDisableIndividualCategoriesUnderSiyuan
-        else summary
+            SettingsStrings.current.noticeLmsMessageWithChannels
+        else summary()
 }
 
 internal val mobileBackgroundChecks = listOf(
-    BackgroundCheckRow(ReminderKind.LIBRARY, SettingsStrings.current.settingsRemindLibraryDesc, Icons.Default.EventSeat, SettingsColors.Teal),
-    BackgroundCheckRow(ReminderKind.SCHEDULE, SettingsStrings.current.settingsRemindScheduleDesc, Icons.Default.CalendarMonth, SettingsColors.Blue),
-    BackgroundCheckRow(ReminderKind.SWIPE, SettingsStrings.current.mobileBackgroundCheckPreferencesRemindMeNoCardSwipe, Icons.Default.Notifications, SettingsColors.Green),
-    BackgroundCheckRow(ReminderKind.LMS, SettingsStrings.current.settingsRemindLmsDueDesc, Icons.AutoMirrored.Filled.Assignment, SettingsColors.Indigo),
-    BackgroundCheckRow(ReminderKind.LMS_MESSAGE, SettingsStrings.current.noticeLmsMessageSummary, Icons.Default.Notifications, SettingsColors.Indigo),
-    BackgroundCheckRow(ReminderKind.GRADE, SettingsStrings.current.settingsRemindGradeDesc, Icons.Default.Star, SettingsColors.Purple),
-    BackgroundCheckRow(ReminderKind.CAMPUS_CARD, SettingsStrings.current.settingsRemindCardDesc, Icons.Default.CreditCard, SettingsColors.Orange),
+    BackgroundCheckRow(ReminderKind.LIBRARY, { SettingsStrings.current.settingsRemindLibraryDesc }, Icons.Default.EventSeat, SettingsColors.Teal),
+    BackgroundCheckRow(ReminderKind.SCHEDULE, { SettingsStrings.current.settingsRemindScheduleDesc }, Icons.Default.CalendarMonth, SettingsColors.Blue),
+    BackgroundCheckRow(ReminderKind.SWIPE, { SettingsStrings.current.mobileBackgroundCheckPreferencesRemindMeNoCardSwipe }, Icons.Default.Notifications, SettingsColors.Green),
+    BackgroundCheckRow(ReminderKind.LMS, { SettingsStrings.current.settingsRemindLmsDueDesc }, Icons.AutoMirrored.Filled.Assignment, SettingsColors.Indigo),
+    BackgroundCheckRow(ReminderKind.LMS_MESSAGE, { SettingsStrings.current.noticeLmsMessageSummary }, Icons.Default.Notifications, SettingsColors.Indigo),
+    BackgroundCheckRow(ReminderKind.GRADE, { SettingsStrings.current.settingsRemindGradeDesc }, Icons.Default.Star, SettingsColors.Purple),
+    BackgroundCheckRow(ReminderKind.CAMPUS_CARD, { SettingsStrings.current.settingsRemindCardDesc }, Icons.Default.CreditCard, SettingsColors.Orange),
 )
 
 val mobileBackgroundCheckKinds: List<ReminderKind> = mobileBackgroundChecks.map { it.kind }
@@ -57,7 +65,18 @@ fun MobileBackgroundCheckPreferences(
 ) {
     // Only launchers that restore a pending result may restore a disabled switch.
     var pending by if (restoresPermissionResult) rememberSaveable { mutableStateOf<String?>(null) }
-        else androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+        else remember { mutableStateOf<String?>(null) }
+    // A host that failed to deliver a permission result must not leave every row locked.
+    var resumeRevision by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (pending != null) resumeRevision++
+    }
+    LaunchedEffect(pending, resumeRevision) {
+        if (pending == null) return@LaunchedEffect
+        delay(if (resumeRevision > 0) 1_500L else 60_000L)
+        pending = null
+        showFailure(SettingsStrings.current.notificationPermissionInterrupted)
+    }
     val request = permissionLauncher { granted ->
         val kind = mobileBackgroundCheckKinds.firstOrNull { it.key == pending }
         pending = null
@@ -72,14 +91,24 @@ fun MobileBackgroundCheckPreferences(
             SwitchPreference(
                 title = row.kind.title,
                 enabled = ready && pending == null,
+                loading = pending == row.kind.key,
                 summary = row.summaryFor(separateLmsChannels),
                 checked = checked(row.kind),
                 startAction = { SettingsIcon(row.icon, row.color) },
                 onCheckedChange = { enabled ->
                     if (!enabled) onCheckedChange(row.kind, false)
                     else if (pending == null) {
+                        resumeRevision = 0
                         pending = row.kind.key
-                        request()
+                        try {
+                            request()
+                        } catch (cancelled: CancellationException) {
+                            pending = null
+                            throw cancelled
+                        } catch (_: Exception) {
+                            pending = null
+                            showFailure(SettingsStrings.current.notificationPermissionInterrupted)
+                        }
                     }
                 },
             )

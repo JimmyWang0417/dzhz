@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import kotlinx.serialization.json.JsonObject
+
 /** `set_alarm` 的判据：参数合不合法、该重复哪几天。 */
 sealed interface AgentAlarmPlan {
 
@@ -32,6 +34,14 @@ fun agentAlarmPlan(hour: Int?, minute: Int?, days: String?): AgentAlarmPlan {
     return AgentAlarmPlan.Ok(h, m, repeatOnIsoDays.distinct())
 }
 
+// The model-facing schema requires both fields. Do not round fractional input or turn
+// a malformed minute into the optional default used by other agentAlarmPlan callers.
+private fun JsonObject.alarmPlan(): AgentAlarmPlan {
+    val hour = argStr("hour")?.toIntOrNull() ?: return AgentAlarmPlan.Invalid(ToolReply.missing("hour"))
+    val minute = argStr("minute")?.toIntOrNull() ?: return AgentAlarmPlan.Invalid(ToolReply.missing("minute"))
+    return agentAlarmPlan(hour, minute, argStr("days"))
+}
+
 /** Shared `set_alarm` tool adapter delegating system alarm creation to the host. */
 fun alarmAgentTools(
     current: () -> Boolean,
@@ -60,14 +70,13 @@ fun alarmAgentTools(
         val args = runCatching {
             com.xjtu.toolbox.util.AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }) as? kotlinx.serialization.json.JsonObject
         }.getOrNull() ?: return null
-        val h = args.argInt("hour")
-        val m = args.argInt("minute")
+        val plan = args.alarmPlan() as? AgentAlarmPlan.Ok ?: return null
         val msg = args.argStr("message")?.trim().orEmpty().ifBlank { "闹钟提醒" }
-        val days = args.argStr("days")?.trim().orEmpty().ifBlank { "一次" }
+        val days = plan.repeatOnIsoDays.joinToString(",") { "周" + "一二三四五六日"[it - 1] }.ifBlank { "一次" }
         return ToolApproval(
             "允许小岱设置系统闹钟？",
-            "${h ?: "?"}:${m?.toString()?.padStart(2, '0') ?: "??"}（$days）：$msg",
-            ToolApproval.Kind.PERSISTENT,
+            "${plan.hour}:${plan.minute.toString().padStart(2, '0')}（$days）：$msg",
+            ToolApproval.Kind.LOCAL,
         )
     }
 
@@ -77,7 +86,10 @@ fun alarmAgentTools(
         val args = runCatching {
             com.xjtu.toolbox.util.AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }) as? kotlinx.serialization.json.JsonObject
         }.getOrNull() ?: return ToolReply.badFormat("args", "json_object")
-        val reply = setAlarm(args.argInt("hour"), args.argInt("minute"), args.argStr("message"), args.argStr("days"))
+        val reply = when (val plan = args.alarmPlan()) {
+            is AgentAlarmPlan.Invalid -> return plan.reply
+            is AgentAlarmPlan.Ok -> setAlarm(plan.hour, plan.minute, args.argStr("message"), args.argStr("days"))
+        }
         if (!current()) throw com.xjtu.toolbox.auth.StaleSessionOperation()
         return reply
     }

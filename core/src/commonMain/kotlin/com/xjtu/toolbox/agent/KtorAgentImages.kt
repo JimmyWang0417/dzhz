@@ -3,6 +3,8 @@ package com.xjtu.toolbox.agent
 import androidx.compose.ui.graphics.ImageBitmap
 import io.github.dzhz.ui.platform.decodeImage
 import io.github.dzhz.ui.platform.decodeImageSize
+import io.ktor.http.URLProtocol
+import io.ktor.http.parseUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,25 +19,40 @@ class KtorAgentImageLoader(
     private val maxCacheEntries: Int = DEFAULT_MAX_CACHE_ENTRIES,
     private val maxFailedEntries: Int = DEFAULT_MAX_FAILED_ENTRIES,
 ) : AgentImageLoader {
+    init {
+        require(maxBytes > 0 && targetPx > 0 && maxCacheEntries > 0 && maxFailedEntries > 0)
+    }
+
     private val cache = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     private val failed = MutableStateFlow<Set<String>>(emptySet())
 
     override fun cached(url: String): ImageBitmap? = cache.value[url]
 
-    override fun hasFailed(url: String): Boolean = url in failed.value
+    override fun hasFailed(url: String): Boolean = url in failed.value && cached(url) == null
 
     override suspend fun load(url: String): ImageBitmap? {
-        if (url in failed.value) return null
         cache.value[url]?.let { return it }
-        val bytes = fetchBytes(url, maxBytes)
-        val bitmap = if (bytes == null) null else try {
+        if (url in failed.value || !url.startsWith("https://", ignoreCase = true) || url.length > 4096 ||
+            url.any { it.isWhitespace() || it.isISOControl() || it == '\\' }
+        ) return null
+        // Redirect and public-network policy remain the responsibility of the host fetcher.
+        val bytes = try {
+            val parsed = parseUrl(url) ?: return null
+            if (parsed.protocol != URLProtocol.HTTPS || parsed.host.isBlank() ||
+                !parsed.user.isNullOrEmpty() || !parsed.password.isNullOrEmpty()
+            ) return null
+            fetchBytes(url, maxBytes) ?: return null
+        } catch (failure: Throwable) {
+            if (failure is CancellationException || failure is Error) throw failure
+            return null // Transport failures must remain retryable.
+        }
+        val bitmap = if (bytes.isEmpty() || bytes.size > maxBytes) null else try {
             withContext(Dispatchers.Default) {
                 val size = decodeImageSize(bytes) ?: return@withContext null
                 decodeImage(bytes, size, targetPx)
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
+        } catch (failure: Throwable) {
+            if (failure is CancellationException || failure is Error) throw failure
             null
         }
         if (bitmap != null) {

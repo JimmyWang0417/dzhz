@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import io.ktor.http.parseUrl
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxData
 import com.xjtu.toolbox.inbox.InboxItem
@@ -63,7 +64,11 @@ object ProactiveSignalsMapper {
         }
         val latestNoticeSource = latestNotice?.let { item ->
             NotificationSource.entries.firstOrNull { src ->
-                src.displayName == item.source || item.source.contains(src.displayName)
+                src.name == item.source || item.source.contains(src.displayName)
+            } ?: latestNoticeLink?.let { link ->
+                // OwnInbox stores a localized label. The official site host survives locale changes.
+                val host = parseUrl(link)?.host
+                NotificationSource.entries.firstOrNull { it.baseUrl.substringAfter("://").substringBefore('/') == host }
             }
         }
 
@@ -73,7 +78,10 @@ object ProactiveSignalsMapper {
             .firstOrNull { it.id !in inbox.ignored && it.id !in consumedIds }
         val libraryTodo = inbox.todos[InboxCategories.LIBRARY]
             .orEmpty()
-            .firstOrNull { it.id !in inbox.ignored && it.id !in consumedIds }
+            .firstOrNull {
+                it.id.startsWith(LIBRARY_TODO_PREFIX) && it.id.removePrefix(LIBRARY_TODO_PREFIX).isNotBlank() &&
+                    it.id !in inbox.ignored && it.id !in consumedIds
+            }
 
         val libraryAction = libraryActionOverride?.takeIf { it.isNotBlank() }
             ?: libraryTodo?.id?.removePrefix(LIBRARY_TODO_PREFIX)?.takeIf { it.isNotBlank() }

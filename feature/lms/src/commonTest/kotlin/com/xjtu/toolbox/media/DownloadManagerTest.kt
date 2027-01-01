@@ -16,6 +16,65 @@ import kotlinx.coroutines.test.runTest
 class DownloadManagerTest {
 
     @Test
+    fun replayRechecksDeletedOrTruncatedFilesAndRequeuesIncompleteCopies() = runTest {
+        val fs = FakeFileSystem()
+        val store = FakeStore()
+        val engine = FakeEngine { request, _ ->
+            fs.sizes[request.filePath] = 10
+            DownloadOutcome(10, 10)
+        }
+        val manager = DownloadManager(store, engine, fs, scope = this)
+        val videos = listOf(DownloadItem("encoder", "https://example.invalid/v.mp4"))
+        val id = manager.enqueueDownloads("course", "lesson", 42, videos).single()
+        advanceUntilIdle()
+        val path = store.rows.single().filePath
+        assertEquals(DownloadStatus.COMPLETED, manager.replayDownloadStates(42).values.single())
+        fs.sizes[path] = 3
+        assertEquals(DownloadStatus.FAILED, manager.replayDownloadStates(42).values.single())
+        assertEquals(id, manager.enqueueDownloads("course", "lesson", 42, videos).single())
+        advanceUntilIdle()
+        fs.sizes[path] = 9
+        manager.enqueueDownloads("course", "lesson", 42, videos)
+        advanceUntilIdle()
+        assertEquals(3, engine.requests.size)
+        fs.sizes.remove(path)
+        assertEquals(DownloadStatus.FAILED, manager.snapshot().tasks.single().status)
+    }
+
+    @Test
+    fun deletionDoesNotDiscardFilesOrPartialDownloadsOutsideThePrivateDirectory() = runTest {
+        val fs = FakeFileSystem()
+        val engine = FakeEngine { _, _ -> DownloadOutcome(10, 10) }
+        val manager = DownloadManager(FakeStore(), engine, fs, scope = this)
+        val id = manager.enqueueDownloads("course", "lesson", 1, listOf(DownloadItem("encoder", "u"))).single()
+        advanceUntilIdle()
+        fs.ownsDownloads = false
+        manager.deleteTask(id, deleteFile = true)
+        assertTrue(engine.discarded.isEmpty())
+        assertTrue(fs.deleted.isEmpty())
+    }
+
+    @Test
+    fun leasesAreHeldOnlyDuringTransfersAndARefusedLeaseDoesNotStayPending() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        var grants = 0
+        val engine = FakeEngine { _, _ -> gate.await(); DownloadOutcome(10, 10) }
+        val store = FakeStore()
+        val manager = DownloadManager(store, engine, FakeFileSystem(), scope = this) { work ->
+            if (++grants == 1) error("platform failed")
+            work()
+        }
+        manager.enqueueDownloads("course", "lesson", 1, (1..6).map { DownloadItem("encoder", "https://example.invalid/$it.mp4") })
+        runCurrent()
+        assertEquals(4, grants)
+        assertEquals(1, store.getByStatus(DownloadStatus.FAILED).size)
+        assertEquals(2, store.getByStatus(DownloadStatus.PENDING).size)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(5, store.getCompletedCount())
+    }
+
+    @Test
     fun `排队：文件名消毒、课程目录、初始状态与搬迁前逐字一致`() = runTest {
         val store = FakeStore()
         val fs = FakeFileSystem()
@@ -436,6 +495,9 @@ private class FakeStore : DownloadTaskStore {
 private class FakeFileSystem : DownloadFileSystem {
 
     override val downloadRoot: String = "/fake/ClassReplay"
+    var ownsDownloads = true
+
+    override fun ownsPrivateDownload(path: String) = ownsDownloads && path.startsWith("$downloadRoot/")
 
     val directories = mutableListOf<String>()
     val sizes = mutableMapOf<String, Long>()

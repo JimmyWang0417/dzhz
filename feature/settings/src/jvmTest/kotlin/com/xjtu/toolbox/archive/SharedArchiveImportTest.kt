@@ -385,6 +385,130 @@ class SharedArchiveImportTest {
     }
 
     @Test
+    fun storeIdentityMustMatchPathAndCredentialPolicyIncludesRawName() {
+        val snapshot = StoreSnapshot("xjtu_credentials", mapOf("token" to StoreValue.S("value")))
+        for ((path, body) in listOf(
+            ArchivePaths.storePath("settings", "") to ArchiveCodec.encodeStore(snapshot, "xjtu_credentials", ""),
+            ArchivePaths.storePath("xjtu", "_other") to ArchiveCodec.encodeStore(snapshot, "xjtu", "_credentials"),
+        )) {
+            val entries = exportArchive() + (path to body)
+            assertIs<ArchiveInspection.Failed>(StoreArchive.inspect(archiveSourceOf(entries)))
+            assertIs<SharedArchivePlanOutcome.Failed>(
+                SharedArchiveImport.plan(entries, skipCredentialStores = true) { error("must not open target") }
+            )
+        }
+        val entries = exportArchive() + (
+            ArchivePaths.storePath("xjtu", "_credentials") to ArchiveCodec.encodeStore(snapshot, "xjtu", "_credentials")
+        )
+        val target = FakeArchiveTarget()
+        val result = SharedArchiveImport.run(entries, ArchiveImportMode.MIRROR, skipCredentialStores = true) { target }
+        assertIs<SharedArchiveImportOutcome.Imported>(result)
+        assertNull(target.store(snapshot.rawName))
+    }
+
+    @Test
+    fun textOnlyMirrorKeepsBinaryAssetsAndStillDeletesStaleText() {
+        val entries = exportArchive(files = listOf(ArchiveFile("", "themes/id/theme.json", "{}")))
+        val binary = "themes/id/background.webp"
+        val zip = deflateZip(entries.mapValues { it.value.encodeToByteArray() } +
+            (ArchivePaths.filePath("", binary) to byteArrayOf(-1, 0, 1)))
+        val projected = SharedArchiveImport.readZipEntries(zip, TestJvmZipCodec)
+        val target = FakeArchiveTarget().apply {
+            seedFile("", binary, "image")
+            seedFile("", "themes/id/font.TTF", "font")
+            seedFile("", "themes/id/old.json", "old")
+        }
+        val planned = assertIs<SharedArchivePlanOutcome.Planned>(
+            SharedArchiveImport.plan(projected, ArchiveImportMode.MIRROR) { target }
+        )
+        assertEquals(1, planned.plan.diff.filesDeleted)
+        assertIs<SharedArchiveImportOutcome.Imported>(SharedArchiveImport.apply(planned))
+        assertEquals("image", target.file("", binary))
+        assertEquals("font", target.file("", "themes/id/font.TTF"))
+        assertNull(target.file("", "themes/id/old.json"))
+        val full = archiveSourceOfBytes(entries.mapValues { it.value.encodeToByteArray() })
+        val fullPlan = assertIs<ArchivePlanOutcome.Ok>(StoreArchive.plan(full, target, ArchiveImportMode.MIRROR))
+        assertEquals(2, fullPlan.plan.diff.filesDeleted)
+    }
+
+    @Test
+    fun privateStoresCannotCrossDevicesOrBeReplacedByMirror() {
+        val names = listOf(SharedArchiveImport.LEDGER_STORE, "mobile_schedule_guest", "mobile_schedule_account_fixture")
+        val local = names.map { StoreSnapshot(it, mapOf("local" to StoreValue.S("keep"))) }
+        val entries = exportArchive(stores = local, includeCredentials = true)
+        val target = FakeArchiveTarget()
+        local.forEach(target::seed)
+        val imported = entries.toMutableMap()
+        for (name in names) {
+            val path = ArchivePaths.storePath(name, "")
+            assertFalse(path in entries)
+            assertTrue(ArchiveRedLines.isProtected(name))
+            imported[path] = ArchiveCodec.encodeStore(StoreSnapshot(name, mapOf("extra" to StoreValue.I(1))), name, "")
+        }
+        val before = target.snapshotState()
+        assertIs<SharedArchiveImportOutcome.Imported>(
+            SharedArchiveImport.run(imported, ArchiveImportMode.MIRROR) { target }
+        )
+        assertEquals(before, target.snapshotState())
+    }
+
+    @Test
+    fun preflightOnlyChecksSelectedGlobalRowFiles() {
+        val target = FakeArchiveTarget()
+        val entries = exportArchive(files = listOf(
+            ArchiveFile("", ArchiveRowFamilies.DOWNLOAD_TASKS_REL, "unavailable"),
+            ArchiveFile(account.suffix, ArchiveRowFamilies.JIAOCAI_SHELF_REL, "account data"),
+        ))
+        val result = SharedArchiveImport.run(
+            entries,
+            skippedRowFamilies = setOf(ArchiveRowFamilies.Family.DOWNLOAD_TASKS),
+        ) { target }
+        assertIs<SharedArchiveImportOutcome.Imported>(result)
+        assertEquals("account data", target.file(account.suffix, ArchiveRowFamilies.JIAOCAI_SHELF_REL))
+        assertEquals(1, result.result.filesSkipped)
+    }
+
+    @Test
+    fun rollbackNeverReplaysRowsIntoAnotherPartition() {
+        val original = FakeArchiveTarget()
+        var partition = "first"
+        var undoCalls = 0
+        val target = object : ArchiveImportTarget by original {
+            override fun rowAccountPartition() = partition
+            override fun undoRows(relPath: String, undo: RowsUndo): Boolean {
+                undoCalls++
+                return true
+            }
+        }
+        val ledger = KeyValueArchiveImportLedger(FakeKvStore())
+        val rel = ArchiveRowFamilies.JIAOCAI_SHELF_REL
+        val entries = exportArchive(files = listOf(ArchiveFile("", rel, """[{"ssno":"12345"}]""")))
+        val planned = assertIs<SharedArchivePlanOutcome.Planned>(
+            SharedArchiveImport.plan(entries, ledger = ledger) { target }
+        )
+        val result = SharedArchiveImport.apply(planned) {
+            if (original.rowRaw(rel) != null) partition = "second"
+            partition == "first"
+        }
+        assertIs<SharedArchiveImportOutcome.Failed>(result)
+        assertTrue(result.reason.contains("没能撤回"), result.reason)
+        assertEquals(0, undoCalls)
+        assertFalse(ledger.contains(planned.identity))
+    }
+
+    @Test
+    fun evenAnEmptyPlanRechecksSessionBeforeRecordingLedger() {
+        val ledger = KeyValueArchiveImportLedger(FakeKvStore())
+        val planned = assertIs<SharedArchivePlanOutcome.Planned>(
+            SharedArchiveImport.plan(exportArchive(), ledger = ledger) { FakeArchiveTarget() }
+        )
+        var current = true
+        val result = SharedArchiveImport.apply(planned) { current.also { current = false } }
+        assertIs<SharedArchiveImportOutcome.Failed>(result)
+        assertFalse(ledger.contains(planned.identity))
+    }
+
+    @Test
     fun optionalAppearanceIsFillOnlyAndDetectsConcurrentConflict() {
         val target = FakeArchiveTarget()
         target.seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("light"))))
@@ -403,6 +527,10 @@ class SharedArchiveImportTest {
         )
         assertEquals(1, planned.plan.diff.keysAdded)
         assertEquals(0, planned.plan.diff.keysDeleted)
+
+        val bytes = archiveSourceOfBytes(entries.mapValues { it.value.encodeToByteArray() })
+        val bytePlan = assertIs<ArchivePlanOutcome.Ok>(StoreArchive.plan(bytes, target, ArchiveImportMode.MIRROR))
+        assertEquals(planned.plan.diff, bytePlan.plan.diff)
 
         target.putKey("app_settings", "nav_bar_style", StoreValue.S("floating"), null)
         val conflict = SharedArchiveImport.apply(planned)

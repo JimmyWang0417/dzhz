@@ -6,6 +6,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.auth.MfaCancelledException
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,18 +46,6 @@ fun StudentInfoScreen(
             campusName = demo.campus, grade = demo.grade, schoolingLen = demo.schoolingYears, cardId = demo.cardNumber,
         ) else accountId.takeIf { it.isNotBlank() }?.let { HelloProfileStore.cached(ctx, it) }
     }
-    var pendingAuthResult by remember { mutableStateOf<((StudentInfoVerifyResult) -> Unit)?>(null) }
-    val authLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val callback = pendingAuthResult
-        pendingAuthResult = null
-        callback?.invoke(
-            if (result.resultCode == android.app.Activity.RESULT_OK) {
-                StudentInfoVerifyResult.VERIFIED
-            } else {
-                StudentInfoVerifyResult.DENIED
-            },
-        )
-    }
     val acquirePrivacy: () -> () -> Unit = remember(ctx) {
         {
             var c: android.content.Context? = ctx
@@ -67,18 +58,6 @@ fun StudentInfoScreen(
             release
         }
     }
-    val requestAuth: (String, String, (StudentInfoVerifyResult) -> Unit) -> Unit = remember(ctx, authLauncher) {
-        { title, description, onResult ->
-            val km = ctx.getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
-            if (km == null || !km.isKeyguardSecure) {
-                onResult(StudentInfoVerifyResult.MISSING)
-            } else {
-                pendingAuthResult = onResult
-                authLauncher.launch(km.createConfirmDeviceCredentialIntent(title, description))
-            }
-        }
-    }
-
     StudentInfoScreen(
         accountId = accountId,
         initialProfile = initialProfile,
@@ -97,7 +76,36 @@ fun StudentInfoScreen(
         onBack = onBack,
         io = Dispatchers.IO,
         classifyError = ::classifyStudentInfoError,
-        onRequestAuth = requestAuth,
+        rememberAuthLauncher = { onResult ->
+            // 注册始终跟随当前页面，旋转后由新页面接收结果。只保存请求归属，不保存验证成功状态。
+            var pendingEpoch by rememberSaveable { mutableStateOf<Long?>(null) }
+            val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+                val requested = pendingEpoch
+                pendingEpoch = null
+                if (requested == AccountContext.switchEpoch) {
+                    onResult(
+                        if (result.resultCode == android.app.Activity.RESULT_OK) StudentInfoVerifyResult.VERIFIED
+                        else StudentInfoVerifyResult.DENIED,
+                    )
+                }
+            }
+            val request: (String, String) -> Unit = { title, description ->
+                val km = ctx.getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+                val intent = km?.takeIf { it.isKeyguardSecure }?.createConfirmDeviceCredentialIntent(title, description)
+                if (intent == null) {
+                    onResult(StudentInfoVerifyResult.MISSING)
+                } else if (pendingEpoch == null) {
+                    pendingEpoch = AccountContext.switchEpoch
+                    try {
+                        launcher.launch(intent)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        pendingEpoch = null
+                        onResult(StudentInfoVerifyResult.MISSING)
+                    }
+                }
+            }
+            request
+        },
         onAcquirePrivacy = acquirePrivacy,
         onReportSnapshot = { p, publicFields ->
             // 给小岱：身份、老师和公开字段；个人与敏感级不进页面快照（要读走 student_info 工具，个人级逐次确认、敏感级不给）
@@ -120,7 +128,7 @@ fun StudentInfoScreen(
 }
 
 private fun classifyStudentInfoError(error: Exception): StudentInfoError = when (error) {
-    is MfaRequiredException, is SafetyVerifyRequiredException -> StudentInfoError.VERIFICATION_REQUIRED
+    is MfaRequiredException, is MfaCancelledException, is SafetyVerifyRequiredException -> StudentInfoError.VERIFICATION_REQUIRED
     is AuthExpiredException -> StudentInfoError.AUTH_EXPIRED
     else -> StudentInfoError.UNAVAILABLE
 }

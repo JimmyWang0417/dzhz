@@ -42,7 +42,9 @@ object ScheduleCache {
     private fun startKey(termCode: String) = "start_date_$termCode"
     private fun weeksKey(termCode: String) = "term_weeks_$termCode"
 
-    private val fixedTimetableKeys = setOf(HOLIDAY_KEY, CURRENT_TERM_KEY, LAST_TERM_KEY, TERM_LIST_KEY, ScheduleTermStore.CACHE_KEY)
+    private val fixedTimetableKeys = setOf(
+        HOLIDAY_KEY, CURRENT_TERM_KEY, CONFIRMED_TERM_KEY, LAST_TERM_KEY, TERM_LIST_KEY, ScheduleTermStore.CACHE_KEY,
+    )
     private val termSuffix = Regex("""[0-9]{4}-[0-9]{4}-[0-9]{1,2}$""")
 
     /** Only the timetable family may go into the portable offline schedule file. */

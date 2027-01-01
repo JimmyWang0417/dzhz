@@ -20,27 +20,46 @@ object AccountPreferences {
         "game_playtime", "app_usage", "zyxf_usage", "room_queries",
     )
 
-    private val losslessNames = setOf("schedule_diff", "attendance_records_ug", "attendance_records_pg", "score_cursor", "widget_balance", "pidai_budget")
+    // 仅用于删号，不能把本机运行记录列入存档可写白名单。
+    val cleanupNames = names + listOf("pidai_brief_runs", "weekly_report")
+
+    private val losslessNames = setOf(
+        "schedule_diff", "attendance_records_ug", "attendance_records_pg", "score_cursor", "widget_balance",
+        "pidai_budget", "pidai_brief_runs", "weekly_report", "course_colors", "lms_due",
+    )
 
     /** 课程名称与自选配色共用同一个保留策略。 */
     fun stores(name: String, accountId: String): List<String> {
-        if (name in losslessNames) return listOf(name + AccountContext.scheduleSuffix(accountId))
-        if (name == "inbox" || name == "self_todos" || name == "agent_shares") {
-            return listOf(name + AccountContext.suffixFor(accountId))
-        }
-        if (name != "course_colors") return listOf(name + AccountContext.suffixFor(accountId))
+        if (name !in losslessNames) return listOf(name + AccountContext.suffixFor(accountId))
         val suffix = AccountContext.scheduleSuffix(accountId)
-        return listOf("course_colors$suffix", "course_colors_seen$suffix")
+        return if (name == "course_colors") listOf("course_colors$suffix", "course_colors_seen$suffix")
+        else listOf(name + suffix)
     }
 
-    // 绝不加载旧版有损键；显式删除时，除非其他已保存账号可能拥有该旧缓存（账号表上锁时无法证明独占），否则一并清除。
+    // 旧键没有原始账号，不能安全地自动认领。只有确认没有其他已保存账号共用时，才可随删号一并清除。
+    private fun legacySuffix(accountId: String, savedIds: Collection<String>?): String? {
+        val legacy = AccountContext.suffixFor(accountId)
+        return legacy.takeIf {
+            legacy != AccountContext.scheduleSuffix(accountId) && savedIds != null &&
+                savedIds.none { id -> id != accountId && AccountContext.suffixFor(id) == legacy }
+        }
+    }
+
     fun cleanupStores(name: String, accountId: String, savedIds: Collection<String>?): List<String> {
         val current = stores(name, accountId)
         if (name !in losslessNames) return current
-        val legacy = AccountContext.suffixFor(accountId)
-        if (name + legacy in current || savedIds == null ||
-            savedIds.any { it != accountId && AccountContext.suffixFor(it) == legacy }) return current
-        return current + (name + legacy)
+        val legacy = legacySuffix(accountId, savedIds) ?: return current
+        return if (name == "course_colors") current + listOf("course_colors$legacy", "course_colors_seen$legacy")
+        else current + (name + legacy)
+    }
+
+    fun friendKeys(accountId: String, savedIds: Collection<String>?): List<String> =
+        listOfNotNull(AccountContext.scheduleSuffix(accountId), legacySuffix(accountId, savedIds))
+            .flatMap { listOf("list$it", "overlay$it") }
+
+    private fun clearFriends(accountId: String, savedIds: Collection<String>?) {
+        val keys = friendKeys(accountId, savedIds)
+        removeKeys("friend_timetables") { it in keys }
     }
 
     /**
@@ -50,7 +69,8 @@ object AccountPreferences {
     fun clearSharedKeys(accountId: String) {
         val suffix = AccountContext.suffixFor(accountId)
         val cleanup = AccountCleanup()
-        for (name in listOf("library_favorites", "friend_timetables", "agent_page_sessions")) {
+        cleanup.step { clearFriends(accountId, null) }
+        for (name in listOf("library_favorites", "agent_page_sessions")) {
             cleanup.step { removeKeys(name) { it.endsWith(suffix) } }
         }
         cleanup.step { removeKeys("term_report_unavailable") { it.startsWith("$accountId|") } }
@@ -65,7 +85,8 @@ object AccountPreferences {
 
     fun clearSavedData(accountId: String, savedIds: Collection<String>? = null) {
         val cleanup = AccountCleanup()
-        for (name in names) {
+        cleanup.step { clearFriends(accountId, savedIds) }
+        for (name in cleanupNames) {
             for (key in cleanupStores(name, accountId, savedIds)) cleanup.step {
                 val retainCorruptCopy = name != "agent_shares"
                 val store = keyValueStore(key, retainCorruptCopy)

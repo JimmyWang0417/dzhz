@@ -21,11 +21,19 @@ BASELINE: dict[str, int] = {
     "web/src/wasmJsMain": 53,
     "ios/src/iosMain": 126,
     "harmony/client/src/ohosMain": 5,
+    "data/src/commonMain": 25,
     "data/src/ktorMain": 123,
 }
 
 TARGETS: tuple[str, ...] = tuple(BASELINE.keys())
-COMPOSABLE_RE = re.compile(r"@Composable\b")
+# Match annotations in Kotlin source, skipping comments and literal text.
+KOTLIN_TOKEN = re.compile(
+    r'//[^\n]*|/\*.*?\*/|""".*?"""|"(?:\\.|[^"\\])*"|'
+    r"'(?:\\.|[^'\\])'|(?P<annotation>@(?:androidx\.compose\.runtime\.)?Composable\b)",
+    re.DOTALL,
+)
+# These source sets arrive in later PRs of the HarmonyOS stack.
+OPTIONAL_SHELLS = {"data/src/ktorMain", "harmony/client/src/ohosMain"}
 
 
 def repo_root() -> Path:
@@ -45,7 +53,7 @@ def count_shell(root: Path, rel_path: str) -> dict[str, int]:
         files += 1
         text = kt.read_text(encoding="utf-8", errors="replace")
         lines += len(text.splitlines())
-        composables += len(COMPOSABLE_RE.findall(text))
+        composables += sum(token.lastgroup == "annotation" for token in KOTLIN_TOKEN.finditer(text))
     return {"files": files, "lines": lines, "composables": composables}
 
 
@@ -58,10 +66,10 @@ def load_baseline(baseline_path: Path | None) -> dict[str, int]:
     return {k: int(data.get(k, 0)) for k in TARGETS}
 
 
-def update_script_baseline(script_path: Path, counts: dict[str, dict[str, int]]) -> None:
+def update_script_baseline(script_path: Path, ceilings: dict[str, int]) -> None:
     text = script_path.read_text(encoding="utf-8")
     formatted_items = "\n".join(
-        f'    "{shell}": {counts[shell]["composables"]},' for shell in TARGETS
+        f'    "{shell}": {ceilings[shell]},' for shell in TARGETS
     )
     new_block = f"BASELINE: dict[str, int] = {{\n{formatted_items}\n}}"
     updated, n = re.subn(
@@ -85,7 +93,9 @@ def format_table(
         stats = counts[shell]
         ceiling = ceilings.get(shell, 0)
         delta = stats["composables"] - ceiling
-        if delta > 0:
+        if not stats["files"]:
+            status = "absent" if shell in OPTIONAL_SHELLS else "MISSING"
+        elif delta > 0:
             status = f"FAIL (+{delta})"
         elif delta < 0:
             status = f"OK ({delta})"
@@ -145,17 +155,25 @@ def main() -> int:
     root = repo_root()
     counts = {shell: count_shell(root, shell) for shell in TARGETS}
 
+    ceilings = load_baseline(args.baseline)
+    missing = [shell for shell in TARGETS if not counts[shell]["files"] and shell not in OPTIONAL_SHELLS]
+    if missing:
+        print("Missing platform source set(s): " + ", ".join(missing), file=sys.stderr)
+        return 1
     if args.update:
+        # Do not raise a ceiling or freeze a temporarily absent platform at zero.
+        for shell in TARGETS:
+            if counts[shell]["files"]:
+                ceilings[shell] = min(ceilings[shell], counts[shell]["composables"])
+        if any(counts[s]["composables"] > ceilings[s] for s in TARGETS):
+            print("Refusing to raise platform ceilings", file=sys.stderr)
+            return 1
         if args.baseline is not None:
-            new_base = {shell: counts[shell]["composables"] for shell in TARGETS}
             args.baseline.write_text(
-                json.dumps(new_base, indent=2) + "\n", encoding="utf-8", newline="\n"
+                json.dumps(ceilings, indent=2) + "\n", encoding="utf-8", newline="\n"
             )
         else:
-            update_script_baseline(Path(__file__).resolve(), counts)
-        ceilings = {shell: counts[shell]["composables"] for shell in TARGETS}
-    else:
-        ceilings = load_baseline(args.baseline)
+            update_script_baseline(Path(__file__).resolve(), ceilings)
 
     if args.json:
         print(json.dumps({"counts": counts, "ceilings": ceilings}, indent=2))

@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -143,13 +145,13 @@ fun TipsScreen(
                 .verticalScroll(rememberReportedScrollState(scrollBehavior)),
         ) {
             Spacer(Modifier.height(page.top))
-            val featured = remember(openableRouteIds, com.xjtu.toolbox.l10n.AppLocale.current) {
-                Tips.all.filter { it.route != null && it.shownOn(openableRouteIds) }.take(5)
+            val featured = remember(openableRouteIds, agentEnabled, com.xjtu.toolbox.l10n.AppLocale.current) {
+                Tips.all.filter { it.route != null && it.shownOn(openableRouteIds, agentEnabled) }.take(5)
             }
             if (featured.isNotEmpty()) {
                 CardPager(
                     pageCount = featured.size,
-                    height = 140.dp,
+                    height = 168.dp * LocalDensity.current.fontScale.coerceAtLeast(1f),
                     modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
                 ) { index ->
                     val tip = featured[index]
@@ -158,12 +160,18 @@ fun TipsScreen(
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                "💡 " + strings.tipsPanelKind(tip.kind.label),
-                                style = DzhzTheme.type.note,
-                                color = DzhzTheme.colors.muted,
-                                fontWeight = FontWeight.Medium,
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Outlined.Lightbulb, contentDescription = null, modifier = Modifier.size(16.dp), tint = DzhzTheme.colors.muted)
+                                Text(
+                                    strings.tipsPanelKind(tip.kind.label),
+                                    style = DzhzTheme.type.note,
+                                    color = DzhzTheme.colors.muted,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
                             Text(
                                 tip.title,
                                 style = DzhzTheme.type.body,

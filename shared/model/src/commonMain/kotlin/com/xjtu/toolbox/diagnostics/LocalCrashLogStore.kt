@@ -2,6 +2,7 @@ package com.xjtu.toolbox.diagnostics
 
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.util.LogRedact
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
@@ -10,7 +11,7 @@ import kotlin.time.Clock
 /** Shared preference store name for bounded, redacted local crash logs. */
 const val LOCAL_CRASH_LOG_STORE = "local_crash_logs"
 
-private val URL_QUERY_RE = Regex("""\?[^\s"')]*""")
+private val URL_QUERY_RE = Regex("""\?[^\s"'):][^\s"')]*""")
 
 /**
  * Redacts credentials, tokens, PII, and remaining URL query strings before saving or displaying
@@ -63,12 +64,11 @@ class LocalCrashLogStore(
     fun record(
         raw: String,
         recordedAtMs: Long = Clock.System.now().toEpochMilliseconds(),
-    ): CrashLogEntry? {
-        if (!preferences.localCrashLogEnabled) return null
+    ): CrashLogEntry? = synchronizedBlock(crashLogLock) {
+        if (!preferences.localCrashLogEnabled) return@synchronizedBlock null
         val redacted = redactCrashText(raw).trim()
-        if (redacted.isEmpty()) return null
-        val bounded = trimToUtf8Bytes(redacted.take(maxEntryChars), maxTotalBytes)
-        if (bounded.isEmpty()) return null
+        val bounded = trimToUtf8Bytes(redacted, maxTotalBytes)
+        if (bounded.isEmpty()) return@synchronizedBlock null
         val entry = CrashLogEntry(recordedAtMs = recordedAtMs, content = bounded)
         // Stored internally oldest-first so eviction drops from the front cleanly.
         val updated = (readOldestFirst() + entry).toMutableList()
@@ -81,14 +81,14 @@ class LocalCrashLogStore(
         val saved = runCatching {
             store.putStringDurably(KEY_ENTRIES, encode(updated))
         }.isSuccess
-        return if (saved) entry else null
+        if (saved) entry else null
     }
 
     /** Returns stored entries ordered newest-first. Malformed persisted payloads yield an empty list. */
-    fun entries(): List<CrashLogEntry> = readOldestFirst().asReversed()
+    fun entries(): List<CrashLogEntry> = synchronizedBlock(crashLogLock) { readOldestFirst().asReversed() }
 
     /** Total UTF-8 byte count across all currently stored entry contents. */
-    fun totalBytes(): Int = totalBytesOf(readOldestFirst())
+    fun totalBytes(): Int = totalBytesOf(entries())
 
     /** Formats all stored redacted entries for manual viewing or user-initiated copying. */
     fun formatForViewing(): String {
@@ -100,7 +100,9 @@ class LocalCrashLogStore(
     }
 
     /** Durably removes all stored local crash entries. */
-    fun clear(): Boolean = runCatching {
+    fun clear(): Boolean = synchronizedBlock(crashLogLock) { clearLocked() }
+
+    internal fun clearLocked(): Boolean = runCatching {
         store.putStringDurably(KEY_ENTRIES, null)
     }.isSuccess
 
@@ -113,18 +115,13 @@ class LocalCrashLogStore(
         entries.sumOf { it.byteSize }
 
     private fun trimToUtf8Bytes(text: String, maxBytes: Int): String {
-        if (text.encodeToByteArray().size <= maxBytes) return text
-        var end = text.length
-        while (end > 0) {
-            // Avoid slicing inside a UTF-16 surrogate pair.
-            if (end < text.length && text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) {
-                end--
-            }
-            val candidate = text.substring(0, end)
-            if (candidate.encodeToByteArray().size <= maxBytes) return candidate
-            end = if (candidate.encodeToByteArray().size > maxBytes * 2) end / 2 else end - 1
-        }
-        return ""
+        var chars = minOf(maxEntryChars, text.length)
+        if (chars < text.length && text[chars - 1].isHighSurrogate() && text[chars].isLowSurrogate()) chars--
+        val bytes = text.encodeToByteArray(0, chars)
+        if (bytes.size <= maxBytes) return text.substring(0, chars)
+        var end = maxBytes
+        while (end > 0 && bytes[end].toInt() and 0xc0 == 0x80) end--
+        return bytes.decodeToString(0, end)
     }
 
     private fun encode(entries: List<CrashLogEntry>): String = buildString {
@@ -147,10 +144,9 @@ class LocalCrashLogStore(
             if (secondColon <= firstColon + 1) break
             val timestamp = raw.substring(cursor, firstColon).toLongOrNull() ?: break
             val length = raw.substring(firstColon + 1, secondColon).toIntOrNull() ?: break
-            if (length < 0) break
             val start = secondColon + 1
+            if (length < 0 || length > raw.length - start) break
             val end = start + length
-            if (end > raw.length) break
             result += CrashLogEntry(recordedAtMs = timestamp, content = raw.substring(start, end))
             cursor = end
         }

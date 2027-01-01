@@ -296,6 +296,8 @@
   "ktor_plugins_market_empty_sub": "目录里还没有内容",
   "ktor_plugins_filter_empty_title": "没有符合条件的插件",
   "ktor_plugins_filter_empty_sub": "换个关键词，或者放宽筛选条件",
+  "ktor_library_invalid_seat_qr": "未识别到图书馆座位码，请重新扫码",
+  "ktor_plugins_refresh_failed": "插件已安装，刷新列表失败，请重新打开插件页",
   "ktor_plugins_market_load_failed": "目录加载失败",
   "ktor_plugins_status_broken": "插件包丢失，卸载后重装",
   "ktor_plugins_status_disabled": "已停用",

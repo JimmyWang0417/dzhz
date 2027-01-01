@@ -15,7 +15,7 @@
 | 网页 | 官方 [`@rive-app/canvas-advanced`](https://github.com/rive-app/rive-wasm) 2.61.0，MIT | 画在不上屏的画布上，读回像素贴到 Compose |
 | iOS、鸿蒙 | 还没接，见[下面](#ios-和鸿蒙怎么接) | |
 
-- 桌面和网页不嵌原生视图或网页画布（`WebElementView`）：小岱要整只歪倒、压扁，这是图层变换，外面的视图跟不了，还会盖住弹窗。两端共用 `PixelRigRenderer`，各自只实现打开素材、写属性、推进、画一帧。
+- 桌面和网页不嵌原生视图或网页画布（`WebElementView`）：小岱要整只歪倒、压扁，这是图层变换，外面的视图跟不了，还会盖住弹窗。两端使用 `RivePidaiRigRenderer`，素材加载与绘制交给组件库的 Rive 会话。
 - 桌面只用 Rive-CMP 的底层类，不用它的 Compose 组件：组件不能指定 ViewModel 名，缺属性也不报。它标着实验性，升级时先跑 `DesktopRiveTest`。
 - 桌面安装包只带本机平台的原生库，由 `feature/agent-rive/build.gradle.kts` 按打包机的系统和架构选。加载失败（架构不对、被拦下）时显示静态图。Windows 上它会把 dll 解到 `%LOCALAPPDATA%\rive-cmp`。
 - 网页的运行时和素材都从本站取，不走 CDN；选了骨骼角色才下载。
@@ -66,7 +66,7 @@
 - 用名为 `Pidai` 的 ViewModel 的默认实例，同时绑到画板和状态机。先用 `PidaiRigContract.missing` 核对属性，缺了调 `onFailed`；有没有 `side` 传给 `PidaiRigDriver` 的 `sided`。
 - 只在值变了时才有写入。状态机静止、又没有新写入时要停下不画，不然待命也一直占 CPU。
 - 页面看不见或正在转场（`LocalPageVisible`、`LocalPageSettling`）时停下。
-- 外面有 `PidaiMotion` 的歪倒和压扁。嵌原生视图时先确认它跟得上图层变换；跟不上就画进像素，实现 `RigPlayer` 交给 `PixelRigRenderer`（在 `:feature:agent-rive`）。
+- 外面有 `PidaiMotion` 的歪倒和压扁。嵌原生视图时先确认它跟得上图层变换；渲染适配放在 `:feature:agent-rive` 的 `RivePidaiRigRenderer` 中，提供 Rive 素材和静态预览。
 - 能点的是外面那一层，角色自己不接触摸。
 
 iOS 用官方 [rive-ios](https://github.com/rive-app/rive-ios)，等 iOS 骨架（#990）合入。鸿蒙可用 `@ohos/rive` 1.0.4（移植自 rive-android 10.5.0）：文档写了 `autoBind`，没写怎么写数值属性，要先在设备上确认；写不了就只实现 `Still`、`Render` 里直接调 `onFailed`，显示静态图。鸿蒙工程编不了 `:feature:agent-rive`，实现放在它自己的工程里。两端都还没有实测过。

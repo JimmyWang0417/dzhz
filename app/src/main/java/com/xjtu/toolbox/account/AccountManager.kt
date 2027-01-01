@@ -219,6 +219,7 @@ class AccountManager(
         val suffix = AccountContext.suffixFor(accountId)
         SessionBackend.wipe(suffix)
         if (cookiesOnly) return
+        val savedIds = runCatching { accountStore.list().map { it.accountId } }.getOrNull()
         com.xjtu.toolbox.inbox.InboxStore.clearAccount(accountId)
 
         val cleanup = AccountCleanup()
@@ -238,7 +239,7 @@ class AccountManager(
         // 好友课表由所有账号共用一个 store，只能移除对应的两个键。
         cleanup.step {
             val friends = recordPreferences(app, "friend_timetables").edit()
-            val doomedFriends = friendKeys(suffix)
+            val doomedFriends = AccountPreferences.friendKeys(accountId, savedIds)
             for (key in doomedFriends) friends.remove(key)
             // 提交与时间戳清理放进同一把锁，避免并发写入的新值被误删时间戳
             com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
@@ -254,8 +255,7 @@ class AccountManager(
         }
         for (name in ACCOUNT_PREFS) {
             if (name != "library_log") {
-                // 有几个店名的后缀规则不同（见 AccountPreferences.stores），两种都清
-                for (key in (AccountPreferences.stores(name, accountId) + (name + suffix)).distinct()) {
+                for (key in AccountPreferences.cleanupStores(name, accountId, savedIds)) {
                     cleanup.step {
                         val prefs = recordPreferences(app, key)
                         com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
@@ -319,8 +319,6 @@ class AccountManager(
             }.onFailure { android.util.Log.w(TAG, "重排后台提醒失败", it) } // l10n-ignore
         }
 
-        private fun friendKeys(suffix: String) = listOf("list$suffix", "overlay$suffix")
-
         private fun accountFileNames(suffix: String) = listOf("agent_sessions$suffix", "agent_images$suffix", "term_reports$suffix",
             "avatar$suffix.jpg", "avatar$suffix.url", "avatar_custom$suffix.jpg")
 
@@ -331,7 +329,7 @@ class AccountManager(
 
         /** 按账号后缀存放的 store 名：各端共用的在 [AccountPreferences.names]，这里只补安卓自己的。各 Store 自己拼后缀，改名要同步。 */
         private val ACCOUNT_PREFS =
-            (AccountPreferences.names + listOf("library_seat_fact", "library_status", "course_colors_seen") + RECORD_PREFS).distinct()
+            (AccountPreferences.cleanupNames + listOf("library_seat_fact", "library_status") + RECORD_PREFS).distinct()
     }
 }
 

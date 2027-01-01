@@ -17,6 +17,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
+import kotlinx.coroutines.CancellationException
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
 import com.xjtu.toolbox.schedule.SystemCalendarSource
 import io.github.dzhz.ui.lists.ArrowPreference
@@ -57,6 +59,10 @@ fun SystemCalendarReadPreferences(host: CalendarReadHost) {
                     scope.launch {
                         try {
                             onResult(host.requestRead())
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            showFailure(SettingsStrings.current.calendarReadFailed)
                         } finally {
                             requesting = false
                         }
@@ -93,6 +99,7 @@ fun SystemCalendarPreferencesContent(
     var agent by remember(preferences) { mutableStateOf(preferences.shareWithAgent) }
     var hidden by remember(preferences) { mutableStateOf(preferences.hiddenCalendars) }
     var selected by remember(preferences) { mutableStateOf(preferences.selectedCalendars) }
+    var notifyEmpty by remember(preferences) { mutableStateOf(false) }
     var requestingSources by remember(preferences) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var calendars by remember(preferences) { mutableStateOf<List<SystemCalendarSource>>(emptyList()) }
@@ -101,15 +108,27 @@ fun SystemCalendarPreferencesContent(
         enabled = preferences.enabled
         permissionRevision++
     }
-    LaunchedEffect(preferences, enabled, permissionRevision) {
-        val currentPermission = hasPermission()
-        currentCoroutineContext().ensureActive()
-        granted = currentPermission
-        calendars = emptyList()
-        if (currentPermission && enabled) {
-            val available = calendarsForSelection()
+    LaunchedEffect(preferences, enabled, permissionRevision, requestingSources) {
+        if (requestingSources) return@LaunchedEffect
+        try {
+            val currentPermission = hasPermission()
+            currentCoroutineContext().ensureActive()
+            granted = currentPermission
+            val available = if (currentPermission && enabled) calendarsForSelection() else emptyList()
             currentCoroutineContext().ensureActive()
             calendars = available
+            if (notifyEmpty && currentPermission && enabled && available.isEmpty()) {
+                showBriefMessage(SettingsStrings.current.systemCalendarPreferencesContentNoAdditionalCalendarsAvailable)
+            }
+            notifyEmpty = false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            notifyEmpty = false
+            granted = false
+            calendars = emptyList()
+            showFailure(SettingsStrings.current.calendarReadFailed)
         }
     }
     fun commit(on: Boolean) {
@@ -125,7 +144,7 @@ fun SystemCalendarPreferencesContent(
                 showBriefMessage(SettingsStrings.current.settingsSyscalAllowRead)
                 openAppSettings()
             }
-            CalendarReadPermission.DENIED -> showBriefMessage(SettingsStrings.current.settingsSyscalNoPerm)
+            CalendarReadPermission.DENIED -> showFailure(SettingsStrings.current.settingsSyscalNoPerm)
         }
     }
     SmallTitle(SettingsStrings.current.noticeSectionCalendar)
@@ -152,11 +171,15 @@ fun SystemCalendarPreferencesContent(
                         scope.launch {
                             try {
                                 if (!requestAdditionalCalendars()) {
-                                    showBriefMessage(SettingsStrings.current.systemCalendarPreferencesContentNoPermissionReadOtherCalendars)
+                                    showFailure(SettingsStrings.current.systemCalendarPreferencesContentNoPermissionReadOtherCalendars)
                                 } else {
-                                    calendars = calendarsForSelection()
-                                    if (calendars.isEmpty()) showBriefMessage(SettingsStrings.current.systemCalendarPreferencesContentNoAdditionalCalendarsAvailable)
+                                    notifyEmpty = true
+                                    permissionRevision++
                                 }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                showFailure(SettingsStrings.current.calendarReadFailed)
                             } finally {
                                 requestingSources = false
                             }
