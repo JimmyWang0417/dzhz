@@ -79,8 +79,13 @@ class KtorDeepSeekWebTools(
     override fun runsInParallel(toolName: String): Boolean = toolName in NAMES
 
     override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
-        if (toolName != "web_fetch") return null
+        if (toolName != "web_fetch" && toolName != "web_search") return null
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrNull() ?: return null
+        if (toolName == "web_search") {
+            if (!context.tainted) return null
+            val query = args["query"].safeStringOrNull().orEmpty().trim()
+            return ToolApproval("允许小岱联网搜索？", "搜索：$query", ToolApproval.Kind.OUTBOUND)
+        }
         return context.openPage(args["url"].safeStringOrNull().orEmpty().trim())
     }
 
