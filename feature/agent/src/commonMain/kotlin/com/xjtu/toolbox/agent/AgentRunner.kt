@@ -584,6 +584,7 @@ class AgentRunner(
                 // 顺序执行的这次也有自己的产出格子：被停止的上一个调用在后台收尾时，卡片和图落在它自己的格子里，
                 // 不会混进这一次（以及下一轮）的结果
                 val sink = pre?.sink ?: AgentCallSink()
+                if (gate != null && refused == null) sink.userApproved = true
                 if (pre == null) {
                     tools.drainWidgets()
                     tools.drainImages()
@@ -696,6 +697,23 @@ class AgentRunner(
                     put("content", if (keepWhole) result else capToolResult(result, name))
                     if (released.isNotEmpty()) put(AgentToolDeck.DISCOVERY_KEY, released)
                 })
+                sink.finishTurn?.let { message ->
+                    // 结束本轮，不再联网或执行同一批中排在停用之后的调用。
+                    for (pending in sr.toolCalls.drop(callIndex + 1)) {
+                        toolResults.add(buildJsonObject {
+                            put("role", "tool")
+                            put("tool_call_id", pending.id)
+                            put("content", "status: not_started; reason: assistant_disabled")
+                        })
+                    }
+                    messages.add(assistantMsg)
+                    messages.addAll(toolResults)
+                    messages.add(buildJsonObject {
+                        put("role", "assistant")
+                        put("content", message)
+                    })
+                    return message
+                }
             }
             } catch (stopped: Throwable) {
                 // 停止、切会话、某个调用登录失效：这一批已经做完的（可能有写操作）照样进历史，没做的记成没开始。

@@ -11,6 +11,8 @@ import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.appCardShadow
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.AppIconButton
@@ -65,6 +67,7 @@ import com.xjtu.toolbox.util.campusClockText
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
 import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.page.ownsHorizontalDrag
 
 // ══════ 主按钮的规则（纯函数，见 LibraryDockRulesTest） ══════
 
@@ -143,7 +146,7 @@ internal class DockSeat(val seatId: String, val detail: String, val available: B
 /**
  * 页面底部那一张卡加一颗主按钮，平面图和列表两种模式共用。
  *
- * 卡里从上到下：我的预约（含常驻倒计时 / 上次查到时间）→ 当前楼层与区域 + 「切换区域」→ 已选座位。
+ * 卡里从上到下：我的预约（含常驻倒计时 / 上次查到时间）→ 当前楼层与区域 + 「切换区域」→ 已选座位或推荐座位。
  * 底部按钮按 [LibraryDockRules.action] 定：没点别的座位时平铺「我的预约」的主动作与取消动作，点了别的座位就是换座 / 预约。
  */
 @Composable
@@ -160,6 +163,8 @@ internal fun LibraryDock(
     selected: DockSeat?,
     onClearSelected: () -> Unit,
     onToggleFavorite: (String) -> Unit,
+    recommendations: List<SeatRecommendation>,
+    onRecommendPick: (SeatRecommendation) -> Unit,
     action: DockAction,
     busy: Boolean,
     onAction: (DockAction) -> Unit,
@@ -206,17 +211,23 @@ internal fun LibraryDock(
             }
             // 切换座位时淡入淡出，卡片高度跟着平滑变
             androidx.compose.animation.AnimatedContent(
-                targetState = selected,
-                contentKey = { it?.seatId },
+                targetState = selected to recommendations,
+                contentKey = { (seat, options) -> seat?.seatId ?: options.isNotEmpty() },
                 transitionSpec = {
                     androidx.compose.animation.fadeIn(DOCK_FADE_IN) togetherWith androidx.compose.animation.fadeOut(DOCK_FADE_OUT) using
                         androidx.compose.animation.SizeTransform(clip = false) { _, _ -> DOCK_SIZE_SPEC }
                 },
                 label = "dockBottomRow",
-            ) { seat ->
-                if (seat != null) Column {
-                    SectionDivider(0.dp, 0.dp)
-                    SelectedSeatRow(seat, onToggleFavorite, onClearSelected)
+            ) { (seat, options) ->
+                when {
+                    seat != null -> Column {
+                        SectionDivider(0.dp, 0.dp)
+                        SelectedSeatRow(seat, onToggleFavorite, onClearSelected)
+                    }
+                    options.isNotEmpty() -> Column {
+                        SectionDivider(0.dp, 0.dp)
+                        SeatRecommendationsRow(options, onRecommendPick)
+                    }
                 }
             }
         }
@@ -244,6 +255,22 @@ private fun dockLabelOf(a: DockAction): String = when (a) {
     is DockAction.BookingActions -> "actions:${a.primary?.first.orEmpty()}|${a.cancel?.first.orEmpty()}|${a.extra.joinToString(",") { it.first }}"
     is DockAction.Hint -> "hint:${a.text}"
     DockAction.None -> "none"
+}
+
+@Composable
+private fun SeatRecommendationsRow(options: List<SeatRecommendation>, onPick: (SeatRecommendation) -> Unit) {
+    val strings = LibraryStrings.current
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(strings.recommendedSeats, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
+        Row(
+            Modifier.ownsHorizontalDrag().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { option ->
+                PillButton(option.label(strings), { onPick(option) }, small = true, tonal = true)
+            }
+        }
+    }
 }
 
 /** 我的预约：座号 · 区域 · 状态，待签或暂离期间显示倒计时或上次查到的时间。 */

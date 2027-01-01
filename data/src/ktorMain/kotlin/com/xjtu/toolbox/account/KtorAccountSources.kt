@@ -258,8 +258,8 @@ internal fun KtorAccounts.emptyRooms(
     openJwxt = { siteChannel(epoch, LoginType.JWXT, interactive) },
 )
 
-internal suspend fun CampusSession.studentInfo(): StudentInfoDoc? =
-    studentInfoDoc(SsProfileApi(channel(LoginType.SS, interactive = false)).load(SsProfileApi.Part.entries))
+internal suspend fun CampusSession.studentInfo(interactive: Boolean = false): StudentInfoDoc? =
+    studentInfoDoc(SsProfileApi(channel(LoginType.SS, interactive = interactive)).load(SsProfileApi.Part.entries))
 
 internal suspend fun KtorAccounts.studentInfo(epoch: Long): StudentInfoDoc? =
     withAccount(epoch) { it.studentInfo() }

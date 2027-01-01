@@ -5,7 +5,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.xjtu.toolbox.agent.AgentScreen
-import com.xjtu.toolbox.agent.AgentSettingsStandalone
 import com.xjtu.toolbox.agent.LocalAgentPanel
 import com.xjtu.toolbox.agent.PidaiHero
 import com.xjtu.toolbox.agent.PokeWhisper
@@ -47,15 +46,5 @@ internal fun IosAgentContent(
         pokeWhisper = { if (!inPanel) PokeWhisper(it) },
         appearanceSection = if (workspace.demo != null) null else ({ ShellPidaiSettings() }),
         contentTopPadding = frame.topPadding,
-    )
-}
-
-/** 设置里的「小岱」一页。形象是整台设备一份，演示账号不显示。 */
-@Composable
-internal fun IosAgentSettings(workspace: IosWorkspace, onBack: () -> Unit) {
-    AgentSettingsStandalone(
-        host = workspace.agent,
-        onBack = onBack,
-        appearanceSection = if (workspace.demo != null) null else ({ ShellPidaiSettings() }),
     )
 }

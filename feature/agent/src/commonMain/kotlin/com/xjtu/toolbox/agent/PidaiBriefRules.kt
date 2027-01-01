@@ -27,13 +27,13 @@ object PidaiBriefRules {
     const val DAILY_BUDGET = PidaiTaskBudget.DAILY_BUDGET
 
     /** Morning brief window: 06:30..09:59 campus time. */
-    val MORNING_WINDOW: IntRange = (6 * 60 + 30) until (10 * 60)
+    val MORNING_WINDOW: IntRange = 6 * 60 + 30 until 10 * 60
 
     /** Evening brief window: 20:30..22:59 campus time. */
-    val EVENING_WINDOW: IntRange = (20 * 60 + 30) until (23 * 60)
+    val EVENING_WINDOW: IntRange = 20 * 60 + 30 until 23 * 60
 
     /** Sunday weekly report window: 20:00..22:59 campus time. */
-    val WEEKLY_WINDOW: IntRange = (20 * 60) until (23 * 60)
+    val WEEKLY_WINDOW: IntRange = 20 * 60 until 23 * 60
 
     private const val PREFS_PREFIX = "pidai_brief_runs"
     private const val KEY_DONE = "done_by_kind"

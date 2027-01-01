@@ -21,7 +21,6 @@ import com.xjtu.toolbox.account.coupons
 import com.xjtu.toolbox.account.judge
 import com.xjtu.toolbox.account.paymentCode
 import com.xjtu.toolbox.account.ktorFitnessSource
-import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
@@ -739,8 +738,7 @@ internal class KtorHomeHost(
                 onRoute(AppRoute.Library)
             }
             link.startsWith("agent:") -> {
-                AgentPendingPrompt.set(link.removePrefix("agent:"), draftOnly = true)
-                onRoute(AppRoute.Agent)
+                workspace.openAgentPrompt(link.removePrefix("agent:"), draftOnly = true) { onRoute(AppRoute.Agent) }
             }
             link.startsWith("tel:") -> scope.launch { workspace.platform.openExternalBrowser(link) }
             else -> context.openWeb(link)

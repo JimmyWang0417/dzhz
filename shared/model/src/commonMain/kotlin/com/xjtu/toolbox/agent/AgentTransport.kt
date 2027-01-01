@@ -61,6 +61,8 @@ interface AgentTransport {
 class AgentCallSink : kotlin.coroutines.AbstractCoroutineContextElement(AgentCallSink) {
     val widgets: MutableList<AgentWidget> = mutableListOf()
     val images: MutableList<String> = mutableListOf()
+    var userApproved: Boolean = false
+    var finishTurn: String? = null
 
     companion object Key : kotlin.coroutines.CoroutineContext.Key<AgentCallSink>
 }
@@ -122,7 +124,7 @@ interface AgentTools {
 
     /**
      * 这次调用要不要先让用户点头（见 [ToolApproval]）；null = 直接跑。
-     * 持久写入（偏好、后台任务、应用设置）每次都问；联网搜索不问；打开网页只在地址是模型自己拼的时候问，
+     * 持久写入按工具声明确认；联网搜索不问；打开网页只在地址是模型自己拼的时候问，
      * 见 [ToolCallContext.openPage]。[context] 由循环给。
      */
     fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? = null
@@ -210,6 +212,8 @@ class ToolApproval(val title: String, val detail: String, val kind: Kind) {
         PERSISTENT,
         /** 只改本机上的一条记录，随时能撤（「我坐这儿」）。 */
         LOCAL,
+        /** 修改本机设置，确认内容已包含恢复路径。 */
+        SETTING,
     }
 }
 

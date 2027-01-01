@@ -2,6 +2,7 @@ package com.xjtu.toolbox.community
 
 import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -9,19 +10,29 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import io.github.dzhz.ui.background.LocalPageWallpaper
 import io.github.dzhz.ui.background.PageWallpaper
+import io.github.dzhz.ui.input.InputProfile
+import io.github.dzhz.ui.overlay.OverlayHost
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import javax.swing.SwingUtilities
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.jetbrains.skia.Bitmap
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -110,6 +121,78 @@ class CommunityNavigationJvmTest {
                 assertEquals(wallpaperColor.toArgb(), pageBottomColor(0L))
                 wallpaper.value = null
                 assertEquals(surfaceArgb, pageBottomColor(16_000_000L))
+            } finally {
+                scene.close()
+            }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun cancellingImageDialogDoesNotTapThroughAndReopensEmpty() {
+        SwingUtilities.invokeAndWait {
+            val clock = StandardTestDispatcher()
+            var tapsBehind = 0
+            val scene = ImageComposeScene(400, 800, Density(1f), coroutineContext = clock) {
+                DzhzTheme(dark = false, inputProfile = InputProfile.Touch) {
+                    OverlayHost {
+                        Box(Modifier.fillMaxSize().clickable { tapsBehind++ })
+                        CommunityImageActions(enabled = true, onInsert = { error("取消后不应插入图片") })
+                    }
+                }
+            }
+            try {
+                fun frame() {
+                    clock.scheduler.advanceTimeBy(16)
+                    scene.render(clock.scheduler.currentTime * 1_000_000).close()
+                    clock.scheduler.runCurrent()
+                }
+                fun nodes() = scene.semanticsOwners.flatMap { allNodes(it.rootSemanticsNode) }
+                fun center(label: String) = nodes().first { label in it.labels() }.boundsInRoot.center
+                fun field() = nodes().first { it.config.getOrNull(SemanticsActions.SetText) != null }
+                fun enterUrl() {
+                    val url = "https://example.org/picture.png"
+                    val setText = assertNotNull(field().config[SemanticsActions.SetText].action)
+                    assertTrue(setText(AnnotatedString(url)))
+                    repeat(4) { frame() }
+                    assertEquals(url, field().config[SemanticsProperties.EditableText].text)
+                }
+                fun tap(at: Offset) {
+                    for (event in listOf(PointerEventType.Press, PointerEventType.Release)) {
+                        scene.sendPointerEvent(
+                            event, at, timeMillis = clock.scheduler.currentTime, type = PointerType.Touch,
+                            buttons = PointerButtons(isPrimaryPressed = event == PointerEventType.Press),
+                            button = PointerButton.Primary,
+                        )
+                        frame()
+                    }
+                }
+                repeat(8) { frame() }
+                val insertImage = center("插入图片")
+                tap(insertImage)
+                repeat(50) { frame() }
+                enterUrl()
+
+                // 收起第一帧，原位置仍画着“取消”。第二击不应由底下的页面接收。
+                val cancel = center("取消")
+                tap(cancel)
+                frame()
+                tap(cancel)
+                repeat(50) { frame() }
+                assertEquals(0, tapsBehind)
+                tap(cancel)
+                assertEquals(1, tapsBehind)
+                tap(insertImage)
+                repeat(50) { frame() }
+                assertEquals("", field().config[SemanticsProperties.EditableText].text)
+
+                // 关闭动画还没结束就再次点工具栏，不能把前一次编辑的链接带回来。
+                enterUrl()
+                tap(center("取消"))
+                repeat(4) { frame() }
+                tap(insertImage)
+                repeat(50) { frame() }
+                assertEquals("", field().config[SemanticsProperties.EditableText].text)
             } finally {
                 scene.close()
             }

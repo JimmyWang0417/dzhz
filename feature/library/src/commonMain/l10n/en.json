@@ -195,5 +195,11 @@
   "favorite_seats_empty_hint": "Select a seat on the booking page, then tap its star to save it.",
   "show_all_favorite_seats": "Show all",
   "favorite_status_loading": "Checking",
-  "find_socket_seat": "Find a free seat by an outlet"
+  "find_socket_seat": "Find a free seat by an outlet",
+  "recommended_seats": "Recommended seats",
+  "recommendation_socket": "Outlet · {seatId}",
+  "recommendation_comfort": "Comfortable · {seatId}",
+  "recommendation_last": "Last seat · {seatId}",
+  "recommendation_nearby": "Near last seat · {seatId}",
+  "recommendation_free": "Free · {seatId}"
 }

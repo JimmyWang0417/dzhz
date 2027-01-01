@@ -132,6 +132,7 @@ import com.xjtu.toolbox.notification.NotificationScreen
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.settings.AgentSettingsSections
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.settings.rememberAppSettingsHost
@@ -937,38 +938,7 @@ private class PageEnv(
                 onOpen = { url -> router.open(AppRoute.Browser(url, external = true)) },
             )
         }
-        page<AppRoute.Settings> {
-            val context = androidx.compose.ui.platform.LocalContext.current
-            val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
-            val guest = rememberGuestSettingsHost(
-                "v${com.xjtu.toolbox.BuildConfig.VERSION_NAME}",
-                dataPrivacySection = { com.xjtu.toolbox.settings.AppDataPrivacySection(allowCredentials = false) },
-            )
-            SettingsScreen(
-                openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
-                onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },
-                store = remember { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) },
-                host = if (demo == null && !loginState.hasCredentials) guest.withDeveloperOptions(
-                    options,
-                    forced = if (com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON) true else null,
-                    page = if (com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON) ({ com.xjtu.toolbox.dev.DeveloperOptionsScreen(it) }) else null,
-                ) else rememberAppSettingsHost(
-                    credentialStore = credentialStore,
-                    onNetworkModeChanged = { loginState.onNetworkChanged() },
-                    agentPage = { onAgentBack ->
-                        val agentContext = androidx.compose.ui.platform.LocalContext.current
-                        com.xjtu.toolbox.agent.AgentSettingsStandalone(
-                            host = remember(agentContext, loginState) {
-                                com.xjtu.toolbox.agent.AndroidAgentHost(agentContext, loginState, demo)
-                            },
-                            onBack = onAgentBack,
-                            appearanceSection = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiAppearancePanel { com.xjtu.toolbox.agent.PidaiPushPreferences(inset = 16.dp) } }) else null,
-                        )
-                    },
-                ).let { if (demo != null) it.withDemoCapabilities() else it },
-                onBack = back,
-            )
-        }
+        page<AppRoute.Settings> { SettingsPage(back) }
         page<AppRoute.Inbox> {
             InboxPage()
         }
@@ -1011,6 +981,50 @@ private class PageEnv(
                 },
             )
         }
+    }
+
+    @Composable
+    private fun SettingsPage(back: () -> Unit) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
+        val guest = rememberGuestSettingsHost(
+            "v${com.xjtu.toolbox.BuildConfig.VERSION_NAME}",
+            dataPrivacySection = { com.xjtu.toolbox.settings.AppDataPrivacySection(allowCredentials = false) },
+        )
+        val developerPage: @Composable (() -> Unit) -> Unit = { com.xjtu.toolbox.dev.DeveloperOptionsScreen(it) }
+        SettingsScreen(
+            openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
+            onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },
+            store = remember { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) },
+            host = if (demo == null && !loginState.hasCredentials) guest.withDeveloperOptions(
+                options,
+                forced = if (com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON) true else null,
+                page = developerPage.takeIf { com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON },
+            ) else rememberAppSettingsHost(
+                credentialStore = credentialStore,
+                onNetworkModeChanged = { loginState.onNetworkChanged() },
+                agentSections = AgentSettingsSections(
+                    modelPage = { title, onAgentBack ->
+                        val agentContext = androidx.compose.ui.platform.LocalContext.current
+                        com.xjtu.toolbox.agent.AgentSettingsStandalone(
+                            host = remember(agentContext, loginState) {
+                                com.xjtu.toolbox.agent.AndroidAgentHost(agentContext, loginState, demo)
+                            },
+                            title = title,
+                            onBack = onAgentBack,
+                        )
+                    },
+                    appearance = { com.xjtu.toolbox.agent.PidaiAppearancePanel() },
+                    reminders = {
+                        io.github.dzhz.ui.lists.SettingsCard {
+                            com.xjtu.toolbox.agent.PidaiPushPreferences(inset = 16.dp)
+                        }
+                    },
+                    showPreferences = demo == null,
+                ),
+            ).let { if (demo != null) it.withDemoCapabilities() else it },
+            onBack = back,
+        )
     }
 
     /** 社区、反馈、教师检索。 */

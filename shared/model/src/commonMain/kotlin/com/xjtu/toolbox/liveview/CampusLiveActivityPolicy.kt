@@ -346,7 +346,7 @@ object CampusLiveActivityPolicy {
         val bus = buses
             .filter { it.origin.isNotBlank() && it.destination.isNotBlank() }
             .sortedBy { it.departureMinuteOfDay }
-            .firstOrNull { nowMinuteOfDay in (it.departureMinuteOfDay - BUS_LEAD_MINUTES) until it.departureMinuteOfDay }
+            .firstOrNull { nowMinuteOfDay in it.departureMinuteOfDay - BUS_LEAD_MINUTES until it.departureMinuteOfDay }
         if (bus != null) {
             val remaining = (bus.departureMinuteOfDay - nowMinuteOfDay).coerceAtLeast(0)
             return Snapshot.ShuttleBus(
@@ -361,7 +361,7 @@ object CampusLiveActivityPolicy {
         val exam = exams
             .filter { it.courseName.isNotBlank() }
             .sortedBy { it.startMinuteOfDay }
-            .firstOrNull { nowMinuteOfDay in (it.startMinuteOfDay - EXAM_LEAD_MINUTES) until it.startMinuteOfDay }
+            .firstOrNull { nowMinuteOfDay in it.startMinuteOfDay - EXAM_LEAD_MINUTES until it.startMinuteOfDay }
         if (exam != null) {
             val remaining = (exam.startMinuteOfDay - nowMinuteOfDay).coerceAtLeast(0)
             return Snapshot.UpcomingExam(
@@ -377,7 +377,7 @@ object CampusLiveActivityPolicy {
         val venue = venues
             .filter { it.venueName.isNotBlank() && it.endMinuteOfDay > it.startMinuteOfDay }
             .sortedBy { it.startMinuteOfDay }
-            .firstOrNull { nowMinuteOfDay in (it.startMinuteOfDay - VENUE_LEAD_MINUTES) until it.startMinuteOfDay }
+            .firstOrNull { nowMinuteOfDay in it.startMinuteOfDay - VENUE_LEAD_MINUTES until it.startMinuteOfDay }
         if (venue != null) {
             val remaining = (venue.startMinuteOfDay - nowMinuteOfDay).coerceAtLeast(0)
             return Snapshot.VenueBooking(
@@ -395,7 +395,7 @@ object CampusLiveActivityPolicy {
 
         val ongoing = sortedClasses.firstOrNull { nowMinuteOfDay in it.startMinuteOfDay until it.endMinuteOfDay }
         val active = ongoing ?: sortedClasses.firstOrNull { candidate ->
-            nowMinuteOfDay in (candidate.startMinuteOfDay - NEXT_CLASS_LEAD_MINUTES) until candidate.endMinuteOfDay
+            nowMinuteOfDay in candidate.startMinuteOfDay - NEXT_CLASS_LEAD_MINUTES until candidate.endMinuteOfDay
         } ?: return Snapshot.None
 
         val inProgress = nowMinuteOfDay >= active.startMinuteOfDay
@@ -416,7 +416,7 @@ object CampusLiveActivityPolicy {
 
         if (!inProgress) {
             val prev = sortedClasses
-                .filter { it.endMinuteOfDay <= nowMinuteOfDay && (active.startMinuteOfDay - it.endMinuteOfDay) in 0..CROSS_ROOM_BREAK_MAX_MINUTES }
+                .filter { it.endMinuteOfDay <= nowMinuteOfDay && active.startMinuteOfDay - it.endMinuteOfDay in 0..CROSS_ROOM_BREAK_MAX_MINUTES }
                 .maxByOrNull { it.endMinuteOfDay }
             if (prev != null && prev.location.isNotBlank() && active.location.isNotBlank()) {
                 if (normalizedRoom(prev.location) != activeRoomNorm) {
@@ -432,7 +432,7 @@ object CampusLiveActivityPolicy {
             }
         } else if (remaining <= CROSS_ROOM_PREVIEW_MINUTES) {
             val next = sortedClasses
-                .filter { it.startMinuteOfDay >= active.endMinuteOfDay && (it.startMinuteOfDay - active.endMinuteOfDay) in 0..CROSS_ROOM_BREAK_MAX_MINUTES }
+                .filter { it.startMinuteOfDay >= active.endMinuteOfDay && it.startMinuteOfDay - active.endMinuteOfDay in 0..CROSS_ROOM_BREAK_MAX_MINUTES }
                 .minByOrNull { it.startMinuteOfDay }
             if (next != null && next.location.isNotBlank() && active.location.isNotBlank() &&
                 normalizedRoom(next.location) != activeRoomNorm
@@ -531,7 +531,7 @@ object CampusLiveActivityPolicy {
             if (snapshot.inProgress) {
                 val duration = (snapshot.endMinuteOfDay - snapshot.startMinuteOfDay).coerceAtLeast(1)
                 val elapsed = (duration - snapshot.remainingMinutes).coerceIn(0, duration)
-                val pct = ((elapsed * 100) / duration).coerceIn(0, 100)
+                val pct = (elapsed * 100 / duration).coerceIn(0, 100)
                 val content = if (!snapshot.followingCrossRoomLocation.isNullOrBlank()) {
                     listOfNotNull(
                         "即将下课 · 下节需换教室 → ${snapshot.followingCrossRoomLocation}",
@@ -670,7 +670,7 @@ object CampusLiveActivityPolicy {
                 }
                 LibraryMode.AWAY -> {
                     val total = snapshot.totalSeconds.coerceAtLeast(1L)
-                    val pct = ((snapshot.remainingSeconds * 100L) / total).toInt().coerceIn(0, 100)
+                    val pct = (snapshot.remainingSeconds * 100L / total).toInt().coerceIn(0, 100)
                     val badge = "暂离${remMin}分"
                     Payload(
                         id = LIBRARY_LIVE_VIEW_ID,

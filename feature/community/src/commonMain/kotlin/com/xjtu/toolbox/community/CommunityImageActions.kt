@@ -22,13 +22,14 @@ internal fun CommunityImageActions(enabled: Boolean, onInsert: (String) -> Unit)
     val strings = CommunityStrings.current
     val common = CommonStrings.current
     var show by remember { mutableStateOf(false) }
-    AppIconButton({ show = true }, enabled = enabled) {
+    var opening by remember { mutableIntStateOf(0) }
+    AppIconButton({ opening++; show = true }, enabled = enabled) {
         Icon(Icons.Outlined.Image, contentDescription = strings.insertImage, modifier = Modifier.size(22.dp))
     }
-    if (!show) return
-    var url by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    RoundDialog(show = true, title = strings.insertImage, onDismissRequest = { show = false }) {
+    RoundDialog(show = show, title = strings.insertImage, onDismissRequest = { show = false }) {
+        // 收起时保留内容和命中区域。动画结束前重新打开也要从空白表单开始。
+        var url by remember(opening) { mutableStateOf("") }
+        var error by remember(opening) { mutableStateOf<String?>(null) }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextField(value = url, onValueChange = { url = it; error = null }, label = strings.imageUrlLabel, singleLine = true, modifier = Modifier.fillMaxWidth())
             error?.let { Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.small) }

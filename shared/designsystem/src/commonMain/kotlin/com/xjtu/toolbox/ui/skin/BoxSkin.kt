@@ -65,6 +65,24 @@ object AppSkins {
     /** 没选主题（空串）时不碰 [all]：不然没用主题的人启动时也要把每套主题都建出来。 */
     fun find(id: String): BoxSkin? = if (id.isEmpty()) null else all.firstOrNull { it.id == id }
 
+    /** 切换主题时暂存和恢复用户原先选的取色方式。 */
+    fun applyPreference(skin: BoxSkin?, store: SettingsStore) {
+        val before = current
+        if (skin?.id == before?.id) return
+        if (before == null) store.colorsBeforeSkin = when {
+            store.customColorEnabled -> "custom"
+            store.colorFromHomeWallpaper -> "wallpaper"
+            store.dynamicColor -> "system"
+            else -> ""
+        }
+        val colors = if (skin == null) store.colorsBeforeSkin else ""
+        select(skin)
+        store.customColorEnabled = colors == "custom"
+        store.colorFromHomeWallpaper = colors == "wallpaper"
+        store.dynamicColor = colors == "system" || colors == "wallpaper"
+        com.xjtu.toolbox.settings.HomeLayoutRevision.bump()
+    }
+
     /** 选主题；null = 回到 App 原来的样子。头图跟着主题走，直到用户自己再挑一张。 */
     fun select(skin: BoxSkin?) {
         SettingsStore().apply {

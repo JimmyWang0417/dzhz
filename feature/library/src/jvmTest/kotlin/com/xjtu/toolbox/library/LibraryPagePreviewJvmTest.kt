@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -30,6 +31,7 @@ import org.jetbrains.skia.Surface
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
@@ -135,12 +137,36 @@ class LibraryPagePreviewJvmTest {
         }
     }
 
+    @Test
+    fun renderRecommendationSelection() {
+        org.junit.Assume.assumeTrue(System.getenv("LIB_FAVORITES_PREVIEW") == "1")
+        val source = com.xjtu.toolbox.demo.DemoLibrarySource(kotlin.time.Clock.System)
+        val out = File("build/plan-preview").apply { mkdirs() }
+        shot(
+            File(out, "recommendations.png"), false,
+            afterFirstShot = { scene ->
+                val target = scene.semanticsOwners.asSequence()
+                    .mapNotNull { it.rootSemanticsNode.clickActionFor("空位 · A01") }.firstOrNull()
+                assertTrue(assertNotNull(target, "底栏应显示可点的推荐座位")())
+            },
+            followUpImage = File(out, "recommendations-selected.png"),
+            verify = { scene ->
+                val words = scene.semanticsOwners.flatMap { it.rootSemanticsNode.visibleTexts() }
+                assertTrue("预约 A01" in words, "点推荐后应选中 A01，实际文本：$words")
+                assertTrue("推荐座位" !in words, "选座后底栏应显示座位详情")
+            },
+        ) { LibraryScreen(source = source, onBack = {}, demo = true) }
+        assertNull(source.bookingInfo(), "点推荐只能选座")
+    }
+
     private fun shot(
         file: File,
         dark: Boolean,
         width: Int = 824,
         height: Int = 1830,
         followUpShots: List<Pair<Offset, File>> = emptyList(),
+        afterFirstShot: ((ImageComposeScene) -> Unit)? = null,
+        followUpImage: File? = null,
         verify: ((ImageComposeScene) -> Unit)? = null,
         content: @Composable () -> Unit,
     ) {
@@ -169,6 +195,10 @@ class LibraryPagePreviewJvmTest {
         }
         try {
             capture(file)
+            if (afterFirstShot != null && followUpImage != null) {
+                SwingUtilities.invokeAndWait { afterFirstShot(scene) }
+                capture(followUpImage)
+            }
             for ((offset, output) in followUpShots) {
                 SwingUtilities.invokeAndWait {
                     scene.sendPointerEvent(PointerEventType.Press, offset, timeMillis = time / 1_000_000, type = PointerType.Touch)
@@ -181,6 +211,13 @@ class LibraryPagePreviewJvmTest {
             SwingUtilities.invokeAndWait { scene.close() }
         }
         owner.viewModelStore.clear()
+    }
+
+    private fun SemanticsNode.clickActionFor(label: String): (() -> Boolean)? {
+        if (config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label }) {
+            config.getOrNull(SemanticsActions.OnClick)?.action?.let { return it }
+        }
+        return children.firstNotNullOfOrNull { it.clickActionFor(label) }
     }
 
     private fun SemanticsNode.visibleTexts(): List<String> =

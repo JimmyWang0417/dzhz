@@ -83,7 +83,6 @@ import com.xjtu.toolbox.account.ktorFitnessSource
 import com.xjtu.toolbox.account.textbookLibrary
 import com.xjtu.toolbox.account.textbooks
 import com.xjtu.toolbox.agent.AgentForward
-import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.AgentScreen
 import com.xjtu.toolbox.agent.LocalAgentPanel
 import com.xjtu.toolbox.agent.PidaiHero
@@ -549,9 +548,9 @@ private fun KtorStudentInfoPage(context: KtorPageContext) {
             } else null
         },
         cachedDoc = { publicCache?.let(StudentInfoCache::cachedPublic) },
-        fetchDoc = {
+        fetchDoc = { interactive ->
             if (demo != null) demoDoc
-            else workspace.accounts.withAccount(workspace.epoch) { it.studentInfo() }
+            else workspace.accounts.withAccount(workspace.epoch) { it.studentInfo(interactive) }
         },
         savePublicDoc = { doc ->
             publicCache?.let { StudentInfoCache.savePublic(it, doc) }
@@ -1031,8 +1030,7 @@ private fun KtorDegreePage(context: KtorPageContext) {
             },
             onBack = context.back,
             onAskAgent = if (!ktorSettings.agentEnabled) null else { forward ->
-                AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
-                context.open(AppRoute.Agent)
+                context.forwardToAgent(forward)
             },
         )
     }
@@ -1436,6 +1434,12 @@ private fun KtorFacultyPage(context: KtorPageContext) {
     )
 }
 
+private fun KtorPageContext.forwardToAgent(forward: AgentForward) {
+    workspace.openAgentPrompt(forward.text, forward.snapshot, draftOnly = true, label = forward.label) {
+        open(AppRoute.Agent)
+    }
+}
+
 @Composable
 private fun KtorNotificationPage(context: KtorPageContext) {
     val demo = context.demo != null
@@ -1451,8 +1455,7 @@ private fun KtorNotificationPage(context: KtorPageContext) {
         onBack = context.back,
         onNavigate = context.open,
         onAskAgent = if (!ktorSettings.agentEnabled) null else { forward ->
-            AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
-            context.open(AppRoute.Agent)
+            context.forwardToAgent(forward)
         },
         preferences = remember(demo) { if (demo) keyValueStore("notification_sources_demo") else null },
         article = if (demo) null else { link, close ->
@@ -1494,15 +1497,13 @@ private fun KtorInboxPage(context: KtorPageContext) {
         onOpen = { id -> appRouteOf(id)?.let(context.open) },
         account = if (demo) DEMO_ACCOUNT_ID else workspace.accountId.ifEmpty { null },
         onAskPidai = if (!ktorSettings.agentEnabled) null else { item ->
-            AgentPendingPrompt.set(
+            workspace.openAgentPrompt(
                 DataStrings.current.ktorInboxAskPidai(item.title),
                 snapshot = DataStrings.current.ktorInboxSnapshot(item.title, item.body),
-            )
-            context.open(AppRoute.Agent)
+            ) { context.open(AppRoute.Agent) }
         },
         onForwardToAgent = if (!ktorSettings.agentEnabled) null else { forward ->
-            AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
-            context.open(AppRoute.Agent)
+            context.forwardToAgent(forward)
         },
         termStart = termStart,
     )
@@ -1541,8 +1542,7 @@ private fun KtorLmsPage(context: KtorPageContext, route: AppRoute.Lms) {
                 showFirstUseHint = !hints.getBoolean("lms_hint_shown", false),
                 onFirstUseHintRead = { hints.putBoolean("lms_hint_shown", true) },
                 onAskAgent = if (!ktorSettings.agentEnabled) null else { forward ->
-                    AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
-                    context.open(AppRoute.Agent)
+                    context.forwardToAgent(forward)
                 },
                 onOpenUrl = { url ->
                     if (lmsWebOpen?.isActive != true) {
@@ -1686,16 +1686,12 @@ private fun KtorTextbookReaderPage(context: KtorPageContext, route: AppRoute.Jia
                 showFailure(DataStrings.current.ktorPagesTextbookImageFailed)
                 return@ask
             }
-            AgentPendingPrompt.offer(
-                AgentPendingPrompt.Pending(
-                    text = DataStrings.current.ktorPagesTextbookAskPrompt(bookTitle, pageLabel),
-                    draftOnly = true,
-                    images = listOfNotNull(snapshotPath),
-                    label = DataStrings.current.ktorPagesTextbookPageLabel,
-                    isCurrent = workspace::isCurrent,
-                ),
-            )
-            context.open(AppRoute.Agent)
+            workspace.openAgentPrompt(
+                text = DataStrings.current.ktorPagesTextbookAskPrompt(bookTitle, pageLabel),
+                draftOnly = true,
+                images = listOfNotNull(snapshotPath),
+                label = DataStrings.current.ktorPagesTextbookPageLabel,
+            ) { context.open(AppRoute.Agent) }
         },
     ) { show ->
         if (context.isDemo) {
@@ -1818,8 +1814,7 @@ private fun KtorBrowserPage(context: KtorPageContext, route: AppRoute.Browser) {
         workspace = workspace,
         onBack = context.back,
         onAskAgent = if (!ktorSettings.agentEnabled) null else { forward ->
-            AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
-            context.open(AppRoute.Agent)
+            context.forwardToAgent(forward)
         },
     )
 }

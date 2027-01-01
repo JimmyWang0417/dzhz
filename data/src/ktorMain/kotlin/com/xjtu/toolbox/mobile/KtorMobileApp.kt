@@ -30,6 +30,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.agent.AcademicQueries
 import com.xjtu.toolbox.agent.AgentMfaRequest
+import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.CalendarAgentQueries
 import com.xjtu.toolbox.agent.CardAgentQuery
 import com.xjtu.toolbox.agent.LmsAgentQueries
@@ -120,6 +121,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -311,6 +313,7 @@ internal class KtorWorkspace(
     val scope: CoroutineScope,
     val refreshAppearance: () -> Unit,
     val bulletins: KtorBulletins,
+    val launches: KtorLaunchReceiver,
 ) {
     val isDemo: Boolean get() = demo != null
     val isGuest: Boolean get() = demo == null && accountId.isEmpty()
@@ -319,6 +322,24 @@ internal class KtorWorkspace(
         get() = if (isGuest) null else accounts.state.value.active?.takeIf { it.accountId == accountId }?.nickname?.ifBlank { null }
 
     fun isCurrent(): Boolean = demo != null || (!isGuest && accounts.ownsSession(epoch, accountId))
+
+    /** 小岱在页面真正可见时才会取走内容，写入和取出时都要核对来源会话。 */
+    fun openAgentPrompt(
+        text: String,
+        snapshot: String? = null,
+        draftOnly: Boolean = false,
+        label: String? = null,
+        images: List<String> = emptyList(),
+        open: () -> Unit,
+    ) {
+        fun current() = scope.isActive && options.demo == isDemo &&
+            (if (isGuest) agent.isCurrentAccount() else isCurrent())
+        if (!current()) return
+        AgentPendingPrompt.offer(
+            AgentPendingPrompt.Pending(text, snapshot, draftOnly, images, label, isCurrent = ::current),
+        )
+        open()
+    }
 
     fun publishIfCurrent(block: () -> Unit) {
         if (demo != null) block()
@@ -620,6 +641,8 @@ private fun KtorAccountRoot(
     val state by accounts.state.collectAsState()
     val scope = rememberCoroutineScope()
     val bulletins = remember(platform, scope) { KtorBulletins(platform, scope) }
+    val launches = remember(platform) { KtorLaunchReceiver(platform::nextLaunchIntent, platform::currentLaunchGeneration) }
+    LaunchedEffect(launches) { launches.collect() }
 
     LaunchedEffect(accounts) {
         withContext(Dispatchers.Default) { accounts.restore() }
@@ -675,6 +698,7 @@ private fun KtorAccountRoot(
                         scope = accountScope,
                         refreshAppearance = refreshAppearance,
                         bulletins = bulletins,
+                        launches = launches,
                     )
                 }
                 KtorMainShell(

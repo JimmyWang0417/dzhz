@@ -2,7 +2,6 @@ package com.xjtu.toolbox.ios
 
 import com.xjtu.toolbox.agent.APP_GUIDE
 import com.xjtu.toolbox.agent.AcademicQueries
-import com.xjtu.toolbox.agent.AgentAppSettings
 import com.xjtu.toolbox.agent.AgentGradesResult
 import com.xjtu.toolbox.agent.AgentMemory
 import com.xjtu.toolbox.agent.AgentNoticeQueries
@@ -94,7 +93,6 @@ internal fun iosAgentQueries(
     campus: IosAgentCampus,
     schedule: IosAgentSchedule,
     memory: AgentMemory,
-    settings: AgentAppSettings,
 ): AcademicQueries {
     val cache = workspace.cache
     val current = workspace::isCurrent
@@ -165,7 +163,6 @@ internal fun iosAgentQueries(
         lms = { name, args -> site(LoginType.LMS) { lms.query(name, args) } },
         appGuide = { APP_GUIDE },
         advisor = { advisorContactText(session.cachedProfile()) },
-        settings = { args -> settings.query(args) },
         activity = { args ->
             siteText(LoginType.SS) {
                 campus.readActivities(args.argStr("action").orEmpty(), args.argStr("keyword"), args.argStr("id"), args.argStr("order"))
