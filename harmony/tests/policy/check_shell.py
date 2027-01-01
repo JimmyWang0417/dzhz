@@ -9,6 +9,13 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 EXCEPTIONS = Path(__file__).with_name('shell-exceptions.txt')
+# The first import can be squashed into a single commit. A manual build has
+# no push base, so only this exact, reviewed set can bootstrap that history.
+INITIAL_EXCEPTIONS = Counter({
+    'host/entry/src/main/ets/pages/Index.ets ArkUI @Component': 1,
+    'host/entry/src/main/ets/pages/Index.ets ArkUI @Entry': 1,
+    'host/entry/src/main/ets/pages/Index.ets ArkUI Web': 1,
+})
 COMPOSABLE = re.compile(
     r'@(?:androidx\.compose\.runtime\.)?Composable\s+'
     r'(?:(?:public|internal|private|protected|inline|override|suspend|expect|actual)\s+)*'
@@ -496,6 +503,10 @@ def history_limit(repo, path, base):
             return allowances(git('show', base + ':' + path))
         if (valid_base and not base_exists) or base == '0' * 40:
             return allowances(git('show', revisions[0] + ':' + path))
+        if not base:
+            first = allowances(git('show', revisions[0] + ':' + path))
+            if first == INITIAL_EXCEPTIONS:
+                return first
     if len(revisions) != 2:
         raise ValueError('Missing previous shell exception list')
     limit = allowances(git('show', revisions[1] + ':' + path))

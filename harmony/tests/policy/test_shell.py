@@ -188,6 +188,27 @@ class ShellChecks(unittest.TestCase):
         with self.assertRaises(KeyError):
             event_base({'pull_request': {'base': {}}})
 
+    def test_manual_build_only_bootstraps_the_reviewed_initial_inventory(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def git(*args):
+                subprocess.run(
+                    ['git', '-c', 'user.email=ci@example.test', '-c', 'user.name=CI',
+                     '-c', 'commit.gpgsign=false', *args], cwd=folder, check=True)
+
+            git('init', '-q')
+            name = 'shell-exceptions.txt'
+            path = Path(folder) / name
+            prefix = 'host/entry/src/main/ets/pages/Index.ets ArkUI '
+            initial = ''.join('1 ' + prefix + key + '\n' for key in ('@Component', '@Entry', 'Web'))
+            path.write_text(initial)
+            git('add', name)
+            git('commit', '-qm', 'initial import')
+            self.assertEqual(history_limit(folder, name, ''), allowances(initial))
+            path.write_text(initial + '1 x ArkUI Button\n')
+            git('commit', '-qam', 'expanded list', '--amend')
+            with self.assertRaisesRegex(ValueError, 'Missing previous'):
+                history_limit(folder, name, '')
+
     def test_ci_rejects_growth_even_after_unrelated_commits(self):
         with tempfile.TemporaryDirectory() as folder:
             def git(*args):
