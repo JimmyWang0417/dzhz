@@ -13,7 +13,9 @@ class RouteRegistrationGuardTest {
     private val notPages = setOf("Main", "PaymentCode")
 
     /** iOS 上只从别的页面带着参数进来，不列入首页能打开的那份名单。 */
-    private val iosOpenedFromPages = setOf("Browser", "CommunityPost", "Jiaocai1Reader", "NoticeDetail")
+    private val iosOpenedFromPages = setOf(
+        "Browser", "CommunityPost", "Jiaocai1Reader", "NoticeDetail", "PluginDetail", "PluginTools",
+    )
 
     private fun names(source: String, pattern: String): Set<String> =
         Regex(pattern).findAll(source).map { it.groupValues[1] }.toSet()
@@ -29,11 +31,20 @@ class RouteRegistrationGuardTest {
     private fun missingOnAndroid(routes: String, navHost: String): Set<String> =
         pages(routes) - names(navHost, """\bpage<AppRoute\.(\w+)>""")
 
+    /** 插件页 ID 随安装内容变化。只认首页实际接入的服务目录里的路由，不把管理页的跳转算进来。 */
+    private fun iosPluginRoutes(home: String, services: String): Set<String> {
+        val loadsServices = Regex("""\bpluginHost\.homeServices\(\s*\)""")
+        val addsRoutes = Regex("""\bIOS_OPENABLE_ROUTE_IDS\s*\+\s*extraServices\.map\s*\{\s*it\.route\.id\s*}""")
+        if (!loadsServices.containsMatchIn(home) || !addsRoutes.containsMatchIn(home)) return emptySet()
+        return names(services, """\broute\s*=\s*AppRoute\.(\w+)\s*\(""")
+    }
+
     /** iOS 的页面表和能打开的名单。 */
-    private inner class Ios(pagesSource: String, shellSource: String) {
+    private inner class Ios(pagesSource: String, shellSource: String, dynamicRoutes: Set<String> = emptySet()) {
         val registered = names(pagesSource, """\bpage<AppRoute\.(\w+)>""")
         val unsupported = names(pagesSource, """\bunsupported<AppRoute\.(\w+)>""")
-        val openable = routesIn(shellSource.substringAfter("val IOS_OPENABLE_ROUTE_IDS").substringBefore(".map"))
+        val openable = routesIn(shellSource.substringAfter("val IOS_OPENABLE_ROUTE_IDS").substringBefore(".map")) +
+            dynamicRoutes
 
         /** `IosPage` 里 `when` 的分支名。只认箭头左边的，跳转到某一页不算画了那一页。 */
         private val drawn = Regex("""(?:(?:is\s+)?AppRoute\.\w+\s*,?\s*)+->""")
@@ -67,6 +78,10 @@ class RouteRegistrationGuardTest {
         val ios = Ios(
             code("ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/IosPages.kt"),
             code("ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/IosShell.kt"),
+            iosPluginRoutes(
+                code("ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/IosHome.kt"),
+                code("core/src/commonMain/kotlin/com/xjtu/toolbox/plugin/PluginHomeServices.kt"),
+            ),
         )
         assertNoViolations(
             "在 IosPages.kt 的 iosPageEntries 里加 page<AppRoute.…>()，做不了的加 unsupported<AppRoute.…>()：",
@@ -76,12 +91,24 @@ class RouteRegistrationGuardTest {
             "登记了却没写画什么，会显示成「暂不支持」。在 IosPages.kt 的 IosPage 里加分支：", ios.undrawn.toList(),
         )
         assertNoViolations(
-            "首页不会显示这一页的入口。加进 IosShell.kt 的 IOS_OPENABLE_ROUTE_IDS：", ios.hiddenFromHome.toList(),
+            "首页不会显示这一页的入口。检查 IOS_OPENABLE_ROUTE_IDS 或插件服务目录：", ios.hiddenFromHome.toList(),
         )
         assertNoViolations(
-            "这几页 iOS 打不开，从 IOS_OPENABLE_ROUTE_IDS 里删掉：", ios.openableButUnsupported.toList(),
+            "这几页 iOS 打不开，从 IOS_OPENABLE_ROUTE_IDS 或插件服务目录里删掉：", ios.openableButUnsupported.toList(),
         )
         assertNoStaleExceptions(iosOpenedFromPages - ios.registered)
+    }
+
+    @Test
+    fun `插件页需要首页接入对应的动态服务`() {
+        val pages = "page<AppRoute.Plugin>()\npage<AppRoute.PluginWeb>()"
+        val load = "val pluginServices = pluginHost.homeServices()"
+        val ids = "val routes = IOS_OPENABLE_ROUTE_IDS + extraServices.map { it.route.id }"
+        val services = "AppService(route = AppRoute.Plugin(record.id, page.id))\nopen(AppRoute.PluginWeb(record.id))"
+        val ios = Ios(pages, "", iosPluginRoutes("$load\n$ids", services))
+        assertEquals(setOf("PluginWeb"), ios.hiddenFromHome)
+        assertEquals(emptySet(), iosPluginRoutes(load, services))
+        assertEquals(emptySet(), iosPluginRoutes(ids, services))
     }
 
     @Test

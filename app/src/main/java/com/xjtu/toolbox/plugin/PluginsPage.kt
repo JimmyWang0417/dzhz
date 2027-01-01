@@ -18,6 +18,7 @@ import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.xjtudzhz.pinyin.matchesSearch
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.util.formatByteSize
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -131,7 +132,7 @@ private enum class MarketSort(val label: String) {
 }
 
 /**
- * 设置 → 插件：上面一条窄 navbar 分「已安装 / 在线市场」，右上角是插件设置。
+ * 设置 → 插件：上面一条窄 navbar 分「已安装 / 我的订阅 / 在线市场」，右上角是插件设置。
  *
  * 列表页只回答「装了什么、是什么类型、能不能用」；开关和卸载都收进详情页，
  * 免得装几个插件就是一整面开关墙。[demo] 为 true 时用假数据，方便看版式。
@@ -151,7 +152,7 @@ internal fun PluginsPage(
     var install by remember { mutableStateOf<InstallFlow?>(null) }
     // 市场页打开过才组合，之后一直留着，来回切不重建
     var marketOpened by rememberSaveable { mutableStateOf(false) }
-    if (tab == 1) marketOpened = true
+    if (tab == 2) marketOpened = true
     var showSettings by remember { mutableStateOf(false) }
     var settingsRevision by remember { mutableIntStateOf(0) }
 
@@ -183,7 +184,11 @@ internal fun PluginsPage(
         },
         bottomContent = {
             DockedPageTabs(
-                tabs = listOf(AppStrings.current.pluginsTabInstalled, AppStrings.current.pluginsTabMarket),
+                tabs = listOf(
+                    AppStrings.current.pluginsTabInstalled,
+                    AppStrings.current.pluginsTabSubscriptions,
+                    AppStrings.current.pluginsTabMarket,
+                ),
                 selectedTabIndex = tab,
                 onTabSelected = { tab = it },
             )
@@ -191,61 +196,79 @@ internal fun PluginsPage(
         scrollBehavior = scrollBehavior,
     ) { page ->
 
-        // 用翻页器而不是 AnimatedContent：两页各自保留滚动状态，切换时顶栏
+        // 用翻页器而不是 AnimatedContent：三页各自保留滚动状态，切换时顶栏
         // 和右上角按钮不会跟着内容重建（消息界面也是这套）。左右滑关掉——市场里有横滑的精选行。
-        // 采样源只能挂一个节点，所以挂在翻页器上：两页各挂一次会互相覆盖画面（#714）
+        // 采样源只能挂一个节点，所以挂在翻页器上：各页各挂一次会互相覆盖画面（#714）
         AppTabPager(
-            pageCount = 2,
+            pageCount = 3,
             selectedTabIndex = tab,
             onTabSelected = { tab = it },
             modifier = Modifier
-                .fillMaxSize()
-                
-                ,
+                .fillMaxSize(),
             swipeEnabled = false,
             keepNeighbors = true,
         ) { current ->
-        if (current == 0) {
-            val listState = rememberLazyListState()
-            ReportScrollPosition(listState, scrollBehavior)
-            PageList(state = listState, contentPadding = PaddingValues(top = page.top, bottom = 24.dp)) {
-                if (records.isEmpty()) {
-                    item(key = "empty") {
-                        Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            EmptyState(AppStrings.current.pluginsEmptyInstalledTitle, AppStrings.current.pluginsEmptyInstalledSub, action = {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    PillButton(AppStrings.current.pluginsInstallFromFile, { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }, small = true)
-                                    PillButton(AppStrings.current.pluginsGoMarket, { tab = 1 }, small = true, primary = true)
-                                }
-                            })
+        when (current) {
+            0 -> {
+                val listState = rememberLazyListState()
+                ReportScrollPosition(listState, scrollBehavior)
+                PageList(state = listState, contentPadding = PaddingValues(top = page.top, bottom = 24.dp)) {
+                    if (records.isEmpty()) {
+                        item(key = "empty") {
+                            Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                EmptyState(AppStrings.current.pluginsEmptyInstalledTitle, AppStrings.current.pluginsEmptyInstalledSub, action = {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        PillButton(AppStrings.current.pluginsInstallFromFile, { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }, small = true)
+                                        PillButton(AppStrings.current.pluginsGoMarket, { tab = 2 }, small = true, primary = true)
+                                    }
+                                })
+                            }
                         }
-                    }
-                } else {
-                    itemsIndexed(records, key = { _, it -> it.id }) { index, record ->
-                        PluginRow(
-                            record = record,
-                            broken = record.id in broken,
-                            onClick = { onOpenDetail(record.id) },
-                            modifier = Modifier
-                                .animateItem()
-                                .enterOnce()
-                                .padding(horizontal = 16.dp, vertical = 5.dp),
-                        )
+                    } else {
+                        itemsIndexed(records, key = { _, it -> it.id }) { index, record ->
+                            PluginRow(
+                                record = record,
+                                broken = record.id in broken,
+                                onClick = { onOpenDetail(record.id) },
+                                modifier = Modifier
+                                    .animateItem()
+                                    .enterOnce()
+                                    .padding(horizontal = 16.dp, vertical = 5.dp),
+                            )
+                        }
                     }
                 }
             }
-        } else if (marketOpened) {
-            MarketTab(
+            1 -> PluginsSubscriptionsTab(
                 demo = demo,
-                installed = records.associate { it.id to it.versionCode },
-                settingsRevision = settingsRevision,
-                onOpenSettings = { showSettings = true },
-                // 点条目一律进详情页：先看介绍和说明，再在那里安装 / 更新
-                onOpenEntry = { entry -> onOpenDetail(entry.id) },
+                installedVersionCodes = records.associate { it.id to it.versionCode },
+                installedVersionNames = records.associate { it.id to it.versionName.ifBlank { "${it.versionCode}" } },
+                installedRecords = records,
+                onInstallEntry = { entry, installedVersion, source ->
+                    val rejection = PluginMarket.incompatibility(entry)
+                    when {
+                        demo -> showBriefMessage(AppStrings.current.pluginsSubDemoNoNetwork)
+                        rejection != null -> showBriefMessage(rejection.message)
+                        install == null -> install = marketInstall(context, scope, manager, entry, installedVersion, source)
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
                 glassTop = page.top,
                 scrollBehavior = scrollBehavior,
             )
+            else -> if (marketOpened) {
+                MarketTab(
+                    demo = demo,
+                    installed = records.associate { it.id to it.versionCode },
+                    settingsRevision = settingsRevision,
+                    onOpenSettings = { showSettings = true },
+                    // 点条目一律进详情页：先看介绍和说明，再在那里安装 / 更新
+                    onOpenEntry = { entry -> onOpenDetail(entry.id) },
+                    modifier = Modifier.fillMaxSize(),
+                    glassTop = page.top,
+                    scrollBehavior = scrollBehavior,
+                )
+            }
         }
         }
 
@@ -275,7 +298,8 @@ private fun marketInstall(
     manager: PluginManager,
     entry: MarketEntry,
     installedVersion: String?,
-): InstallFlow = InstallFlow(entry, installedVersion).also { flow ->
+    source: PluginUpdateSource? = null,
+): InstallFlow = InstallFlow(entry, installedVersion, source).also { flow ->
     flow.prepare(scope, AppStrings.current.pluginsDownloadFailed) { manager.inspectFile(PluginMarket.download(context, entry)) }
 }
 
@@ -283,21 +307,46 @@ private fun marketInstall(
 @Composable
 private fun InstallHost(flow: InstallFlow?, manager: PluginManager, onClose: () -> Unit) {
     flow ?: return
+    val context = LocalContext.current
     InstallDialog(
         flow = flow,
         onConfirm = { ready ->
             flow.committing = true
             // 挂在 PluginWork 上：装到一半离开这一页也要装完
             PluginWork.launch {
-                val result = runCatching { withContext(Dispatchers.IO) { manager.commit(ready) } }
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val outcome = commitPluginInstallAndBindSource(
+                            commit = { manager.commit(ready) },
+                            bindSource = flow.source?.let { source ->
+                                { PluginV3AndroidBridge.subscriptionStore(context).bindPluginSource(ready.manifest.id, source) }
+                            },
+                        )
+                        val repoSrc = flow.source as? PluginUpdateSource.RepoSubscription
+                        if (repoSrc != null) {
+                            if (outcome.sourceBindWarning == null) {
+                                PluginPendingRebinds.clear(repoSrc.subscriptionId)
+                            } else {
+                                PluginPendingRebinds.record(repoSrc.subscriptionId, ready.manifest.id)
+                            }
+                        }
+                        outcome
+                    }
+                }
                 manager.refresh()
                 withContext(Dispatchers.Main) {
                     flow.committing = false
                     result
-                        .onSuccess {
+                        .onSuccess { outcome ->
                             onClose()
-                            showBriefMessage(AppStrings.current.pluginsInstalledToast(if (ready.isUpdate) AppStrings.current.pluginsActionUpdate else AppStrings.current.pluginsActionInstall, ready.manifest.name) +
-                                if (ready.manifest.isWebUi && !ready.isUpdate) AppStrings.current.pluginsWebuiEnableHint else "")
+                            val hint = if (ready.manifest.isWebUi && !ready.isUpdate) AppStrings.current.pluginsWebuiEnableHint else ""
+                            val bindWarn = if (outcome.sourceBindWarning != null) CoreStrings.current.pluginSourceBindFailed else ""
+                            showBriefMessage(
+                                AppStrings.current.pluginsInstalledToast(
+                                    if (ready.isUpdate) AppStrings.current.pluginsActionUpdate else AppStrings.current.pluginsActionInstall,
+                                    ready.manifest.name,
+                                ) + hint + bindWarn,
+                            )
                         }
                         .onFailure {
                             flow.ready = null
@@ -318,7 +367,11 @@ private fun InstallHost(flow: InstallFlow?, manager: PluginManager, onClose: () 
 
 /** 一次安装 / 更新：先取包校验（[ready] 为空时在进行），用户确认后落盘。[entry] 为空表示从文件安装。 */
 /** [installedVersion]：从市场更新时已装的版本，下载校验期间弹窗就按「更新」显示；从文件装时校验后才知道。 */
-private class InstallFlow(val entry: MarketEntry?, val installedVersion: String?) {
+private class InstallFlow(
+    val entry: MarketEntry?,
+    val installedVersion: String?,
+    val source: PluginUpdateSource? = null,
+) {
     var ready by mutableStateOf<PendingPluginInstall?>(null)
     var error by mutableStateOf<String?>(null)
     var committing by mutableStateOf(false)
@@ -419,6 +472,16 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                                 Text(text = line.detail, style = DzhzTheme.type.note, color = cs.muted)
                             }
                         }
+                    }
+                    val newSensitive = ready.asReview().newSensitiveCapabilities(PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS)
+                    if (newSensitive.isNotEmpty()) {
+                        Callout(
+                            text = AppStrings.current.pluginsAccessSensitiveUpgradeWarn(
+                                count = newSensitive.size,
+                                caps = newSensitive.joinToString(", "),
+                            ),
+                            color = cs.danger,
+                        )
                     }
                     // 风险说明放进提示框：dex 与 App 同权限，红色；web 与网页扩展灰色
                     Callout(
@@ -1164,24 +1227,76 @@ internal fun PluginDetailScreen(
         manager.refresh()
         loaded = true
     }
-    // 市场里的这一条：没装时整页靠它，装了时提供新版本、版本说明与图标
-    var market by remember {
+    // 市场 / 订阅源候选：已安装插件按绑定的更新源解析，不无条件查询在线市场
+    val subscriptionStore = remember(demo, context) {
+        if (demo) null else PluginV3AndroidBridge.subscriptionStore(context)
+    }
+    val hostEnv = remember { PluginMarket.androidHostEnvironment() }
+    val live = records.firstOrNull { it.id == pluginId }
+    var resolvedUpdateSource by remember(pluginId) { mutableStateOf<PluginUpdateSource?>(null) }
+    var market by remember(pluginId) {
         mutableStateOf(
-            if (demo) demoMarket().firstOrNull { it.id == pluginId }
-            else PluginMarket.cached()?.entries?.firstOrNull { it.id == pluginId },
+            if (demo) demoMarket().firstOrNull { it.id == pluginId } else null,
         )
     }
-    var marketLoaded by remember { mutableStateOf(demo || market != null) }
-    if (!demo) LaunchedEffect(pluginId) {
-        runCatching { PluginMarket.load(context, force = false) }.getOrNull()
-            ?.let { result -> market = result.index.entries.firstOrNull { it.id == pluginId } }
+    var marketLoaded by remember(pluginId) { mutableStateOf(demo) }
+    if (!demo) LaunchedEffect(pluginId, loaded, live?.versionCode, live?.signerSha256) {
+        if (!loaded) return@LaunchedEffect
+        val boundSource = if (live != null) {
+            withContext(Dispatchers.IO) {
+                subscriptionStore?.sourceBindings()?.get(live.id) ?: PluginUpdateSource.Market
+            }
+        } else {
+            PluginUpdateSource.Market
+        }
+        val marketEntries = if (boundSource is PluginUpdateSource.Market) {
+            runCatching { PluginMarket.load(context, force = false) }.getOrNull()?.index?.entries.orEmpty()
+        } else {
+            emptyList()
+        }
+        if (live != null && subscriptionStore != null) {
+            val resolution = withContext(Dispatchers.IO) {
+                subscriptionStore.resolveUpdateCandidate(
+                    pluginId = live.id,
+                    installedVersionCode = live.versionCode,
+                    installedSignerSha256 = live.signerSha256,
+                    marketEntries = marketEntries,
+                    env = hostEnv,
+                )
+            }
+            when (resolution) {
+                is UpdateResolution.UpdateAvailable -> {
+                    market = resolution.entry
+                    resolvedUpdateSource = resolution.source
+                }
+                UpdateResolution.UpToDate -> {
+                    market = if (boundSource is PluginUpdateSource.Market) {
+                        marketEntries.firstOrNull { it.id == pluginId }
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            subscriptionStore.subscriptions()
+                                .firstOrNull { it.id == (boundSource as PluginUpdateSource.RepoSubscription).subscriptionId }
+                                ?.cachedEntry
+                                ?.takeIf { it.id == pluginId }
+                        }
+                    }
+                    resolvedUpdateSource = boundSource
+                }
+                is UpdateResolution.Blocked -> {
+                    market = null
+                    resolvedUpdateSource = resolution.source
+                }
+            }
+        } else {
+            market = marketEntries.firstOrNull { it.id == pluginId }
+            resolvedUpdateSource = PluginUpdateSource.Market
+        }
         marketLoaded = true
     }
     var install by remember { mutableStateOf<InstallFlow?>(null) }
     // 卸载期间记录会先从列表里消失：留着最后一份，直到返回
     var uninstalling by remember { mutableStateOf(false) }
     val lastRecord = remember { arrayOfNulls<PluginRecord>(1) }
-    val live = records.firstOrNull { it.id == pluginId }
     if (live != null) lastRecord[0] = live
     val record = live ?: lastRecord[0].takeIf { uninstalling }
     // 卸载结束时用户可能已经先返回了：那时再 onBack 会把上一页也弹掉
@@ -1214,6 +1329,7 @@ internal fun PluginDetailScreen(
         broken = record != null && record.id in broken,
         installedSize = record?.let { rememberInstalledSize(it, demo) },
         uninstalling = uninstalling,
+        installReady = loaded && marketLoaded,
         onBack = onBack,
         onOpenPage = { pageId ->
             val r = record ?: return@DetailPage
@@ -1233,11 +1349,19 @@ internal fun PluginDetailScreen(
         },
         onOpenTools = { record?.let { PluginLauncher.openTools?.invoke(it.id) } },
         onInstall = { entry ->
+            if (!loaded || !marketLoaded) return@DetailPage
+            val rejection = PluginMarket.incompatibility(entry)
             when {
                 demo -> showBriefMessage(AppStrings.current.pluginsDemoNoDownload)
-                entry.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE ->
-                    showBriefMessage(AppStrings.current.pluginsNeedAppUpdate(entry.name))
-                install == null -> install = marketInstall(context, scope, manager, entry, record?.versionName?.ifBlank { "${record.versionCode}" })
+                rejection != null -> showBriefMessage(rejection.message)
+                install == null -> install = marketInstall(
+                    context = context,
+                    scope = scope,
+                    manager = manager,
+                    entry = entry,
+                    installedVersion = record?.versionName?.ifBlank { "${record.versionCode}" },
+                    source = resolvedUpdateSource,
+                )
             }
         },
         onUninstall = {
@@ -1307,6 +1431,19 @@ private fun webUiTargetTitle(target: String): String = when (target) {
 /** 访问范围里的一项；[added] = 这次更新新增的（只在更新确认里标）。 */
 private data class AccessLine(val title: String, val detail: String, val added: Boolean = false)
 
+private fun capabilitySummary(required: List<String>, optional: List<String>, degraded: List<String>): String {
+    val counts = AppStrings.current.pluginsAccessCapsDetail(required = required.size, optional = optional.size)
+    if (degraded.isEmpty()) return counts
+    val missing = CoreStrings.current.pluginInstallDegradedOptional(degraded.joinToString(CommonStrings.current.listSeparator))
+    return "$counts\n$missing"
+}
+
+/** Adapts [PendingPluginInstall] to [PluginInstallReview] without modifying PluginManager. */
+private fun PendingPluginInstall.asReview(): PluginInstallReview = object : PluginInstallReview {
+    override val manifest: PluginManifest get() = this@asReview.manifest
+    override val previousRecord: PluginRecord? get() = this@asReview.previousRecord
+}
+
 /**
  * 清单声明的访问范围：信任判断要看的东西都在这里，详情页和安装确认共用一份。
  * 给了 [previous]（更新前已装的清单）就标出这次新增的页面、工具、站点和统一认证站点。
@@ -1328,6 +1465,38 @@ private fun accessLines(m: PluginManifest, previous: PluginManifest? = null): Li
                 },
         ))
         else -> add(AccessLine(AppStrings.current.pluginsAccessNativeTitle, AppStrings.current.pluginsAccessNativeDesc, added = previous != null && previous.isWeb))
+    }
+    if (m.requiredCapabilities.isNotEmpty() || m.optionalCapabilities.isNotEmpty()) {
+        val beforeReq = previous?.requiredCapabilities?.toSet().orEmpty()
+        val beforeOpt = previous?.optionalCapabilities?.toSet().orEmpty()
+        val addedCaps = previous != null && (
+            m.requiredCapabilities.any { it !in beforeReq } ||
+                m.optionalCapabilities.any { it !in beforeOpt }
+            )
+        add(
+            AccessLine(
+                title = AppStrings.current.pluginsAccessCapsTitle,
+                detail = capabilitySummary(
+                    required = m.requiredCapabilities,
+                    optional = m.optionalCapabilities,
+                    degraded = PluginMarket.androidHostEnvironment().missingCapabilities(m.type, m.optionalCapabilities),
+                ),
+                added = addedCaps,
+            ),
+        )
+        val sensitive = (m.requiredCapabilities + m.optionalCapabilities)
+            .distinct()
+            .filter { it in PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS }
+        if (sensitive.isNotEmpty()) {
+            val prevKnown = beforeReq + beforeOpt
+            add(
+                AccessLine(
+                    title = AppStrings.current.pluginsAccessSensitiveTitle,
+                    detail = sensitive.joinToString(", "),
+                    added = previous != null && sensitive.any { it !in prevKnown },
+                ),
+            )
+        }
     }
     if (m.pages.isNotEmpty()) {
         val before = previous?.pages?.mapTo(HashSet()) { it.id }
@@ -1387,6 +1556,7 @@ internal fun DetailPage(
     broken: Boolean,
     installedSize: Long?,
     uninstalling: Boolean,
+    installReady: Boolean = true,
     onBack: () -> Unit,
     onOpenPage: (String) -> Unit,
     onToggleEnabled: suspend (Boolean) -> Unit,
@@ -1396,12 +1566,9 @@ internal fun DetailPage(
     onUninstall: () -> Unit,
     dialogs: @Composable () -> Unit = {},
 ) {
-    val manifest = record?.manifest
-    val name = manifest?.name ?: market?.name.orEmpty()
-    val isWeb = manifest?.isWeb ?: market?.isWeb ?: false
-    val isWebUi = manifest?.isWebUi ?: market?.isWebUi ?: false
+    val meta = detailMetaOf(record, market, broken)
+    val manifest = meta.manifest
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
-    val uriHandler = LocalUriHandler.current
     val scrollState = rememberScrollState()
     var confirm by remember { mutableStateOf(false) }
     var confirmWebUi by remember(record?.id) { mutableStateOf(false) }
@@ -1409,32 +1576,21 @@ internal fun DetailPage(
     var savingEnabled by remember(record?.id) { mutableStateOf(false) }
     var enabledError by remember(record?.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val usable = record != null && record.enabled && !broken
-    val target = webUiTargetTitle(manifest?.webUiTarget.orEmpty())
-    // 没装：市场这条就是要装的；装了：市场版本更高才算有更新
-    val offer = market?.takeIf { record == null || it.versionCode > record.versionCode }
 
     fun saveEnabled(on: Boolean) {
         if (savingEnabled) return
-        savingEnabled = true
-        enabledError = null
-        restartRequired = false
-        scope.launch {
-            try {
-                onToggleEnabled(on)
-                restartRequired = isWebUi
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                enabledError = error.message ?: AppStrings.current.pluginsToggleSaveFailed
-            } finally {
-                savingEnabled = false
-            }
-        }
+        scope.launchSaveEnabled(
+            isWebUi = meta.isWebUi,
+            on = on,
+            onToggleEnabled = onToggleEnabled,
+            onSavingChange = { savingEnabled = it },
+            onRestartRequired = { restartRequired = it },
+            onError = { enabledError = it },
+        )
     }
 
     PageScaffold(
-        title = name,
+        title = meta.name,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
@@ -1448,283 +1604,558 @@ internal fun DetailPage(
                 .padding(top = page.top + 6.dp, bottom = 24.dp),
         ) {
             // ① 插件卡：图标、类型、版本、状态、简介
-            SettingsCard {
-                Column(Modifier.padding(PreferenceSpec.rowPaddingHorizontal)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PluginTile(
-                            name,
-                            market?.iconName ?: manifest?.pages?.firstOrNull()?.icon.orEmpty(),
-                            isWeb,
-                            isWebUi,
-                            52.dp,
-                        )
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TypeBadge(isWeb = isWeb, isWebUi = isWebUi)
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = AppStrings.current.pluginsVersionPrefix(record?.versionName?.ifBlank { "${record.versionCode}" } ?: market?.version.orEmpty()),
-                                    style = DzhzTheme.type.small,
-                                    color = DzhzTheme.colors.ink,
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = when {
-                                    record == null -> listOfNotNull(AppStrings.current.pluginsNotInstalled, market?.size?.takeIf { it > 0 }?.let(::formatByteSize)).joinToString(" · ")
-                                    broken -> AppStrings.current.pluginsBrokenDetail
-                                    offer != null -> AppStrings.current.pluginsNewVersionOffer(offer.version)
-                                    !record.enabled -> AppStrings.current.pluginsStatusDisabled
-                                    else -> AppStrings.current.pluginsStatusEnabled
-                                },
-                                style = DzhzTheme.type.note,
-                                color = when {
-                                    broken -> DzhzTheme.colors.danger
-                                    record != null && offer != null -> DzhzTheme.colors.accent
-                                    else -> DzhzTheme.colors.muted
-                                },
-                            )
-                        }
-                    }
-                    market?.downloadCountLabel()?.let { label ->
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = AppStrings.current.pluginsDownloadsGithubNote(label),
-                            style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.muted,
-                        )
-                    }
-                    val summary = manifest?.summary?.ifBlank { null } ?: market?.summary.orEmpty()
-                    if (summary.isNotBlank()) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(text = summary, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
-                    }
-                    market?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = tags.joinToString("  ") { "#$it" },
-                            style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.muted,
-                        )
-                    }
-                }
-            }
+            DetailHeaderCard(
+                name = meta.name,
+                record = record,
+                market = market,
+                manifest = manifest,
+                isWeb = meta.isWeb,
+                isWebUi = meta.isWebUi,
+                broken = broken,
+                offer = meta.offer,
+            )
 
             // ② 安装 / 更新：就在详情页里装，不用回市场找
-            if (offer != null) {
-                val tooOld = offer.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    PillButton(
-                        if (record == null) AppStrings.current.pluginsActionInstall else AppStrings.current.pluginsUpdateTo(offer.version), { onInstall(offer) }, Modifier.fillMaxWidth(), primary = true,
-                        enabled = !uninstalling && !tooOld,
-                    )
-                    Text(
-                        if (tooOld) AppStrings.current.pluginsUpdateAppFirst else AppStrings.current.pluginsVerifyBeforeInstall + if (offer.size > 0) "，${formatByteSize(offer.size)}" else "",
-                        Modifier.padding(top = 6.dp), DzhzTheme.colors.muted, style = DzhzTheme.type.note,
-                    )
-                }
+            if (meta.offer != null) {
+                DetailInstallSection(
+                    record = record,
+                    offer = meta.offer,
+                    uninstalling = uninstalling,
+                    installReady = installReady,
+                    onInstall = onInstall,
+                )
             }
 
             // ③ 版本说明（市场写的；装了且已是最新时就是当前版本的说明）
-            val notes = market?.notes?.takeIf { it.isNotBlank() }
-            val notesUrl = market?.notesUrl?.takeIf { it.isNotBlank() }
-            if (notes != null || notesUrl != null) {
-                SmallTitle(if (record != null && offer != null) AppStrings.current.pluginsNotesNewTitle else AppStrings.current.pluginsNotesTitle)
-                SettingsCard {
-                    if (notes != null) {
-                        Text(
-                            text = notes,
-                            style = DzhzTheme.type.small,
-                            color = DzhzTheme.colors.ink,
-                            modifier = Modifier.padding(PreferenceSpec.rowPaddingHorizontal),
-                        )
-                    }
-                    if (notesUrl != null) {
-                        ArrowPreference(title = AppStrings.current.pluginsViewSource, summary = webHostOf(notesUrl), onClick = { runCatching { uriHandler.openUri(notesUrl) } })
-                    }
-                }
-            }
+            DetailNotesSection(record = record, market = market, offer = meta.offer)
 
             if (record != null && manifest != null) {
                 // ④ 开关
-                SmallTitle(AppStrings.current.pluginsGroupToggles)
-                SettingsCard {
-                    SwitchPreference(
-                        title = AppStrings.current.pluginsEnableTitle,
-                        summary = when {
-                            broken -> AppStrings.current.pluginsEnableBroken
-                            isWebUi -> AppStrings.current.pluginsEnableWebui
-                            else -> AppStrings.current.pluginsEnableDefault
-                        },
-                        checked = usable,
-                        enabled = !broken && !uninstalling,
-                        loading = savingEnabled,
-                        onCheckedChange = { on ->
-                            if (on && isWebUi && !record.enabled) confirmWebUi = true else saveEnabled(on)
-                        },
-                    )
-                    // web 插件：VPN 策略为 required / off 时灰掉，但状态照实显示
-                    if (isWeb) {
-                        SwitchPreference(
-                            title = AppStrings.current.pluginsWebvpnTitle,
-                            summary = when (manifest.webVpn) {
-                                "required" -> AppStrings.current.pluginsWebvpnRequired
-                                "off" -> AppStrings.current.pluginsWebvpnOff
-                                else -> AppStrings.current.pluginsWebvpnOpt
-                            },
-                            checked = record.webVpnEnabled(),
-                            enabled = !record.webVpnLocked() && usable,
-                            onCheckedChange = onToggleVpn,
-                        )
-                    }
-                    if (manifest.tools.isNotEmpty()) {
-                        ArrowPreference(
-                            title = AppStrings.current.pluginAllowAgentTitle,
-                            summary = AppStrings.current.pluginsToolsSummary(record.enabledToolCount(), manifest.tools.size),
-                            enabled = usable,
-                            onClick = onOpenTools,
-                        )
-                    }
-                }
+                DetailTogglesSection(
+                    record = record,
+                    manifest = manifest,
+                    isWeb = meta.isWeb,
+                    isWebUi = meta.isWebUi,
+                    broken = broken,
+                    usable = meta.usable,
+                    uninstalling = uninstalling,
+                    savingEnabled = savingEnabled,
+                    onRequestWebUiConfirm = { confirmWebUi = true },
+                    onSaveEnabled = { saveEnabled(it) },
+                    onToggleVpn = onToggleVpn,
+                    onOpenTools = onOpenTools,
+                )
 
                 // ⑤ 页面
-                SmallTitle(if (isWebUi) AppStrings.current.pluginsGroupTargetPage else AppStrings.current.pluginsGroupPages)
-                SettingsCard {
-                    when {
-                        isWebUi -> PreferenceItem(title = target, summary = AppStrings.current.pluginsRunsOnPage(target))
-                        isWeb -> ArrowPreference(
-                            title = AppStrings.current.pluginsOpenWeb,
-                            summary = buildString {
-                                append(webHostOf(manifest.webStartUrl))
-                                if (record.webVpnEnabled()) append(AppStrings.current.pluginsViaWebvpnDot)
-                            },
-                            enabled = usable,
-                            onClick = { onOpenPage("") },
-                        )
-                        manifest.pages.isEmpty() -> PreferenceItem(title = AppStrings.current.pluginsNoPagesTitle, summary = AppStrings.current.pluginsNoPagesSub)
-                        else -> manifest.pages.forEach { p ->
-                            val icon = remember(p.icon) { p.icon.takeIf { it.isNotBlank() }?.let(com.xjtu.toolbox.home.HomeIcons::semantic) }
-                            PreferenceItem(
-                                title = p.title.ifBlank { p.id },
-                                summary = listOfNotNull(p.group.ifBlank { null }, if (p.shortcut) null else AppStrings.current.pluginsNotOnHome)
-                                    .joinToString(" · ").ifBlank { null },
-                                icon = icon?.let { { SettingsIcon(it, typeColor(isWeb, isWebUi)) } },
-                                showChevron = true,
-                                enabled = usable,
-                                onClick = { onOpenPage(p.id) },
-                            )
-                        }
-                    }
-                }
-                if (!isWebUi && (isWeb || manifest.pages.any { it.shortcut })) {
-                    DetailNote(AppStrings.current.pluginsHomeGroupNote)
-                }
+                DetailPagesSection(
+                    record = record,
+                    manifest = manifest,
+                    isWeb = meta.isWeb,
+                    isWebUi = meta.isWebUi,
+                    usable = meta.usable,
+                    target = meta.target,
+                    onOpenPage = onOpenPage,
+                )
             }
 
             // ⑥ 访问范围：没装时市场目录里没有，下载校验后在安装确认里列出
-            SmallTitle(AppStrings.current.pluginsGroupAccess)
-            SettingsCard {
-                if (manifest != null) {
-                    accessLines(manifest).forEach { PreferenceItem(title = it.title, summary = it.detail) }
-                } else {
-                    PreferenceItem(
-                        title = AppStrings.current.pluginsAccessOnInstallTitle,
-                        summary = AppStrings.current.pluginsAccessOnInstallSub,
-                    )
-                }
-            }
+            DetailAccessSection(manifest = manifest, market = market)
 
             // ⑦ 关于
-            SmallTitle(AppStrings.current.pluginsGroupAbout)
-            SettingsCard {
-                val author = manifest?.author?.ifBlank { null } ?: market?.author?.ifBlank { null }
-                val authorUrl = manifest?.authorUrl?.ifBlank { null } ?: market?.authorUrl?.ifBlank { null }
-                if (author != null) {
-                    val avatar: (@Composable () -> Unit)? = record?.let { r ->
-                        {
-                            AuthorAvatar(r)
-                        }
-                    }
-                    // 没留主页就只是一行信息，不画成灰掉的按钮
-                    if (authorUrl != null) {
-                        ArrowPreference(title = AppStrings.current.pluginsAboutAuthor, summary = author, startAction = avatar, onClick = { uriHandler.openUri(authorUrl) })
-                    } else {
-                        PreferenceItem(title = AppStrings.current.pluginsAboutAuthor, summary = author, icon = avatar)
-                    }
-                }
-                val projectUrl = manifest?.projectUrl?.ifBlank { null } ?: market?.projectUrl?.ifBlank { null }
-                if (projectUrl != null) {
-                    ArrowPreference(title = AppStrings.current.pluginProjectUrl, summary = webHostOf(projectUrl), onClick = { uriHandler.openUri(projectUrl) })
-                }
-                PreferenceItem(title = AppStrings.current.pluginsAboutPackage, value = record?.id ?: market?.id)
-                if (record != null && record.installedAt > 0) {
-                    PreferenceItem(
-                        title = AppStrings.current.pluginsAboutInstalledAt,
-                        value = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(record.installedAt)),
-                    )
-                }
-                installedSize?.let { PreferenceItem(title = AppStrings.current.pluginsAboutSize, value = formatByteSize(it)) }
-                if (record != null && record.signerSha256.isNotBlank()) {
-                    PreferenceItem(title = AppStrings.current.pluginsAboutSig, summary = record.signerSha256.take(32).chunked(4).joinToString(" "))
-                }
-            }
+            DetailAboutSection(
+                record = record,
+                market = market,
+                manifest = manifest,
+                installedSize = installedSize,
+            )
 
             // ⑧ 卸载：单独一张、居中红字，与「我的」页的退出登录同一套
             if (record != null) {
-                Spacer(Modifier.height(14.dp))
-                SettingsCard {
-                    PreferenceItem(
-                    if (uninstalling) AppStrings.current.pluginsUninstalling else AppStrings.current.pluginsUninstallBtn,
-                    icon = { SettingsIcon(Icons.Default.Delete, DzhzTheme.colors.danger) },
-                    danger = true, enabled = !uninstalling, onClick = { confirm = true },
+                DetailUninstallSection(
+                    uninstalling = uninstalling,
+                    onRequestUninstall = { confirm = true },
                 )
-                }
-                DetailNote(AppStrings.current.pluginsUninstallNote)
             }
 
-            if (confirm) {
-                com.xjtu.toolbox.community.ConfirmDialog(
-                    title = AppStrings.current.pluginsUninstallDialogTitle(name),
-                    summary = AppStrings.current.pluginsUninstallDialogBody,
-                    confirm = AppStrings.current.pluginsUninstallConfirm,
-                    onConfirm = {
-                        confirm = false
-                        onUninstall()
-                    },
-                    onDismiss = { confirm = false },
-                    danger = true,
-                )
-            }
-            if (confirmWebUi) {
-                com.xjtu.toolbox.community.ConfirmDialog(
-                    title = AppStrings.current.pluginsEnableDialogTitle(name),
-                    summary = AppStrings.current.pluginsEnableDialogBody,
-                    confirm = AppStrings.current.pluginsEnableConfirm,
-                    onConfirm = { confirmWebUi = false; saveEnabled(true) },
-                    onDismiss = { confirmWebUi = false },
-                )
-            }
-            if (restartRequired) {
-                com.xjtu.toolbox.community.ConfirmDialog(
-                    title = AppStrings.current.pluginsRestartTitle,
-                    summary = AppStrings.current.pluginsRestartBody(target),
-                    confirm = AppStrings.current.updateGotIt,
-                    onConfirm = { restartRequired = false },
-                    onDismiss = { restartRequired = false },
-                )
-            }
-            enabledError?.let { message ->
-                com.xjtu.toolbox.community.ConfirmDialog(
-                    title = AppStrings.current.pluginsSaveFailedTitle,
-                    summary = message,
-                    confirm = AppStrings.current.updateGotIt,
-                    onConfirm = { enabledError = null },
-                    onDismiss = { enabledError = null },
-                )
-            }
+            DetailDialogs(
+                name = meta.name,
+                target = meta.target,
+                confirm = confirm,
+                confirmWebUi = confirmWebUi,
+                restartRequired = restartRequired,
+                enabledError = enabledError,
+                onConfirmUninstall = {
+                    confirm = false
+                    onUninstall()
+                },
+                onDismissUninstall = { confirm = false },
+                onConfirmWebUi = {
+                    confirmWebUi = false
+                    saveEnabled(true)
+                },
+                onDismissWebUi = { confirmWebUi = false },
+                onDismissRestart = { restartRequired = false },
+                onDismissError = { enabledError = null },
+            )
             dialogs()
         }
+    }
+}
+
+private data class DetailMeta(
+    val manifest: PluginManifest?,
+    val name: String,
+    val isWeb: Boolean,
+    val isWebUi: Boolean,
+    val usable: Boolean,
+    val target: String,
+    val offer: MarketEntry?,
+)
+
+private fun detailMetaOf(
+    record: PluginRecord?,
+    market: MarketEntry?,
+    broken: Boolean,
+): DetailMeta {
+    val manifest = record?.manifest
+    return DetailMeta(
+        manifest = manifest,
+        name = manifest?.name ?: market?.name.orEmpty(),
+        isWeb = manifest?.isWeb ?: market?.isWeb ?: false,
+        isWebUi = manifest?.isWebUi ?: market?.isWebUi ?: false,
+        usable = record != null && record.enabled && !broken,
+        target = webUiTargetTitle(manifest?.webUiTarget.orEmpty()),
+        // 没装：市场这条就是要装的；装了：市场版本更高才算有更新
+        offer = market?.takeIf { record == null || it.versionCode > record.versionCode },
+    )
+}
+
+private fun CoroutineScope.launchSaveEnabled(
+    isWebUi: Boolean,
+    on: Boolean,
+    onToggleEnabled: suspend (Boolean) -> Unit,
+    onSavingChange: (Boolean) -> Unit,
+    onRestartRequired: (Boolean) -> Unit,
+    onError: (String?) -> Unit,
+) {
+    onSavingChange(true)
+    onError(null)
+    onRestartRequired(false)
+    launch {
+        try {
+            onToggleEnabled(on)
+            onRestartRequired(isWebUi)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            onError(error.message ?: AppStrings.current.pluginsToggleSaveFailed)
+        } finally {
+            onSavingChange(false)
+        }
+    }
+}
+
+private fun detailStatusText(
+    record: PluginRecord?,
+    market: MarketEntry?,
+    broken: Boolean,
+    offer: MarketEntry?,
+): String = when {
+    record == null -> listOfNotNull(
+        AppStrings.current.pluginsNotInstalled,
+        market?.size?.takeIf { it > 0 }?.let(::formatByteSize),
+    ).joinToString(" · ")
+    broken -> AppStrings.current.pluginsBrokenDetail
+    offer != null -> AppStrings.current.pluginsNewVersionOffer(offer.version)
+    !record.enabled -> AppStrings.current.pluginsStatusDisabled
+    else -> AppStrings.current.pluginsStatusEnabled
+}
+
+@Composable
+private fun DetailHeaderCard(
+    name: String,
+    record: PluginRecord?,
+    market: MarketEntry?,
+    manifest: PluginManifest?,
+    isWeb: Boolean,
+    isWebUi: Boolean,
+    broken: Boolean,
+    offer: MarketEntry?,
+) {
+    SettingsCard {
+        Column(Modifier.padding(PreferenceSpec.rowPaddingHorizontal)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PluginTile(
+                    name,
+                    market?.iconName ?: manifest?.pages?.firstOrNull()?.icon.orEmpty(),
+                    isWeb,
+                    isWebUi,
+                    52.dp,
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TypeBadge(isWeb = isWeb, isWebUi = isWebUi)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = AppStrings.current.pluginsVersionPrefix(record?.versionName?.ifBlank { "${record.versionCode}" } ?: market?.version.orEmpty()),
+                            style = DzhzTheme.type.small,
+                            color = DzhzTheme.colors.ink,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = detailStatusText(record, market, broken, offer),
+                        style = DzhzTheme.type.note,
+                        color = when {
+                            broken -> DzhzTheme.colors.danger
+                            record != null && offer != null -> DzhzTheme.colors.accent
+                            else -> DzhzTheme.colors.muted
+                        },
+                    )
+                }
+            }
+            market?.downloadCountLabel()?.let { label ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = AppStrings.current.pluginsDownloadsGithubNote(label),
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                )
+            }
+            val summary = manifest?.summary?.ifBlank { null } ?: market?.summary.orEmpty()
+            if (summary.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                Text(text = summary, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
+            }
+            market?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = tags.joinToString("  ") { "#$it" },
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                )
+            }
+        }
+    }
+}
+
+internal data class DetailInstallActionState(
+    val enabled: Boolean,
+    val resolving: Boolean,
+)
+
+internal fun resolveDetailInstallAction(
+    installedLoaded: Boolean,
+    sourceResolved: Boolean,
+    uninstalling: Boolean,
+    incompatible: Boolean,
+): DetailInstallActionState {
+    val resolving = !installedLoaded || !sourceResolved
+    return DetailInstallActionState(
+        enabled = !resolving && !uninstalling && !incompatible,
+        resolving = resolving,
+    )
+}
+
+@Composable
+private fun DetailInstallSection(
+    record: PluginRecord?,
+    offer: MarketEntry,
+    uninstalling: Boolean,
+    installReady: Boolean,
+    onInstall: (MarketEntry) -> Unit,
+) {
+    val rejection = PluginMarket.incompatibility(offer)
+    val actionState = resolveDetailInstallAction(
+        installedLoaded = installReady,
+        sourceResolved = installReady,
+        uninstalling = uninstalling,
+        incompatible = rejection != null,
+    )
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        PillButton(
+            if (record == null) AppStrings.current.pluginsActionInstall else AppStrings.current.pluginsUpdateTo(offer.version),
+            { onInstall(offer) },
+            Modifier.fillMaxWidth(),
+            primary = true,
+            enabled = actionState.enabled,
+        )
+        Text(
+            rejection?.message ?: (AppStrings.current.pluginsVerifyBeforeInstall + if (offer.size > 0) "，${formatByteSize(offer.size)}" else ""),
+            Modifier.padding(top = 6.dp),
+            DzhzTheme.colors.muted,
+            style = DzhzTheme.type.note,
+        )
+    }
+}
+
+@Composable
+private fun DetailNotesSection(
+    record: PluginRecord?,
+    market: MarketEntry?,
+    offer: MarketEntry?,
+) {
+    val notes = market?.notes?.takeIf { it.isNotBlank() }
+    val notesUrl = market?.notesUrl?.takeIf { it.isNotBlank() }
+    if (notes == null && notesUrl == null) return
+    val uriHandler = LocalUriHandler.current
+    SmallTitle(if (record != null && offer != null) AppStrings.current.pluginsNotesNewTitle else AppStrings.current.pluginsNotesTitle)
+    SettingsCard {
+        if (notes != null) {
+            Text(
+                text = notes,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.ink,
+                modifier = Modifier.padding(PreferenceSpec.rowPaddingHorizontal),
+            )
+        }
+        if (notesUrl != null) {
+            ArrowPreference(title = AppStrings.current.pluginsViewSource, summary = webHostOf(notesUrl), onClick = { runCatching { uriHandler.openUri(notesUrl) } })
+        }
+    }
+}
+
+@Composable
+private fun DetailTogglesSection(
+    record: PluginRecord,
+    manifest: PluginManifest,
+    isWeb: Boolean,
+    isWebUi: Boolean,
+    broken: Boolean,
+    usable: Boolean,
+    uninstalling: Boolean,
+    savingEnabled: Boolean,
+    onRequestWebUiConfirm: () -> Unit,
+    onSaveEnabled: (Boolean) -> Unit,
+    onToggleVpn: (Boolean) -> Unit,
+    onOpenTools: () -> Unit,
+) {
+    SmallTitle(AppStrings.current.pluginsGroupToggles)
+    SettingsCard {
+        SwitchPreference(
+            title = AppStrings.current.pluginsEnableTitle,
+            summary = when {
+                broken -> AppStrings.current.pluginsEnableBroken
+                isWebUi -> AppStrings.current.pluginsEnableWebui
+                else -> AppStrings.current.pluginsEnableDefault
+            },
+            checked = usable,
+            enabled = !broken && !uninstalling,
+            loading = savingEnabled,
+            onCheckedChange = { on ->
+                if (on && isWebUi && !record.enabled) onRequestWebUiConfirm() else onSaveEnabled(on)
+            },
+        )
+        // web 插件：VPN 策略为 required / off 时灰掉，但状态照实显示
+        if (isWeb) {
+            SwitchPreference(
+                title = AppStrings.current.pluginsWebvpnTitle,
+                summary = when (manifest.webVpn) {
+                    "required" -> AppStrings.current.pluginsWebvpnRequired
+                    "off" -> AppStrings.current.pluginsWebvpnOff
+                    else -> AppStrings.current.pluginsWebvpnOpt
+                },
+                checked = record.webVpnEnabled(),
+                enabled = !record.webVpnLocked() && usable,
+                onCheckedChange = onToggleVpn,
+            )
+        }
+        if (manifest.tools.isNotEmpty()) {
+            ArrowPreference(
+                title = AppStrings.current.pluginAllowAgentTitle,
+                summary = AppStrings.current.pluginsToolsSummary(record.enabledToolCount(), manifest.tools.size),
+                enabled = usable,
+                onClick = onOpenTools,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetailPagesSection(
+    record: PluginRecord,
+    manifest: PluginManifest,
+    isWeb: Boolean,
+    isWebUi: Boolean,
+    usable: Boolean,
+    target: String,
+    onOpenPage: (String) -> Unit,
+) {
+    SmallTitle(if (isWebUi) AppStrings.current.pluginsGroupTargetPage else AppStrings.current.pluginsGroupPages)
+    SettingsCard {
+        when {
+            isWebUi -> PreferenceItem(title = target, summary = AppStrings.current.pluginsRunsOnPage(target))
+            isWeb -> ArrowPreference(
+                title = AppStrings.current.pluginsOpenWeb,
+                summary = buildString {
+                    append(webHostOf(manifest.webStartUrl))
+                    if (record.webVpnEnabled()) append(AppStrings.current.pluginsViaWebvpnDot)
+                },
+                enabled = usable,
+                onClick = { onOpenPage("") },
+            )
+            manifest.pages.isEmpty() -> PreferenceItem(title = AppStrings.current.pluginsNoPagesTitle, summary = AppStrings.current.pluginsNoPagesSub)
+            else -> manifest.pages.forEach { p ->
+                val icon = remember(p.icon) { p.icon.takeIf { it.isNotBlank() }?.let(com.xjtu.toolbox.home.HomeIcons::semantic) }
+                PreferenceItem(
+                    title = p.title.ifBlank { p.id },
+                    summary = listOfNotNull(p.group.ifBlank { null }, if (p.shortcut) null else AppStrings.current.pluginsNotOnHome)
+                        .joinToString(" · ").ifBlank { null },
+                    icon = icon?.let { { SettingsIcon(it, typeColor(isWeb, isWebUi)) } },
+                    showChevron = true,
+                    enabled = usable,
+                    onClick = { onOpenPage(p.id) },
+                )
+            }
+        }
+    }
+    if (!isWebUi && (isWeb || manifest.pages.any { it.shortcut })) {
+        DetailNote(AppStrings.current.pluginsHomeGroupNote)
+    }
+}
+
+@Composable
+private fun DetailAccessSection(
+    manifest: PluginManifest?,
+    market: MarketEntry?,
+) {
+    SmallTitle(AppStrings.current.pluginsGroupAccess)
+    SettingsCard {
+        if (manifest != null) {
+            accessLines(manifest).forEach { PreferenceItem(title = it.title, summary = it.detail) }
+        } else {
+            val selected = market?.let {
+                MarketArtifactSelector.select(it, PluginMarket.androidHostEnvironment()) as? ArtifactSelectionResult.Selected
+            }
+            val required = selected?.artifact?.requiredCapabilities ?: market?.requiredCapabilities.orEmpty()
+            val optional = selected?.artifact?.optionalCapabilities ?: market?.optionalCapabilities.orEmpty()
+            if (required.isNotEmpty() || optional.isNotEmpty()) {
+                PreferenceItem(
+                    title = AppStrings.current.pluginsAccessCapsTitle,
+                    summary = capabilitySummary(required, optional, selected?.degradedOptionalCapabilities.orEmpty()),
+                )
+            }
+            PreferenceItem(
+                title = AppStrings.current.pluginsAccessOnInstallTitle,
+                summary = AppStrings.current.pluginsAccessOnInstallSub,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetailAboutSection(
+    record: PluginRecord?,
+    market: MarketEntry?,
+    manifest: PluginManifest?,
+    installedSize: Long?,
+) {
+    val uriHandler = LocalUriHandler.current
+    SmallTitle(AppStrings.current.pluginsGroupAbout)
+    SettingsCard {
+        val author = manifest?.author?.ifBlank { null } ?: market?.author?.ifBlank { null }
+        val authorUrl = manifest?.authorUrl?.ifBlank { null } ?: market?.authorUrl?.ifBlank { null }
+        if (author != null) {
+            val avatar: (@Composable () -> Unit)? = record?.let { r ->
+                {
+                    AuthorAvatar(r)
+                }
+            }
+            // 没留主页就只是一行信息，不画成灰掉的按钮
+            if (authorUrl != null) {
+                ArrowPreference(title = AppStrings.current.pluginsAboutAuthor, summary = author, startAction = avatar, onClick = { uriHandler.openUri(authorUrl) })
+            } else {
+                PreferenceItem(title = AppStrings.current.pluginsAboutAuthor, summary = author, icon = avatar)
+            }
+        }
+        val projectUrl = manifest?.projectUrl?.ifBlank { null } ?: market?.projectUrl?.ifBlank { null }
+        if (projectUrl != null) {
+            ArrowPreference(title = AppStrings.current.pluginProjectUrl, summary = webHostOf(projectUrl), onClick = { uriHandler.openUri(projectUrl) })
+        }
+        PreferenceItem(title = AppStrings.current.pluginsAboutPackage, value = record?.id ?: market?.id)
+        if (record != null && record.installedAt > 0) {
+            PreferenceItem(
+                title = AppStrings.current.pluginsAboutInstalledAt,
+                value = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(record.installedAt)),
+            )
+        }
+        installedSize?.let { PreferenceItem(title = AppStrings.current.pluginsAboutSize, value = formatByteSize(it)) }
+        if (record != null && record.signerSha256.isNotBlank()) {
+            PreferenceItem(title = AppStrings.current.pluginsAboutSig, summary = record.signerSha256.take(32).chunked(4).joinToString(" "))
+        }
+    }
+}
+
+@Composable
+private fun DetailUninstallSection(
+    uninstalling: Boolean,
+    onRequestUninstall: () -> Unit,
+) {
+    Spacer(Modifier.height(14.dp))
+    SettingsCard {
+        PreferenceItem(
+            if (uninstalling) AppStrings.current.pluginsUninstalling else AppStrings.current.pluginsUninstallBtn,
+            icon = { SettingsIcon(Icons.Default.Delete, DzhzTheme.colors.danger) },
+            danger = true,
+            enabled = !uninstalling,
+            onClick = onRequestUninstall,
+        )
+    }
+    DetailNote(AppStrings.current.pluginsUninstallNote)
+}
+
+@Composable
+private fun DetailDialogs(
+    name: String,
+    target: String,
+    confirm: Boolean,
+    confirmWebUi: Boolean,
+    restartRequired: Boolean,
+    enabledError: String?,
+    onConfirmUninstall: () -> Unit,
+    onDismissUninstall: () -> Unit,
+    onConfirmWebUi: () -> Unit,
+    onDismissWebUi: () -> Unit,
+    onDismissRestart: () -> Unit,
+    onDismissError: () -> Unit,
+) {
+    if (confirm) {
+        com.xjtu.toolbox.community.ConfirmDialog(
+            title = AppStrings.current.pluginsUninstallDialogTitle(name),
+            summary = AppStrings.current.pluginsUninstallDialogBody,
+            confirm = AppStrings.current.pluginsUninstallConfirm,
+            onConfirm = onConfirmUninstall,
+            onDismiss = onDismissUninstall,
+            danger = true,
+        )
+    }
+    if (confirmWebUi) {
+        com.xjtu.toolbox.community.ConfirmDialog(
+            title = AppStrings.current.pluginsEnableDialogTitle(name),
+            summary = AppStrings.current.pluginsEnableDialogBody,
+            confirm = AppStrings.current.pluginsEnableConfirm,
+            onConfirm = onConfirmWebUi,
+            onDismiss = onDismissWebUi,
+        )
+    }
+    if (restartRequired) {
+        com.xjtu.toolbox.community.ConfirmDialog(
+            title = AppStrings.current.pluginsRestartTitle,
+            summary = AppStrings.current.pluginsRestartBody(target),
+            confirm = AppStrings.current.updateGotIt,
+            onConfirm = onDismissRestart,
+            onDismiss = onDismissRestart,
+        )
+    }
+    enabledError?.let { message ->
+        com.xjtu.toolbox.community.ConfirmDialog(
+            title = AppStrings.current.pluginsSaveFailedTitle,
+            summary = message,
+            confirm = AppStrings.current.updateGotIt,
+            onConfirm = onDismissError,
+            onDismiss = onDismissError,
+        )
     }
 }
 

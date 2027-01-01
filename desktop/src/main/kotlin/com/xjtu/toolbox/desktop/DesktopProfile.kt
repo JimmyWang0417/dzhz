@@ -7,6 +7,7 @@ import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,15 @@ internal fun DesktopProfileScreen(
         onNavigate = onNavigate,
         sponsor = demo == null,
     ) {
+        ProfileMenuGroup {
+            PreferenceItem(
+                title = strings.routePlugins,
+                summary = strings.profilePluginsSummary,
+                icon = { SettingsIcon(Icons.Outlined.Extension, DzhzTheme.colors.accent) },
+                showChevron = true,
+                onClick = { onNavigate(AppRoute.Plugins) },
+            )
+        }
         // 退出登录单独一张：危险操作不和日常入口挤在一组里
         ProfileMenuGroup {
             PreferenceItem(strings.profileLogoutItem, icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) }, danger = true, onClick = { confirmingLogout = true })

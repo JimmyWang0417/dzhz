@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.nav
 
+import com.xjtu.toolbox.plugin.PLUGIN_ID_PATTERN
+
 /**
  * `xjtu://<host>?…` 深链的解析（三端共用；Android 的 Intent 入口与桌面的通知点击 / 命令行参数都走这里）。
  *
@@ -13,6 +15,7 @@ object XjtuDeepLink {
 
     private const val SCHEME = "xjtu"
     private const val MAX_LENGTH = 2048
+    private val PLUGIN_PAGE_REGEX = Regex("^[A-Za-z0-9._-]{1,64}$")
 
     fun parse(raw: String): Target? {
         val text = raw.trim()
@@ -22,22 +25,44 @@ object XjtuDeepLink {
         val host = rest.substringBefore('?').substringBefore('/').lowercase()
         if (host.isEmpty() || '@' in host || ':' in host) return null
         val query = queryOf(rest.substringAfter('?', ""))
-        return when (host) {
-            "agent" -> Target(AppRoute.Agent, query["q"]?.takeIf { it.isNotBlank() })
-            "schedule", "course" -> Target(AppRoute.Schedule)
-            "empty_room" -> Target(AppRoute.EmptyRoom)
-            "campus_card" -> Target(AppRoute.CampusCard)
-            "payment_code", "pay" -> Target(AppRoute.PaymentCode)
-            "notification" -> Target(AppRoute.Notification)
-            "score", "grade" -> Target(AppRoute.JwappScore)
-            "lms" -> Target(AppRoute.Lms())
-            "library" -> Target(AppRoute.Library)
-            "inbox", "todo" -> Target(AppRoute.Inbox)
-            "community" -> Target(AppRoute.Community)
-            // 站内公告详情：只接受公告 id，由详情页按 id 从可信数据源查询，拒绝外部链接伪造标题/正文/外链。
-            "notice_detail" -> query["id"]?.trim()?.takeIf { it.isNotEmpty() }?.let { Target(AppRoute.NoticeDetail(noticeId = it)) }
-            else -> null
+        return resolveSimpleHost(host) ?: resolveParameterizedHost(host, rest, query)
+    }
+
+    private fun resolveSimpleHost(host: String): Target? = when (host) {
+        "schedule", "course" -> Target(AppRoute.Schedule)
+        "empty_room" -> Target(AppRoute.EmptyRoom)
+        "campus_card" -> Target(AppRoute.CampusCard)
+        "payment_code", "pay" -> Target(AppRoute.PaymentCode)
+        "notification" -> Target(AppRoute.Notification)
+        "score", "grade" -> Target(AppRoute.JwappScore)
+        "lms" -> Target(AppRoute.Lms())
+        "library" -> Target(AppRoute.Library)
+        "inbox", "todo" -> Target(AppRoute.Inbox)
+        "community" -> Target(AppRoute.Community)
+        "plugins" -> Target(AppRoute.Plugins)
+        else -> null
+    }
+
+    private fun resolveParameterizedHost(host: String, rest: String, query: Map<String, String>): Target? = when (host) {
+        "agent" -> Target(AppRoute.Agent, query["q"]?.takeIf { it.isNotBlank() })
+        // 站内公告详情：只接受公告 id，由详情页按 id 从可信数据源查询，拒绝外部链接伪造标题/正文/外链。
+        "notice_detail" -> query["id"]?.trim()?.takeIf { it.isNotEmpty() }?.let { Target(AppRoute.NoticeDetail(noticeId = it)) }
+        "plugin" -> parsePluginTarget(rest, query)
+        else -> null
+    }
+
+    private fun parsePluginTarget(rest: String, query: Map<String, String>): Target? {
+        val path = rest.substringBefore('?')
+        val segments = path.substringAfter('/', "").split('/').filter { it.isNotEmpty() }
+        val pluginId = if (segments.isNotEmpty()) segments[0] else query["id"].orEmpty().trim()
+        val page = when {
+            segments.size == 2 -> segments[1]
+            segments.size > 2 -> return null
+            else -> query["page"].orEmpty().trim()
         }
+        if (!PLUGIN_ID_PATTERN.matches(pluginId)) return null
+        if (page.isNotEmpty() && !PLUGIN_PAGE_REGEX.matches(page)) return null
+        return Target(AppRoute.Plugin(pluginId, page))
     }
 
     /**
@@ -47,6 +72,7 @@ object XjtuDeepLink {
      * 生成出来会静默丢参数、把用户带到学堂首页 —— 宁可让调用方拿不到链接、退回普通提示。
      */
     fun linkFor(route: AppRoute): String? {
+        if (route is AppRoute.Plugin) return pluginLinkFor(route)
         val host = when (route) {
             AppRoute.Schedule -> "schedule"
             AppRoute.EmptyRoom -> "empty_room"
@@ -58,6 +84,7 @@ object XjtuDeepLink {
             AppRoute.Inbox -> "inbox"
             AppRoute.Community -> "community"
             AppRoute.Agent -> "agent"
+            AppRoute.Plugins -> "plugins"
             is AppRoute.Lms ->
                 if (route == AppRoute.Lms()) "lms" else return null
             is AppRoute.NoticeDetail ->
@@ -65,6 +92,16 @@ object XjtuDeepLink {
             else -> return null
         }
         return "$SCHEME://$host"
+    }
+
+    private fun pluginLinkFor(route: AppRoute.Plugin): String? {
+        if (!PLUGIN_ID_PATTERN.matches(route.pluginId)) return null
+        if (route.page.isNotEmpty() && !PLUGIN_PAGE_REGEX.matches(route.page)) return null
+        return if (route.page.isEmpty()) {
+            "$SCHEME://plugin/${route.pluginId}"
+        } else {
+            "$SCHEME://plugin/${route.pluginId}/${route.page}"
+        }
     }
 
     /** 百分号编码（UTF-8）：只保留 RFC 3986 的 unreserved 字符，其余一律转义。 */

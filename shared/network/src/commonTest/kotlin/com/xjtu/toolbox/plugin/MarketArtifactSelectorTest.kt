@@ -44,6 +44,42 @@ class MarketArtifactSelectorTest {
     )
 
     @Test
+    fun runtimeScopedCapabilitiesDoNotLeakToFallbackArtifacts() {
+        val env = PluginHostEnvironment(
+            platform = "android",
+            supportedRuntimes = setOf("dex", "js-v1"),
+            hostVersionCode = 120,
+            supportedCapabilities = setOf("core.ui", "core.pkg_file"),
+            capabilityRuntimes = setOf("dex"),
+        )
+        val base = multiArtifactEntry()
+        val dex = base.artifacts.first().copy(requiredCapabilities = listOf("cap.agent_handoff"))
+        val js = base.artifacts.last().copy(requiredCapabilities = listOf("core.ui"))
+        val entry = base.copy(artifacts = listOf(dex, js))
+        val rejection = assertIs<ArtifactSelectionResult.Incompatible>(MarketArtifactSelector.select(entry, env))
+        assertEquals("missing_capability", rejection.reasonCode)
+        val fallback = js.copy(requiredCapabilities = emptyList(), optionalCapabilities = listOf("cap.back_handler"))
+        val chosen = assertIs<ArtifactSelectionResult.Selected>(
+            MarketArtifactSelector.select(entry.copy(artifacts = listOf(dex, fallback)), env),
+        )
+        assertEquals("js-v1", chosen.artifact.runtime)
+        assertEquals(listOf("cap.back_handler"), chosen.degradedOptionalCapabilities)
+        val supported = dex.copy(
+            requiredCapabilities = listOf("cap.back_handler"),
+            optionalCapabilities = listOf("core.pkg_file", "cap.custom_schedule_draft"),
+        )
+        val selected = assertIs<ArtifactSelectionResult.Selected>(
+            MarketArtifactSelector.select(entry.copy(artifacts = listOf(supported, fallback)), env),
+        )
+        assertEquals("dex", selected.artifact.runtime)
+        assertEquals(listOf("cap.custom_schedule_draft"), selected.degradedOptionalCapabilities)
+        val jsHost = env.copy(capabilityRuntimes = setOf("js-v1"))
+        assertEquals(emptyList(), jsHost.missingCapabilities("js", listOf("core.ui")))
+        assertEquals(emptySet(), jsHost.copy(jsEnabledByChannel = false).supportedCapabilitiesFor("js"))
+        assertEquals(emptySet(), jsHost.supportedCapabilitiesFor("web"))
+    }
+
+    @Test
     fun androidPrefersDexOverJsWhenBothCompatible() {
         val env = PluginHostEnvironment(
             platform = "android",

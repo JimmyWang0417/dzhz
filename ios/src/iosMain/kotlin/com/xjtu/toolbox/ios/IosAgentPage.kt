@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.ios
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.xjtu.toolbox.agent.AgentScreen
 import com.xjtu.toolbox.agent.AgentSettingsStandalone
 import com.xjtu.toolbox.agent.LocalAgentPanel
@@ -21,6 +24,10 @@ internal fun IosAgentContent(
     header: AgentPageHeader,
 ) {
     val host = workspace.agent
+    val handoffRev by IosPluginSignals.agentHandoffRevision.collectAsState()
+    LaunchedEffect(workspace, handoffRev) {
+        ensureIosPluginHost(workspace).consumePendingAgentHandoff()
+    }
     // 卡片上沿已经站着一只小岱，首屏不再画第二只
     val inPanel = LocalAgentPanel.current != null
     AgentScreen(

@@ -263,5 +263,6 @@
   "repo_update_blocked_signer_mismatch": "Update candidate signing key does not match the installed version",
   "repo_channel_stable": "stable",
   "repo_channel_beta": "beta",
+  "repo_response_too_large": "Repository response exceeds the size limit",
   "repo_http_error": "Repository API HTTP {status}"
 }

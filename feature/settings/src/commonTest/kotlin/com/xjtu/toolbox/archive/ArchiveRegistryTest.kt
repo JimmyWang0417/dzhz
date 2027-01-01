@@ -39,6 +39,12 @@ class ArchiveRegistryTest {
         assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("serve_schedule", "web_schedule_secret"))
         assertTrue(ArchiveRegistry.isExcluded("cas_gate"))
         assertTrue(ArchiveRegistry.isExcluded("agent_config_fallback"))
+        assertTrue(ArchiveRegistry.isExcluded("plugin_kv_top.dzhz.demo"))
+        assertTrue(ArchiveRegistry.isExcluded("plugin_widget_top.dzhz.demo"))
+        assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("plugin_kv_top.dzhz.demo", "k"))
+        assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("plugin_widget_top.dzhz.demo", "k"))
+        assertFalse(ArchiveRegistry.isCredential("plugin_kv_top.dzhz.demo"))
+        assertFalse(ArchiveRegistry.isCredential("plugin_widget_top.dzhz.demo"))
         assertFalse(ArchiveRegistry.isExcluded("app_settings"))
     }
 

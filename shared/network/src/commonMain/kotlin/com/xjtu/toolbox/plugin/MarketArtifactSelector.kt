@@ -8,7 +8,24 @@ data class PluginHostEnvironment(
     val hostVersionCode: Int,
     val supportedCapabilities: Set<String>,
     val jsEnabledByChannel: Boolean = true,
-)
+    /** Null means every supported runtime shares the same capability surface. */
+    val capabilityRuntimes: Set<String>? = null,
+) {
+    fun supportedCapabilitiesFor(runtime: String): Set<String> {
+        val normalized = MarketIndexParser.normalizeRuntime(runtime)
+        if (normalized == "js-v1" && !jsEnabledByChannel) return emptySet()
+        if (supportedRuntimes.none { MarketIndexParser.normalizeRuntime(it) == normalized }) return emptySet()
+        if (capabilityRuntimes?.none { MarketIndexParser.normalizeRuntime(it) == normalized } == true) return emptySet()
+        return supportedCapabilities
+    }
+
+    /** Use the same runtime and alias rules for market metadata and the actual package manifest. */
+    fun missingCapabilities(runtime: String, requested: List<String>): List<String> {
+        if (requested.isEmpty()) return emptyList()
+        val available = supportedCapabilitiesFor(runtime)
+        return requested.filterNot { PluginCapabilityMatrix.canonicalId(it) in available }
+    }
+}
 
 sealed interface ArtifactSelectionResult {
     data class Selected(
@@ -104,7 +121,7 @@ object MarketArtifactSelector {
         val rejection = validateArtifact(artifact, runtime, sha256, exactPlatform, env)
         if (rejection != null) return Evaluation.Rejected(rejection)
 
-        val degraded = artifact.optionalCapabilities.filterNot { it in env.supportedCapabilities }
+        val degraded = env.missingCapabilities(runtime, artifact.optionalCapabilities)
         return Evaluation.Eligible(
             Candidate(
                 artifact = artifact.copy(runtime = runtime, sha256 = sha256),
@@ -146,7 +163,7 @@ object MarketArtifactSelector {
                 message = NetworkStrings.current.artifactSelectHostTooOld(artifact.minHostVersionCode),
             )
         }
-        val missingCaps = artifact.requiredCapabilities.filterNot { it in env.supportedCapabilities }
+        val missingCaps = env.missingCapabilities(runtime, artifact.requiredCapabilities)
         if (missingCaps.isNotEmpty()) {
             return Failure(
                 exactPlatform = exactPlatform,

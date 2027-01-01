@@ -346,22 +346,24 @@ private fun buildDayFreeRanges(busyDay: BooleanArray): JsonArray = buildJsonArra
 }
 
 internal fun PluginSharedCapabilityHost.handleWidgetSlot(
-    pluginId: String,
+    call: PluginCapabilityCall,
     methodLower: String,
     args: JsonObject,
 ): String {
-    val store = delegates.keyValueFactory(widgetStoreNameFor(pluginId))
-    return when (methodLower) {
-        "set", "write", "put", "publish" -> setWidgetSlot(store, args)
-        "get", "read" -> getWidgetSlot(store)
-        "clear", "remove", "delete" -> {
-            store.clear()
-            buildJsonObject {
-                put("ok", true)
-                put("cleared", true)
-            }.toString()
+    val store = delegates.keyValueFactory(widgetStoreNameFor(call.pluginId))
+    return withActiveWidget(call) {
+        when (methodLower) {
+            "set", "write", "put", "publish" -> setWidgetSlot(store, args)
+            "get", "read" -> getWidgetSlot(store)
+            "clear", "remove", "delete" -> {
+                store.clear()
+                buildJsonObject {
+                    put("ok", true)
+                    put("cleared", true)
+                }.toString()
+            }
+            else -> err("unsupported_method")
         }
-        else -> err("unsupported_method")
     }
 }
 

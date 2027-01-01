@@ -58,14 +58,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.main.PageFrame
 import com.xjtu.toolbox.main.SchedulePageHeader
+import com.xjtu.toolbox.schedule.CustomCourseDraft
 import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 日程。不等登录：先画本机缓存，教务由宿主自己静默登。按钮和分段条送给外壳的顶栏画。 */
 @Composable
 internal fun IosScheduleContent(context: IosPageContext, frame: PageFrame, header: SchedulePageHeader) {
     val demo = context.demo
+    val draftRev by IosPluginSignals.scheduleDraftRevision.collectAsState()
+    var pendingDraft by remember(context.workspace) { mutableStateOf<CustomCourseDraft?>(null) }
+    LaunchedEffect(context.workspace, draftRev) {
+        val draft = ensureIosPluginHost(context.workspace).consumePendingScheduleDraft()
+        if (draft != null) pendingDraft = draft
+    }
     // 会话过期时留在这一页：下次刷新会重新登录教务，退回首页反而看不到已有的课表
     val expiry = remember { AuthExpiryHandler { _, _ -> showBriefMessage(IosStrings.current.academicAuthExpiredRefresh) } }
 
@@ -80,6 +92,8 @@ internal fun IosScheduleContent(context: IosPageContext, frame: PageFrame, heade
                 contentTopPadding = frame.topPadding,
                 topAppBarScrollBehavior = frame.scrollBehavior,
                 onNavigate = context.open,
+                pendingCustomDraft = pendingDraft,
+                onConsumeCustomDraft = { pendingDraft = null },
                 wallpaperEditor = if (demo != null) null else { courses, week, dismiss ->
                     ScheduleWallpaperEditor(
                         courses = courses,

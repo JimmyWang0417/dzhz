@@ -179,6 +179,7 @@ data class PluginPlatformDelegates(
     val ebookShelf: (suspend (pluginId: String, method: String, argsJson: String) -> String)? = null,
     val termStats: (suspend (pluginId: String, method: String, argsJson: String) -> String)? = null,
     val shareWithPlugin: (suspend (pluginId: String, title: String, text: String, blobId: String?) -> Boolean)? = null,
+    val supportedCapabilitiesOverride: Set<String>? = null,
 )
 
 /**
@@ -195,6 +196,9 @@ class PluginSharedCapabilityHost(
 ) {
     private val lock = Any()
     private val secureLock = Any()
+    private enum class Effect { SCREEN, FOCUS, REMINDER }
+    private val inFlight = mutableMapOf<Pair<String, Effect>, Int>()
+    private val retiring = mutableSetOf<Pair<String, Effect>>()
     private val grants = mutableMapOf<String, PluginCapabilityGrant>()
     private val storageStores = mutableMapOf<String, PluginStorageQuotaStore>()
     private val secureStores = mutableMapOf<String, KeyValueStore>()
@@ -212,12 +216,13 @@ class PluginSharedCapabilityHost(
             grantedCapabilities = canonicalSet(grant.grantedCapabilities),
             deniedCapabilities = canonicalSet(grant.deniedCapabilities),
         )
-        val previous = synchronizedBlock(lock) {
-            grants.put(canonical.pluginId, canonical)
+        val releases = synchronizedBlock(lock) {
+            val previous = grants.put(canonical.pluginId, canonical)
+            if (previous != null && (previous.versionCode != canonical.versionCode || previous.generation != canonical.generation)) {
+                retireEffectsLocked(canonical.pluginId, replacing = true)
+            } else emptyList()
         }
-        if (previous != null && (previous.versionCode != canonical.versionCode || previous.generation != canonical.generation)) {
-            runCatching { delegates.screenUx?.releasePlugin(canonical.pluginId) }
-        }
+        releases.forEach { releaseEffect(canonical.pluginId, it) }
     }
 
     /**
@@ -230,22 +235,67 @@ class PluginSharedCapabilityHost(
     fun revokePlugin(pluginId: String, uninstall: Boolean = false) {
         require(PLUGIN_ID_PATTERN.matches(pluginId)) { "Invalid pluginId: $pluginId" }
         var cleanupFailure: Throwable? = null
-        synchronizedBlock(lock) {
+        val releases = synchronizedBlock(lock) {
             grants.remove(pluginId)
             if (uninstall) {
                 cleanupFailure = runCatching { clearPluginDataLocked(pluginId) }.exceptionOrNull()
             }
+            retireEffectsLocked(pluginId, replacing = false)
         }
+        releases.forEach { releaseEffect(pluginId, it) }
+        cleanupFailure?.let { throw it }
+    }
+
+    // Reserve mutations under the grant lock, but never run platform callbacks while holding it.
+    // If a callback re-enters revokePlugin, its last in-flight writer performs the release.
+    private fun retireEffectsLocked(pluginId: String, replacing: Boolean): List<Effect> =
+        Effect.entries.filter { effect ->
+            val key = pluginId to effect
+            val running = key in inFlight
+            val needsRelease = !replacing || effect == Effect.SCREEN || running
+            needsRelease && retiring.add(key) && !running
+        }
+
+    private fun releaseEffect(pluginId: String, effect: Effect) {
         try {
-            runCatching { delegates.screenUx?.releasePlugin(pluginId) }
+            runCatching {
+                when (effect) {
+                    Effect.SCREEN -> delegates.screenUx?.releasePlugin(pluginId)
+                    Effect.FOCUS -> delegates.focusQuietSet?.invoke(pluginId, null)
+                    Effect.REMINDER -> delegates.reminderSync?.invoke(pluginId, null, null, true)
+                }
+            }
         } finally {
-            try {
-                runCatching { delegates.focusQuietSet?.invoke(pluginId, null) }
-            } finally {
-                runCatching { delegates.reminderSync?.invoke(pluginId, null, null, true) }
+            synchronizedBlock(lock) { retiring.remove(pluginId to effect) }
+        }
+    }
+
+    private fun withActiveEffect(call: PluginCapabilityCall, effect: Effect, mutate: () -> String): String {
+        val key = call.pluginId to effect
+        val failure = synchronizedBlock(lock) {
+            when {
+                activeGrantForCallLocked(call) == null -> "session_expired"
+                key in retiring -> "capability_busy"
+                else -> {
+                    inFlight[key] = (inFlight[key] ?: 0) + 1
+                    null
+                }
             }
         }
-        cleanupFailure?.let { throw it }
+        if (failure != null) return err(failure)
+        var expired = false
+        val result = try {
+            mutate()
+        } finally {
+            val release = synchronizedBlock(lock) {
+                val remaining = inFlight.getValue(key) - 1
+                if (remaining == 0) inFlight.remove(key) else inFlight[key] = remaining
+                expired = key in retiring
+                expired && remaining == 0
+            }
+            if (release) releaseEffect(call.pluginId, effect)
+        }
+        return if (expired) err("session_expired") else result
     }
 
     /** Returns true iff [pluginId] is currently active and permitted to invoke [capId]. */
@@ -373,7 +423,7 @@ class PluginSharedCapabilityHost(
         "cap.haptic" -> handleHaptic(args)
         "cap.screen_ux" -> handleScreenUx(call, methodLower, args)
         "cap.dialog_sheet" -> handleDialogSheet(call.pluginId, method, args, rawArgsJson)
-        "cap.widget_slot" -> handleWidgetSlot(call.pluginId, methodLower, args)
+        "cap.widget_slot" -> handleWidgetSlot(call, methodLower, args)
         // Group 4 — Storage, Blob Cache & Backup (4)
         "cap.storage" -> handleStorage(call, methodLower, args)
         "cap.secure_storage" -> handleSecureStorage(call, methodLower, args)
@@ -398,15 +448,15 @@ class PluginSharedCapabilityHost(
         "cap.file_export" -> handleFileExport(call.pluginId, args)
         "cap.pdf_read" -> handlePdfRead(call.pluginId, args)
         "cap.image_ops" -> handleImageOps(call, method, methodLower, args, rawArgsJson)
-        "cap.archive_read" -> handleArchiveRead(call.pluginId, methodLower, args)
+        "cap.archive_read" -> handleArchiveRead(call, methodLower, args)
         // Group 8 — System Handoffs (4)
         "cap.clipboard" -> handleClipboard(methodLower, args)
         "cap.share" -> handleShare(call.pluginId, args)
         "cap.external_link" -> handleExternalLink(args)
         "cap.dialer" -> handleDialer(args)
         // Group 9 — Reminders, Quiet, Calendar, Todo & Schedule Draft (6)
-        "cap.reminder" -> handleReminder(call.pluginId, args)
-        "cap.focus_quiet" -> handleFocusQuiet(call.pluginId, args)
+        "cap.reminder" -> handleReminder(call, args)
+        "cap.focus_quiet" -> handleFocusQuiet(call, args)
         "cap.calendar_draft" -> handleCalendarDraft(call, methodLower, args)
         "cap.self_todo" -> handleSelfTodo(call.pluginId, method, rawArgsJson)
         "cap.custom_schedule_draft" -> handleCustomScheduleDraft(call.pluginId, method, rawArgsJson)
@@ -527,15 +577,22 @@ class PluginSharedCapabilityHost(
                 val keepScreenOn = args["keepScreenOn"].pluginBoolValue
                 val brightness = args["brightness"].strictDoubleOrNull()?.toFloat()
                 val sensitiveContent = args["sensitiveContent"].pluginBoolValue
-                ux.update(call.pluginId, call.sessionId, keepScreenOn, brightness, sensitiveContent)
+                withActiveEffect(call, Effect.SCREEN) {
+                    ux.update(call.pluginId, call.sessionId, keepScreenOn, brightness, sensitiveContent)
+                }
             }
-            "release", "clear" -> {
+            "release", "clear" -> withActiveEffect(call, Effect.SCREEN) {
                 ux.releaseSession(call.pluginId, call.sessionId)
                 okEmpty()
             }
             else -> err("unsupported_method")
         }
     }
+
+    internal fun withActiveWidget(call: PluginCapabilityCall, action: () -> String): String =
+        synchronizedBlock(lock) {
+            if (activeGrantForCallLocked(call) == null) err("session_expired") else action()
+        }
 
     private fun handleStorage(call: PluginCapabilityCall, methodLower: String, args: JsonObject): String {
         val pluginId = call.pluginId
@@ -940,10 +997,7 @@ class PluginSharedCapabilityHost(
         mimeType: String,
         name: String,
     ): BlobStat? = synchronizedBlock(lock) {
-        val active = grants[call.pluginId]?.let {
-            it.active && it.versionCode == call.versionCode && it.generation == call.generation
-        } == true
-        if (!active) return@synchronizedBlock null
+        if (activeGrantForCallLocked(call) == null) return@synchronizedBlock null
         blobCache.put(call.pluginId, data, mimeType = mimeType, name = name)
     }
 
@@ -1163,25 +1217,29 @@ class PluginSharedCapabilityHost(
         }.toString()
     }
 
-    private fun handleReminder(pluginId: String, args: JsonObject): String {
+    private fun handleReminder(call: PluginCapabilityCall, args: JsonObject): String {
         val syncFn = delegates.reminderSync ?: return err("capability_unsupported")
         val nextJson = args["next"]?.takeUnless { it is JsonNull }?.toString()
         val completedJson = args["completed"]?.takeUnless { it is JsonNull }?.toString()
         val dismiss = args["dismiss"].pluginBoolValue ?: false
-        return buildJsonObject {
-            put("ok", true)
-            put("synced", syncFn(pluginId, nextJson, completedJson, dismiss))
-        }.toString()
+        return withActiveEffect(call, Effect.REMINDER) {
+            buildJsonObject {
+                put("ok", true)
+                put("synced", syncFn(call.pluginId, nextJson, completedJson, dismiss))
+            }.toString()
+        }
     }
 
-    private fun handleFocusQuiet(pluginId: String, args: JsonObject): String {
+    private fun handleFocusQuiet(call: PluginCapabilityCall, args: JsonObject): String {
         val setter = delegates.focusQuietSet ?: return err("capability_unsupported")
         val untilEl = args["untilMs"]
         val untilMs = if (untilEl == null || untilEl is JsonNull) null else untilEl.strictLongOrNull() ?: return err("invalid_arguments")
-        return buildJsonObject {
-            put("ok", true)
-            put("updated", setter(pluginId, untilMs))
-        }.toString()
+        return withActiveEffect(call, Effect.FOCUS) {
+            buildJsonObject {
+                put("ok", true)
+                put("updated", setter(call.pluginId, untilMs))
+            }.toString()
+        }
     }
 
     private suspend fun handleCalendarDraft(
@@ -1618,7 +1676,7 @@ class PluginSharedCapabilityHost(
         return delegate(call.pluginId, method, rawArgsJson)
     }
 
-    private fun handleArchiveRead(pluginId: String, methodLower: String, args: JsonObject): String {
+    private fun handleArchiveRead(call: PluginCapabilityCall, methodLower: String, args: JsonObject): String {
         val isList = methodLower == "list" || methodLower == "entries"
         val isRead = methodLower == "readentry" || methodLower == "read"
         if (!isList && !isRead) return err("unsupported_method")
@@ -1629,13 +1687,13 @@ class PluginSharedCapabilityHost(
         } else {
             null
         }
-        val zipBytes = resolveArchiveBytes(pluginId, args) ?: return err(archiveBytesError(args))
+        val zipBytes = resolveArchiveBytes(call.pluginId, args) ?: return err(archiveBytesError(args))
         val zip = openValidatedZip(zipBytes) ?: return err("archive_invalid")
         validateArchiveEntries(zip)?.let { return err(it) }
         return if (requestedName == null) {
             listArchiveEntriesJson(zip)
         } else {
-            readArchiveEntry(pluginId, zip, requestedName, args)
+            readArchiveEntry(call, zip, requestedName, args)
         }
     }
 
@@ -1687,7 +1745,7 @@ class PluginSharedCapabilityHost(
     }.toString()
 
     private fun readArchiveEntry(
-        pluginId: String,
+        call: PluginCapabilityCall,
         zip: BoundedZip,
         requestedName: String,
         args: JsonObject,
@@ -1698,7 +1756,7 @@ class PluginSharedCapabilityHost(
         val asBase64 = args["asBase64"].pluginBoolValue ?: false
         if (!asBlob && !asBase64 && entrySize > MAX_ARCHIVE_TEXT_BYTES) return err("response_too_large")
         val out = readZipEntryBytes(zip, requestedName, entrySize) ?: return err("archive_invalid")
-        return formatArchiveEntry(pluginId, requestedName, out, asBlob, asBase64, args)
+        return formatArchiveEntry(call, requestedName, out, asBlob, asBase64, args)
     }
 
     private fun readZipEntryBytes(zip: BoundedZip, entryName: String, entrySize: Int): ByteArray? {
@@ -1716,7 +1774,7 @@ class PluginSharedCapabilityHost(
     }
 
     private fun formatArchiveEntry(
-        pluginId: String,
+        call: PluginCapabilityCall,
         requestedName: String,
         out: ByteArray,
         asBlob: Boolean,
@@ -1725,7 +1783,8 @@ class PluginSharedCapabilityHost(
     ): String = when {
         asBlob -> {
             val stat = try {
-                blobCache.put(pluginId, out, args["mimeType"].pluginStringValue.orEmpty(), requestedName.substringAfterLast('/'))
+                storeBlobIfActive(call, out, args["mimeType"].pluginStringValue.orEmpty(), requestedName.substringAfterLast('/'))
+                    ?: return err("session_expired")
             } catch (_: IllegalArgumentException) {
                 return err("quota_exceeded")
             }
@@ -1871,9 +1930,7 @@ class PluginSharedCapabilityHost(
         if (!declared) return "capability_not_declared"
         if (canonical in grant.deniedCapabilities) return "permission_denied"
         val requiresExplicitGrant =
-            spec.sensitive ||
-                spec.auth == CapabilityAuthPolicy.USER_CONSENT ||
-                canonical in grant.optionalCapabilities
+            canonical in PluginCapabilityMatrix.CONSENT_CAPABILITY_IDS || canonical in grant.optionalCapabilities
         if (requiresExplicitGrant && canonical !in grant.grantedCapabilities) {
             return "permission_denied"
         }
@@ -1881,6 +1938,8 @@ class PluginSharedCapabilityHost(
     }
 
     private fun isSupportedOnHost(spec: PluginCapabilitySpec): Boolean {
+        val override = delegates.supportedCapabilitiesOverride
+        if (override != null && spec.id !in override) return false
         val support = spec.platforms[delegates.platform] ?: return false
         return (support.status == CapabilitySupport.SUPPORTED || support.status == CapabilitySupport.DEGRADED) &&
             delegates.hostVersion >= support.minHostVersion
@@ -1941,14 +2000,14 @@ class PluginSharedCapabilityHost(
     }
 
     private fun readFullOwnedBlob(pluginId: String, blobId: String, size: Long): ByteArray? {
-        if (size > PluginHttpCapability.MAX_BLOB_RESPONSE_BYTES.toLong()) return null
+        if (size !in 0L..minOf(blobCache.maxBytesPerPlugin, Int.MAX_VALUE.toLong())) return null
         val total = size.toInt()
         val out = ByteArray(total)
         var offset = 0
         while (offset < total) {
             val want = minOf(PluginBlobCache.MAX_RANGE_BYTES, total - offset)
             val chunk = blobCache.readRange(pluginId, blobId, offset.toLong(), want) ?: return null
-            if (chunk.isEmpty()) break
+            if (chunk.isEmpty()) return null
             chunk.copyInto(out, destinationOffset = offset)
             offset += chunk.size
         }
@@ -2124,36 +2183,6 @@ class PluginSharedCapabilityHost(
         }
     }
 
-    private fun foldIcsLine(line: String): String {
-        if (line.encodeToByteArray().size <= 75) return line
-        val out = StringBuilder()
-        var currentBytes = 0
-        var i = 0
-        while (i < line.length) {
-            val end = nextCodePointEnd(line, i)
-            val cluster = line.substring(i, end)
-            val clusterBytes = cluster.encodeToByteArray().size
-            val limit = if (out.isEmpty()) 75 else 74
-            if (currentBytes + clusterBytes > limit && currentBytes > 0) {
-                out.append("\r\n ")
-                currentBytes = 0
-            }
-            out.append(cluster)
-            currentBytes += clusterBytes
-            i = end
-        }
-        return out.toString()
-    }
-
-    private fun nextCodePointEnd(text: String, index: Int): Int {
-        val next = index + 1
-        return if (text[index].isHighSurrogate() && next < text.length && text[next].isLowSurrogate()) {
-            next + 1
-        } else {
-            next
-        }
-    }
-
     companion object {
         const val SECURE_STORE_PREFIX: String = "plugin_sec_"
         const val MAX_SECURE_VALUE_BYTES: Int = 64 * 1024
@@ -2239,6 +2268,24 @@ class PluginSharedCapabilityHost(
             val name = "$SECURE_STORE_PREFIX${pluginId.replace('.', '-')}"
             require(name !in HOST_STORE_NAMES) { "Plugin secure store collides with host store" }
             return name
+        }
+    }
+}
+
+/** Fold an iCalendar content line at 75 UTF-8 octets, counting the space on each continuation. */
+fun foldIcsLine(line: String): String {
+    val bytes = line.encodeToByteArray()
+    if (bytes.size <= 75) return line
+    return buildString {
+        var start = 0
+        while (start < bytes.size) {
+            val limit = if (start == 0) 75 else 74
+            var end = start + minOf(limit, bytes.size - start)
+            // A UTF-8 continuation byte (10xxxxxx) cannot start the next physical line.
+            while (end < bytes.size && (bytes[end].toInt() and 0xC0) == 0x80) end--
+            if (start > 0) append("\r\n ")
+            append(bytes.decodeToString(start, end))
+            start = end
         }
     }
 }

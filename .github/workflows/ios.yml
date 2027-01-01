@@ -19,6 +19,7 @@ on:
       - 'ios/**'
       - 'iosApp/**'
       - '**/src/iosMain/**'
+      - '**/src/iosTest/**'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
 

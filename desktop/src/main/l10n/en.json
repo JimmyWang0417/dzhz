@@ -231,5 +231,18 @@
   "agent_setting_default_tab_set": "Start tab set to {value} (takes effect on next launch).",
   "agent_setting_network_mode_set": "Connection mode set to {value}.",
   "face_check_in_desktop_title": "Use your phone for face check-in",
-  "face_check_in_desktop_body": "Connect to campus Wi-Fi in the classroom, then open Attendance → Face Check-in on your phone. Records will appear on desktop afterwards."
+  "face_check_in_desktop_body": "Connect to campus Wi-Fi in the classroom, then open Attendance → Face Check-in on your phone. Records will appear on desktop afterwards.",
+  "route_plugins": "Plugins",
+  "profile_plugins_summary": "Manage web extensions, declarative plugins, and repo subscriptions",
+  "plugin_pick_zip_title": "Select plugin package (.zip)",
+  "plugin_desktop_dex_unsupported": "Android dex plugins require a mobile runtime and cannot be installed or run on desktop.",
+  "plugin_desktop_js_unsupported": "JS plugins (js-v1) currently run only in mobile sandboxes and are not supported on desktop yet.",
+  "plugin_desktop_runtime_unsupported": "This plugin type is not supported on desktop: {type}",
+  "plugin_desktop_mobile_runtime_required": "This plugin only provides mobile artifacts (dex / js-v1); please install it on mobile.",
+  "plugin_desktop_web_opened": "Opened this web plugin in your system browser.",
+  "plugin_desktop_open_in_browser": "Open in system browser",
+  "plugin_desktop_web_failed": "Unable to open this web plugin",
+  "plugin_desktop_web_invalid_url": "The web plugin URL is invalid or unsupported.",
+  "plugin_desktop_page_unavailable_title": "Cannot run this plugin page on desktop",
+  "plugin_desktop_page_unavailable_body": "dex and js-v1 plugin pages require a mobile runtime; desktop currently supports browsing, subscribing, inspecting, and opening web plugins in the system browser."
 }

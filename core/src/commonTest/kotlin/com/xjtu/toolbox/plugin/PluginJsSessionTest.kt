@@ -14,6 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -1003,10 +1004,12 @@ class PluginJsSessionTest {
         session.start()
         session.dispatchAction("small", null)
         assertTrue(faults.isEmpty())
+        val acceptedTrees = trees.toList()
 
         // Stale seq oversized render must stay silent.
         assertFalse(session.applyRender(0L, "z".repeat(maxBytes + 1)))
         assertTrue(faults.isEmpty())
+        assertEquals(acceptedTrees, trees)
 
         // Current oversized invalidate render notifies once.
         nextRender = "i".repeat(maxBytes + 1)
@@ -1014,10 +1017,79 @@ class PluginJsSessionTest {
         advanceTimeBy(20L)
         runCurrent()
         assertEquals(listOf("tree_too_large"), faults)
+        assertEquals(acceptedTrees, trees)
 
         // Subsequent oversized action result does not duplicate notification.
         session.dispatchAction("huge", null)
         assertEquals(listOf("tree_too_large"), faults)
+        assertEquals(acceptedTrees, trees)
+
+        nextRender = """{"type":"text","text":"ok"}"""
+        val actionFaults = mutableListOf<String>()
+        val fresh = runtime.openPageSession(
+            "top.dzhz.oversized-stale",
+            "main",
+            onTreeJson = { trees += it },
+            onFault = { actionFaults += it },
+        )
+        fresh.start()
+        val beforeAction = trees.toList()
+        fresh.dispatchAction("huge", null)
+        assertEquals(listOf("tree_too_large"), actionFaults)
+        assertEquals(beforeAction, trees)
+    }
+
+    @Test
+    fun completionTimeoutPropagatesAndOnlyFullSuccessResetsTheBreaker() = runTest {
+        val pluginId = "top.dzhz.completion"
+        val limits = PluginJsLimits(uiTimeoutMs = 100L, invalidateCoalesceMs = 5L, maxConsecutiveTimeouts = 2)
+        var slowRender = false
+        lateinit var sandbox: ScriptableSandbox
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(meta: PluginJsMeta, limits: PluginJsLimits, bridge: PluginJsHostBridge) =
+                ScriptableSandbox(
+                    meta = meta,
+                    bridge = bridge,
+                    onRenderHandler = {
+                        if (slowRender) delay(limits.uiTimeoutMs + 1)
+                        "{}"
+                    },
+                    onActionHandler = { sessionId, seq, actionId, _ ->
+                        slowRender = false
+                        bridge.onInvalidate(sessionId, seq)
+                        delay(limits.invalidateCoalesceMs + 1)
+                        slowRender = actionId == "slow"
+                        "{}"
+                    },
+                ).also { sandbox = it }
+        }
+        val runtime = PluginJsRuntime(engine, limits, dispatcher = StandardTestDispatcher(testScheduler))
+        runtime.loadPlugin(jsRecord(pluginId), "export {}", "sha") {
+            object : PluginJsHostBridge {
+                override fun hasCapability(capId: String) = false
+                override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "{}"
+                override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+            }
+        }
+        val faults = mutableListOf<String>()
+        val session = runtime.openPageSession(pluginId, "main", onTreeJson = {}, onFault = { faults += it })
+        session.start()
+        // A background timeout contributes to the breaker without escaping the coalescing job.
+        slowRender = true
+        sandbox.bridge.onInvalidate(session.sessionId, 0L)
+        advanceTimeBy(120L)
+        assertTrue(faults.isEmpty())
+        session.dispatchAction("fast", null)
+        assertFailsWith<PluginJsTimeoutException> { session.dispatchAction("slow", null) }
+        assertTrue(faults.isEmpty())
+        session.dispatchAction("fast", null)
+        assertFailsWith<PluginJsTimeoutException> { session.dispatchAction("slow", null) }
+        assertTrue(faults.isEmpty())
+        assertFailsWith<PluginJsTimeoutException> { session.dispatchAction("slow", null) }
+        assertEquals(listOf("consecutive_timeouts:ui_render_timeout"), faults)
+        assertNull(runtime.activeGeneration(pluginId))
     }
 
     @Test
@@ -1092,5 +1164,274 @@ class PluginJsSessionTest {
         assertEquals(!holdIntermediate, trees.any { it.contains("loading") })
         assertTrue(trees.last().contains("completed"))
         assertTrue(sandbox.renderCalls >= 3)
+    }
+
+    @Test
+    fun lifecycleEventsBeforeStartAreBufferedAndReplayedInOrder() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val openGate = CompletableDeferred<Unit>()
+        val openStarted = CompletableDeferred<Unit>()
+        val events = mutableListOf<String>()
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(
+                meta: PluginJsMeta,
+                limits: PluginJsLimits,
+                bridge: PluginJsHostBridge,
+            ): PluginJsSandboxInstance = object : PluginJsSandboxInstance {
+                override suspend fun evaluateModule(source: String, entryName: String, cachedBytecode: ByteArray?) = null
+                override suspend fun openPage(pageId: String, sessionId: String) {
+                    events += "openPage"
+                    openStarted.complete(Unit)
+                    openGate.await()
+                }
+                override suspend fun render(sessionId: String): String {
+                    events += "render"
+                    return """{"type":"text","text":"ok"}"""
+                }
+                override suspend fun onAction(sessionId: String, seq: Long, actionId: String, value: String?, userGesture: Boolean) = null
+                override suspend fun onBack(sessionId: String) = false
+                override suspend fun onLifecycle(sessionId: String, event: String) {
+                    events += "lifecycle:$event"
+                }
+                override suspend fun executeTool(name: String, argsJson: String) = "{}"
+                override suspend fun onReminderElapsed(endsAtMs: Long) = Unit
+                override fun memoryUsageBytes() = 1024L
+                override fun close() = Unit
+            }
+        }
+        val runtime = PluginJsRuntime(engine = engine, limits = PluginJsLimits(uiTimeoutMs = 2_000L), dispatcher = dispatcher)
+        runtime.loadPlugin(jsRecord("top.dzhz.lifecycle"), "export {}", "sha1") {
+            object : PluginJsHostBridge {
+                override fun hasCapability(capId: String) = false
+                override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "{}"
+                override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+            }
+        }
+        val session = runtime.openPageSession("top.dzhz.lifecycle", "main", onTreeJson = {})
+
+        // Fire lifecycle events BEFORE start() runs.
+        session.onLifecycle("start")
+        session.onLifecycle("resume")
+        assertTrue(events.isEmpty())
+
+        val startJob = launch { session.start() }
+        runCurrent()
+        assertTrue(openStarted.isCompleted)
+        // Fire another event while start() is suspended inside openPage.
+        session.onLifecycle("pause")
+        assertEquals(listOf("openPage"), events)
+
+        openGate.complete(Unit)
+        startJob.join()
+        assertEquals(
+            listOf("openPage", "render", "lifecycle:start", "lifecycle:resume", "lifecycle:pause"),
+            events,
+        )
+    }
+
+    @Test
+    fun lifecycleEventsDuringReplayPreserveFifoOrder() = checkLifecycleReplay {}
+
+    @Test
+    fun replayContinuesAfterLifecycleCallbackThrows() = checkLifecycleReplay {
+        error("lifecycle callback failed")
+    }
+
+    @Test
+    fun replayContinuesAfterLifecycleCallbackTimeout() = checkLifecycleReplay {
+        delay(2_100L)
+    }
+
+    @Test
+    fun cancelledLifecycleReplayClosesSession() = checkLifecycleReplay(expectCancellation = true) {
+        throw CancellationException("lifecycle callback cancelled")
+    }
+
+    private fun checkLifecycleReplay(
+        expectCancellation: Boolean = false,
+        afterStart: suspend () -> Unit,
+    ) = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val openGate = CompletableDeferred<Unit>()
+        val replayStarted = CompletableDeferred<Unit>()
+        val replayGate = CompletableDeferred<Unit>()
+        val events = mutableListOf<String>()
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(
+                meta: PluginJsMeta,
+                limits: PluginJsLimits,
+                bridge: PluginJsHostBridge,
+            ): PluginJsSandboxInstance = object : PluginJsSandboxInstance {
+                override suspend fun evaluateModule(source: String, entryName: String, cachedBytecode: ByteArray?) = null
+                override suspend fun openPage(pageId: String, sessionId: String) {
+                    events += "openPage"
+                    openGate.await()
+                }
+                override suspend fun render(sessionId: String): String {
+                    events += "render"
+                    return """{"type":"text","text":"ok"}"""
+                }
+                override suspend fun onAction(sessionId: String, seq: Long, actionId: String, value: String?, userGesture: Boolean) = null
+                override suspend fun onBack(sessionId: String) = false
+                override suspend fun onLifecycle(sessionId: String, event: String) {
+                    events += "lifecycle:$event"
+                    if (event == "start") {
+                        replayStarted.complete(Unit)
+                        replayGate.await()
+                        afterStart()
+                    }
+                }
+                override suspend fun executeTool(name: String, argsJson: String) = "{}"
+                override suspend fun onReminderElapsed(endsAtMs: Long) = Unit
+                override fun memoryUsageBytes() = 1024L
+                override fun close() = Unit
+            }
+        }
+        val runtime = PluginJsRuntime(engine = engine, limits = PluginJsLimits(uiTimeoutMs = 2_000L), dispatcher = dispatcher)
+        runtime.loadPlugin(jsRecord("top.dzhz.replay-order"), "export {}", "sha1") {
+            object : PluginJsHostBridge {
+                override fun hasCapability(capId: String) = false
+                override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "{}"
+                override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+            }
+        }
+        val session = runtime.openPageSession("top.dzhz.replay-order", "main", onTreeJson = {})
+
+        session.onLifecycle("start")
+        val startJob = launch { session.start() }
+        runCurrent()
+        openGate.complete(Unit)
+        runCurrent()
+        assertTrue(replayStarted.isCompleted)
+
+        // Fire concurrent events during the REPLAYING handoff window.
+        val pauseJob = launch { session.onLifecycle("pause") }
+        val resumeJob = launch { session.onLifecycle("resume") }
+        runCurrent()
+        // Neither event may overtake the in-flight replayed "start" event.
+        assertEquals(listOf("openPage", "render", "lifecycle:start"), events)
+
+        replayGate.complete(Unit)
+        startJob.join()
+        pauseJob.join()
+        resumeJob.join()
+        session.onLifecycle("stop")
+        if (expectCancellation) {
+            assertTrue(startJob.isCancelled)
+            runCurrent()
+            assertFalse(session.applyRender(1L, "{}"))
+            assertEquals(listOf("openPage", "render", "lifecycle:start", "lifecycle:destroy"), events)
+            return@runTest
+        }
+        assertFalse(startJob.isCancelled)
+        assertEquals(
+            listOf("openPage", "render", "lifecycle:start", "lifecycle:pause", "lifecycle:resume", "lifecycle:stop"),
+            events,
+        )
+    }
+
+    @Test
+    fun ensurePluginLoadedCoalescesConcurrentCallersSingleFlight() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val loadGate = CompletableDeferred<Unit>()
+        val loadStarted = CompletableDeferred<Unit>()
+        var loadInvocations = 0
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(
+                meta: PluginJsMeta,
+                limits: PluginJsLimits,
+                bridge: PluginJsHostBridge,
+            ): PluginJsSandboxInstance = ScriptableSandbox(meta = meta, bridge = bridge)
+        }
+        val runtime = PluginJsRuntime(engine = engine, dispatcher = dispatcher)
+        val record = jsRecord("top.dzhz.singleflight")
+        val loader: suspend () -> Long = {
+            loadInvocations++
+            loadStarted.complete(Unit)
+            loadGate.await()
+            runtime.loadPlugin(record, "export {}", "sha-sf") {
+                object : PluginJsHostBridge {
+                    override fun hasCapability(capId: String) = false
+                    override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "{}"
+                    override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+                }
+            }
+        }
+
+        val results = mutableListOf<Long>()
+        val j1 = launch { results += runtime.ensurePluginLoaded(record.id, loader = loader) }
+        val j2 = launch { results += runtime.ensurePluginLoaded(record.id, loader = loader) }
+        val j3 = launch { results += runtime.ensurePluginLoaded(record.id, loader = loader) }
+        runCurrent()
+        assertTrue(loadStarted.isCompleted)
+        assertEquals(1, loadInvocations)
+
+        loadGate.complete(Unit)
+        j1.join()
+        j2.join()
+        j3.join()
+        assertEquals(1, loadInvocations)
+        assertEquals(3, results.size)
+        assertEquals(1, results.distinct().size)
+    }
+
+    @Test
+    fun cancellingFirstLoaderDoesNotCancelConcurrentWaiter() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val firstStarted = CompletableDeferred<Unit>()
+        val firstGate = CompletableDeferred<Unit>()
+        var loadInvocations = 0
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(
+                meta: PluginJsMeta,
+                limits: PluginJsLimits,
+                bridge: PluginJsHostBridge,
+            ): PluginJsSandboxInstance = ScriptableSandbox(meta = meta, bridge = bridge)
+        }
+        val runtime = PluginJsRuntime(engine = engine, dispatcher = dispatcher)
+        val record = jsRecord("top.dzhz.cancelretry")
+        val loader: suspend () -> Long = {
+            val attempt = ++loadInvocations
+            if (attempt == 1) {
+                firstStarted.complete(Unit)
+                firstGate.await()
+            }
+            runtime.loadPlugin(record, "export {}", "sha-cr-$attempt") {
+                object : PluginJsHostBridge {
+                    override fun hasCapability(capId: String) = false
+                    override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "{}"
+                    override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+                }
+            }
+        }
+
+        var waiterResult: Long? = null
+        var waiterFailure: Throwable? = null
+        val j1 = launch { runtime.ensurePluginLoaded(record.id, loader = loader) }
+        val j2 = launch {
+            try {
+                waiterResult = runtime.ensurePluginLoaded(record.id, loader = loader)
+            } catch (t: Throwable) {
+                waiterFailure = t
+            }
+        }
+        runCurrent()
+        assertTrue(firstStarted.isCompleted)
+        assertEquals(1, loadInvocations)
+
+        j1.cancel()
+        j1.join()
+        j2.join()
+        assertNull(waiterFailure)
+        assertEquals(2, loadInvocations)
+        assertTrue((waiterResult ?: 0L) > 0L)
     }
 }

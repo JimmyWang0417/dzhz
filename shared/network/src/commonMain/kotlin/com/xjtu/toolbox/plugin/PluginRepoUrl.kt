@@ -312,6 +312,26 @@ object PluginRepoUrlParser {
         return octets
     }
 
+    /** Network-order bytes from the platform resolver. Reject unknown families and special-use ranges. */
+    fun isPublicAddress(bytes: ByteArray): Boolean {
+        fun octet(i: Int) = bytes[i].toInt() and 0xff
+        fun publicV4(offset: Int) = !isBlockedIpv4(IntArray(4) { octet(offset + it) })
+        if (bytes.size == 4) return publicV4(0)
+        if (bytes.size != 16) return false
+        // The well-known NAT64 prefix and IPv4-mapped addresses carry the IPv4 endpoint.
+        val mapped = (0..9).all { octet(it) == 0 } && octet(10) == 255 && octet(11) == 255
+        val nat64 = octet(0) == 0 && octet(1) == 0x64 && octet(2) == 0xff && octet(3) == 0x9b &&
+            (4..11).all { octet(it) == 0 }
+        if (mapped || nat64) return publicV4(12)
+
+        // Only global unicast 2000::/3, excluding protocol assignments, documentation and 6to4.
+        val first = (octet(0) shl 8) or octet(1)
+        val second = (octet(2) shl 8) or octet(3)
+        if (first !in 0x2000..0x3fff || first == 0x2002) return false
+        if (first == 0x2001 && (second <= 0x01ff || second == 0x0db8)) return false
+        return first != 0x3fff || second >= 0x1000
+    }
+
     private fun isBlockedIpv4(octets: IntArray): Boolean {
         val a = octets[0]
         val b = octets[1]
@@ -324,11 +344,17 @@ object PluginRepoUrlParser {
     }
 
     private fun isSharedOrPrivateIpv4(a: Int, b: Int, c: Int): Boolean =
+        isPrivateOrLinkLocalIpv4(a, b) || isReservedRangeIpv4(a, b, c)
+
+    private fun isPrivateOrLinkLocalIpv4(a: Int, b: Int): Boolean =
         (a == 100 && b in 64..127) ||
             (a == 169 && b == 254) ||
             (a == 172 && b in 16..31) ||
-            (a == 192 && b == 0 && (c == 0 || c == 2)) ||
-            (a == 192 && b == 168) ||
+            (a == 192 && b == 168)
+
+    private fun isReservedRangeIpv4(a: Int, b: Int, c: Int): Boolean =
+        (a == 192 && b == 0 && (c == 0 || c == 2)) ||
+            (a == 192 && b == 88 && c == 99) ||
             (a == 198 && b in 18..19) ||
             (a == 198 && b == 51 && c == 100) ||
             (a == 203 && b == 0 && c == 113)

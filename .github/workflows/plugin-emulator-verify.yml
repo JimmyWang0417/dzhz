@@ -1,0 +1,172 @@
+name: Plugin Emulator Verify
+
+on:
+  pull_request:
+    paths:
+      - 'plugin/**'
+      - 'core/src/**/plugin/**'
+      - 'shared/*/src/**/plugin/**'
+      - 'app/src/**/plugin/**'
+      - '.github/workflows/plugin-emulator-verify.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: plugin-emulator-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CACHE_READ_ONLY: >-
+    ${{ github.event_name == 'pull_request' ||
+        (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev') }}
+
+jobs:
+  check-kvm:
+    name: check-kvm
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      available: ${{ steps.kvm.outputs.available }}
+    steps:
+      - name: Check /dev/kvm availability
+        id: kvm
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "KVM acceleration is available."
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::/dev/kvm is not available on this runner; skipping Android Emulator verification."
+          fi
+
+  emulator:
+    name: android-emulator-plugin-tests
+    needs: check-kvm
+    if: needs.check-kvm.outputs.available == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Enable KVM permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ env.CACHE_READ_ONLY == 'true' }}
+          gradle-home-cache-excludes: caches/*/transforms
+
+      - name: Install Android SDK 37.2
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.2" "build-tools;37.0.0" --channel=3 > /dev/null
+
+      - name: Install CJK fonts
+        run: |
+          sudo apt-get update -q \
+            -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+            -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
+          fc-list :lang=zh | grep -q . || { echo "::error::fonts-noto-cjk not found"; exit 1; }
+
+      - name: Pre-build app and plugin androidTest APKs
+        run: |
+          ./gradlew --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" -PdebugSuffix :app:assembleDebug :app:assembleDebugAndroidTest
+          ./gradlew --stop || true
+          free -m
+          ls -la app/build/outputs/apk/debug/ app/build/outputs/apk/androidTest/debug/
+          cat << 'EOF' > /tmp/run-emu-test.sh
+          set -uo pipefail
+          mkdir -p build/emulator-screenshots
+          echo "=== host memory before tests ==="
+          free -m
+          diagnose() {
+            timeout -k 5s 10s adb devices -l || true
+            free -m
+            sudo dmesg | grep -Ei 'qemu.*segfault|killed process [0-9]+ \(qemu|out of memory: killed process' | tail -n 5 || true
+          }
+          timeout -k 5s 60s adb wait-for-device || { echo "::error::Emulator unavailable"; diagnose; exit 1; }
+          timeout -k 5s 10s adb logcat -c || true
+          APP_APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          TEST_APK=$(find app/build/outputs/apk/androidTest/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          echo "Installing APP_APK=$APP_APK TEST_APK=$TEST_APK"
+          timeout -k 5s 120s adb install -r -t "$APP_APK" || { echo "::error::Failed to install app APK"; diagnose; exit 1; }
+          timeout -k 5s 120s adb install -r -t "$TEST_APK" || { echo "::error::Failed to install androidTest APK"; diagnose; exit 1; }
+          # Save only test lifecycle markers for diagnosis if the device disappears during a test.
+          RUNNER_LOG="$RUNNER_TEMP/plugin-test-runner.log"
+          INSTRUMENT_LOG="$RUNNER_TEMP/plugin-instrumentation.log"
+          report_test_failure() {
+            # JUnit output may include the full UI tree. Keep only known assertion details and source frames.
+            local error='^(Caused by: )?[[:alnum:]_.$]+(Exception|Error)'
+            grep -Eo -e "$error" \
+              -e "$error: Failed to (assert|perform)[[:alpha:] ]*" \
+              -e "$error: Expected non-null screenshot for android-emulator-[a-z-]+\.png" \
+              -e "$error: expected:<[0-9]{1,4}> but was:<[0-9]{1,4}>" \
+              -e '^[[:space:]]*at (com\.xjtu\.toolbox|androidx\.compose\.ui\.test)\.[[:alnum:]_.$]+\([[:alnum:]_.-]+:[0-9]+\)' \
+              "$INSTRUMENT_LOG" | head -n 24 | cut -c 1-200 || true
+            diagnose
+          }
+          timeout -k 5s 330s adb logcat -v brief TestRunner:I PluginEmulatorTest:I '*:S' > "$RUNNER_LOG" 2>&1 &
+          LOG_PID=$!
+          finish_logcat() {
+            kill "$LOG_PID" 2>/dev/null || true
+            wait "$LOG_PID" 2>/dev/null || true
+            grep -Eo '(started|finished|failed): [A-Za-z0-9_]+\(com\.xjtu\.toolbox\.plugin\.PluginEmulatorInstrumentedTest\)|stage=[a-z_]+' "$RUNNER_LOG" || true
+          }
+          trap finish_logcat EXIT
+          INSTRUMENT_RC=0
+          timeout -k 10s 300s adb shell am instrument -w -e class com.xjtu.toolbox.plugin.PluginEmulatorInstrumentedTest com.xjtu.toolbox.debug.test/androidx.test.runner.AndroidJUnitRunner > "$INSTRUMENT_LOG" 2>&1 || INSTRUMENT_RC=$?
+          grep -E '^(OK \(|FAILURES!!!|Tests run:|Time:|INSTRUMENTATION_FAILED|Process crashed|adb:)' "$INSTRUMENT_LOG" || true
+          if [ "$INSTRUMENT_RC" -ne 0 ]; then
+            echo "::error::am instrument exited with $INSTRUMENT_RC"
+            report_test_failure
+            exit "$INSTRUMENT_RC"
+          fi
+          if ! timeout -k 5s 10s adb get-state | grep -qx device; then
+            echo "::error::Emulator disconnected during instrumentation"
+            report_test_failure
+            exit 1
+          fi
+          timeout -k 5s 30s adb pull /sdcard/Android/data/com.xjtu.toolbox.debug/files/screenshots/. build/emulator-screenshots/ || true
+          timeout -k 5s 30s adb pull /sdcard/Download/dzhz-plugin-screenshots/. build/emulator-screenshots/ || true
+          if ! grep -qE '^OK \(([3-9]|[1-9][0-9]+) tests\)' "$INSTRUMENT_LOG" ||
+              grep -qE 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' "$INSTRUMENT_LOG"; then
+            echo "::error::PluginEmulatorInstrumentedTest did not pass all three tests"
+            report_test_failure
+            exit 1
+          fi
+          EOF
+          chmod +x /tmp/run-emu-test.sh
+
+      - name: Run plugin emulator instrumented tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          disable-animations: true
+          disable-spellchecker: true
+          # Use Mesa software rendering on GPU-less runners. swiftshader_indirect is deprecated.
+          emulator-options: -no-snapshot -no-window -gpu lavapipe -noaudio -no-boot-anim -memory 4096 -cores 2
+          script: bash /tmp/run-emu-test.sh
+
+      - name: Upload emulator screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-screenshots
+          path: build/emulator-screenshots/android-emulator-*.png
+          if-no-files-found: warn

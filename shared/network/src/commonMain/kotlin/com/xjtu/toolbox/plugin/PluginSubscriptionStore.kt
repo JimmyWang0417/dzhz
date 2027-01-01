@@ -1,16 +1,22 @@
 package com.xjtu.toolbox.plugin
 
 import com.xjtu.toolbox.core.net.createToolboxClient
+import com.xjtu.toolbox.core.net.toolboxEngine
+import com.xjtu.toolbox.media.readDownloadBlock
 import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
-import io.ktor.client.request.get
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.request.header
-import io.ktor.client.statement.bodyAsText
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.IOException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -448,47 +454,61 @@ class PluginSubscriptionStore(
 
     companion object {
         private const val STATE_KEY = "state_v1"
-        private const val MAX_REDIRECTS = 5
+
+        // Shared by the default Ktor fetcher and Android's OkHttp subscription client.
+        const val MAX_REDIRECTS = 5
+        const val MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+        const val REQUEST_TIMEOUT_MS = 30_000L
+
         private val stateJson = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
         }
 
-        private fun defaultFetchJson(): suspend (url: String, accept: String) -> String {
+        fun defaultFetchJson(
+            engine: () -> HttpClientEngine = ::toolboxEngine,
+        ): suspend (url: String, accept: String) -> String {
             val client by lazy {
-                createToolboxClient().config {
+                createToolboxClient(engine = engine()).config {
                     followRedirects = false
                 }
             }
             return { url, accept -> fetchWithValidatedRedirects(client, url, accept) }
         }
 
-        private suspend fun fetchWithValidatedRedirects(
-            client: io.ktor.client.HttpClient,
+        internal suspend fun fetchWithValidatedRedirects(
+            client: HttpClient,
             initialUrl: String,
             accept: String,
-        ): String {
+        ): String = withTimeoutOrNull(REQUEST_TIMEOUT_MS) {
             var currentUrl = PluginRepoUrlParser.requireSafePublicHttpsUrl(initialUrl)
             for (hop in 0..MAX_REDIRECTS) {
-                val response = client.get(currentUrl) {
+                // Keep every response, including redirects and errors, out of Ktor's unbounded save().
+                val body = client.prepareGet(currentUrl) {
                     header(HttpHeaders.Accept, accept)
-                }
-                val code = response.status.value
-                if (code in 300..399) {
-                    if (hop == MAX_REDIRECTS) {
-                        throw IOException(NetworkStrings.current.repoHttpError(code))
+                }.execute { response ->
+                    val code = response.status.value
+                    if (code in 300..399 && hop < MAX_REDIRECTS) {
+                        val location = response.headers[HttpHeaders.Location]
+                            ?: throw IOException(NetworkStrings.current.repoHttpError(code))
+                        currentUrl = PluginRepoUrlParser.resolveRedirectHttpsUrl(currentUrl, location)
+                        return@execute null
                     }
-                    val location = response.headers[HttpHeaders.Location]
-                        ?: throw IOException(NetworkStrings.current.repoHttpError(code))
-                    currentUrl = PluginRepoUrlParser.resolveRedirectHttpsUrl(currentUrl, location)
-                    continue
+                    if (!response.status.isSuccess()) throw IOException(NetworkStrings.current.repoHttpError(code))
+                    response.readSubscriptionBody()
                 }
-                if (!response.status.isSuccess()) {
-                    throw IOException(NetworkStrings.current.repoHttpError(code))
-                }
-                return response.bodyAsText()
+                if (body != null) return@withTimeoutOrNull body
             }
             throw IOException(NetworkStrings.current.repoHttpError(310))
+        } ?: throw IOException(NetworkStrings.current.downloadConnectionTimeout)
+
+        private suspend fun HttpResponse.readSubscriptionBody(): String {
+            val length = headers[HttpHeaders.ContentLength]?.toLongOrNull()
+            if (length != null && length > MAX_RESPONSE_BYTES) throw IOException(NetworkStrings.current.repoResponseTooLarge)
+            // Length can be missing or smaller than the decoded body. Never parse a truncated response.
+            val bytes = bodyAsChannel().readDownloadBlock(MAX_RESPONSE_BYTES + 1L)
+            if (bytes.size > MAX_RESPONSE_BYTES) throw IOException(NetworkStrings.current.repoResponseTooLarge)
+            return bytes.decodeToString()
         }
     }
 }

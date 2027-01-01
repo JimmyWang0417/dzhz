@@ -896,6 +896,9 @@ class PluginCapabilityAcceptanceTest {
         assertEquals("docs/note.txt", entries[0].jsonObject.getValue("name").jsonPrimitive.content)
         val readText = parse(host.invoke(call, "cap.archive_read", "readEntry", """{"dataBase64":"$safeZip","path":"docs/note.txt"}"""))
         assertEquals("Hello Archive", readText.getValue("text").jsonPrimitive.content)
+        val readBlob = parse(host.invoke(call, "cap.archive_read", "readEntry", """{"dataBase64":"$safeZip","path":"docs/note.txt","asBlob":true}"""))
+        val archiveId = readBlob.getValue("blob").jsonObject.getValue("blobId").jsonPrimitive.content
+        assertEquals("Hello Archive", host.blobCache.readRange(call.pluginId, archiveId, 0L, 32)?.decodeToString())
         assertEquals("bad_path", parse(host.invoke(call, "cap.archive_read", "readEntry", """{"dataBase64":"$safeZip","path":"../evil"}""")).getValue("error").jsonPrimitive.content)
 
         val evilZip = buildZipBase64(mapOf("../evil.txt" to "nope".encodeToByteArray()))
@@ -1387,6 +1390,18 @@ class PluginCapabilityAcceptanceTest {
         }
     }
 
+    @Test fun calendarFoldingKeepsWholeUtf8CodePointsAtTheFirstAndContinuedLineLimits() {
+        val exact = "SUMMARY:" + "A".repeat(63) + "🎓"
+        val overflow = "SUMMARY:" + "A".repeat(64)
+        assertEquals(exact, foldIcsLine(exact))
+        assertEquals("$overflow\r\n 🎓", foldIcsLine(overflow + "🎓"))
+        val middle = "课".repeat(23) + "A🎓"
+        val folded = foldIcsLine(exact + middle + "👋")
+        assertEquals("$exact\r\n $middle\r\n 👋", folded)
+        assertEquals(listOf(75, 75, 5), folded.split("\r\n").map { it.encodeToByteArray().size })
+        assertEquals(exact + middle + "👋", folded.encodeToByteArray().decodeToString().replace("\r\n ", ""))
+    }
+
     @Test fun secureStorageQuotaCasSiteValidationAndDomainAllowlistBlockIps() = runTest {
         val kvStores = mutableMapOf<String, MapPrefs>()
         val secStores = mutableMapOf<String, MapPrefs>()
@@ -1676,6 +1691,8 @@ class PluginCapabilityAcceptanceTest {
         assertEquals(0L, host.blobCache.usedBytes("plugin.race"))
 
         // Concurrent write + revoke stress: after revokePlugin finishes, no stale generation-1 data may exist.
+        val zip = buildZipBase64(mapOf("entry" to "stale".encodeToByteArray()))
+        val extract = """{"dataBase64":"$zip","path":"entry","asBlob":true}"""
         repeat(50) { i ->
             val pluginId = "plugin.stress$i"
             host.registerPlugin(allCapabilitiesGrant(pluginId = pluginId, generation = 1L))
@@ -1684,6 +1701,7 @@ class PluginCapabilityAcceptanceTest {
             val t1 = Thread {
                 start.await()
                 kotlinx.coroutines.runBlocking {
+                    if (i % 2 == 0) host.invoke(c, "cap.archive_read", "read", extract)
                     host.invoke(c, "cap.storage", "write", """{"key":"k","value":"v"}""")
                     host.invoke(c, "cap.secure_storage", "write", """{"key":"s","value":"v"}""")
                     host.invoke(c, "cap.blob_cache", "put", """{"dataBase64":"$b64","mimeType":"text/plain","name":"b.txt"}""")
@@ -1703,6 +1721,145 @@ class PluginCapabilityAcceptanceTest {
             assertTrue(secStores[PluginSharedCapabilityHost.secureStoreNameFor(pluginId)]?.data.isNullOrEmpty(), "Stale secure storage persisted for $pluginId")
             assertEquals(0L, host.blobCache.usedBytes(pluginId), "Stale blob persisted for $pluginId")
         }
+    }
+
+    @Test fun widgetSetAndClearRecheckTheGrantAfterOpeningTheStore() = runTest {
+        val widget = MapPrefs()
+        lateinit var host: PluginSharedCapabilityHost
+        var replaceOnOpen = false
+        var generation = 1L
+        host = PluginSharedCapabilityHost(
+            PluginPlatformDelegates(
+                platform = PluginPlatform.ANDROID,
+                hostVersion = 100,
+                keyValueFactory = {
+                    if (replaceOnOpen) {
+                        replaceOnOpen = false
+                        host.registerPlugin(allCapabilitiesGrant(generation = ++generation))
+                    }
+                    widget
+                },
+            ),
+        )
+        host.registerPlugin(allCapabilitiesGrant())
+        fun call() = PluginCapabilityCall("plugin.test", 1, generation)
+        val initial = """{"title":"Current","value":"saved"}"""
+        assertTrue(parse(host.invoke(call(), "cap.widget_slot", "set", initial)).getValue("ok").jsonPrimitive.boolean)
+        for (method in listOf("set", "clear")) {
+            replaceOnOpen = true
+            val stale = host.invoke(call(), "cap.widget_slot", method, """{"title":"Retired","value":"x"}""")
+            assertEquals("session_expired", parse(stale).getValue("error").jsonPrimitive.content)
+            val current = parse(host.invoke(call(), "cap.widget_slot", "get", "{}")).getValue("widget").jsonObject
+            assertEquals("saved", current.getValue("value").jsonPrimitive.content)
+        }
+    }
+
+    @Test fun reentrantRevocationCannotLeaveScreenFocusOrReminderStateBehind() = runTest {
+        lateinit var host: PluginSharedCapabilityHost
+        val applied = mutableSetOf<String>()
+        fun change(id: String, key: String, active: Boolean): Boolean {
+            if (active) {
+                host.revokePlugin(id)
+                applied += key
+            } else {
+                applied -= key
+            }
+            return true
+        }
+        host = PluginSharedCapabilityHost(
+            PluginPlatformDelegates(
+                platform = PluginPlatform.ANDROID,
+                hostVersion = 100,
+                screenUx = object : PluginScreenUxDelegate {
+                    override fun update(
+                        pluginId: String, sessionId: String, keepScreenOn: Boolean?,
+                        brightness: Float?, sensitiveContent: Boolean?,
+                    ): String {
+                        change(pluginId, "screen", true)
+                        return """{"ok":true}"""
+                    }
+                    override fun releaseSession(pluginId: String, sessionId: String) = Unit
+                    override fun releasePlugin(pluginId: String) { change(pluginId, "screen", false) }
+                },
+                focusQuietSet = { id, until -> change(id, "focus", until != null) },
+                reminderSync = { id, _, _, dismiss -> change(id, "reminder", !dismiss) },
+            ),
+        )
+        val calls = listOf(
+            Triple("cap.screen_ux", "update", """{"keepScreenOn":true}"""),
+            Triple("cap.focus_quiet", "set", """{"untilMs":12345}"""),
+            Triple("cap.reminder", "sync", """{"dismiss":false}"""),
+        )
+        for ((cap, method, args) in calls) {
+            host.registerPlugin(allCapabilitiesGrant())
+            val call = PluginCapabilityCall("plugin.test", 1, 1L, "screen", inUserGesture = true)
+            val result = parse(host.invoke(call, cap, method, args))
+            assertEquals("session_expired", result.getValue("error").jsonPrimitive.content, cap)
+            assertTrue(applied.isEmpty(), "Retired delegate restored $applied")
+        }
+    }
+
+    @Test fun newerFocusSettingCanRetryAfterRetiredCallbackFinishes() = runTest {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val unblock = java.util.concurrent.CountDownLatch(1)
+        val updates = java.util.concurrent.CopyOnWriteArrayList<Long?>()
+        val host = PluginSharedCapabilityHost(
+            PluginPlatformDelegates(
+                platform = PluginPlatform.ANDROID,
+                hostVersion = 100,
+                focusQuietSet = { _, until ->
+                    if (until == 1L) {
+                        entered.countDown()
+                        check(unblock.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                    }
+                    updates += until
+                    true
+                },
+            ),
+        )
+        host.registerPlugin(allCapabilitiesGrant())
+        suspend fun set(generation: Long) = parse(
+            host.invoke(
+                PluginCapabilityCall("plugin.test", 1, generation, inUserGesture = true),
+                "cap.focus_quiet", "set", """{"untilMs":$generation}""",
+            ),
+        )
+        val old = java.util.concurrent.CompletableFuture.supplyAsync { kotlinx.coroutines.runBlocking { set(1L) } }
+        try {
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            host.revokePlugin("plugin.test")
+            host.registerPlugin(allCapabilitiesGrant(generation = 2L))
+            assertEquals("capability_busy", set(2L).getValue("error").jsonPrimitive.content)
+        } finally {
+            unblock.countDown()
+        }
+        val retired = old.get(5, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals("session_expired", retired.getValue("error").jsonPrimitive.content)
+        assertTrue(set(2L).getValue("updated").jsonPrimitive.boolean)
+        assertEquals(listOf(1L, null, 2L), updates.toList())
+    }
+
+    @Test fun ownedBlobAboveHttpLimitIsStillReadableForExportAndArchiveValidation() = runTest {
+        var exportedBytes = 0
+        val host = PluginSharedCapabilityHost(
+            PluginPlatformDelegates(
+                platform = PluginPlatform.ANDROID,
+                hostVersion = 100,
+                fileExport = { _, _, bytes ->
+                    exportedBytes = bytes.size
+                    true
+                },
+            ),
+        )
+        host.registerPlugin(allCapabilitiesGrant())
+        val call = PluginCapabilityCall("plugin.test", 1, 1L, inUserGesture = true)
+        val size = PluginHttpCapability.MAX_BLOB_RESPONSE_BYTES + 1
+        val blob = host.blobCache.put(call.pluginId, ByteArray(size))
+        val args = """{"name":"large.bin","blobId":"${blob.blobId}"}"""
+        assertTrue(parse(host.invoke(call, "cap.file_export", "export", args)).getValue("exported").jsonPrimitive.boolean)
+        assertEquals(size, exportedBytes)
+        val invalid = parse(host.invoke(call, "cap.archive_read", "list", args))
+        assertEquals("archive_invalid", invalid.getValue("error").jsonPrimitive.content)
     }
 
     @Test fun uninstallDoesNotWipeDataWrittenByNewerRegistrationDuringDelegates() = runTest {
@@ -1762,6 +1919,39 @@ class PluginCapabilityAcceptanceTest {
         assertEquals("v2", parse(host.invoke(call2, "cap.storage", "read", """{"key":"k2"}""")).getValue("value").jsonPrimitive.content)
         assertEquals("sec2", parse(host.invoke(call2, "cap.secure_storage", "read", """{"key":"s2"}""")).getValue("value").jsonPrimitive.content)
         assertEquals(4L, host.blobCache.usedBytes("plugin.reinstall"))
+    }
+
+    @Test
+    fun horizontalRuleMarkdownHandlesVeryLongLineWithoutStackOverflow() = runTest {
+        val kvStores = mutableMapOf<String, MapPrefs>()
+        val host = PluginSharedCapabilityHost(
+            delegates = createMinimalDelegates(PluginPlatform.IOS, kvStores, null),
+            blobCache = PluginBlobCache(),
+        )
+        host.registerPlugin(allCapabilitiesGrant(pluginId = "plugin.md"))
+        val call = PluginCapabilityCall(pluginId = "plugin.md", versionCode = 1, generation = 1L)
+        val dashes = "-".repeat(100_000)
+        val args = JsonObject(mapOf("markdown" to JsonPrimitive("top\n$dashes\nbottom"))).toString()
+        val res = parse(host.invoke(call, "cap.markdown", "plainText", args))
+        assertTrue(res.getValue("ok").jsonPrimitive.boolean)
+        assertEquals("top\nbottom", res.getValue("text").jsonPrimitive.content)
+    }
+
+    @Test
+    fun supportedCapabilitiesOverrideExcludesUnimplementedCapabilities() = runTest {
+        val kvStores = mutableMapOf<String, MapPrefs>()
+        val allowed = PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.IOS, 100) - "cap.dialog_sheet"
+        val host = PluginSharedCapabilityHost(
+            delegates = createMinimalDelegates(PluginPlatform.IOS, kvStores, null).copy(
+                supportedCapabilitiesOverride = allowed,
+            ),
+            blobCache = PluginBlobCache(),
+        )
+        host.registerPlugin(allCapabilitiesGrant(pluginId = "plugin.override"))
+        assertFalse(host.hasCapability("plugin.override", "cap.dialog_sheet"))
+        val call = PluginCapabilityCall(pluginId = "plugin.override", versionCode = 1, generation = 1L)
+        val res = parse(host.invoke(call, "cap.dialog_sheet", "alert", """{"title":"t"}"""))
+        assertEquals("capability_unsupported", res.getValue("error").jsonPrimitive.content)
     }
 
     private fun assertValidIcsFolding(ics: String, expectedTitle: String) {

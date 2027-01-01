@@ -3,12 +3,15 @@ package com.xjtu.toolbox.plugin
 import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -144,11 +147,90 @@ class PluginJsRuntime(
     private val activePlugins = mutableMapOf<String, LoadedPlugin>()
     private val loadingGenerations = mutableMapOf<String, Long>()
     private val loadingPlugins = mutableMapOf<String, LoadedPlugin>()
+    private val inflightLoads = mutableMapOf<String, CompletableDeferred<Long>>()
 
     fun isJsAllowed(): Boolean = policy.allowJsPlugins
 
     fun activeGeneration(pluginId: String): Long? = synchronizedBlock(lock) {
         activePlugins[pluginId]?.takeIf { !it.faulted }?.generation
+    }
+
+    /**
+     * Single-flight coalescing wrapper around [loadPlugin] so concurrent callers for the same
+     * [pluginId] share one load instead of racing through `retirePlugin`.
+     * When [forceReload] is true, waits for any in-flight load to settle before starting a fresh load.
+     */
+    suspend fun ensurePluginLoaded(
+        pluginId: String,
+        forceReload: Boolean = false,
+        loader: suspend () -> Long,
+    ): Long {
+        while (true) {
+            when (val action = selectLoadAction(pluginId, forceReload)) {
+                is LoadAction.Ready -> return action.generation
+                is LoadAction.Await -> {
+                    val settled = awaitInflightLoad(action)
+                    if (!action.retry && settled != null) return settled
+                }
+                is LoadAction.Run -> return runTrackedLoad(pluginId, action.deferred, loader)
+            }
+        }
+    }
+
+    private fun selectLoadAction(pluginId: String, forceReload: Boolean): LoadAction = synchronizedBlock(lock) {
+        val active = activePlugins[pluginId]?.takeIf { !it.faulted }?.generation
+        if (!forceReload && active != null) {
+            return@synchronizedBlock LoadAction.Ready(active)
+        }
+        val inflight = inflightLoads[pluginId]
+        if (inflight != null) {
+            return@synchronizedBlock LoadAction.Await(inflight, retry = forceReload)
+        }
+        val created = CompletableDeferred<Long>()
+        inflightLoads[pluginId] = created
+        LoadAction.Run(created)
+    }
+
+    private suspend fun awaitInflightLoad(action: LoadAction.Await): Long? = try {
+        action.deferred.await()
+    } catch (_: LoaderCancelledException) {
+        currentCoroutineContext().ensureActive()
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        if (!action.retry) throw e
+        null
+    }
+
+    private suspend fun runTrackedLoad(
+        pluginId: String,
+        deferred: CompletableDeferred<Long>,
+        loader: suspend () -> Long,
+    ): Long = try {
+        val generation = loader()
+        deferred.complete(generation)
+        generation
+    } catch (cancel: CancellationException) {
+        deferred.completeExceptionally(LoaderCancelledException(cancel))
+        throw cancel
+    } catch (t: Throwable) {
+        deferred.completeExceptionally(t)
+        throw t
+    } finally {
+        synchronizedBlock(lock) {
+            if (inflightLoads[pluginId] === deferred) {
+                inflightLoads.remove(pluginId)
+            }
+        }
+    }
+
+    private class LoaderCancelledException(cause: CancellationException) : Exception(cause)
+
+    private sealed class LoadAction {
+        data class Ready(val generation: Long) : LoadAction()
+        data class Await(val deferred: CompletableDeferred<Long>, val retry: Boolean) : LoadAction()
+        data class Run(val deferred: CompletableDeferred<Long>) : LoadAction()
     }
 
     private fun isGenerationAllowed(pluginId: String, generation: Long): Boolean = synchronizedBlock(lock) {
@@ -443,7 +525,8 @@ class PluginJsRuntime(
     internal suspend fun runUiRender(
         loaded: LoadedPlugin,
         sessionId: String,
-    ): String = runWithTimeout(loaded, limits.uiTimeoutMs, "ui_render_timeout") {
+        resetOnSuccess: Boolean,
+    ): String = runWithTimeout(loaded, limits.uiTimeoutMs, "ui_render_timeout", resetOnSuccess) {
         loaded.instance.render(sessionId)
     }
 
@@ -454,7 +537,7 @@ class PluginJsRuntime(
         actionId: String,
         value: String?,
         userGesture: Boolean = true,
-    ): String? = runWithTimeout(loaded, limits.uiTimeoutMs, "ui_action_timeout") {
+    ): String? = runWithTimeout(loaded, limits.uiTimeoutMs, "ui_action_timeout", resetOnSuccess = false) {
         loaded.instance.onAction(sessionId, seq, actionId, value, userGesture)
     }
 
@@ -504,6 +587,7 @@ class PluginJsRuntime(
         loaded: LoadedPlugin,
         timeoutMs: Long,
         label: String,
+        resetOnSuccess: Boolean = true,
         block: suspend () -> T,
     ): T {
         checkActiveAndMemory(loaded)
@@ -521,12 +605,16 @@ class PluginJsRuntime(
         }
         val result = wrapped.getOrThrow()
         checkActiveAndMemory(loaded)
+        if (resetOnSuccess) recordSuccess(loaded)
+        return result
+    }
+
+    internal fun recordSuccess(loaded: LoadedPlugin) {
         synchronizedBlock(lock) {
             if (activePlugins[loaded.pluginId] === loaded && !loaded.faulted) {
                 loaded.consecutiveTimeouts = 0
             }
         }
-        return result
     }
 
     private fun recordTimeout(loaded: LoadedPlugin, label: String) {

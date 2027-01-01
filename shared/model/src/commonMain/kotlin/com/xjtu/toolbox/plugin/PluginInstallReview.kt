@@ -29,12 +29,17 @@ fun PluginInstallReview.installRecord(signerSha256: String, installedAt: Long): 
         manifest = manifest,
     )
 
-// Keep in sync with PluginCapabilityMatrix.CAPABILITY_ALIASES and docs/plugin-v3.d.ts.
-private val PLUGIN_CAPABILITY_ALIASES: Map<String, String> = mapOf(
-    "cap.back_handler" to "core.ui",
-)
+private fun canonicalCapabilityId(id: String): String = PluginCapabilityMatrix.canonicalId(id)
 
-private fun canonicalCapabilityId(id: String): String = PLUGIN_CAPABILITY_ALIASES[id] ?: id
+/** An explicit denial takes precedence over any grants carried forward from an older version. */
+fun PluginManifest.missingRequiredConsent(granted: Collection<String>, denied: Collection<String>): List<String> {
+    if (requiredCapabilities.isEmpty()) return emptyList()
+    val allowed = granted.map(::canonicalCapabilityId).toSet()
+    val refused = denied.map(::canonicalCapabilityId).toSet()
+    return requiredCapabilities.map(::canonicalCapabilityId).distinct().filter { id ->
+        id in refused || (id in PluginCapabilityMatrix.CONSENT_CAPABILITY_IDS && id !in allowed)
+    }
+}
 
 /** Returns sensitive capabilities newly introduced compared with the previous declaration or grants. */
 fun PluginInstallReview.newSensitiveCapabilities(sensitiveSet: Set<String>): List<String> {

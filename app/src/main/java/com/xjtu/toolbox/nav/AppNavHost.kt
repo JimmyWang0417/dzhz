@@ -106,8 +106,7 @@ import com.xjtu.toolbox.jiaocai1.TextbookPluginBridge
 import com.xjtu.toolbox.plugin.PluginManager
 import com.xjtu.toolbox.plugin.PluginOverlay
 import com.xjtu.toolbox.plugin.PluginReaderAssistant
-import com.xjtu.toolbox.plugin.apiVersionError
-import com.xjtu.toolbox.plugin.hostVersionError
+import com.xjtu.toolbox.plugin.androidCompatibilityError
 import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.judge.JudgeScreen
 import com.xjtu.toolbox.jwapp.AppJwappScoreSource
@@ -692,7 +691,7 @@ private class PageEnv(
             LaunchedEffect(plugins) { plugins.refresh() }
             val compatiblePlugins = if (demo == null) plugins.records.filter {
                 it.enabled && it.id !in plugins.brokenIds &&
-                    it.manifest.apiVersionError() == null && it.manifest.hostVersionError() == null
+                    it.manifest.androidCompatibilityError() == null
             } else emptyList()
             val textbookPlugin = compatiblePlugins.firstOrNull { it.id == TextbookPluginBridge.ID }
             val textbookPluginEnabled = textbookPlugin != null

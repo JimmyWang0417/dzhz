@@ -18,14 +18,15 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Clock
 
 /** 存储按单值原子替换；文件名绝不取自 ZIP 条目。 */
-internal interface PluginFiles {
+interface PluginFiles {
+    /** Return null only for a missing entry. Read errors and size violations must throw. */
     fun read(key: String, limit: Int): ByteArray?
     fun replace(key: String, bytes: ByteArray)
     fun remove(key: String)
     fun names(): List<String>
 }
 
-internal class PluginArchiveStore(
+class PluginArchiveStore(
     private val files: PluginFiles,
     private val hostVersion: Int,
     private val inspect: (ByteArray) -> InspectedPackage,
@@ -62,14 +63,21 @@ internal class PluginArchiveStore(
     private fun load() {
         if (loaded) return
         val bytes = files.read(registry, REGISTRY_LIMIT)
-        val list = if (bytes == null) emptyList() else decodeRegistry(bytes)
+        val list = if (bytes == null) {
+            // An unreadable registry must never turn every installed archive into an orphan.
+            check(registry !in files.names()) { "无法读取插件注册表" }
+            emptyList()
+        } else decodeRegistry(bytes)
         check(list.distinctBy { it.id }.size == list.size)
         for (record in list) {
             record.key()
             check(record.id == record.manifest.id && record.versionCode == record.manifest.versionCode &&
                 HEX_SHA256_PATTERN.matches(record.signerSha256))
         }
-        published.value = list
+        // Keep packages from an older or more capable host available for updates and removal.
+        published.value = list.map { record ->
+            if (record.enabled && unsupported(record.manifest) != null) record.copy(enabled = false) else record
+        }
         loaded = true
     }
 
@@ -91,7 +99,7 @@ internal class PluginArchiveStore(
         }
     }
 
-    internal class Review(
+    class Review(
         val archive: ByteArray,
         val signed: InspectedPackage,
         override val previousRecord: PluginRecord?,
@@ -99,12 +107,21 @@ internal class PluginArchiveStore(
         override val manifest get() = signed.runtime
     }
 
-    suspend fun prepare(bytes: ByteArray, source: MarketEntry? = null): Review {
+    suspend fun prepare(
+        bytes: ByteArray,
+        source: MarketEntry? = null,
+        usesPlaceholderId: Boolean = false,
+    ): Review {
         val signed = inspect(bytes)
         val manifest = signed.runtime
-        if (source != null) require(source.id == manifest.id && source.type == manifest.type &&
-            (source.versionCode == 0 || source.versionCode == manifest.versionCode)) { "安装包与市场条目不一致" }
-        unsupported(manifest)?.let { throw IllegalArgumentException(it) }
+        if (source != null) {
+            val idMatches = source.id == manifest.id || usesPlaceholderId
+            require(
+                idMatches && source.type == manifest.type &&
+                    (source.versionCode == 0 || source.versionCode == manifest.versionCode),
+            ) { "安装包与市场条目不一致" }
+        }
+        requireSupported(manifest)
         return lock.withLock {
             load()
             val existing = published.value.find { it.id == manifest.id }
@@ -119,7 +136,7 @@ internal class PluginArchiveStore(
         review.requireCurrent(before)
         val checked = inspect(review.archive)
         require(checked.manifest == review.signed.manifest && checked.signerSha256 == review.signed.signerSha256)
-        unsupported(checked.runtime)?.let { throw IllegalArgumentException(it) }
+        requireSupported(checked.runtime)
         checked.runtime.requireInstallable(hostVersion, checked.signerSha256, review.previousRecord)
         val record = review.installRecord(checked.signerSha256, Clock.System.now().toEpochMilliseconds())
         currentCoroutineContext().ensureActive()
@@ -140,6 +157,7 @@ internal class PluginArchiveStore(
         val old = published.value.single { it.id == id }
         val next = change(old)
         require(next == null || next == old.copy(enabled = next.enabled, vpnOverride = next.vpnOverride))
+        if (next?.enabled == true && !old.enabled) requireSupported(old.manifest)
         save(published.value.mapNotNull { if (it.id == id) next else it })
         if (next == null) runCatching { files.remove(old.key()) }
         Unit
@@ -147,8 +165,13 @@ internal class PluginArchiveStore(
 
     suspend fun setEnabled(id: String, enabled: Boolean) = lock.withLock {
         load()
-        check(published.value.any { it.id == id }) { "插件不存在" }
+        val record = checkNotNull(published.value.singleOrNull { it.id == id }) { "插件不存在" }
+        if (enabled) requireSupported(record.manifest)
         save(published.value.withPluginEnabled(id, enabled))
+    }
+
+    private fun requireSupported(manifest: PluginManifest) {
+        unsupported(manifest)?.let { throw IllegalArgumentException(it) }
     }
 
     suspend fun setToolsEnabled(id: String, enabled: Boolean) = lock.withLock {
@@ -228,7 +251,7 @@ internal class PluginArchiveStore(
     }
 
     /** 无关编辑会保留原记录实例；重新启用旧安装记录不会复活已销毁页面。 */
-    internal inner class WebSession(val record: PluginRecord) {
+    inner class WebSession(val record: PluginRecord) {
         fun current() = published.value.any { it === record }
 
         fun enqueue(start: () -> Unit) = synchronizedBlock(webGuard) {

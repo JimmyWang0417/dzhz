@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -55,6 +56,15 @@ internal fun IosProfileScreen(context: IosPageContext, frame: PageFrame) {
         onNavigate = context.open,
         sponsor = demo == null,
     ) {
+        ProfileMenuGroup {
+            PreferenceItem(
+                title = IosStrings.current.profilePluginsTitle,
+                summary = IosStrings.current.profilePluginsSummary,
+                icon = { SettingsIcon(Icons.Filled.Extension, DzhzTheme.colors.accent) },
+                showChevron = true,
+                onClick = { context.open(AppRoute.Plugins) },
+            )
+        }
         // 单独一张，不和日常入口挤在一组里
         ProfileMenuGroup {
             PreferenceItem(if (demo != null) IosStrings.current.profileExitDemo else IosStrings.current.profileLogoutCurrent, icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) }, danger = true, onClick = { confirming = true })

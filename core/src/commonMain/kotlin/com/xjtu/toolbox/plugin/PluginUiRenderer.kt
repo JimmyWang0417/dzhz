@@ -148,6 +148,7 @@ import kotlinx.coroutines.delay
  * 所有组件都用盒子自己的，所以插件页面和 App 内页看起来是一套东西，
  * 深色模式、莫奈取色、字阶也都自动跟着走，插件不用管。
  */
+private val LocalUiAutoAction = compositionLocalOf<((String, String?) -> Unit)?>(defaultFactory = { null })
 private val LocalPluginUiRenderRevision = compositionLocalOf { 0 }
 
 @Composable
@@ -155,8 +156,15 @@ fun PluginUiTree(
     node: UiNode,
     onAction: (String, String?) -> Unit,
     modifier: Modifier = Modifier,
+    onAutoAction: ((String, String?) -> Unit)? = null,
 ) {
-    PluginUiTreeNode(node, onAction, modifier)
+    if (onAutoAction != null) {
+        CompositionLocalProvider(LocalUiAutoAction provides onAutoAction) {
+            PluginUiTreeNode(node, onAction, modifier)
+        }
+    } else {
+        PluginUiTreeNode(node, onAction, modifier)
+    }
 }
 
 @Composable
@@ -165,9 +173,19 @@ fun PluginUiTree(
     onAction: (String, String?) -> Unit,
     modifier: Modifier = Modifier,
     renderRevision: Int,
+    onAutoAction: ((String, String?) -> Unit)? = null,
 ) {
-    CompositionLocalProvider(LocalPluginUiRenderRevision provides renderRevision) {
-        PluginUiTreeNode(node, onAction, modifier)
+    if (onAutoAction != null) {
+        CompositionLocalProvider(
+            LocalPluginUiRenderRevision provides renderRevision,
+            LocalUiAutoAction provides onAutoAction,
+        ) {
+            PluginUiTreeNode(node, onAction, modifier)
+        }
+    } else {
+        CompositionLocalProvider(LocalPluginUiRenderRevision provides renderRevision) {
+            PluginUiTreeNode(node, onAction, modifier)
+        }
     }
 }
 
@@ -1034,7 +1052,7 @@ private fun PluginCountdown(
     onAction: (String, String?) -> Unit,
     modifier: Modifier,
 ) {
-    val currentOnAction by rememberUpdatedState(onAction)
+    val currentOnAutoAction by rememberUpdatedState(LocalUiAutoAction.current ?: onAction)
     val tracker = remember { CountdownDueTracker() }
     var nowMs by remember(node.endsAtMs, node.pausedRemainingMs) {
         mutableLongStateOf(Clock.System.now().toEpochMilliseconds())
@@ -1047,7 +1065,7 @@ private fun PluginCountdown(
             nowMs = currentNow
             val remaining = (node.endsAtMs - currentNow).coerceAtLeast(0L)
             if (tracker.shouldFire(node.endsAtMs, remaining, paused = false, node.dueActionId)) {
-                currentOnAction(node.dueActionId, null)
+                currentOnAutoAction(node.dueActionId, null)
             }
             val openEndedCountUp = node.countUp && node.durationMs <= 0L
             if (remaining <= 0L && !openEndedCountUp) break
@@ -1387,20 +1405,33 @@ private data class SanitizedSliderSpec(
     val stepCount: Int,
 )
 
+private fun sanitizeFinite(value: Float, fallback: Float): Float =
+    if (value.isFinite()) value else fallback
+
+private fun sanitizeSliderStep(step: Float): Float =
+    if (step.isFinite() && step > 0f) step else 0f
+
+private fun rawSliderIntervalsOrNull(range: Float, step: Float): Float? {
+    if (step <= 0f || range <= 0f) return null
+    val raw = range / step
+    return raw.takeIf { it.isFinite() && it <= 100f }
+}
+
+private fun isAlignedSliderIntervalCount(intervals: Int, step: Float, range: Float): Boolean =
+    intervals in 2..100 && abs(intervals * step - range) <= 1e-4f * range
+
+private fun computeSliderStepCount(range: Float, step: Float): Int {
+    val intervals = rawSliderIntervalsOrNull(range, step)?.roundToInt() ?: return 0
+    return if (isAlignedSliderIntervalCount(intervals, step, range)) intervals - 1 else 0
+}
+
 private fun sanitizeSliderSpec(min: Float, max: Float, step: Float): SanitizedSliderSpec {
-    val safeMin = if (min.isFinite()) min else 0f
-    val safeMax = if (max.isFinite()) max else 1f
-    val safeStep = if (step.isFinite() && step > 0f) step else 0f
+    val safeMin = sanitizeFinite(min, 0f)
+    val safeMax = sanitizeFinite(max, 1f)
+    val safeStep = sanitizeSliderStep(step)
     val low = minOf(safeMin, safeMax)
     val high = maxOf(safeMin, safeMax)
-    val range = high - low
-    val rawIntervals = if (safeStep > 0f && range > 0f) range / safeStep else 0f
-    val intervals = if (rawIntervals.isFinite() && rawIntervals <= 100f) rawIntervals.roundToInt() else 0
-    val stepCount = if (intervals in 2..100 && abs(intervals * safeStep - range) <= 1e-4f * range) {
-        intervals - 1
-    } else {
-        0
-    }
+    val stepCount = computeSliderStepCount(high - low, safeStep)
     return SanitizedSliderSpec(low, high, safeStep, stepCount)
 }
 

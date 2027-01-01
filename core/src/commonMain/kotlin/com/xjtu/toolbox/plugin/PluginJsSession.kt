@@ -5,6 +5,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Page-scoped session bound to a single JS plugin generation.
@@ -20,11 +22,21 @@ class PluginJsPageSession internal constructor(
     private val onTreeJson: (String) -> Unit,
     private val onFault: (String) -> Unit = {},
 ) {
+    private enum class LifecyclePhase {
+        STARTING,
+        REPLAYING,
+        RUNNING,
+    }
+
     private val lock = Any()
     private val publishLock = Any()
+    private val lifecycleMutex = Mutex()
     private var closed = false
+    private var lifecyclePhase = LifecyclePhase.STARTING
+    private val pendingLifecycleEvents = mutableListOf<String>()
     private var faultNotified = false
     private var latestInputSeq: Long = 0L
+    private var runningActionSeq: Long? = null
     private var latestAppliedSeq: Long = 0L
     private var renderEpoch: Long = 0L
     private var lastAppliedRenderEpoch: Long = 0L
@@ -44,25 +56,86 @@ class PluginJsPageSession internal constructor(
         } ?: return
         val tree = runtime.runUiOpenAndRender(loaded, pageId, sessionId)
         applyRenderWithEpoch(initialSeq, startEpoch, tree)
+        val pending = synchronizedBlock(lock) {
+            if (closed || runtime.activeGeneration(pluginId) != generation) {
+                pendingLifecycleEvents.clear()
+                return@synchronizedBlock null
+            }
+            if (pendingLifecycleEvents.isEmpty()) {
+                lifecyclePhase = LifecyclePhase.RUNNING
+                emptyList()
+            } else {
+                lifecyclePhase = LifecyclePhase.REPLAYING
+                pendingLifecycleEvents.toList().also { pendingLifecycleEvents.clear() }
+            }
+        } ?: return
+        if (pending.isNotEmpty()) {
+            try {
+                replayLifecycleEvents(pending)
+            } catch (e: CancellationException) {
+                // The only replay worker is going away. Do not leave an open session buffering events.
+                destroyAsync()
+                throw e
+            }
+        }
+    }
+
+    private suspend fun replayLifecycleEvents(initial: List<String>) {
+        lifecycleMutex.withLock {
+            var batch = initial
+            while (batch.isNotEmpty()) {
+                for (event in batch) {
+                    val active = synchronizedBlock(lock) {
+                        !closed && runtime.activeGeneration(pluginId) == generation
+                    }
+                    if (!active) return
+                    try {
+                        runtime.runUiLifecycle(loaded, sessionId, event)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Match live delivery. The runtime counts timeouts and closes a faulted session.
+                    }
+                }
+                batch = synchronizedBlock(lock) {
+                    if (closed || runtime.activeGeneration(pluginId) != generation) {
+                        pendingLifecycleEvents.clear()
+                        emptyList()
+                    } else if (pendingLifecycleEvents.isEmpty()) {
+                        lifecyclePhase = LifecyclePhase.RUNNING
+                        emptyList()
+                    } else {
+                        pendingLifecycleEvents.toList().also { pendingLifecycleEvents.clear() }
+                    }
+                }
+            }
+        }
     }
 
     suspend fun dispatchAction(actionId: String, value: String?, userGesture: Boolean = true) {
         val (seq, actionEpoch) = synchronizedBlock(lock) {
             if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
-            ++latestInputSeq to ++renderEpoch
+            runningActionSeq = ++latestInputSeq
+            latestInputSeq to ++renderEpoch
         } ?: return
-        val updatedTree = runtime.runUiAction(loaded, sessionId, seq, actionId, value, userGesture) ?: return
-        val completionEpoch = synchronizedBlock(lock) {
-            if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
-            if (seq < maxOf(latestInputSeq, latestAppliedSeq)) return@synchronizedBlock null
-            // An invalidate may have published a loading state or still be rendering it.
-            // Take a fresh snapshot after the action instead of replaying either stale tree.
-            if (renderEpoch == actionEpoch) actionEpoch else ++renderEpoch
-        } ?: return
-        if (completionEpoch == actionEpoch) {
-            applyRenderWithEpoch(seq, actionEpoch, updatedTree)
-        } else {
-            renderAndApply(seq, completionEpoch)
+        try {
+            val updatedTree = runtime.runUiAction(loaded, sessionId, seq, actionId, value, userGesture)
+            val completionEpoch = synchronizedBlock(lock) {
+                if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
+                if (seq < maxOf(latestInputSeq, latestAppliedSeq)) return@synchronizedBlock null
+                // Invalidation may already have displayed an intermediate state.
+                if (updatedTree != null && renderEpoch != actionEpoch) ++renderEpoch else actionEpoch
+            } ?: return
+            if (completionEpoch == actionEpoch) {
+                runtime.recordSuccess(loaded)
+                if (updatedTree != null) applyRenderWithEpoch(seq, actionEpoch, updatedTree)
+            } else {
+                renderAndApply(seq, completionEpoch, completion = true)
+            }
+        } finally {
+            synchronizedBlock(lock) {
+                if (runningActionSeq == seq) runningActionSeq = null
+            }
         }
     }
 
@@ -75,18 +148,42 @@ class PluginJsPageSession internal constructor(
     }
 
     suspend fun onLifecycle(event: String) {
-        val active = synchronizedBlock(lock) {
-            !closed && runtime.activeGeneration(pluginId) == generation
-        }
-        if (!active) return
         if (event == "destroy") {
+            val shouldRun = synchronizedBlock(lock) {
+                pendingLifecycleEvents.clear()
+                !closed && runtime.activeGeneration(pluginId) == generation
+            }
+            if (!shouldRun) return
             try {
-                runtime.runUiLifecycle(loaded, sessionId, event)
+                lifecycleMutex.withLock {
+                    runtime.runUiLifecycle(loaded, sessionId, event)
+                }
             } finally {
                 close()
             }
-        } else {
-            runtime.runUiLifecycle(loaded, sessionId, event)
+            return
+        }
+        val shouldDispatchNow = synchronizedBlock(lock) {
+            if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
+            if (lifecyclePhase != LifecyclePhase.RUNNING) {
+                if (pendingLifecycleEvents.size >= MAX_PENDING_LIFECYCLE_EVENTS) {
+                    pendingLifecycleEvents.removeAt(0)
+                }
+                pendingLifecycleEvents += event
+                false
+            } else {
+                true
+            }
+        } ?: return
+        if (shouldDispatchNow) {
+            lifecycleMutex.withLock {
+                val active = synchronizedBlock(lock) {
+                    !closed && runtime.activeGeneration(pluginId) == generation
+                }
+                if (active) {
+                    runtime.runUiLifecycle(loaded, sessionId, event)
+                }
+            }
         }
     }
 
@@ -95,6 +192,7 @@ class PluginJsPageSession internal constructor(
         val shouldNotify = synchronizedBlock(lock) {
             if (closed) return@synchronizedBlock false
             closed = true
+            pendingLifecycleEvents.clear()
             coalesceJob?.cancel()
             coalesceJob = null
             runtime.activeGeneration(pluginId) == generation
@@ -232,14 +330,17 @@ class PluginJsPageSession internal constructor(
         renderAndApply(seqToRender, myEpoch)
     }
 
-    private suspend fun renderAndApply(seqToRender: Long, myEpoch: Long) {
+    private suspend fun renderAndApply(seqToRender: Long, myEpoch: Long, completion: Boolean = false) {
         try {
-            val tree = runtime.runUiRender(loaded, sessionId)
+            // A successful intermediate render is only a partial result for the current input.
+            val resetOnSuccess = completion || synchronizedBlock(lock) { runningActionSeq != seqToRender }
+            val tree = runtime.runUiRender(loaded, sessionId, resetOnSuccess)
             applyRenderWithEpoch(seqToRender, myEpoch, tree)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: PluginJsTimeoutException) {
-            // Circuit breaker tracks consecutive timeouts and notifies onFault when tripped.
+        } catch (e: PluginJsTimeoutException) {
+            if (completion) throw e
+            // Background invalidation has no caller. The runtime still counts the timeout.
         } catch (e: PluginJsFaultException) {
             notifyFault(e.reason)
         } catch (e: Exception) {
@@ -263,6 +364,7 @@ class PluginJsPageSession internal constructor(
         val jobToCancel = synchronizedBlock(lock) {
             if (closed) return@synchronizedBlock null
             closed = true
+            pendingLifecycleEvents.clear()
             pendingInvalidateSeq = -1L
             coalesceJob.also { coalesceJob = null }
         }
@@ -274,6 +376,7 @@ class PluginJsPageSession internal constructor(
         val jobToCancel = synchronizedBlock(lock) {
             if (closed) return@synchronizedBlock null
             closed = true
+            pendingLifecycleEvents.clear()
             pendingInvalidateSeq = -1L
             coalesceJob.also { coalesceJob = null }
         }
@@ -289,5 +392,9 @@ class PluginJsPageSession internal constructor(
         if (shouldNotify) {
             onFault(reason)
         }
+    }
+
+    private companion object {
+        const val MAX_PENDING_LIFECYCLE_EVENTS = 16
     }
 }

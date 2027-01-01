@@ -18,6 +18,36 @@ class PluginHostVersionTest {
     }
 
     @Test
+    fun signedManifestAndInstalledToolsOnlyAcceptCapabilitiesOfTheSelectedRuntime() {
+        val dex = manifest(0).copy(
+            requiredCapabilities = listOf("cap.back_handler", "core.pkg_file"),
+            optionalCapabilities = listOf("cap.custom_schedule_draft"),
+        )
+        assertNull(dex.requiredCapabilityError())
+        assertNotNull(dex.copy(type = "web").requiredCapabilityError())
+        val incompatible = dex.copy(requiredCapabilities = listOf("cap.agent_handoff"))
+        assertNotNull(incompatible.requiredCapabilityError())
+        assertEquals(0, listOf(record(0).copy(manifest = incompatible)).registeredTools().count())
+        assertEquals(1, listOf(record(0).copy(manifest = dex)).registeredTools().count())
+    }
+
+    @Test
+    fun existingRecordsStayVisibleWithoutActivatingUnavailableCapabilities() {
+        val legacy = record(0)
+        assertEquals(legacy, legacy.forAndroidHost())
+        val old = legacy.copy(
+            manifest = legacy.manifest.copy(requiredCapabilities = listOf("cap.custom_schedule_draft")),
+            grantedCapabilities = listOf("core.ui", "cap.custom_schedule_draft"),
+        )
+        assertEquals(old.copy(enabled = false, grantedCapabilities = listOf("core.ui")), old.forAndroidHost())
+        val optional = legacy.copy(
+            manifest = legacy.manifest.copy(optionalCapabilities = listOf("cap.agent_handoff")),
+            grantedCapabilities = listOf("cap.agent_handoff"),
+        )
+        assertEquals(optional.copy(grantedCapabilities = emptyList()), optional.forAndroidHost())
+    }
+
+    @Test
     fun `tools from a plugin that needs a newer host are not offered`() {
         assertEquals(0, listOf(record(BuildConfig.VERSION_CODE + 1)).registeredTools().count())
         assertEquals(1, listOf(record(BuildConfig.VERSION_CODE)).registeredTools().count())

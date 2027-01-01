@@ -16,7 +16,12 @@ import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 
 /** 仅与其他服务共享引擎；自定义目录绝不会拿到校园 Cookie。 */
-internal class KtorPluginCatalog(engine: HttpClientEngine, read: () -> String?, write: (String) -> Unit) {
+class KtorPluginCatalog(
+    engine: HttpClientEngine,
+    read: () -> String?,
+    write: (String) -> Unit,
+    private val checkDestination: suspend (String) -> Unit = {},
+) {
     private val client = HttpClient(engine) {
         followRedirects = false
         install(HttpTimeout) {
@@ -36,9 +41,10 @@ internal class KtorPluginCatalog(engine: HttpClientEngine, read: () -> String?, 
         } catch (_: IllegalArgumentException) {
             throw IOException(SharedDataStrings.current.pluginCatalogInvalidUrl)
         }
-        if (target.protocol != URLProtocol.HTTPS || target.host.isBlank() || target.user != null || target.password != null) {
+        if (!PluginRepoUrlParser.isSafePublicHttpsUrl(target.toString())) {
             throw IOException(SharedDataStrings.current.pluginCatalogInvalidUrl)
         }
+        checkDestination(target.toString())
         client.prepareGet(target) { header(HttpHeaders.Accept, accept) }.execute { response ->
             if (!response.status.isSuccess()) throw IOException(SharedDataStrings.current.pluginCatalogLoadHttpFailed(response.status.value))
             val bytes = response.bodyAsChannel().readRemaining(MAX_PACKAGE_BYTES + 1).readByteArray()
@@ -57,8 +63,10 @@ internal class KtorPluginCatalog(engine: HttpClientEngine, read: () -> String?, 
         var target = initial
         // 发布资源可能重定向到 CDN；发起下一次 GET 前先校验每一跳地址。
         repeat(6) {
-            require(target.protocol == URLProtocol.HTTPS && target.host.isNotBlank() &&
-                target.user == null && target.password == null) { SharedDataStrings.current.pluginDownloadInvalidUrl }
+            if (!PluginRepoUrlParser.isSafePublicHttpsUrl(target.toString())) {
+                throw IOException(SharedDataStrings.current.pluginDownloadInvalidUrl)
+            }
+            checkDestination(target.toString())
             val bytes = client.prepareGet(target).execute { response ->
                 when (response.status.value) {
                     301, 302, 303, 307, 308 -> {

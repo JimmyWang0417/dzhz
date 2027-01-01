@@ -231,5 +231,18 @@
   "agent_setting_default_tab_set": "已将启动页设为 {value}（下次启动生效）。",
   "agent_setting_network_mode_set": "已将连接模式设为 {value}。",
   "face_check_in_desktop_title": "请使用手机进行人脸签到",
-  "face_check_in_desktop_body": "在教室连接校园 Wi-Fi，打开手机版的「考勤」→「人脸签到」。签到后可在桌面版查看流水。"
+  "face_check_in_desktop_body": "在教室连接校园 Wi-Fi，打开手机版的「考勤」→「人脸签到」。签到后可在桌面版查看流水。",
+  "route_plugins": "插件",
+  "profile_plugins_summary": "管理网页扩展、声明式插件与仓库订阅",
+  "plugin_pick_zip_title": "选择插件安装包（.zip）",
+  "plugin_desktop_dex_unsupported": "Android dex 插件需要移动端运行环境，桌面端暂不支持安装或运行。",
+  "plugin_desktop_js_unsupported": "JS 插件（js-v1）当前仅在移动端沙箱运行，桌面端暂不支持安装或运行。",
+  "plugin_desktop_runtime_unsupported": "桌面端暂不支持此插件类型：{type}",
+  "plugin_desktop_mobile_runtime_required": "此插件仅提供移动端产物（dex / js-v1），请在手机上安装使用。",
+  "plugin_desktop_web_opened": "已在系统浏览器中打开该网页插件。",
+  "plugin_desktop_open_in_browser": "在系统浏览器中打开",
+  "plugin_desktop_web_failed": "打不开这个网页插件",
+  "plugin_desktop_web_invalid_url": "插件网页地址无效或不是受支持的链接。",
+  "plugin_desktop_page_unavailable_title": "桌面端暂不支持运行此插件页",
+  "plugin_desktop_page_unavailable_body": "dex 与 js-v1 插件页面需要移动端运行时环境；桌面端目前支持浏览、订阅、检查并在系统浏览器中打开网页插件。"
 }

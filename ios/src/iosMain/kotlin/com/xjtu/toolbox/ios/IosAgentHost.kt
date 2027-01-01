@@ -41,6 +41,7 @@ import io.github.dzhz.ui.platform.decodeImage
 import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.plugin.JsPluginAgentTools
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.TermAgenda
 import com.xjtu.toolbox.venue.VenueAgentTools
@@ -186,9 +187,28 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
                 BusAgentTools(iosBus),
                 venueTools(source),
                 config.webSearchKey.takeIf { it.isNotEmpty() }?.let(::IosAgentWebTools),
+                jsPluginTools(),
             ),
         )
     }
+
+    private fun jsPluginTools(): AgentTools = JsPluginAgentTools(
+        records = { ensureIosPluginHost(workspace).recordsSnapshot() },
+        hostVersion = ensureIosPluginHost(workspace).hostVersion,
+        supportedApi = 2,
+        supportedCapabilities = { ensureIosPluginHost(workspace).supportedCapabilityIds() },
+        runtime = { ensureIosPluginHost(workspace).jsRuntime },
+        ensureLoaded = { record ->
+            try {
+                ensureIosPluginHost(workspace).ensureJsLoaded(record)
+                true
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Throwable) {
+                false
+            }
+        },
+    )
 
     private fun demoTools(demo: DemoScheduleHost, interactive: Boolean): AgentTools = CompositeAgentTools(
         primary = IosDemoAgentTools(demo, memory, interactive),

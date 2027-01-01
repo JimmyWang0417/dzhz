@@ -3,6 +3,7 @@ package com.xjtu.toolbox.plugin
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.WRITTEN_AT_SUFFIX
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.stageSnapshotDurably
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.platform.withFreshSnapshot
 
@@ -135,11 +136,11 @@ class PluginStorageQuotaStore(
     }
 
     private fun stageSnapshot(staging: KeyValueStore, target: Map<String, String>) {
-        staging.withFreshSnapshot { staging.replaceAllDurably(target) }
+        staging.withFreshSnapshot { staging.stageSnapshotDurably(target) }
     }
 
     private fun durablyClearSlot(slot: KeyValueStore) {
-        slot.withFreshSnapshot { slot.replaceAllDurably(emptyMap()) }
+        slot.withFreshSnapshot { slot.stageSnapshotDurably(emptyMap()) }
     }
 
     private fun userKeysLocked(store: KeyValueStore): Set<String> =

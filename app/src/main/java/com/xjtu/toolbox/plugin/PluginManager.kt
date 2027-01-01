@@ -156,6 +156,8 @@ internal class PluginManager private constructor(private val appContext: Context
             require(manifest.minAppVersionCode <= BuildConfig.VERSION_CODE) {
                 AppStrings.current.pluginRequiresNewerApp(manifest.minAppVersionCode, BuildConfig.VERSION_CODE)
             }
+            // A local file or stale market entry can disagree with the signed manifest.
+            manifest.requiredCapabilityError()?.let { throw IllegalArgumentException(it) }
 
             val existing = currentRecords().firstOrNull { it.id == manifest.id }
             if (existing != null) {
@@ -254,7 +256,13 @@ internal class PluginManager private constructor(private val appContext: Context
     }
 
     suspend fun setEnabled(id: String, enabled: Boolean) = mutate {
-        saveRecords(currentRecords().withPluginEnabled(id, enabled), id)
+        val records = currentRecords()
+        if (enabled) {
+            records.firstOrNull { it.id == id }?.manifest?.requiredCapabilityError()?.let {
+                throw IllegalArgumentException(it)
+            }
+        }
+        saveRecords(records.withPluginEnabled(id, enabled), id)
     }
 
     suspend fun sportsRunUi(): PluginWebUi? = withContext(Dispatchers.IO) {
@@ -308,8 +316,7 @@ internal class PluginManager private constructor(private val appContext: Context
     fun openPage(pluginId: String, pageId: String): OpenedPluginPage? {
         val loaded = synchronized(lock) {
             val manifest = currentRecords().firstOrNull { it.id == pluginId }?.manifest
-            manifest?.apiVersionError()?.let { throw IllegalArgumentException(it) }
-            manifest?.hostVersionError()?.let { throw IllegalArgumentException(it) }
+            manifest?.androidCompatibilityError()?.let { throw IllegalArgumentException(it) }
             load(pluginId)
         } ?: return null
         val page = runCatching { loaded.plugin.pages().firstOrNull { it.id() == pageId } }.getOrNull()
@@ -400,11 +407,7 @@ internal class PluginManager private constructor(private val appContext: Context
     private fun load(id: String): LoadedPlugin? = synchronized(lock) {
         val record = currentRecords().firstOrNull { it.id == id } ?: return null
         if (!record.enabled || id in brokenIds) return null
-        record.manifest.apiVersionError()?.let {
-            Log.w(TAG, "无法加载插件 $id：$it") // l10n-ignore
-            return null
-        }
-        record.manifest.hostVersionError()?.let {
+        record.manifest.androidCompatibilityError()?.let {
             Log.w(TAG, "无法加载插件 $id：$it") // l10n-ignore
             return null
         }

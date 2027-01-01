@@ -56,14 +56,21 @@ internal object PluginMarket {
 
     private const val MAX_DOWNLOAD_BYTES = MAX_PACKAGE_BYTES + 8L * 1024 * 1024
 
+    // DEX v2 offers host-rendered pages, theme tokens and signed package-file reads through
+    // PluginPage / PluginContext. It has no v3 invoke or permission-grant path.
     internal fun androidHostEnvironment(
         hostVersionCode: Int = com.xjtu.toolbox.BuildConfig.VERSION_CODE,
     ): PluginHostEnvironment = PluginHostEnvironment(
         platform = "android",
-        supportedRuntimes = setOf("dex", "web", "web-ui"),
+        supportedRuntimes = setOf("dex", "web", "web-ui", "declarative"),
         hostVersionCode = hostVersionCode,
-        supportedCapabilities = emptySet(),
+        supportedCapabilities = setOf("core.ui", "core.pkg_file"),
+        jsEnabledByChannel = false,
+        capabilityRuntimes = setOf("dex"),
     )
+
+    internal fun incompatibility(entry: MarketEntry): ArtifactSelectionResult.Incompatible? =
+        MarketArtifactSelector.select(entry, androidHostEnvironment()) as? ArtifactSelectionResult.Incompatible
 
     internal fun resolveDownloadArtifact(
         entry: MarketEntry,

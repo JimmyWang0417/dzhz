@@ -28,7 +28,7 @@ import com.xjtu.toolbox.ios.l10n.IosStrings
 /**
  * iOS 真能打开的页（与 [IosPage] 的分支一一对应）。其余入口首页不画，从别处跳进来落到「暂不支持」。
  *
- * 没列的：插件要在手机上加载安卓代码，iOS 不允许；学籍信息、校园链接还没有公共版。
+ * 没列的：学籍信息、校园链接还没有公共版。
  */
 internal val IOS_OPENABLE_ROUTE_IDS: Set<String> = listOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.Zyxf, AppRoute.PaymentCode,
@@ -41,7 +41,7 @@ internal val IOS_OPENABLE_ROUTE_IDS: Set<String> = listOf(
     AppRoute.Community, AppRoute.Feedback, AppRoute.Match, AppRoute.QrScan, AppRoute.Tips, AppRoute.TermReport,
     AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks, AppRoute.GameHop,
     AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi,
-    AppRoute.Settings, AppRoute.Accounts,
+    AppRoute.Plugins, AppRoute.Settings, AppRoute.Accounts,
 ).map { it.id }.toSet()
 
 /** 小岱站在栏上，不占一格；能放进底栏的功能 = 这一端打得开的页。 */

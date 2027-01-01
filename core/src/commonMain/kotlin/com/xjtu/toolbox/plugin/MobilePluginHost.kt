@@ -26,9 +26,35 @@ interface MobilePluginHost {
     fun cancel(pending: PluginInstallReview)
     suspend fun refresh()
     suspend fun setEnabled(id: String, enabled: Boolean)
+    val supportsToolToggles: Boolean get() = false
+    suspend fun setToolsEnabled(id: String, enabled: Boolean) {
+        throw UnsupportedOperationException("tool_toggles_unsupported")
+    }
+    suspend fun setToolEnabled(id: String, tool: String, enabled: Boolean) {
+        throw UnsupportedOperationException("tool_toggles_unsupported")
+    }
     suspend fun setVpnEnabled(id: String, enabled: Boolean)
     suspend fun uninstall(id: String)
-    fun unsupportedReason(entry: MarketEntry): String? = null
+    fun unsupportedReason(entry: MarketEntry): String? = hostEnvironment?.let { env ->
+        (MarketArtifactSelector.select(entry, env) as? ArtifactSelectionResult.Incompatible)?.message
+    }
+    val subscriptionStore: PluginSubscriptionStore? get() = null
+    val hostEnvironment: PluginHostEnvironment? get() = null
+    val jsRuntime: PluginJsRuntime? get() = null
+    fun supportedCapabilityIds(): Set<String> = emptySet()
+    fun sourceBinding(pluginId: String): PluginUpdateSource? = subscriptionStore?.sourceBindings()?.get(pluginId)
+    suspend fun inspectMarketForEnv(entry: MarketEntry): PluginInstallReview = inspectMarket(entry)
+    suspend fun inspectMarketForEnv(entry: MarketEntry, usesPlaceholderId: Boolean): PluginInstallReview =
+        inspectMarketForEnv(entry)
+    suspend fun commitWithCapabilities(
+        pending: PluginInstallReview,
+        granted: List<String>,
+        denied: List<String>,
+        updateSource: String = "",
+    ) {
+        commit(pending)
+    }
+    fun openPluginPage(pluginId: String, pageId: String = "") = open(AppRoute.Plugin(pluginId, pageId))
 }
 
 /** Platforms with a suspending document picker attach it to the screen's lifetime. */

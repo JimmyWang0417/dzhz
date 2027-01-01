@@ -249,6 +249,15 @@ class PluginBlobCacheAndQuotaTest {
         }
     }
 
+    @Test fun nonTransactionalStoreRefusesDirectBulkReplacementBeforeClearingLiveData() {
+        val store = MapPrefs()
+        store.putString("original", "saved")
+        assertFailsWith<UnsupportedOperationException> {
+            store.replaceAllDurably(linkedMapOf("first" to "one", "second" to "two"))
+        }
+        assertEquals(mapOf("original" to "saved"), store.data)
+    }
+
     @Test fun storageImportIsAtomicOnFailureAndSupportsShrinkingMerge() {
         val backing = mutableMapOf<String, MapPrefs>()
         var failWriteKey: String? = null
@@ -258,13 +267,6 @@ class PluginBlobCacheAndQuotaTest {
                 override fun putStringDurably(key: String, value: String?) {
                     if (key == failWriteKey) error("disk_full")
                     raw.putString(key, value)
-                }
-
-                override fun replaceAllDurably(entries: Map<String, String>) {
-                    raw.clear()
-                    for ((k, v) in entries) {
-                        putStringDurably(k, v)
-                    }
                 }
             }
         }
@@ -276,6 +278,7 @@ class PluginBlobCacheAndQuotaTest {
         assertFailsWith<IllegalStateException> {
             store.importEntries(linkedMapOf("k1" to "x", "k2" to "y"), replace = true)
         }
+        assertEquals("x", backing.getValue(PluginStorageQuotaStore.slotStoreNameFor("plugin.alpha", 1)).getString("k1"))
         assertEquals("1234567", store.read("a"))
         assertNull(store.read("k1"))
         assertEquals(listOf("a"), store.keys())
@@ -285,6 +288,7 @@ class PluginBlobCacheAndQuotaTest {
         store.importEntries(linkedMapOf("b" to "1234", "a" to "1"), replace = false)
         assertEquals("1", store.read("a"))
         assertEquals("1234", store.read("b"))
+        assertNull(store.read("k1"))
         assertEquals(7, store.usedBytes())
     }
 

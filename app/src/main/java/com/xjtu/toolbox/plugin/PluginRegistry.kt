@@ -24,7 +24,7 @@ internal object PluginRegistry {
         if (!file.isFile) return emptyList()
         return runCatching {
             AppJson.decodeFromString(PluginRegistryFile.serializer(), file.readText(Charsets.UTF_8)).plugins
-        }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList()).map(PluginRecord::forAndroidHost)
     }
 
     /** 先写 `.tmp` 再 rename；写一半断电不会留下半截 JSON。 */

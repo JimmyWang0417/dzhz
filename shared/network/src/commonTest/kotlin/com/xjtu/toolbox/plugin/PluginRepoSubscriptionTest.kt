@@ -6,12 +6,30 @@ import kotlinx.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PluginRepoSubscriptionTest {
+    @Test
+    fun filtersSpecialUseResolverResultsIncludingTranslatedIpv4() {
+        fun bytes(vararg parts: Int) = ByteArray(parts.size) { parts[it].toByte() }
+        val mapped = ByteArray(10) + bytes(255, 255)
+        val nat64 = bytes(0, 100, 255, 155) + ByteArray(8)
+        for (prefix in listOf(ByteArray(0), mapped, nat64)) {
+            assertTrue(PluginRepoUrlParser.isPublicAddress(prefix + bytes(1, 1, 1, 1)))
+            assertFalse(PluginRepoUrlParser.isPublicAddress(prefix + bytes(10, 0, 0, 1)))
+            assertFalse(PluginRepoUrlParser.isPublicAddress(prefix + bytes(100, 127, 0, 1)))
+            assertFalse(PluginRepoUrlParser.isPublicAddress(prefix + bytes(169, 254, 0, 1)))
+        }
+        assertFalse(PluginRepoUrlParser.isPublicAddress(ByteArray(5)))
+        assertFalse(PluginRepoUrlParser.isPublicAddress(bytes(0x20, 1, 13, 184) + ByteArray(12)))
+        assertFalse(PluginRepoUrlParser.isPublicAddress(bytes(0xfd) + ByteArray(15)))
+        assertTrue(PluginRepoUrlParser.isPublicAddress(bytes(0x26, 6, 0x47, 0) + ByteArray(12)))
+    }
+
     private val shaV1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     private val shaV2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     private val shaBeta = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"

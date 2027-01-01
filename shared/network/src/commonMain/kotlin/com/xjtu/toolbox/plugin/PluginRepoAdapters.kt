@@ -365,6 +365,13 @@ object PluginRepoAdapters {
         return "repo.$hostKey.${target.projectPath.lowercase().replace('/', '.')}"
     }
 
+    /** Returns true for provisional `repo.<host>.<owner>.<repo>` IDs synthesized from checksum-only ZIP repos. */
+    fun isProvisionalRepoPlaceholderId(id: String): Boolean =
+        PROVISIONAL_PLACEHOLDER_ID_REGEX.matches(id)
+
+    private val PROVISIONAL_PLACEHOLDER_ID_REGEX =
+        Regex("^repo\\.[a-z0-9_-]+\\.[a-z0-9_-]+(\\.[a-z0-9_-]+)+$")
+
     private fun inferPlatformAndRuntime(fileName: String): Pair<String, String> {
         val base = fileName.removeSuffix(".zip").removeSuffix(".ZIP").lowercase()
         val tokens = base.split('-', '_', '.').filter { it.isNotEmpty() }

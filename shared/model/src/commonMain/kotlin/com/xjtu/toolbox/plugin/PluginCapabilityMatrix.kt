@@ -680,6 +680,11 @@ object PluginCapabilityMatrix {
     /** Capability IDs marked as sensitive and requiring explicit consent. */
     val SENSITIVE_CAPABILITY_IDS: Set<String> = specs.filter { it.sensitive }.map { it.id }.toSet()
 
+    /** User consent also covers non-sensitive actions such as scheduling a reminder. */
+    val CONSENT_CAPABILITY_IDS: Set<String> = specs
+        .filter { it.sensitive || it.auth == CapabilityAuthPolicy.USER_CONSENT }
+        .map { it.id }.toSet()
+
     /** Looks up a capability spec by canonical ID or alias. */
     fun specOf(id: String): PluginCapabilitySpec? = specsById[canonicalId(id)]
 

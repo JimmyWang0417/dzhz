@@ -79,11 +79,11 @@ internal fun PageEntries.iosPageEntries(
 
     unsupported<AppRoute.StudentInfo>()
     unsupported<AppRoute.SchoolLinks>()
-    unsupported<AppRoute.Plugins>()
-    unsupported<AppRoute.Plugin>()
-    unsupported<AppRoute.PluginWeb>()
-    unsupported<AppRoute.PluginTools>()
-    unsupported<AppRoute.PluginDetail>()
+    page<AppRoute.Plugins>()
+    page<AppRoute.Plugin>()
+    page<AppRoute.PluginWeb>()
+    page<AppRoute.PluginTools>()
+    page<AppRoute.PluginDetail>()
 }
 
 private class IosEntries(
@@ -163,6 +163,13 @@ internal fun IosPage(context: IosPageContext, route: AppRoute) {
         is AppRoute.NoticeDetail -> IosNoticeDetailPage(context, route)
         AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks, AppRoute.GameHop,
         AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi -> IosGamePage(context, route)
+
+        // 插件
+        AppRoute.Plugins -> IosPluginsPage(context)
+        is AppRoute.Plugin -> IosPluginRunPage(context, route.pluginId, route.page)
+        is AppRoute.PluginWeb -> IosPluginWebPage(context, route.pluginId)
+        is AppRoute.PluginTools -> IosPluginToolsPage(context, route.pluginId)
+        is AppRoute.PluginDetail -> IosPluginDetailPage(context, route.pluginId)
 
         else -> IosUnsupportedScreen(route, context.back)
     }

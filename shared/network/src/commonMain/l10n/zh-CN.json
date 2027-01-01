@@ -263,5 +263,6 @@
   "repo_update_blocked_signer_mismatch": "候选更新的签名公钥与已安装版本不一致",
   "repo_channel_stable": "正式版",
   "repo_channel_beta": "测试版",
+  "repo_response_too_large": "仓库接口响应超过大小上限",
   "repo_http_error": "仓库接口 HTTP {status}"
 }

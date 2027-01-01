@@ -6,6 +6,7 @@ import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -42,26 +43,14 @@ class PluginJsNodeV8IntegrationTest {
           process.stdout.write(JSON.stringify(obj) + "\n");
         }
 
-        function transpileModule(source) {
-          const exported = [];
-          let out = source.replace(/^\s*export\s+(async\s+)?function\s+([A-Za-z0-9_${'$'}]+)/gm, (_, asyncKw, name) => {
-            exported.push(name);
-            return (asyncKw || "") + "function " + name;
-          });
-          out = out.replace(/^\s*export\s+const\s+([A-Za-z0-9_${'$'}]+)\s*=/gm, (_, name) => {
-            exported.push(name);
-            return "const " + name + " =";
-          });
-          if (exported.length > 0) {
-            out += "\n" + exported.map((n) => "globalThis.__dzhzExports." + n + " = " + n + ";").join("\n");
-          }
-          return out;
-        }
+        // The Kotlin transpiler under test supplies a strict script. vm.Script enforces the actual timeout.
 
         function createSandbox() {
           const exportsObj = Object.create(null);
           const sandbox = {
             __dzhzExports: exportsObj,
+            __dzhz_tick: () => {},
+            __dzhz_is_fatal: () => false,
             __host_meta: Object.freeze(initMeta),
             __host_has_capability: (cap) => Boolean(initCaps[cap]),
             __host_invoke: (cap, method, argsJson) => new Promise((resolve, reject) => {
@@ -107,8 +96,7 @@ class PluginJsNodeV8IntegrationTest {
               createSandbox();
               writeMsg({ id: msg.id, ok: true, result: null, memoryBytes: mem() });
             } else if (msg.cmd === "eval") {
-              const wrapped = transpileModule(String(msg.source));
-              await Promise.resolve(runSyncWithTimeout(wrapped, String(msg.entryName || "plugin.mjs")));
+              await Promise.resolve(runSyncWithTimeout(String(msg.source), String(msg.entryName || "plugin.mjs")));
               writeMsg({ id: msg.id, ok: true, result: null, memoryBytes: mem() });
             } else if (msg.cmd === "openPage") {
               await Promise.resolve(invokeExport("openPage", [msg.pageId, msg.sessionId]));
@@ -168,6 +156,110 @@ class PluginJsNodeV8IntegrationTest {
         process.waitFor() == 0
     } catch (_: IOException) {
         false
+    }
+
+    @Test
+    fun guardedBundleMatchesNativeModuleResultsAndChecksEachCallable() {
+        if (!isNodeAvailable()) {
+            println("Skipping bundle comparison: node binary not found")
+            return
+        }
+        val source = """
+            let value = 0;
+            export default function () {}
+            (() => { value = 42; })();
+            const of = 12;
+            export const half = of / 2, initial = value;
+            export const choose = flag => flag ? n => n + 1 : n => n - 1;
+            export const store = {
+              update(x) { value = x; },
+              get value() { return value; },
+              set value(x) { value = x; }
+            };
+            export class Counter {
+              constructor(n) { this.n = n; }
+              add(n) { return this.n += n; }
+            }
+            export const series = async values => values.map(x => ({ n: x + 1 }));
+            export class Fields {
+              static first = 3;
+              #left = Fields.first;
+              total = this.#left > 0 ? this.#left + 2 : 0;
+            }
+            export const defaults = (n = 4) => n + 1;
+            export const nested = ([x = 2, { pair: [[y = 4]] }]) => x + y;
+            export const computed = ([{ ["pair"]: [[z = 5]] }]) => z;
+            export class Registry {
+              static tag = class extends Object { static value = 1; };
+              callback = () => 3;
+              hook = function () { return 4; };
+            }
+            export function names(ctor = class {}, cb = () => 1) {
+              const entry = new Registry();
+              return [ctor.name, cb.name, Registry.tag.name, entry.callback.name, entry.hook.name];
+            }
+            const hooks = { eval() { return 7; } };
+            export { hooks as "h\u006foks" };
+            export function count(items) {
+              let total = 0;
+              for (const item of items) if (item < 0) return
+              total += 1;
+              return total;
+            }
+        """.trimIndent()
+        val script = """
+            const vm = require('node:vm');
+            const assert = require('node:assert/strict');
+            const source = ${JsonPrimitive(source)};
+            const guarded = ${JsonPrimitive(PluginJsTranspiler.moduleScript(source))};
+            let ticks = 0;
+            const context = vm.createContext({
+              __dzhzExports: Object.create(null),
+              __dzhz_tick: () => ++ticks,
+              __dzhz_is_fatal: () => false
+            });
+            async function exercise(mod, check) {
+              const start = ticks;
+              const result = mod.choose(false)(4);
+              mod.store.update(12);
+              mod.store.value = 13;
+              const value = mod.store.value;
+              const counter = new mod.Counter(4);
+              const sum = counter.add(5);
+              const items = await mod.series([1, 2]);
+              if (check) assert.equal(ticks - start, 10);
+              const total = new mod.Fields().total;
+              if (check) assert.equal(ticks - start, 12);
+              const fallback = mod.defaults();
+              if (check) assert.equal(ticks - start, 14);
+              const hook = mod.hooks.eval();
+              if (check) assert.equal(ticks - start, 15);
+              const nested = mod.nested([undefined, { pair: [[]] }]);
+              if (check) assert.equal(ticks - start, 18);
+              const computed = mod.computed([{ pair: [[]] }]);
+              if (check) assert.equal(ticks - start, 21);
+              return JSON.stringify([
+                result, mod.initial, mod.half, value, sum, items, mod.count([1, 2]), total, fallback, hook, nested, computed, mod.names()
+              ]);
+            }
+            (async () => {
+              const original = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+              new vm.Script(guarded).runInContext(context, { timeout: 1000 });
+              const expected = await exercise(original, false);
+              assert.equal(await exercise(context.__dzhzExports, true), expected);
+              console.log('ok');
+            })().catch(err => { console.error(err); process.exitCode = 1; });
+        """.trimIndent()
+        val process = ProcessBuilder("node", "-").redirectErrorStream(true).start()
+        try {
+            process.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(script) }
+            assertTrue(process.waitFor(15, TimeUnit.SECONDS), "Node bundle comparison timed out")
+            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            assertEquals(0, process.exitValue(), output)
+            assertEquals("ok", output.lineSequence().last { it.isNotBlank() })
+        } finally {
+            process.destroyForcibly()
+        }
     }
 
     private inner class NodeV8SandboxInstance(
@@ -284,7 +376,7 @@ class PluginJsNodeV8IntegrationTest {
                 buildJsonObject {
                     put("id", nextCmdId++)
                     put("cmd", "eval")
-                    put("source", source)
+                    put("source", PluginJsTranspiler.moduleScript(source))
                     put("entryName", entryName)
                 },
             )
@@ -430,9 +522,10 @@ class PluginJsNodeV8IntegrationTest {
             let timerState = "idle";
             let lastSeq = 0;
 
-            export function openPage(pageId, sessionId) {}
+            const initial = initialState();
+            export default function initialState() { return {openPage: () => {}}; }
 
-            export function render(sessionId) {
+            export const { openPage } = initial, render = (sessionId) => {
               const hasProcess = typeof process !== "undefined";
               const hasFetch = typeof fetch !== "undefined";
               const hasRequire = typeof require !== "undefined";
@@ -445,7 +538,7 @@ class PluginJsNodeV8IntegrationTest {
                 isolated: !hasProcess && !hasFetch && !hasRequire && !hasWindow,
                 pluginId: __host_meta.pluginId
               });
-            }
+            };
 
             export async function onAction(sessionId, seq, actionId, value) {
               lastSeq = seq;

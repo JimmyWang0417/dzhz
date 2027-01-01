@@ -42,6 +42,9 @@ object ArchiveRegistry {
     /** 手账计数的旧数据在这台设备上并过没有（见 `DailyCounters`），带到别的设备上就不对了。 */
     const val COUNTERS_MOVED_STORE = "daily_counters_moved"
 
+    /** 端内私有、永不进档案的前缀（与 `WrittenAtKeys.kt` 保持一致）。 */
+    private val excludedPrefixes = listOf("plugin_kv_", "plugin_widget_")
+
     /** 端内私有、永不进档案。 */
     private val excludedNames = setOf(
         "data_cache_meta",
@@ -241,7 +244,8 @@ object ArchiveRegistry {
         entryFor(base).credential || credentialPrefixes.any { base.startsWith(it) }
 
     /** 是否端内私有：永不进档案，也不进 `redacted`。 */
-    fun isExcluded(base: String): Boolean = base in excludedNames
+    fun isExcluded(base: String): Boolean =
+        base in excludedNames || excludedPrefixes.any { base.startsWith(it) }
 
     /**
      * 这个键的值语义是不是字符串集合（导出侧据此强制 `t="set"`，见 [setKeys]）。
