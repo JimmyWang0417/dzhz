@@ -2,8 +2,11 @@ package com.xjtu.toolbox.archive.sync
 
 import com.xjtu.toolbox.archive.ArchiveAccount
 import com.xjtu.toolbox.archive.ArchiveBinaryFile
+import com.xjtu.toolbox.archive.ArchiveBinaryPaths
 import com.xjtu.toolbox.archive.ArchiveFile
 import com.xjtu.toolbox.archive.ArchiveImportTarget
+import com.xjtu.toolbox.archive.ArchivePaths
+import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
@@ -129,6 +132,8 @@ data class SyncBaseline(
     val rowHashes: Map<String, String> = emptyMap(),
     val accountIds: List<String> = emptyList(),
     val sessionsSkipped: Boolean = false,
+    /** 存的时候本机有哪些账号。旧版本没有记（null），那时的基线里可能混着别的账号的内容，见 [SyncScope.rebase]。 */
+    val localAccountIds: List<String>? = null,
     /** 已确认的远端版本下限。旧快照缺失的预约不能当成用户删除。 */
     val minimumSchemaVersion: Int = 1,
 )
@@ -213,6 +218,9 @@ data class SyncSourceSnapshot(
     val files: List<ArchiveFile>,
 )
 
+/** 各端都有的两类文件：小岱对话、课表缓存。都按账号分目录，没登录时的也有自己的后缀。 */
+private val SYNCED_FOLDERS = listOf("agent_sessions", "schedule")
+
 interface SyncSnapshotProvider {
     val createdBy: String
     val appVersion: String
@@ -227,6 +235,22 @@ interface SyncSnapshotProvider {
     fun readFiles(): List<ArchiveFile>
     fun readBinaryFiles(): List<ArchiveBinaryFile>
     fun importTarget(): ArchiveImportTarget
+
+    /** 这个账号是不是本机的。没有账号表的端自己认。 */
+    fun ownsAccount(accountId: String, accounts: List<ArchiveAccount>): Boolean = accounts.any { it.accountId == accountId }
+
+    /** 这个后缀的存储和文件是不是本机的。 */
+    fun ownsSuffix(suffix: String, accounts: List<ArchiveAccount>): Boolean = accounts.any { it.suffix == suffix }
+
+    /**
+     * 本机认不认识这份存储、这个文件：写得进去，下次也读得出来才算。
+     * 不认识的不参与合并，在云端原样留着，所以拿不准时宁可说不认识。[base] 是去掉账号后缀的存储名。
+     */
+    fun acceptsStore(base: String, suffix: String): Boolean = true
+    fun acceptsFile(suffix: String, relPath: String): Boolean =
+        if (suffix.isEmpty()) ArchiveRowFamilies.of(relPath) != null
+        else relPath == ArchiveBinaryPaths.CUSTOM_AVATAR_REL || SYNCED_FOLDERS.any { ArchivePaths.isJsonIn(it, relPath) }
+
     fun isNetworkAllowed(wifiOnly: Boolean): Boolean = true
 }
 

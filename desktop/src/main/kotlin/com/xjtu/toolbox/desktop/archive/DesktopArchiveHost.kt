@@ -95,6 +95,9 @@ object DesktopArchiveHost {
      */
     private val FILES_PREFIXES = listOf("agent_sessions", "schedule")
 
+    /** 以文件为规范表示的两族（成绩缓存 / 课表缓存）：端内那份店不进 `stores/`（理由见 [exportArchive]）。 */
+    private val FILE_FAMILY_STORES = setOf(ArchiveScoreReport.KEY, DesktopScheduleHost.SCHEDULE_CACHE_STORE)
+
     /** `createdBy`：`desktop-linux` / `desktop-windows` / `desktop-macos`。 */
     val createdBy: String
         get() {
@@ -315,6 +318,13 @@ object DesktopArchiveHost {
         override val appVersion: String = DesktopArchiveHost.appVersion
         override val supportsBinaryFiles: Boolean = false
 
+        /** [collectExportSnapshot] 不读的那几份：成绩和课表缓存走文件，没有账号后缀的书架和下载记录归属不明。 */
+        override fun acceptsStore(base: String, suffix: String): Boolean = when (base) {
+            in FILE_FAMILY_STORES -> false
+            DesktopDownloadTaskStore.STORE_NAME, DesktopJiaocai1ShelfStore.STORE_NAME -> suffix.isNotEmpty()
+            else -> true
+        }
+
         /** 本轮同步在取快照时钉住的账号；回写目标绑定它，落地前再核对（切号 / 删号 ⇒ 中止）。 */
         @Volatile private var pinnedAccountId: String? = null
         @Volatile private var pinnedAtMs: Long = 0L
@@ -410,13 +420,8 @@ object DesktopArchiveHost {
         val stores = readStores(archiveStoreBackend()).filterNot {
             it.rawName == DesktopDownloadTaskStore.STORE_NAME || it.rawName == DesktopJiaocai1ShelfStore.STORE_NAME
         }
-        // 以文件为规范表示的两族（成绩缓存 / 课表缓存）：端内那份店不进 `stores/`（理由见上面 KDoc）。
-        val fileFamilyBases = setOf(
-            ArchiveScoreReport.KEY,
-            DesktopScheduleHost.SCHEDULE_CACHE_STORE,
-        )
         val fileFamilyStores = ArchiveNames.split(stores.map { it.rawName }, suffixes)
-            .filter { it.base in fileFamilyBases }
+            .filter { it.base in FILE_FAMILY_STORES }
             .map { it.raw }
             .toSet()
         return SyncSourceSnapshot(

@@ -296,7 +296,39 @@ class SyncRoutesTest {
     }
 
     @Test
-    fun `serve snapshot provider and import target declare unsupported binary and row families`() {
+    fun `serve 按行同步自建日程，不接收自己不读的课表缓存`() {
+        val prevRoot = dataRootOverride
+        val root = Files.createTempDirectory("xjtu-serve-courses").toFile()
+        dataRootOverride = root
+        try {
+            val provider = ServeSnapshotProvider(root)
+            val path = "courses/custom_courses.json"
+            val target = provider.importTarget()
+            val rows = """[{"id":1,"accountId":"a","courseName":"自习"}]"""
+            assertTrue(target.applyRowFile("", path, rows))
+            assertEquals(rows, target.readFile("", path))
+            assertEquals(listOf(path to rows), provider.readFiles().map { it.relPath to it.content })
+            // 解不开的不能当成没有日程，交给同步报错
+            assertTrue(target.applyRowFile("", path, "[{"))
+            assertEquals("[{", provider.readFiles().single().content)
+            assertTrue(target.deleteRowFile("", path))
+            assertNull(target.readFile("", path))
+            assertTrue(provider.readFiles().isEmpty())
+
+            assertTrue(provider.acceptsFile("", path))
+            assertTrue(provider.acceptsFile("_a", "agent_sessions/convo_1.json"))
+            assertFalse(provider.acceptsFile("_a", "schedule/exam.json"))
+            File(root, "agent_sessions_imported").mkdirs()
+            assertTrue(provider.ownsSuffix("_imported", emptyList()))
+            assertFalse(provider.ownsSuffix("_other", emptyList()))
+        } finally {
+            dataRootOverride = prevRoot
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `serve snapshot provider and import target declare unsupported binary and row families except custom courses`() {
         val root = Files.createTempDirectory("xjtu-serve-caps").toFile()
         try {
             val provider = ServeSnapshotProvider(root)
@@ -304,7 +336,7 @@ class SyncRoutesTest {
             assertTrue(provider.supportsSessions)
 
             val target = ServeArchiveImportTarget(root)
-            assertFalse(target.supportsRowFamily("courses/custom_courses.json"))
+            assertTrue(target.supportsRowFamily("courses/custom_courses.json"))
             assertFalse(target.supportsRowFamily("jiaocai/jiaocai1_shelf.json"))
             assertFalse(target.supportsRowFamily("downloads/tasks.json"))
         } finally {

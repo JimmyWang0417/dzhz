@@ -90,8 +90,9 @@ class ArchiveRowFamiliesTest {
         assertNull(ArchiveRowFamilies.rowsForArchive(Family.CUSTOM_COURSES, null), "端上没有这个键")
         assertNull(ArchiveRowFamilies.rowsForArchive(Family.CUSTOM_COURSES, ""), "空串")
         assertNull(ArchiveRowFamilies.rowsForArchive(Family.CUSTOM_COURSES, "[]"), "端内那份是空表")
-        assertNull(ArchiveRowFamilies.rowsForArchive(Family.CUSTOM_COURSES, "{\"a\":1}"), "不是数组")
-        assertNull(ArchiveRowFamilies.rowsForArchive(Family.CUSTOM_COURSES, "[{\"id\":1"), "截断")
+        for (broken in listOf("{\"a\":1}", "[{\"id\":1")) {
+            assertEquals(broken, ArchiveRowFamilies.rowsForArchive(Family.CUSTOM_COURSES, broken), "解不开的不能说成没有行")
+        }
 
         // 端内那一行只写了几个键 ⇒ 也原样搬（不补列、不改字段集合）
         assertEquals(

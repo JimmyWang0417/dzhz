@@ -75,9 +75,13 @@ object ArchiveRowFamilies {
         Family.JIAOCAI_SHELF -> ArchiveFileRows.sortJiaocaiShelf(rows)
     }
 
-    /** 端内 JSON → 排好序的档案行数组。没有行时返回 null（不写 `[]`，免得声称本端这一族是空表）。 */
+    /**
+     * 端内 JSON → 排好序的档案行数组。没有行时返回 null（不写 `[]`，免得声称本端这一族是空表）。
+     * 有内容却解不开时原样交出去：同步读到会报错停下，不会当成行都被用户删了；导入读到会跳过这一族。
+     */
     fun rowsForArchive(family: Family, raw: String?): String? {
-        val rows = parseRows(raw) ?: return null
+        if (raw.isNullOrBlank()) return null
+        val rows = parseRows(raw) ?: return raw
         if (rows.isEmpty()) return null
         return sort(family, rows).toString()
     }
@@ -95,6 +99,14 @@ object ArchiveRowFamilies {
         Family.DOWNLOAD_TASKS -> row.text("videoUrl")?.takeIf { it.isNotBlank() }?.let { com.xjtu.toolbox.lms.replayDownloadKey(it) }
         Family.JIAOCAI_SHELF -> row.text("ssno")?.takeIf { it.isNotBlank() }
     }
+
+    /** 这一行写着归哪个账号；这一族不分账号，或者没写 ⇒ null。 */
+    fun ownerOf(family: Family, row: JsonObject): String? =
+        if (family == Family.CUSTOM_COURSES) row.text("accountId") else null
+
+    /** 同 [ownerOf]，手上只有 [businessKey] 时用：自建日程的业务身份以账号开头。 */
+    internal fun ownerOfKey(relPath: String, businessKey: String): String? =
+        if (relPath == CUSTOM_COURSES_REL) businessKey.substringBefore('\u0001') else null
 
     /** 分钟键启用前，WebDAV 的行基线只记录到节次。 */
     internal fun courseSectionKey(row: JsonObject): String? {

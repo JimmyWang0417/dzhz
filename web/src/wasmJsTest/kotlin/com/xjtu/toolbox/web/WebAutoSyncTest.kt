@@ -292,6 +292,14 @@ class WebAutoSyncTest {
 
         assertFalse(WebArchiveHost.WebSyncSnapshotProvider.supportsBinaryFiles)
         assertFalse(WebArchiveHost.WebSyncSnapshotProvider.supportsSessions)
+        with(WebArchiveHost.WebSyncSnapshotProvider) {
+            assertTrue(ownsAccount("web:campus:2210000001", accounts()))
+            assertFalse(ownsAccount("2210000001", accounts()))
+            assertTrue(acceptsFile("", "courses/custom_courses.json"))
+            assertFalse(acceptsFile("", "jiaocai/jiaocai1_shelf.json"))
+            assertFalse(acceptsFile("_2210000001", "schedule/exam.json"))
+            assertFalse(acceptsStore("score_report_cache", ""))
+        }
         val target = WebArchiveImportTarget(storeOf = { InMemoryKeyValueStore() })
         assertTrue(target.supportsRowFamily("courses/custom_courses.json"))
         assertFalse(target.supportsRowFamily("jiaocai/jiaocai1_shelf.json"))

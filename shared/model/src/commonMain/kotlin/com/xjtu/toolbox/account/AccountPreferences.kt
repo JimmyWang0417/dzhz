@@ -43,17 +43,25 @@ object AccountPreferences {
         return current + (name + legacy)
     }
 
-    /**
-     * 几个账号共用一份、键名里带账号的存储：删掉这个账号的键。
-     * 以账号结尾的是图书馆的上次座位和校区、好友课表、小岱按页面记的对话；以账号开头的是手账「学校没有这块」的记录。
-     */
+    /** 几个账号共用一份的存储，键名以账号结尾：图书馆的上次座位和校区、好友课表、小岱按页面记的对话。 */
+    private val keysEndWithAccount = listOf("library_favorites", "friend_timetables", "agent_page_sessions")
+
+    /** 键名以账号开头：手账「学校没有这块」的记录。 */
+    private const val KEYS_START_WITH_ACCOUNT = "term_report_unavailable"
+
+    /** 共用存储 [name] 里的 [key] 是不是这个账号的。 */
+    fun isSharedKeyOf(name: String, key: String, accountId: String): Boolean = when (name) {
+        in keysEndWithAccount -> key.endsWith(AccountContext.suffixFor(accountId))
+        KEYS_START_WITH_ACCOUNT -> key.startsWith("$accountId|")
+        else -> false
+    }
+
+    /** 共用存储里删掉这个账号的键。 */
     fun clearSharedKeys(accountId: String) {
-        val suffix = AccountContext.suffixFor(accountId)
         val cleanup = AccountCleanup()
-        for (name in listOf("library_favorites", "friend_timetables", "agent_page_sessions")) {
-            cleanup.step { removeKeys(name) { it.endsWith(suffix) } }
+        for (name in keysEndWithAccount + KEYS_START_WITH_ACCOUNT) {
+            cleanup.step { removeKeys(name) { isSharedKeyOf(name, it, accountId) } }
         }
-        cleanup.step { removeKeys("term_report_unavailable") { it.startsWith("$accountId|") } }
         cleanup.finish()
     }
 
