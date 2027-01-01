@@ -25,6 +25,9 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import java.security.KeyPairGenerator
 import java.util.Base64
 import kotlin.test.AfterTest
@@ -313,6 +316,57 @@ class KtorLmsAndCardTest {
         card.persist(older, emptyList(), widgetDay, widgetDay, accountId)
         assertEquals(latest, card.homeSnapshot(accountId))
         assertEquals(28f, BalanceCardStore(accountId).current(widgetDay).balance)
+    }
+
+    @Test fun homeLedgerFreshnessIsIndependentOfBalanceReadsAndRequiresAllThirtyDays() = runBlocking {
+        val card = KtorCampusCard(accounts, login(), accountId, { _, _ -> null })
+        val from = widgetDay.minus(29, DateTimeUnit.DAY)
+        val info = CardInfo(balance = 45.0)
+        val item = Transaction(time = "$widgetDay 10:00:00", amount = -5.0)
+        card.persist(info, listOf(item), widgetDay, widgetDay, accountId)
+        val short = assertNotNull(card.homeSnapshot(accountId))
+        assertTrue(short.transactionsComplete)
+        assertTrue(card.needsHomeLedger(accountId, from, widgetDay, short.savedAt))
+
+        card.persist(info.copy(), listOf(item), from, widgetDay, accountId)
+        val at = assertNotNull(card.homeSnapshot(accountId)).savedAt
+        assertFalse(card.needsHomeLedger(accountId, from, widgetDay, at))
+        card.homeSource().persistCard(info.copy(), accountId)
+        assertFalse(card.needsHomeLedger(accountId, from, widgetDay, at + 59_999))
+        assertTrue(card.needsHomeLedger(accountId, from, widgetDay, at + 60_000))
+        assertTrue(card.needsHomeLedger(accountId, from, widgetDay, at - 1))
+        val tomorrow = widgetDay.plus(1, DateTimeUnit.DAY)
+        assertTrue(card.needsHomeLedger(accountId, tomorrow.minus(29, DateTimeUnit.DAY), tomorrow, at))
+        card.homeSource().persistCard(info.copy(balance = 39.0), accountId)
+        assertTrue(card.needsHomeLedger(accountId, from, widgetDay, at))
+        assertEquals(listOf(item), card.homeSnapshot(accountId)?.transactions)
+        card.homeSource().persistTransactions(emptyList(), from, widgetDay, accountId)
+        assertFalse(card.needsHomeLedger(accountId, from, widgetDay, System.currentTimeMillis()))
+    }
+
+    @Test fun failedDetailBalanceCannotLetItsLateLedgerOverwriteHomeOrWidget() = runBlocking {
+        var updates = 0
+        val card = KtorCampusCard(accounts, login(), accountId, { txs, _ ->
+            TodaySpendSummary(total = -txs.sumOf { it.amount }, breakfast = 0.0, lunch = 0.0, dinner = 0.0)
+        }, onWidgetUpdated = { updates++ })
+        val item = Transaction(time = "$widgetDay 12:00:00", amount = -7.0)
+        card.persistCard(CardInfo(balance = 35.0), accountId)
+        val staleDetail = card.forRefresh()
+        val home = card.homeSource()
+        home.persistCard(CardInfo(balance = 28.0), accountId)
+        home.persistTransactions(listOf(item), widgetDay, widgetDay, accountId)
+        val fresh = assertNotNull(card.homeSnapshot(accountId))
+        val afterHome = updates
+        // The detail balance failed, so the completion has no CardInfo identity.
+        staleDetail.persistTransactions(emptyList(), widgetDay, widgetDay, accountId)
+        assertEquals(fresh, card.homeSnapshot(accountId))
+        assertEquals(afterHome, updates)
+        assertEquals(7f, BalanceCardStore(accountId).current(widgetDay).todaySpend)
+        val next = card.forRefresh()
+        val newer = item.copy(amount = -8.0)
+        next.persistTransactions(listOf(newer), widgetDay, widgetDay, accountId)
+        assertEquals(fresh.copy(transactions = listOf(newer)), card.homeSnapshot(accountId))
+        assertEquals(8f, BalanceCardStore(accountId).current(widgetDay).todaySpend)
     }
 
     private companion object {
