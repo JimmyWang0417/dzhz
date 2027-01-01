@@ -241,7 +241,6 @@
   "profile_action_logout": "sign out",
   "reminder_class_title": "Class in {ahead} min: {name}",
   "reminder_event_title": "In {ahead} min: {name}",
-  "reminder_exam_title": "Exam in 1 hour: {name}",
   "reminder_lib_checked_in": "Ignore if already checked in",
   "reminder_lib_returned": "Ignore if already returned",
   "replays_files_location": "\"Daizong Box\" in the Files app(?)",

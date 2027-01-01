@@ -5,6 +5,7 @@ import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.platform.withFreshSnapshot
+import com.xjtu.toolbox.util.AppJson
 
 /**
  * 后台提醒的开关与去重游标（存储文件 `reminder_watch`，键名不变）。
@@ -161,9 +162,27 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
         store.putStringSet(key, (ids.toSet() + previous).take(MAX_SEEN).toSet())
     }
 
+    private fun examPlanKey(account: String) =
+        "exam_plan_" + com.xjtu.toolbox.account.AccountContext.scheduleSuffix(account)
+
+    private fun readExamPlan(account: String): ExamPlanRecord = store.getString(examPlanKey(account))
+        ?.let { runCatching { AppJson.decodeFromString<ExamPlanRecord>(it) }.getOrNull() } ?: ExamPlanRecord()
+
+    internal fun examPlan(account: String): ExamPlanRecord = access { readExamPlan(account) }
+
+    /** [change] 的第二个参数是旧版记下的提醒过的考试；并入新计划后就不再需要，随即删掉。 */
+    internal fun updateExamPlan(account: String, change: (ExamPlanRecord, seen: Set<String>) -> ExamPlanRecord) = access {
+        val old = readExamPlan(account)
+        val seen = store.getStringSet(examKey(account)).orEmpty()
+        val next = change(old, seen)
+        if (next != old) store.putString(examPlanKey(account), AppJson.encodeToString(next))
+        if (seen.isNotEmpty() && next.exams.isNotEmpty()) store.remove(examKey(account))
+    }
+
     internal fun clearExamAndBalance(account: String) = access {
         require(account.isNotBlank())
         store.remove(examKey(account))
+        store.remove(examPlanKey(account))
         val kind = ReminderKind.CAMPUS_CARD
         val previous = readSeen(kind)
         val remaining = previous.filterNot { it == ReminderRules.campusCardLowKey(account) }

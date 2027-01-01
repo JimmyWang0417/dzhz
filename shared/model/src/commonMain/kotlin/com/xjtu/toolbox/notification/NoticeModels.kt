@@ -42,6 +42,12 @@ data class MergedNotificationPage(
     val items: List<Notification>,
     val skipped: Set<NotificationSource>,
     val hasMore: Boolean,
+    /**
+     * 还有下一页的来源各翻到了哪天；翻完的、这次没取到的、整页没写日期的不在里面。
+     * 取数的一端说不清是哪几个来源还有时，按这一页里出现过的来源算。
+     */
+    val reached: Map<NotificationSource, LocalDate> =
+        if (hasMore) items.filter { it.dated }.groupBy { it.source }.mapValues { (_, own) -> own.minOf { it.date } } else emptyMap(),
 ) {
     /** 一条都没拉到、又有来源失败：多半是断网，不能当成「这些来源都没有通知」。 */
     fun nothingFetched(): Boolean = items.isEmpty() && skipped.isNotEmpty()

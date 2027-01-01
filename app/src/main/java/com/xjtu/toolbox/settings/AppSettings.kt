@@ -110,14 +110,15 @@ import com.xjtu.toolbox.ui.l10n.CommonStrings
 fun rememberAppSettingsHost(
     credentialStore: CredentialStore,
     onNetworkModeChanged: suspend () -> Unit,
+    fullName: () -> String = { "" },
     agentSections: AgentSettingsSections? = null,
 ): SettingsHost {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
-    return remember(credentialStore, context, scope, uriHandler, agentSections) {
+    return remember(credentialStore, context, scope, uriHandler, fullName, agentSections) {
         AppSettingsHost(
-            context, credentialStore, scope, onNetworkModeChanged,
+            context, credentialStore, scope, onNetworkModeChanged, fullName,
             agentSections,
         ) { uriHandler.openUri(it) }
     }
@@ -128,9 +129,11 @@ private class AppSettingsHost(
     private val credentialStore: CredentialStore,
     private val scope: CoroutineScope,
     private val notifyNetworkModeChanged: suspend () -> Unit,
+    private val readFullName: () -> String,
     override val agentSections: AgentSettingsSections?,
     private val openUri: (String) -> Unit,
 ) : SettingsHost {
+    override val fullName: String get() = readFullName()
 
     /** 插件管理整页；只有 Android 端能加载 dex。 */
     override val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit) = { onBack ->
@@ -980,7 +983,10 @@ internal fun setAndroidReminder(context: Context, kind: ReminderKind, enabled: B
     ReminderStore.setEnabled(kind, enabled)
     when (kind) {
         ReminderKind.LIBRARY -> if (!enabled) LibraryReminderScheduler.sync(context, null)
-        ReminderKind.SCHEDULE -> ScheduleWatchScheduler.apply(context)
+        ReminderKind.SCHEDULE -> {
+            ScheduleWatchScheduler.apply(context)
+            com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(context)
+        }
         ReminderKind.LMS, ReminderKind.LMS_MESSAGE -> LmsDeadlineScheduler.apply(context)
         ReminderKind.GRADE -> GradeWatchScheduler.apply(context)
         ReminderKind.CAMPUS_CARD -> CampusCardWatchScheduler.apply(context)

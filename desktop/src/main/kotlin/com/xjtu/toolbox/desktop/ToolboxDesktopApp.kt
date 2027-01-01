@@ -718,6 +718,7 @@ private fun DesktopPage(
                         reminders = { ShellPidaiReminderSection() },
                         showPreferences = demo == null,
                     ),
+                    readFullName = auth::savedFullName,
                 ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
             },
             onBack = back,

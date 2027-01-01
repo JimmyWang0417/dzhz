@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.components.campusTitle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,7 +37,7 @@ internal fun HomeWeatherSheet(weather: CampusWeather, day: HomeWeatherDay?, clos
         weatherTimeline(weather, day, Clock.System.now())
     }
     BackHandler(enabled = true) { close() }
-    RoundSheet(show = true, title = strings.weatherSheetTitle, onDismissRequest = close) {
+    RoundSheet(show = true, title = strings.weatherSheetTitle(campusTitle(weather.campus)), onDismissRequest = close) {
         if (rows.isEmpty()) {
             EmptyState(title = strings.weatherSheetEmpty, modifier = Modifier.fillMaxWidth())
         } else {

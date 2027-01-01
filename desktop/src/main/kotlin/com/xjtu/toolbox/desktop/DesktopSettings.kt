@@ -71,7 +71,9 @@ internal class DesktopSettingsHost(
     /** 连接模式改完：按新模式重新判校内外（强制直连 / 强制 WebVPN 覆盖自动探测）。 */
     private val notifyNetworkModeChanged: () -> Unit = {},
     override val agentSections: AgentSettingsSections? = null,
+    private val readFullName: () -> String = { "" },
 ) : SettingsHost {
+    override val fullName: String get() = readFullName()
 
     /** 版本号显示。 */
     override val versionText: String = "v${DesktopBuildConfig.VERSION_NAME} (desktop)"
@@ -91,6 +93,8 @@ internal class DesktopSettingsHost(
         SettingsRow.NETWORK_MODE,
         SettingsRow.SCHEDULE_SOURCE,
         SettingsRow.HOME_TIPS,
+        SettingsRow.CALL_NAME,
+        SettingsRow.USUAL_CAMPUS,
     )
 
     /** 触感与内置浏览器深色这两类桌面没有载体，设置页里没有对应的行。 */

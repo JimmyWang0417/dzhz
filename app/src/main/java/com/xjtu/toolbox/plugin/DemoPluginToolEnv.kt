@@ -25,7 +25,6 @@ internal class DemoPluginToolEnv(
     override fun nickname() = demo.student.name
     override fun cardInfo() = demo.student.cardInfo
     override suspend fun ywtbIdentity(site: SiteSession) = null
-    override fun profileLines(collegeKnown: Boolean): List<String> = emptyList()
     override fun profileOrgs() = demo.student.department to demo.student.academy
     override val docBackend = AndroidDocBackend(context)
     override val zyxfSaver = AndroidZyxfSaver(context)

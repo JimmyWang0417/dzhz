@@ -141,8 +141,8 @@ internal class DesktopAgentHost(
 
     override val accountId: String get() = if (demo != null) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else AccountContext.activeAccountId.orEmpty()
 
-    /** 打招呼用的名字：空串（只问候，不写名字）。 */
-    override val greetingName: String = ""
+    /** 打招呼用的名字，怎么叫由 [com.xjtu.toolbox.profile.CallNames] 定。 */
+    override val greetingName: String get() = com.xjtu.toolbox.profile.CallNames.of(accountId, demo?.student?.name ?: auth.savedFullName())
 
     override fun personaPrompt(): String = if (demo == null) com.xjtu.toolbox.agent.PidaiAppearanceHost.persona() else ""
 

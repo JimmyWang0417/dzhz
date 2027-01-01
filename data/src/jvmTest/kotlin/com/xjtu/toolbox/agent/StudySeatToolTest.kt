@@ -40,7 +40,6 @@ class StudySeatToolTest {
             override fun nickname() = demo.student.name
             override fun cardInfo() = demo.student.cardInfo
             override suspend fun ywtbIdentity(site: SiteSession): Pair<String, String>? = null
-            override fun profileLines(collegeKnown: Boolean) = emptyList<String>()
             override fun profileOrgs() = null to null
             override val docBackend: AgentDocBackend get() = error("unused")
             override val zyxfSaver = object : ZyxfSaver {

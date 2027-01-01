@@ -23,7 +23,7 @@ class WeatherAgentTools(private val refresh: Boolean) : AgentTools {
         if (weather == null) return "暂时没有可用的校园天气数据。"
         val now = Clock.System.now()
         return buildString {
-            appendLine("西安交大兴庆校区附近 · 北京时间 · Open-Meteo")
+            appendLine("西安交大${weather.campus}附近 · 北京时间 · Open-Meteo")
             appendLine("更新时间：${Instant.fromEpochSeconds(weather.fetchedAt).toLocalDateTime(CampusTimeZone)}")
             appendLine("当前天气（${weather.current.campusTime}）：${weather.current.label ?: "天气未知"}")
             weather.hasSnowCover?.let { appendLine(if (it) "地面有积雪" else "地面无积雪") }

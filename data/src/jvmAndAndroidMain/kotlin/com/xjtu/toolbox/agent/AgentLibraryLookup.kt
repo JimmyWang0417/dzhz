@@ -18,7 +18,7 @@ import kotlinx.serialization.json.JsonObject
  * 区域和空座都跟着账号在图书馆系统里的校区走：查别的校区得先切过去，查完切回来，和图书馆页「看一眼别的校区」一个规矩，
  * 不能因为小岱查了一下就把用户的账号留在那边。切走前先记下原校区，中途被杀，下次（这里或图书馆页）照记录切回。
  */
-internal class AgentLibraryLookup(site: SiteSession, private val env: AgentToolEnv, private val memory: AgentMemory) {
+internal class AgentLibraryLookup(site: SiteSession, private val env: AgentToolEnv) {
     private val api = LibraryApi(AppLibrarySession(site))
     private val home = LibraryHomeCampus.forActiveAccount()
 
@@ -39,8 +39,8 @@ internal class AgentLibraryLookup(site: SiteSession, private val env: AgentToolE
             LibraryAgentQuery.matchCampus(arg)
                 ?: return ScheduleAgentResult(ToolReply.notFound("campus", arg, LibraryCampus.entries.map { it.displayName }))
         }
-        val preferred = memory.preferredCampus()?.let { p -> LibraryCampus.entries.firstOrNull { p.contains(it.displayName) } }
-        val campus = requested ?: preferred ?: current ?: LibraryCampus.DEFAULT
+        // 图书馆的校区跟着学校系统，不看常用校区
+        val campus = requested ?: current ?: LibraryCampus.DEFAULT
         suspend fun look() = LibraryAgentQuery(
             floorAreas = { api.getFloorAreas(it) },
             areaStats = { api.cachedAreaStats },

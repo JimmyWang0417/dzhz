@@ -241,9 +241,9 @@ class DesktopAgentJvmTest {
         }
 
         // 记忆是**真落盘**的：另一份工具层（新一份 `AgentMemory`）读得回来
-        runBlocking { newHost().tools(AgentConfig()).execute("preference", """{"key":"校区","value":"兴庆"}""") }
+        runBlocking { newHost().tools(AgentConfig()).execute("preference", """{"key":"食堂","value":"康桥"}""") }
         val reopened = newHost().tools(AgentConfig())
-        assertTrue(reopened.memoryBlock().contains("- 校区：兴庆"), "偏好没落在数据根目录里：${reopened.memoryBlock()}")
+        assertTrue(reopened.memoryBlock().contains("- 食堂：康桥"), "偏好没落在数据根目录里：${reopened.memoryBlock()}")
         val memoryFile = File(root, "${AgentMemory.STORE}${AccountContext.safeSuffix()}.properties")
         assertTrue(memoryFile.isFile, "偏好存储文件不在：${memoryFile.absolutePath}")
     }

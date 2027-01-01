@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.profile.UsualCampus
 import io.github.dzhz.ui.nav.pageStackOf
 import io.github.dzhz.ui.glass.glassBarSupported
 import androidx.compose.runtime.Composable
@@ -78,6 +79,7 @@ internal fun IosMainShell(
     remember(workspace) {
         // 要赶在第一个页面读「上次的内容」之前放好；演示账号不读也不写
         SavedPagesHost.open = if (demo) null else ({ owner -> iosAccountCache(owner ?: workspace.accountId) })
+        UsualCampus.profileCampus = { owner -> workspace.session?.takeIf { it.accountId == owner }?.cachedProfile()?.campusName }
         workspace
     }
     LaunchedEffect(workspace) { ExpandOrigins.clear() }

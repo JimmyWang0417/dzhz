@@ -291,6 +291,9 @@ class DesktopAuth(
     /** 账号表。 */
     internal val accountStore = AccountStore()
 
+    /** 当前账号登记的姓名，只读本机；没取到过是空串。 */
+    internal fun savedFullName(): String = activeAccountId?.let { accountStore.get(it)?.nickname }.orEmpty().trim()
+
     internal val accountTransactionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val accountSwitchLock = kotlinx.coroutines.sync.Mutex()
     internal val transactions by lazy {

@@ -83,26 +83,12 @@ object ReminderRules {
     /** 考试的去重 id：课程名 + 日期，改期算新的一场。 */
     fun examId(exam: ExamItem) = "${exam.courseName}|${exam.examDate}"
 
-    /** 该提醒的考试：[EXAM_AHEAD_DAYS] 天内、没考完、没提醒过的都算，不只最近那一场（一天考两门时另一场也要提醒）。 */
+    /** 该提醒的考试：[EXAM_AHEAD_DAYS] 天内、没开考、没提醒过的都算，不只最近那一场（一天考两门时另一场也要提醒）。 */
     fun dueExams(exams: List<ExamItem>, now: LocalDateTime, seen: (id: String) -> Boolean): List<ExamCountdown.Next> =
-        ExamCountdown.upcoming(exams, now).filter { it.daysLeft <= EXAM_AHEAD_DAYS && !seen(examId(it.exam)) }
-
-    /** 一轮只发一条（考试提醒共用一个通知位，分开发会互相覆盖）；没有该提醒的返回 null。 */
-    fun examMessage(due: List<ExamCountdown.Next>): ReminderMessage? {
-        val first = due.firstOrNull() ?: return null
-        if (due.size == 1) {
-            return ReminderMessage(ReminderMessage.EXAM, "${first.exam.courseName}${first.label}", examDetail(first.exam), AppRoute.Schedule)
+        ExamCountdown.upcoming(exams, now).filter { next ->
+            val started = next.daysLeft == 0 && ExamCountdown.startTimeOf(next.exam)?.let { it <= now.time } == true
+            next.daysLeft <= EXAM_AHEAD_DAYS && !started && !seen(examId(next.exam))
         }
-        val lines = due.map { "${it.exam.courseName}：${examDetail(it.exam)}" }
-        return ReminderMessage(ReminderMessage.EXAM, DataStrings.current.examReminderMultiTitle(due.size, first.label), lines.first(), AppRoute.Schedule, lines = lines)
-    }
-
-    fun examDetail(exam: ExamItem): String = listOfNotNull(
-        exam.examDate.takeIf { it.isNotBlank() },
-        exam.examTime.takeIf { it.isNotBlank() },
-        exam.location.takeIf { it.isNotBlank() },
-        exam.seatNumber.takeIf { it.isNotBlank() }?.let { DataStrings.current.examReminderSeat(it) },
-    ).joinToString(" · ")
 
     /** 校园卡低余额检查的去重键（按账号隔离，充过值回到安全线以上后清除）。 */
     fun campusCardLowKey(account: String?): String = "low:${account.orEmpty()}"

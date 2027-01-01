@@ -13,6 +13,7 @@ import com.xjtu.toolbox.emptyroom.EmptyRoomSource
 import com.xjtu.toolbox.emptyroom.RoomInfo
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.termreport.TermReportEnv
 import com.xjtu.toolbox.termreport.TermReportStore
@@ -112,7 +113,7 @@ private suspend fun freeRooms(source: EmptyRoomSource): HomeStat? {
     val minute = now.hour * 60 + now.minute
     val section = XjtuTime.getAllTimes().firstOrNull { (_, time) -> time.end.hour * 60 + time.end.minute > minute }?.first ?: return null
     val choices = keyValueStore("empty_room")
-    val campus = choices.getString("empty_room_last_campus")?.takeIf { it in CAMPUS_BUILDINGS } ?: "兴庆校区" // l10n-ignore
+    val campus = (choices.getString("empty_room_last_campus") ?: UsualCampus.of().campus).takeIf { it in CAMPUS_BUILDINGS } ?: UsualCampus.DEFAULT
     val rooms = source.rooms(
         campus, CAMPUS_BUILDINGS[campus].orEmpty().toSet(), source.availableDates().first(), direct = false, force = false,
     ) { _, _ -> }
