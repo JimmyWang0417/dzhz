@@ -15,6 +15,7 @@ class SnapshotTransaction(
     private val persist: (Map<String, String>, () -> Unit) -> Unit,
     private val acquire: () -> Int,
     private val release: (Int) -> Unit,
+    private val memoryOnly: Boolean = false,
 ) {
     private var cached: Map<String, String>? = null
     private var active = false
@@ -53,9 +54,17 @@ class SnapshotTransaction(
     }
 
     fun edit(change: MutableMap<String, String>.() -> Unit) {
-        val next = data.toMutableMap().apply(change)
-        if (!active) persist(next) {}
+        editIfChanged(change)
+    }
+
+    /** Run the mutation against the current disk snapshot, never a copy made before locking. */
+    fun editIfChanged(change: MutableMap<String, String>.() -> Unit): Boolean {
+        if (!memoryOnly && !active) return fresh { editIfChanged(change) }
+        val current = data
+        val next = current.toMutableMap().apply(change)
+        if (next == current) return false
         cached = next
+        return true
     }
 
     fun <T> fresh(block: () -> T): T {
