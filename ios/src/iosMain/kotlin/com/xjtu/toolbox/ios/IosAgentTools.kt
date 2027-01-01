@@ -6,18 +6,15 @@ import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.agent.AgentAppSettings
 import com.xjtu.toolbox.agent.AgentCapability
+import com.xjtu.toolbox.agent.AgentDocReader
 import com.xjtu.toolbox.agent.AgentDocumentCache
 import com.xjtu.toolbox.agent.AgentMemory
 import com.xjtu.toolbox.agent.AgentToolBase
 import com.xjtu.toolbox.agent.AgentToolDeck
-import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.agent.LmsAgentQueries
 import com.xjtu.toolbox.agent.LmsAttachmentHit
-import com.xjtu.toolbox.agent.ToolApproval
-import com.xjtu.toolbox.agent.ToolCallContext
 import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.agent.USER_CONFIRMED_ARG
-import com.xjtu.toolbox.agent.agentAddScheduleEvent
 import com.xjtu.toolbox.agent.agentToolDefinitions
 import com.xjtu.toolbox.agent.argBool
 import com.xjtu.toolbox.agent.argInt
@@ -31,9 +28,8 @@ import com.xjtu.toolbox.campus.IosCampusSession
 import com.xjtu.toolbox.campus.IosPublicHttp
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.isAvailableInDemo
-import com.xjtu.toolbox.inbox.SelfTodoAgentTools
 import com.xjtu.toolbox.ios.l10n.IosStrings
-import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.lms.LmsUpload
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -86,7 +82,7 @@ internal class IosDemoAgentTools(
     override suspend fun run(name: String, args: JsonObject): String = when (name) {
         !in DEMO_AGENT_TOOLS -> ToolReply.notFound("tool", name)
         "open_page" -> openPage(args) { it.id in IOS_OPENABLE_ROUTE_IDS && it.isAvailableInDemo() }
-        "preference" -> memory.handleTool(args)
+        "preference" -> changePreference(args)
         else -> answer(queries, name, args)
     }
 
@@ -111,20 +107,21 @@ internal class IosAgentTools(
 ) : AgentToolBase(memory, interactive, Dispatchers.IO) {
     private val schedule = IosAgentSchedule(workspace, session, campus)
     private val queries = iosAgentQueries(workspace, session, campus, schedule, memory)
-    private val lmsQueries = LmsAgentQueries(campus.lms, workspace.cache, { LmsDeadlineCache.load(session.accountId) })
+    private val lmsQueries = LmsAgentQueries(campus.lms, workspace.cache, { LmsDueStore.load(session.accountId) })
     private val documents = AgentDocumentCache()
 
     override val appSettings: AgentAppSettings? get() = settings.takeIf { interactive }
     override val toolDefinitions: String by lazy { iosToolDefinitions(IOS_AGENT_CAPABILITIES, appSettings) }
 
-    override val confirmsLocalWrites: Boolean get() = true
     override fun isCurrent(): Boolean = workspace.isCurrent()
 
     override suspend fun run(name: String, args: JsonObject): String = when {
         name == "open_page" -> openPage(args) { it.id in IOS_OPENABLE_ROUTE_IDS }
-        name == "preference" -> memory.handleTool(args)
+        name == "preference" -> changePreference(args)
         name == "read_current_page" -> currentPage(args)
-        name == "add_schedule_event" -> addEvent(args)
+        name == "add_schedule_event" -> addScheduleEvent(
+            args, session.accountId, workspace.cache, workspace.schedule.customCourses, { schedule.load(null) }, IosSignals::scheduleChanged,
+        )
         name == "read_zyxf_file" -> readMaterial(args)
         name == "save_file" -> saveFile(args)
         name == "get_lms_activity" && !args.argStr("file").isNullOrBlank() -> readAttachment(args)
@@ -149,18 +146,14 @@ internal class IosAgentTools(
         )
     }
 
-    private suspend fun addEvent(args: JsonObject): String = agentAddScheduleEvent(
-        args, session.accountId, workspace.cache, workspace.schedule.customCourses, { schedule.load(null) }, ::isCurrent,
-    ).also { if (it.startsWith("ok:")) IosSignals.scheduleChanged() }
-
     // ── 文件 ──
 
-    private fun options(args: JsonObject) = IosDocOptions(
+    private fun options(args: JsonObject) = AgentDocReader.Options(
         args.argStr("pages"), args.argStr("mode") ?: "auto", args.argInt("text_offset") ?: 0, args.argStr("query"),
     )
 
     private suspend fun read(document: AgentDocumentCache.Document, args: JsonObject): String {
-        val doc = IosAgentDocs.read(document.name, document.bytes, options(args))
+        val doc = AgentDocReader.read(IosAgentDocs, document.name, document.bytes, options(args), ocr = null)
         images.emitImage(doc.images)
         return doc.text
     }
@@ -214,7 +207,7 @@ internal class IosAgentTools(
             }
             else -> return ToolReply.badValue("source", "zyxf/lms")
         }
-        return "ok: saved; file: ${saved.name}; where: 我的 → 下载管理" // l10n-ignore
+        return fileSaved(saved.name)
     }
 
     private companion object {
@@ -229,23 +222,4 @@ internal suspend fun saveIosMaterial(workspace: IosWorkspace, fileId: Int): Down
         ZyxfTransfer(IosPublicHttp.client).download(fileId, write).let { IosReceived(it.name, it.mime, it.size) }
     }
     return files.register(stored, DownloadedFile.CATEGORY_ZYXF, zyxfFileId = fileId)
-}
-
-/** 待办会留在本机，添加、标完成之前先让用户点头；计划卡片上的「加入」是用户自己点的，直接执行。 */
-internal object IosTodoAgentTools : AgentTools by SelfTodoAgentTools {
-    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
-        val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrNull() ?: return null
-        val action = if (toolName == "todo") args.argStr("action") else toolName
-        val title = args.argStr("title")?.trim().orEmpty()
-        if (title.isEmpty()) return null
-        return when (action) {
-            "add", "add_todo" -> ToolApproval(
-                IosStrings.current.agentApproveAddTodoTitle,
-                title + args.argStr("due")?.trim()?.takeIf { it.isNotEmpty() }?.let { IosStrings.current.agentApproveDueSuffix(it) }.orEmpty(),
-                ToolApproval.Kind.LOCAL,
-            )
-            "done", "complete_todo" -> ToolApproval(IosStrings.current.agentApproveCompleteTodoTitle, title, ToolApproval.Kind.LOCAL)
-            else -> null
-        }
-    }
 }

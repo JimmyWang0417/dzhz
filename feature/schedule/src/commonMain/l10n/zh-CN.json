@@ -548,5 +548,18 @@
   "weekday_char_6": "六",
   "weekday_char_7": "日",
   "weeks_list": "第 {ranges} 周",
-  "weeks_list_sep": "、"
+  "weeks_list_sep": "、",
+  "cal_show_title": "在日程里显示系统日历",
+  "cal_show_summary": "显示在今日、「接下来」、周视图和首页；只读取，不改动系统日历",
+  "cal_show_revoked": "日历权限已关闭，打开开关重新授权",
+  "cal_show_no_permission": "没有日历权限，无法显示系统日程",
+  "cal_show_allow_in_settings": "请在系统设置中允许岱宗盒子读取日历",
+  "cal_show_widget_title": "桌面课表小组件也显示",
+  "cal_show_widget_summary": "在桌面课表小组件中显示系统日程",
+  "cal_show_agent_title": "允许小岱读取系统日历",
+  "cal_show_agent_summary": "询问课表时，当天或本周的系统日程会发送给你配置的模型服务",
+  "cal_show_pick": "要显示的日历",
+  "cal_section_io": "导入和导出",
+  "cal_import_ics_title": "导入日历文件 (ICS)",
+  "cal_import_ics_summary": "存成本学期可编辑的自建日程；全天和跨天的跳过"
 }

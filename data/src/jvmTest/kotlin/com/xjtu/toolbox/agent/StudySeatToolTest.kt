@@ -6,10 +6,16 @@ import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.emptyroom.StudySeat
 import com.xjtu.toolbox.emptyroom.StudySeatStore
+import com.xjtu.toolbox.platform.Brief
+import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.yellowpage.YellowPageSource
 import com.xjtu.toolbox.zyxf.ZyxfSaver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.OutputStream
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -27,7 +33,7 @@ class StudySeatToolTest {
     private val demo = DemoScheduleHost()
     private val account = demo.login.accountId
 
-    private fun tools(vararg honored: AgentCapability) = AgentToolRegistry(
+    private fun tools(vararg honored: AgentCapability, interactive: Boolean = false) = AgentToolRegistry(
         env = object : AgentToolEnv {
             override val sessionManager = null
             override val activeUsername = demo.student.studentId
@@ -50,12 +56,14 @@ class StudySeatToolTest {
         host = object : AgentHost by AgentHost.None {
             override val honored = honored.toSet()
         },
+        allowInteractiveLogin = interactive,
         demo = demo,
     )
 
     private fun seatIn(room: String) = StudySeat(room, nowOnCampus().date.toString(), scheduleKnown = true)
 
-    private fun AgentToolRegistry.approval(args: String) = approvalFor("get_empty_rooms", args, ToolCallContext())
+    private fun AgentToolRegistry.approval(args: String, tainted: Boolean = true) =
+        approvalFor("get_empty_rooms", args, ToolCallContext(tainted))
 
     /** 用的是真时钟：中途跨过一分钟（可能正好到了上课时间）就从头再来一遍，只认同一分钟里跑完的结果。 */
     private suspend fun withinOneMinute(block: suspend () -> Unit) {
@@ -69,7 +77,10 @@ class StudySeatToolTest {
     }
 
     @AfterTest
-    fun reset() { StudySeatStore.clear(account) }
+    fun reset() {
+        StudySeatStore.clear(account)
+        BriefMessages.sink = null
+    }
 
     @Test
     fun `没列这一档的端不画参数，硬传也不写`() = runTest {
@@ -82,11 +93,15 @@ class StudySeatToolTest {
     }
 
     @Test
-    fun `记下和取消都要用户点头，查询不用`() {
+    fun `读过外部内容以后，记下和取消都要用户点头，查询不用`() {
         val tools = tools(AgentCapability.STUDY_SEAT)
         assertNull(tools.approval("""{"building":"主楼A","until":"18:00"}"""))
         assertNull(tools.approval("""{"room":"主楼A-101"}"""))
         assertEquals("主楼A-203", tools.approval("""{"seat":" SET ","room":"主楼A-203"}""")?.detail)
+        val inChat = tools(AgentCapability.STUDY_SEAT, interactive = true)
+        assertNull(inChat.approval("""{"seat":"set","room":"主楼A-203"}""", tainted = false))
+        // 自动卡片里没有地方撤销
+        assertNotNull(tools.approval("""{"seat":"set","room":"主楼A-203"}""", tainted = false))
         // 没记过就没什么可取消的
         assertNull(tools.approval("""{"seat":"clear"}"""))
         StudySeatStore.mark(seatIn("主楼A-101"), account)
@@ -112,6 +127,23 @@ class StudySeatToolTest {
             assertTrue("my_seat: $free（教室" in tools.execute("get_empty_rooms", """{"campus":"兴庆校区","building":"主楼A","view":"slots"}"""))
             assertTrue("ok: cleared; room: $free" in tools.execute("get_empty_rooms", """{"seat":"clear"}"""))
             assertNull(StudySeatStore.current(account))
+        }
+    }
+
+    @Test
+    fun `换了一间以后撤销，回到原来那间`() = runTest {
+        var undo: Brief.Undo? = null
+        BriefMessages.sink = { undo = it as? Brief.Undo }
+        withinOneMinute {
+            val tools = tools(AgentCapability.STUDY_SEAT, interactive = true)
+            val free = listOf("主楼A-101", "主楼A-203", "主楼C-105", "仲英楼-202").first {
+                "正在上课" !in tools.execute("get_empty_rooms", """{"room":"$it"}""")
+            }
+            StudySeatStore.mark(seatIn("主楼D-001"), account)
+            withContext(AgentCallSink()) { tools.execute("get_empty_rooms", """{"seat":"set","room":"$free"}""") }
+            assertEquals(free, StudySeatStore.current(account)?.room)
+            assertNotNull(undo).onUndo()
+            withContext(Dispatchers.Default) { withTimeout(5_000) { while (StudySeatStore.current(account)?.room != "主楼D-001") delay(10) } }
         }
     }
 

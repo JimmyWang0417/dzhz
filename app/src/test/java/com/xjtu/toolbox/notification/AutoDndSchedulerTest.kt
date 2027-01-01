@@ -376,6 +376,19 @@ class AutoDndSchedulerTest {
     }
 
     @Test
+    fun bookingAskedBeforeAUserActionIsDroppedAsAWhole() {
+        val booking = MyBookingInfo(seatId = "S1", area = "Test", statusText = "已预约", actionUrls = emptyMap())
+        LibrarySeatStore.save(context, booking, now = 100L)
+        LibrarySeatStore.saveTimer(context, null, fromLocalAction = true, actionAtMs = 200L)
+        assertFalse(LibrarySeatStore.save(context, booking.copy(seatId = "S2"), now = 300L, fetchedAtMs = 150L))
+        assertEquals("S1", LibrarySeatStore.load(context)?.seat)
+        // 取消之后，更早发出的查询不能把座位带回来
+        assertTrue(LibrarySeatStore.save(context, null, now = 400L, fetchedAtMs = 350L))
+        assertFalse(LibrarySeatStore.save(context, booking, now = 500L, fetchedAtMs = 300L))
+        assertNull(LibrarySeatStore.load(context))
+    }
+
+    @Test
     fun packageChangeKeepsOnlyPerAccountDndTimesUntilFreshSchedule() {
         val now = ZonedDateTime.of(2026, 11, 2, 7, 50, 0, 0, CampusZoneId)
         val at = now.toInstant().toEpochMilli()

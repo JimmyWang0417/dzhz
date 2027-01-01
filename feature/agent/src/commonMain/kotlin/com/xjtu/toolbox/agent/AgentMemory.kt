@@ -90,18 +90,63 @@ class AgentMemory(
         val value = args.argStr("value").orEmpty()
         val reply = when {
             args.argStr("action")?.trim() == "list" -> return listText()
+            key.isEmpty() -> return ToolReply.missing("key")
             value.isBlank() -> forget(resolve(key) ?: key)
             // 不归这里记的先挡掉，不能顺手收掉「校区班车偏好」这类名字沾边的
             inSettings(key) -> elsewhere(key)
             else -> {
                 val k = key.take(40)
-                val replaced = listOfNotNull(args.argStr("old_key")?.let(::resolve), resolve(k)).distinct() - k
+                val replaced = replacedBy(key, args.argStr("old_key"))
                 replaced.forEach { forget(it) }
                 val written = remember(k, value)
                 if (replaced.isEmpty()) written else "$written（替换了「${replaced.joinToString("、")}」）"
             }
         }
         return "$reply\n${listText()}"
+    }
+
+    /** 一次改动：给模型看的结果、是记下了还是只删了，和恢复原样的办法（什么都没改时是 null）。 */
+    class Change(val reply: String, val remembered: Boolean, val undo: (() -> Unit)?)
+
+    /** [handleTool] 加上撤销。撤销只还原这次动过的那几条，写回当时那个账号，之后又改过的不动。 */
+    fun change(args: JsonObject): Change {
+        val store = prefs()
+        val before = saved(store)
+        val reply = handleTool(args)
+        val after = saved(store)
+        if (before.toMap() == after.toMap()) return Change(reply, false, null)
+        return Change(reply, remembered = (after - before.toSet()).isNotEmpty()) { revert(store, before, after) }
+    }
+
+    private fun saved(store: KeyValueStore): List<Pair<String, String>> =
+        order(store).mapNotNull { k -> store.getString(k)?.let { k to it } }
+
+    private fun revert(store: KeyValueStore, before: List<Pair<String, String>>, after: List<Pair<String, String>>) {
+        val now = saved(store).toMap().toMutableMap()
+        val old = before.toMap()
+        val new = after.toMap()
+        for (key in old.keys + new.keys) {
+            if (old[key] == new[key] || now[key] != new[key]) continue
+            val value = old[key]
+            if (value == null) {
+                now.remove(key)
+                store.remove(key)
+            } else {
+                now[key] = value
+                store.putString(key, value)
+            }
+        }
+        val order = old.keys.filter { it in now } + now.keys.filter { it !in old }
+        store.putString(KEY_ORDER, order.joinToString(SEP))
+    }
+
+    /** [key] 归设置管，写进来会被挡下。 */
+    fun refuses(key: String): Boolean = inSettings(key)
+
+    /** 写 [key] 时会一并收掉哪几条旧的。 */
+    fun replacedBy(key: String, oldKey: String?): List<String> {
+        val k = key.trim().take(40)
+        return listOfNotNull(oldKey?.let(::resolve), resolve(k)).distinct() - k
     }
 
     private fun listText(): String {

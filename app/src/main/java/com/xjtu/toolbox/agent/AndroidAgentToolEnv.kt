@@ -5,6 +5,7 @@ import com.xjtu.toolbox.hello.HelloProfile
 import android.content.Context
 import android.webkit.MimeTypeMap
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.SessionManager
@@ -14,7 +15,6 @@ import com.xjtu.toolbox.card.CampusCardStore
 import com.xjtu.toolbox.card.CardInfo
 import com.xjtu.toolbox.card.appCampusCardStore
 import com.xjtu.toolbox.data.AppDatabase
-import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.emptyroom.EmptyRoomCache
 import com.xjtu.toolbox.emptyroom.EmptyRoomStore
@@ -34,7 +34,7 @@ import com.xjtu.toolbox.zyxf.ZyxfSaver
 class AndroidAgentToolEnv(
     context: Context,
     private val loginState: AppLoginState,
-    account: String? = AccountContext.activeAccountId,
+    private val account: String? = AccountContext.activeAccountId,
 ) : AgentToolEnv {
 
     private val context = context.applicationContext
@@ -58,7 +58,8 @@ class AndroidAgentToolEnv(
 
     override fun yellowPage(): YellowPageSource = appYellowPageApi(context)
 
-    override fun nickname(): String? = CredentialStore(context).loadNickname()
+    // CredentialStore 里的昵称整台设备只有一份，换过账号可能还是上一个人的
+    override fun nickname(): String? = account?.let { AccountStore().get(it)?.nickname }
 
     override fun cardInfo(): CardInfo? = CampusCardCache.load(context)?.cardInfo
 
@@ -110,7 +111,7 @@ class AndroidAgentToolEnv(
             }
         }
 
-    override fun onScheduleEventAdded() {
+    override fun onScheduleEventsChanged() {
         // 日程页经 Room 的 Flow 自动刷新；桌面小组件得单独叫一声
         com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
         com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)

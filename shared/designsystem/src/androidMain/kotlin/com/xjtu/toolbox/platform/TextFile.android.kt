@@ -63,10 +63,12 @@ actual fun rememberPickTextFile(onLoaded: (String) -> Unit, onError: (String) ->
         scope.launch {
             val text = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()
+                    checkNotNull(context.contentResolver.openInputStream(uri)).use { input -> readTextFile { input.read(it) } }
+                }
             }
-            if (text == null) failed.value(textReadFailure()) else loaded.value(text)
+            text.fold(loaded.value) { failure ->
+                failed.value((failure as? TextFileTooLarge)?.message ?: textReadFailure())
+            }
         }
     }
     // 不限 MIME：各家文件选择器对 .txt 的标注并不统一（有的报 application/octet-stream），

@@ -36,6 +36,7 @@ import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.faculty.FacultyUrls
 import com.xjtu.toolbox.ss.SsActivityScreen
 import androidx.compose.runtime.Composable
+import com.xjtu.toolbox.qrlogin.RequestPermission
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -170,7 +171,7 @@ import com.xjtu.toolbox.library.LibraryScreen
 import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.library.parseLibrarySeatQr
 import com.xjtu.toolbox.lms.KtorLmsIdentity
-import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.lms.LocalLmsRoute
 import com.xjtu.toolbox.main.AgentPageHeader
@@ -1608,16 +1609,7 @@ private fun KtorLmsPage(context: KtorPageContext, route: AppRoute.Lms) {
                 onHomeworkSubmitted = { course, activity ->
                     withContext(Dispatchers.IO) {
                         if (workspace.accountId.isNotEmpty() && workspace.isCurrent()) {
-                            val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
-                            val current = LmsDeadlineCache.load(workspace.accountId)
-                            val updated = current.map { item ->
-                                if (item.courseId == course && item.activityId == activity && !item.exam && item.fetchedAt <= nowMs) {
-                                    item.copy(submitted = true, fetchedAt = nowMs)
-                                } else item
-                            }
-                            if (updated != current) {
-                                LmsDeadlineCache.save(updated, workspace.accountId)
-                            }
+                            LmsDueStore.confirmSubmitted(workspace.accountId, course, activity)
                         }
                     }
                     KtorSignals.scheduleChanged()

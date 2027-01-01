@@ -183,5 +183,8 @@
   "call_name_hidden": "Hidden",
   "call_name_edit": "Change name",
   "theme_font_format_unsupported": "Only ttf and otf fonts are supported",
-  "list_separator": ", "
+  "list_separator": ", ",
+  "open_settings": "Open Settings",
+  "allow_again": "Allow again",
+  "text_file_too_large": "The file is over {limit} MB and cannot be read"
 }

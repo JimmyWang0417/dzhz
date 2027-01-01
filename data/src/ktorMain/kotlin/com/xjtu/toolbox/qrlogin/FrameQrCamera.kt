@@ -14,11 +14,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.xjtu.toolbox.platform.PermissionResult
+import com.xjtu.toolbox.platform.SystemPermission
 import io.github.dzhz.ui.page.LocalPageVisible
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlin.time.TimeSource
 
@@ -27,21 +30,29 @@ class FrameQrCamera(
     private val request: suspend () -> Boolean,
     private val capture: suspend (suspend (ImageBitmap) -> Boolean) -> Unit,
 ) : QrCamera {
-    @Composable
-    override fun RequestPermission(result: (Boolean) -> Unit) {
-        val visible = LocalPageVisible.current
-        val reply by rememberUpdatedState(result)
-        if (visible.value) LaunchedEffect(this) {
-            val granted = try {
-                request()
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                false
+    // 桥接只提供异步授权结果。每次打开页面都向系统核实，不在进程里沿用旧授权。
+    override val permission = object : SystemPermission {
+        override fun granted() = false
+
+        @Composable
+        override fun rememberRequest(): suspend () -> PermissionResult {
+            val visible = LocalPageVisible.current
+            return {
+                androidx.compose.runtime.snapshotFlow { visible.value }.first { it }
+                val allowed = try {
+                    request()
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    false
+                }
+                currentCoroutineContext().ensureActive()
+                if (allowed && visible.value) PermissionResult.Granted else PermissionResult.Denied
             }
-            ensureActive()
-            if (visible.value) reply(granted)
         }
+
+        // 桥接不能区分永久拒绝，不返回 Blocked，页面提供再次申请。
+        override fun openSettings() = Unit
     }
 
     @Composable
@@ -85,4 +96,12 @@ class FrameQrCamera(
         }
         frame?.let { Image(it, null, modifier, contentScale = ContentScale.Crop) }
     }
+}
+
+/** 单独嵌入的扫描器不拥有整页权限提示，仅需本次申请的结果。 */
+@Composable
+internal fun QrCamera.RequestPermission(result: (Boolean) -> Unit) {
+    val request by rememberUpdatedState(permission.rememberRequest())
+    val reply by rememberUpdatedState(result)
+    LaunchedEffect(permission) { reply(request() == PermissionResult.Granted) }
 }

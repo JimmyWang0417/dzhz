@@ -40,6 +40,7 @@ object XjtuDeepLink {
         "inbox", "todo" -> Target(AppRoute.Inbox)
         "community" -> Target(AppRoute.Community)
         "plugins" -> Target(AppRoute.Plugins)
+        "term_report" -> Target(AppRoute.TermReport)
         else -> null
     }
 
@@ -85,6 +86,7 @@ object XjtuDeepLink {
             AppRoute.Community -> "community"
             AppRoute.Agent -> "agent"
             AppRoute.Plugins -> "plugins"
+            AppRoute.TermReport -> "term_report"
             is AppRoute.Lms ->
                 if (route == AppRoute.Lms()) "lms" else return null
             is AppRoute.NoticeDetail ->

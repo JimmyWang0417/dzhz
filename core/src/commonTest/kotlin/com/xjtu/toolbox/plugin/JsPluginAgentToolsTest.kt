@@ -129,6 +129,7 @@ class JsPluginAgentToolsTest {
         val toolName = defs.single().jsonObject.getValue("function").jsonObject.getValue("name").jsonPrimitive.content
         assertTrue(toolName.contains("pluginDallowed"))
         assertNull(tools.rateLimitKeyOf(toolName))
+        assertTrue(tools.isExternalSource(toolName))
 
         // Invalid JSON arguments rejected before invoking JS.
         assertTrue(tools.execute(toolName, "{}").startsWith("error: invalid_arguments;"))

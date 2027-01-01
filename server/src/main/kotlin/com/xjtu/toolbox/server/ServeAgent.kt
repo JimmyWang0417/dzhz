@@ -603,7 +603,10 @@ class ServeAgent(
                             com.xjtu.toolbox.bus.BusAgentTools(bus),
                             com.xjtu.toolbox.degree.DegreeAgentTools(session.degreeSource()),
                             com.xjtu.toolbox.venue.venueAgentTools(session.sessionManager),
-                            config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it) },
+                            config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
+                                // 网页对话不把姓名写给模型，只比学号
+                                DeepSeekWebTools(key) { com.xjtu.toolbox.agent.OwnIdentity.of(com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty(), "") }
+                            },
                         ),
                     )
                 },
@@ -748,8 +751,10 @@ private fun sseFrame(name: String, payload: kotlinx.serialization.json.JsonObjec
 internal val AGENT_SSE_CONTENT_TYPE: ContentType = ContentType.Text.EventStream
 
 private object ServeDocBackend : com.xjtu.toolbox.agent.AgentDocBackend {
+    override val zip = com.xjtu.toolbox.platform.JvmZipCodec
+
     override suspend fun pdf(name: String, bytes: ByteArray, options: com.xjtu.toolbox.agent.AgentDocReader.Options,
-        ocr: com.xjtu.toolbox.agent.DeepSeekOcr?) = com.xjtu.toolbox.agent.AgentDocReader.Doc(ServerStrings.current.agentPdfUnsupported(name))
+        ocr: com.xjtu.toolbox.agent.AgentOcrClient?) = com.xjtu.toolbox.agent.AgentDocReader.Doc(ServerStrings.current.agentPdfUnsupported(name))
 
     override fun image(name: String, bytes: ByteArray): com.xjtu.toolbox.agent.AgentDocReader.Doc {
         val source = runCatching { javax.imageio.ImageIO.read(bytes.inputStream()) }.getOrNull()

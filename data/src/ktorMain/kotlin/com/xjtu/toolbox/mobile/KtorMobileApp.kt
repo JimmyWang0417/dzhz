@@ -90,7 +90,7 @@ import com.xjtu.toolbox.game.board.LeaderboardHost
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.legal.EulaScreen
 import com.xjtu.toolbox.library.KtorLibraryHost
-import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.lms.LmsSource
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.main.LaunchBulletins
@@ -459,7 +459,7 @@ internal class KtorWorkspace(
         },
         lms = lms?.let { source ->
             { name, args ->
-                LmsAgentQueries(source, cache, { LmsDeadlineCache.load(accountId) }).query(name, args)
+                LmsAgentQueries(source, cache, { LmsDueStore.load(accountId) }).query(name, args)
             }
         },
         advisor = {

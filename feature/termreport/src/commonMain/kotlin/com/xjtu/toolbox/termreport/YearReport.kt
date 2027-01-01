@@ -11,11 +11,15 @@ import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.readStaleAs
 import com.xjtu.toolbox.score.ScoreCalculator
+import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.serialization.Serializable
@@ -52,8 +56,18 @@ object YearReportReminder {
     /** 今天该不该为哪一年发：12 月 26 日到次年 1 月底之间、这一年还没发过。返回年份或 null（纯函数，好测）。 */
     internal fun dueYear(today: LocalDate, alreadyNotified: (Int) -> Boolean): Int? {
         val year = YearReportSchedule.availableYear(today)
-        if (year < 2026 || today > LocalDate(year + 1, 1, 31) || alreadyNotified(year)) return null
+        if (year < 2026 || !windowOpen(today) || alreadyNotified(year)) return null
         return year
+    }
+
+    /** 今天在不在提醒窗口里：12 月 26 日到次年 1 月底。 */
+    fun windowOpen(today: LocalDate): Boolean = today <= LocalDate(YearReportSchedule.availableYear(today) + 1, 1, 31)
+
+    /** 下一个北京时间 12 月 26 日 9 点，能按点唤醒的端排在这一刻。 */
+    fun nextCheckAt(nowMs: Long): Long {
+        fun nineAm(year: Int) = campusEpochMsOf(LocalDateTime(YearReportSchedule.unlockDate(year), LocalTime(9, 0)))
+        val year = campusDateTimeOf(nowMs).year
+        return nineAm(year).takeIf { it > nowMs } ?: nineAm(year + 1)
     }
 
     /** 该发就返回那条提醒；发出去之后调 commit 记下，没发出去下一轮再试。 */
@@ -64,6 +78,10 @@ object YearReportReminder {
             store.putString(key(year), today.toString())
         }
     }
+
+    /** 删账号时清掉它的记录，键里带着学号。 */
+    fun clearAccount(account: String) =
+        store.keys().filter { it.startsWith("notified:$account:") }.forEach(store::remove)
 }
 
 data class YearReport(

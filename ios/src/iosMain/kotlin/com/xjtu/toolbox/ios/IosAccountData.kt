@@ -3,7 +3,7 @@ package com.xjtu.toolbox.ios
 import com.xjtu.toolbox.account.AccountCleanup
 import com.xjtu.toolbox.account.AccountPreferences
 import com.xjtu.toolbox.campus.clearIosServiceIcons
-import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.platform.wipeSecureStore
 import com.xjtu.toolbox.schedule.CalendarSyncIds
 
@@ -18,7 +18,7 @@ internal suspend fun deleteIosAccountData(accountId: String) {
     cleanup.step { CalendarSyncIds.clearAccount(accountId) }
     cleanup.step { AccountPreferences.clearSharedKeys(accountId) }
     cleanup.step { iosCustomCourses.deleteByAccount(accountId) }
-    cleanup.step { LmsDeadlineCache.clear(accountId) }
+    cleanup.step { LmsDueStore.clear(accountId) }
     cleanup.step { clearIosStudyData(accountId) }
     cleanup.step { clearIosServiceIcons(accountId) }
     cleanup.step { wipeSecureStore(iosPaymentStore(accountId)) }

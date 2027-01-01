@@ -730,13 +730,16 @@ internal class KtorHomeHost(
     }
 
     override fun onRoute(route: AppRoute) {
-        if (demo == null && workspace.isLoggedIn && route.id.none { it == '?' || it == '/' }) {
-            usageStore.recordSiteUse(route.id)
-            onUsageRecorded()
-        }
+        val track = demo == null && workspace.isLoggedIn && route.id.none { it == '?' || it == '/' }
         val coursesOnBar = context.tabs.bar.any { it.id == BottomTab.COURSES.name }
-        if (route == AppRoute.Schedule && coursesOnBar) context.tabs.select(BottomTab.COURSES)
-        else context.open(route)
+        if (route == AppRoute.Schedule && coursesOnBar) {
+            // 直接切标签不会走 AppRouter，只有这里需要自己记一次。
+            if (track) usageStore.recordSiteUse(route.id)
+            context.tabs.select(BottomTab.COURSES)
+        } else {
+            context.open(route)
+        }
+        if (track) onUsageRecorded()
     }
     override fun onProfile() = openProfile()
     override fun onOpenLink(link: String) {

@@ -17,6 +17,7 @@ import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.termreport.TermReportGrades
 import com.xjtu.toolbox.ui.PrivateThings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +72,7 @@ internal object IosSystem {
         // 排队期间可能又切换过：不能把已经离开的那一边写回去
         if (demo != inDemo()) return
         // 切到演示不算换账号，不会触发 clearOwner，真实账号留下的在这里撤掉
-        if (demo) clearOwner()
+        if (demo) clearOwner() else TermReportGrades.startedOn(workspace.accountId)
         val term = IosWidgets.loadTerm(workspace)
         val allowed = IosNotify.refreshStatus()
         val notices = if (demo || !allowed) IosScheduledNotices() else IosReminderPlan.build(workspace.accountId, term, workspace.cache)
@@ -98,13 +99,15 @@ internal object IosSystem {
         if (!demo && allowed) postImmediate(workspace)
     }
 
-    /** 刚查到的（校车停开）没有提前排过，在这里立即发；系统收下了才算发过，没收下的下次再发。 */
+    /** 刚查到的（校车停开、年度手账）没有提前排过，在这里立即发；系统收下了才算发过，没收下的下次再发。 */
     private suspend fun postImmediate(workspace: IosWorkspace) {
         val now = iosNowMs()
         TimedReminders.all(workspace.accountId, now).filter { it.immediate && it.at <= now }.forEach { item ->
             val notice = IosNotice("now:${item.id}", item.title, item.text, "xjtu://${item.route}", thread = item.route)
             if (IosNotify.post(notice, workspace::publishIfCurrent)) TimedReminders.remove(workspace.accountId, item.id)
         }
+        // 系统不保证会在后台叫醒，打开 App 时也看一眼
+        workspace.reportReminders().year()
     }
 
     /** 换账号、退出：撤掉上一个账号的通知，清掉小组件。可能在后台线程调。 */

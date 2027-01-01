@@ -315,6 +315,8 @@ internal fun KtorMainShell(
         KtorCampusCardResumeRefresh(workspace, lifecycle, { topRoute }, { router.showPaymentCode })
         ProactiveReminderLoop(proactive, workspace.accountId)
         KtorCampusLiveActivityEffect(workspace, lifecycle)
+    }
+    if (!demo && (loggedIn || workspace.isGuest)) {
         KtorLaunchIntentEffect(workspace, router, closePidai = pidai::giveWay)
     }
 
@@ -506,7 +508,7 @@ private fun KtorLaunchIntentEffect(
 ) {
     DisposableEffect(workspace, router, closePidai) {
         workspace.platform.markLaunchRestored(workspace.epoch)
-        val unbind = workspace.launches.bind(workspace::isCurrent) { intent, valid ->
+        val unbind = workspace.launches.bind(workspace::isCurrentAgentSession) { intent, valid ->
             fun open(route: AppRoute) {
                 if (!valid()) return
                 closePidai()
@@ -516,7 +518,7 @@ private fun KtorLaunchIntentEffect(
                 if (workspace.agent.receiveShared(intent.text, intent.images)) open(AppRoute.Agent)
                 return@bind
             }
-            val handled = workspace.noticeDelivery.handleIntent(
+            val handled = workspace.isLoggedIn && workspace.noticeDelivery.handleIntent(
                 text = intent.text,
                 open = ::open,
                 forwardToAgent = { forward ->
@@ -542,7 +544,7 @@ private class KtorPidaiStageEnv(
     private val source: ProactiveSource,
     private val noScreenshot: () -> Boolean,
 ) : PidaiStageEnv {
-    override fun captureSession(): () -> Boolean = workspace::isCurrent
+    override fun captureSession(): () -> Boolean = workspace::isCurrentAgentSession
     override fun screenshotAllowed(): Boolean =
         workspace.isLoggedIn && !workspace.isDemo && !noScreenshot()
     override fun capture(isCurrent: () -> Boolean, done: (String?) -> Unit) {

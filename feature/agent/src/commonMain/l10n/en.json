@@ -19,6 +19,7 @@
   "approve_forget_pref_detail": "Forget: {key}",
   "approve_remember_pref_title": "Allow Xiaodai to remember this preference?",
   "approve_remember_pref_detail": "{key}: {value}\nThis will be included in future conversations.",
+  "approve_replace_pref": "\nReplaces: {keys}",
   "approve_setting_title": "Allow Xiaodai to change setting?",
   "approve_setting_detail": "Change {key} to {value}",
   "approve_seat_set_title": "Allow Xiaodai to save your current study room?",
@@ -33,7 +34,14 @@
   "approve_add_event_title": "Allow Xiaodai to add this event?",
   "approve_one_hour_later": "1 hour later",
   "approve_repeat_weeks": "\nRepeats weekly: week {weeks}",
-  "approve_save_file_title": "Allow Xiaodai to save this file?",
-  "approve_save_lms_file": "LMS attachment: {file}",
-  "approve_save_zyxf_file": "Study archive file, ID {fileId}"
+  "done_pref_remembered": "Preference saved",
+  "done_pref_forgotten": "Preference forgotten",
+  "done_several": "{count, plural, one {Xiaodai made # change} other {Xiaodai made # changes}}",
+  "done_event_added": "Event added",
+  "done_seat_set": "Saved your seat: {room}",
+  "done_seat_cleared": "Cleared \"I'm sitting here\"",
+  "done_file_saved": "Saved {file} to Downloads",
+  "done_file_open": "Open",
+  "done_file_where": "The file is in Me → Downloads.",
+  "undo_failed": "Couldn't undo. Try again later."
 }

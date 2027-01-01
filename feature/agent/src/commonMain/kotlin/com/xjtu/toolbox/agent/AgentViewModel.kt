@@ -74,14 +74,15 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     private suspend fun confirmExternalTool(endpoint: String, tool: String, arguments: String, title: String? = null): Boolean =
         ask(ExternalToolRequest(endpoint, tool, arguments, title))
 
-    /** 出网、持久写入的调用（见 [ToolApproval]）：同一个确认弹窗，写清要做什么。 */
+    /** 要先点头的调用（见 [ToolApproval]）：同一个确认弹窗，写清要做什么。 */
     private suspend fun confirmApproval(approval: ToolApproval): Boolean = ask(
         ExternalToolRequest(
-            endpoint = "", tool = "", arguments = approval.detail,
+            // 带了什么已经写在内容里，不用再提醒一遍
+            endpoint = "", tool = "", arguments = approval.detail.takeIf { approval.kind != ToolApproval.Kind.OUTBOUND }.orEmpty(),
             title = approval.title,
             body = approval.detail,
             summary = when (approval.kind) {
-                ToolApproval.Kind.OUTBOUND -> "这个网址不在对话里，是小岱自己写的，可能带有对话中的内容。"
+                ToolApproval.Kind.OUTBOUND -> "打开后，网址里的内容会发给这个网站。"
                 ToolApproval.Kind.PERSISTENT -> "确认后会一直生效（之后的对话和后台任务都会用到），可以在设置里改回。"
                 ToolApproval.Kind.LOCAL -> "只记在这台设备上，随时能取消。"
                 ToolApproval.Kind.SETTING -> AgentStrings.current.settingLocalSummary

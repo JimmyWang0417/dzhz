@@ -9,7 +9,8 @@ import kotlin.concurrent.Volatile
 @Volatile
 internal var usesCollectionRows: Boolean = false
 
-internal fun collectionSuffix(account: String?): String =
+/** 行存储沿用课表的无损账号键。旧的替换字符键可能属于多个账号，不能当作迁移来源。 */
+fun collectionSuffix(account: String?): String =
     if (usesCollectionRows) com.xjtu.toolbox.account.AccountContext.scheduleSuffix(account)
     else com.xjtu.toolbox.account.AccountContext.suffixFor(account)
 

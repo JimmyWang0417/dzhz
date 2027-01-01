@@ -19,6 +19,9 @@ internal class PluginAgentTools(private val manager: PluginManager) : AgentTools
     /** 插件工具是本地代码，不占学校站点的限流分组。 */
     override fun rateLimitKeyOf(toolName: String): String? = null
 
+    /** 插件多半是替人取外面的内容。 */
+    override fun isExternalSource(toolName: String): Boolean = true
+
     override suspend fun execute(name: String, argsJson: String): String =
         withContext(Dispatchers.IO) { manager.executeTool(name, argsJson) }
 }

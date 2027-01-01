@@ -3,9 +3,11 @@ package com.xjtu.toolbox.campus
 
 import com.xjtu.toolbox.agent.AgentConfig
 import com.xjtu.toolbox.agent.AgentTools
+import com.xjtu.toolbox.agent.OwnIdentity
 import com.xjtu.toolbox.agent.ToolApproval
 import com.xjtu.toolbox.agent.ToolCallContext
 import com.xjtu.toolbox.agent.ToolReply
+import com.xjtu.toolbox.agent.pageApproval
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.collapseWhitespace
@@ -33,7 +35,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /** `web_search` / `web_fetch`：DeepSeek 官方的搜索与网页读取，工具说明和返回格式与其他端的 `DeepSeekWebTools` 相同。 */
-class IosAgentWebTools(private val apiKey: String) : AgentTools {
+class IosAgentWebTools(
+    private val apiKey: String,
+    /** 本人是谁，网址里带了这些就先问（见 [pageApproval]）。 */
+    private val own: () -> OwnIdentity,
+) : AgentTools {
 
     override val toolDefinitions: String = """[
 {"type":"function","function":{"name":"web_search","description":"联网搜索，返回标题、URL、来源、日期、摘要。","parameters":{"type":"object","properties":{"query":{"type":"string","description":"关键词，最长 128 字。支持 site:（多个用 OR）、-site:、\"精确短语\"、-排除词、after:/before:（年或日期）。学校官网是 xjtu.edu.cn。"},"limit":{"type":"integer","description":"条数，默认 8，上限 $MAX_RESULTS。"}},"required":["query"]}}},
@@ -44,10 +50,9 @@ class IosAgentWebTools(private val apiKey: String) : AgentTools {
     override fun isExternalSource(toolName: String): Boolean = toolName in NAMES
     override fun runsInParallel(toolName: String): Boolean = toolName in NAMES
 
-    /** 搜索词、网址都会发到外部：对话里已有外部内容时先问用户。 */
-    /** 联网搜索不问；打开网页只在地址是模型自己拼的时候问，规则在公共层。 */
+    /** 联网搜索不问；打开网页只在网址里带着本人信息时问，规则在公共层。 */
     override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? =
-        if (toolName == "web_fetch") context.openPage(parse(argsJson).text("url")) else null
+        if (toolName == "web_fetch") pageApproval(parse(argsJson).text("url"), own()) else null
 
     override suspend fun execute(name: String, argsJson: String): String {
         val args = parse(argsJson)

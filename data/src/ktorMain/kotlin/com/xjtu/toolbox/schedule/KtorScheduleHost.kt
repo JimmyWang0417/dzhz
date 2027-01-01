@@ -14,7 +14,7 @@ import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.PublicHomeCards
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
-import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.LmsSource
 import com.xjtu.toolbox.mobile.publicHomeFeeds
@@ -138,7 +138,7 @@ internal class KtorScheduleHost(
 
     override suspend fun dueHomeworks(accountId: String): List<LmsDue> {
         if (accountId != this.accountId || !isLoggedIn) return emptyList()
-        return LmsDeadlineCache.load(accountId).takeIf { isCurrent() }.orEmpty()
+        return LmsDueStore.load(accountId).takeIf { isCurrent() }.orEmpty()
     }
 
     override suspend fun systemCalendarEvents(from: Instant, to: Instant): List<SystemCalendarEvent> {

@@ -2,6 +2,7 @@ package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
+import com.xjtu.toolbox.platform.usesCollectionRows
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -9,6 +10,23 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AccountPreferencesCleanupTest {
+    @Test fun inboxCleanupUsesOnlyTheCurrentStorageNamespace() {
+        val previous = usesCollectionRows
+        try {
+            usesCollectionRows = true
+            for (account in listOf("student-1", "student_1", "student1")) {
+                val current = listOf("inbox" + AccountContext.scheduleSuffix(account))
+                assertEquals(current, AccountPreferences.stores("inbox", account))
+                assertEquals(current, AccountPreferences.cleanupStores("inbox", account, listOf("student-1", "student_1")))
+                assertEquals(current, AccountPreferences.cleanupStores("inbox", account, emptyList()))
+            }
+            usesCollectionRows = false
+            assertEquals(listOf("inbox_student_1"), AccountPreferences.stores("inbox", "student-1"))
+        } finally {
+            usesCollectionRows = previous
+        }
+    }
+
     @Test fun clearsOnlyExactAccountKeysAndKeepsAmbiguousLegacyData() {
         val previous = keyValueStoreRootOverride
         keyValueStoreRootOverride = Files.createTempDirectory("account-cleanup-").toFile()
