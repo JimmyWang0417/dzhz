@@ -67,12 +67,14 @@ private class KtorCardMemory(
 ) : CampusCardStore {
     // Session IDs are transient. Never persist a user's transactions under a reusable file name.
     private val cached = MutableStateFlow<CampusCardSnapshot?>(null)
-    // Each detail request passes the exact same card back when its transactions arrive.
-    // Keep requests distinct even when StateFlow conflates identical balances.
+    // Unscoped callers pass the exact same card back when their transactions arrive.
     private val pending = mutableListOf<Pair<CardInfo, Long>>()
     private var droppedPending = false
-    private var writeRevision = 0L
+    // Starting a detail read orders its two results without invalidating any other read.
+    private var sequence = 0L
+    private var balanceRevision = 0L
     private var ledgerRevision = 0L
+    private val writeRevision get() = maxOf(balanceRevision, ledgerRevision)
     // savedAt belongs to the balance. A resume/payment balance read must not extend ledger freshness.
     private var ledgerAt: Long? = null
     val snapshots: StateFlow<CampusCardSnapshot?> = cached.asStateFlow()
@@ -105,16 +107,13 @@ private class KtorCardMemory(
 
     override suspend fun load(accountId: String?) = current(accountId)
 
-    private class HomeWrite(var expected: Long)
-
-    private suspend fun publish(accountId: String?, home: HomeWrite?, write: () -> Unit) {
+    private suspend fun publish(accountId: String?, request: Long?, write: () -> Unit) {
         val caller = currentCoroutineContext()
         accounts.withIdentityLock {
             caller.ensureActive()
-            if (!validOwner(accountId) || home != null && home.expected != writeRevision) return@withIdentityLock
+            // Equality allows the same request to complete after its own balance write.
+            if (!validOwner(accountId) || request != null && request < writeRevision) return@withIdentityLock
             write()
-            // The second half of this home refresh may follow its own balance write.
-            home?.expected = writeRevision
         }
     }
 
@@ -150,14 +149,14 @@ private class KtorCardMemory(
         if (validOwner(account)) onWidgetUpdated()
     }
 
-    // A detail request without a balance cannot use the CardInfo identity in pending.
-    // Capture its fallback revision before either request starts, just as for home reads.
+    // The balance and ledger can complete on either side of a resume/payment refresh.
     fun requestStore(detail: Boolean = false): CampusCardStore {
-        val request = accounts.withIdentityLock { HomeWrite(writeRevision) }
+        val request = accounts.withIdentityLock { ++sequence }
+        val detailStart = request.takeIf { detail }
         val home = request.takeUnless { detail }
         return object : CampusCardStore by this@KtorCardMemory {
             override suspend fun persistCard(card: CardInfo, accountId: String?) =
-                this@KtorCardMemory.persistCard(card, accountId, home)
+                this@KtorCardMemory.persistCard(card, accountId, home, detailStart)
 
             override suspend fun persistTransactions(
                 transactions: List<Transaction>,
@@ -172,25 +171,26 @@ private class KtorCardMemory(
                 from: LocalDate,
                 to: LocalDate,
                 accountId: String?,
-            ) = this@KtorCardMemory.persist(card, transactions, from, to, accountId, home)
+            ) = this@KtorCardMemory.persist(card, transactions, from, to, accountId, home, detailStart)
         }
     }
 
     override suspend fun persistCard(card: CardInfo, accountId: String?) =
         persistCard(card, accountId, null)
 
-    private suspend fun persistCard(card: CardInfo, accountId: String?, home: HomeWrite?) {
+    private suspend fun persistCard(card: CardInfo, accountId: String?, home: Long?, detailStart: Long? = null) {
         publish(accountId, home) {
+            if (detailStart != null && detailStart <= balanceRevision) return@publish
             val at = Clock.System.now().toEpochMilliseconds()
-            writeRevision++
-            if (home == null) {
+            balanceRevision = detailStart ?: home ?: ++sequence
+            if (home == null && detailStart == null) {
                 // Failed ledger requests never send a completion. Bound retained cards and
                 // stop trusting unidentified standalone completions after eviction.
                 if (pending.size == 16) {
                     pending.removeAt(0)
                     droppedPending = true
                 }
-                pending += card to writeRevision
+                pending += card to balanceRevision
             }
             updateBalance(card, at)
         }
@@ -216,13 +216,13 @@ private class KtorCardMemory(
         from: LocalDate,
         to: LocalDate,
         accountId: String?,
-        home: HomeWrite?,
+        home: Long?,
     ) {
         if (!coversCurrentCardPeriod(to)) return
         publish(accountId, home) {
             val previous = cached.value ?: return@publish
             // An unavailable balance must not acquire a new timestamp from a successful ledger request.
-            ledgerRevision = ++writeRevision
+            ledgerRevision = home ?: ++sequence
             ledgerAt = Clock.System.now().toEpochMilliseconds()
             cached.value = previous.withTransactions(transactions.toList(), from, to)
             updateSpending(transactions, from, to)
@@ -235,33 +235,36 @@ private class KtorCardMemory(
         from: LocalDate,
         to: LocalDate,
         accountId: String?,
-        home: HomeWrite?,
+        home: Long?,
+        detailStart: Long? = null,
     ) {
         publish(accountId, home) {
             val at = Clock.System.now().toEpochMilliseconds()
             val today = campusDateTimeOf(at).date
-            val index = if (home == null) pending.indexOfFirst { it.first === card } else -1
-            if (index >= 0) {
-                val started = pending.removeAt(index).second
+            val index = if (home == null && detailStart == null) pending.indexOfFirst { it.first === card } else -1
+            // After either an accepted or a superseded balance, this completion can only
+            // contribute its independently ordered ledger. Never restore the response card.
+            val started = detailStart?.takeIf { it <= writeRevision } ?: pending.getOrNull(index)?.second
+            if (started != null) {
+                if (index >= 0) pending.removeAt(index)
                 val newer = cached.value ?: return@publish
                 if (started > ledgerRevision && today in from..to &&
                     newer.cardInfo.account == card.account && newer.cardInfo.studentNo == card.studentNo
                 ) {
                     ledgerRevision = started
-                    writeRevision++
                     ledgerAt = at.takeIf { sameBalance(newer.cardInfo, card) }
                     cached.value = newer.withTransactions(transactions.toList(), from, to)
                     updateSpending(transactions, from, to)
                 }
                 return@publish
             }
-            if (home == null && droppedPending) return@publish
-            writeRevision++
+            if (home == null && detailStart == null && droppedPending) return@publish
+            balanceRevision = detailStart ?: home ?: ++sequence
             if (!coversCurrentCardPeriod(to, today)) {
                 updateBalance(card, at)
                 return@publish
             }
-            ledgerRevision = writeRevision
+            ledgerRevision = balanceRevision
             ledgerAt = at
             cached.value = CampusCardSnapshot(
                 card, transactions.toList(), from.toString(), to.toString(),

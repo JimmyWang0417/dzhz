@@ -96,6 +96,7 @@ import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.main.LaunchBulletins
 import com.xjtu.toolbox.main.LaunchUpdateHost
 import com.xjtu.toolbox.media.ExportedFileHistory
+import com.xjtu.toolbox.home.MobileHomeSummaries
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.officialservices.KtorDirectory
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -631,6 +632,16 @@ internal class KtorWorkspace(
             writeTimer = { timer ->
                 platform.notifications.saveLibraryTimer(accountId, timer)
                 KtorCampusLiveActivity.notifyChanged()
+            },
+            invalidateHome = {
+                try {
+                    cache.dropJson(MobileHomeSummaries.summaryKey(AppRoute.Library.id))
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    // The in-memory invalidation still wins when disk cleanup fails.
+                }
+                KtorSignals.requestHomeRefresh()
             },
             onMyPageSeatCard = platform.notifications::updateSeatCard,
             onDeskBookingConfirmed = platform.notifications::confirmQuietSeatAtDesk,

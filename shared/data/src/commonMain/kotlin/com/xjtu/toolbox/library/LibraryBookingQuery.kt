@@ -10,6 +10,9 @@ import kotlinx.coroutines.ensureActive
 
 /** 查询失败绝不能当作预约已取消的证据。 */
 object LibraryBookingQuery {
+    /** A newer read or action took precedence. The submitted mutation must not be retried. */
+    class Superseded : IllegalStateException("Booking query superseded")
+
     class Page(val html: String, val finalUrl: String)
 
     fun isRedirectedToLogin(body: String, finalUrl: String): Boolean =
@@ -37,6 +40,9 @@ object LibraryBookingQuery {
                 currentCoroutineContext().ensureActive()
                 try {
                     onRecognized(page.html, page.finalUrl, booking)
+                } catch (e: Superseded) {
+                    currentCoroutineContext().ensureActive()
+                    return Result.failure(e)
                 } catch (e: Exception) {
                     // 保存历史记录失败不能使学校接口的有效响应失效。
                     if (e is CancellationException || e is AccountSwitchedException || e is SessionExpiredFailure) throw e

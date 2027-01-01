@@ -22,9 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -44,6 +42,7 @@ internal class KtorLibraryHost(
     private val lastModifiedMillis: (String) -> Long,
     private val readTimer: () -> LibraryBookingTimer?,
     private val writeTimer: (LibraryBookingTimer?) -> Unit,
+    private val invalidateHome: () -> Unit,
     private val onMyPageSeatCard: (String?, MyBookingInfo?) -> (suspend (() -> Boolean) -> Unit)? = { _, _ -> null },
     private val onDeskBookingConfirmed: (String?, MyBookingInfo, Long) -> Unit = { _, _, _ -> },
     private val bulletinQuietEnabled: () -> Boolean = { false },
@@ -52,7 +51,6 @@ internal class KtorLibraryHost(
 ) {
     // Both pages share this order under the account lock. A local action invalidates all older reads.
     private val history = KtorBookingHistoryOrder()
-    private class SupersededBookingRead : CancellationException("Superseded booking query")
 
     private fun beginHistoryRead(): (String, String, MyBookingInfo?) -> Unit {
         val order = accounts.withIdentityLock { history.begin() }
@@ -60,7 +58,7 @@ internal class KtorLibraryHost(
             val cards = LibraryPages.parseCards(html, url)
             val submit = accounts.withIdentityLock {
                 if (!isCurrent()) throw StaleSessionOperation()
-                if (!history.accept(order)) throw SupersededBookingRead()
+                if (!history.accept(order)) throw LibraryBookingQuery.Superseded()
                 val registration = onMyPageSeatCard(account, booking)
                 LibraryLog.recordCards(account, cards)
                 LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText)
@@ -81,12 +79,15 @@ internal class KtorLibraryHost(
         begin = ::beginHistoryRead,
     )
 
-    suspend fun readForHome(): Result<MyBookingInfo?> = try {
-        homeReader.fetchMyBooking()
-    } catch (superseded: SupersededBookingRead) {
-        // Skip just the outdated seat result. A real cancellation must still stop home refresh.
-        currentCoroutineContext().ensureActive()
-        Result.failure(superseded)
+    fun needsHomeRefresh(): Boolean = accounts.withIdentityLock { history.needsHomeRefresh }
+
+    suspend fun readForHome(publish: (MyBookingInfo?) -> Unit) {
+        val action = accounts.withIdentityLock { history.lastAction }
+        homeReader.fetchMyBooking().onSuccess { booking ->
+            accounts.withIdentityLock {
+                if (isCurrent()) history.publishHome(action) { publish(booking) }
+            }
+        }
     }
 
     private val plans = LibraryPlanCache(cacheDirectory, lastModifiedMillis)
@@ -240,6 +241,7 @@ internal class KtorLibraryHost(
         accounts.withIdentityLock {
             if (!isCurrent()) return@withIdentityLock
             history.acted()
+            invalidateHome()
             actedAt = Clock.System.now().toEpochMilliseconds()
             writeTimer(timer)
         }

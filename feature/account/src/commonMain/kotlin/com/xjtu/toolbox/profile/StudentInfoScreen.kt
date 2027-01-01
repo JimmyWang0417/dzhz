@@ -122,12 +122,17 @@ fun StudentInfoScreen(
     classifyError: (Exception) -> StudentInfoError = { StudentInfoError.UNAVAILABLE },
     rememberAuthLauncher: (@Composable ((StudentInfoVerifyResult) -> Unit) -> (String, String) -> Unit)? = null,
     onAcquirePrivacy: (() -> () -> Unit)? = null,
+    retryProfile: (suspend () -> HelloProfile?)? = null,
     onReportSnapshot: (@Composable (HelloProfile?, List<StudentInfoField>) -> Unit)? = null,
 ) {
     val strings = AccountStrings.current
     var profile by remember(accountId) { mutableStateOf(initialProfile) }
+    var profileChecked by remember(accountId) { mutableStateOf(false) }
     LaunchedEffect(accountId) {
-        loadProfile()?.let { profile = it }
+        val loaded = loadProfile()
+        ensureActive()
+        if (loaded != null) profile = loaded
+        profileChecked = true
     }
     val p = profile?.takeIf { it.hasContent() }
     val ss = rememberStudentInfo(
@@ -187,6 +192,8 @@ fun StudentInfoScreen(
                     if (p != null) {
                         IdentityCard(p, Modifier.enterOnce())
                         if (p.hasMentor()) MentorCard(p, Modifier.enterOnce())
+                    } else if (profileChecked && retryProfile != null) {
+                        key(accountId) { ProfileRetryCard(retryProfile) { profile = it } }
                     }
                     if (sections != null) {
                         if (sections.public.isNotEmpty()) {
@@ -217,6 +224,35 @@ fun StudentInfoScreen(
                 }
             }
         }
+    }
+}
+
+/** 仅此按钮可触发个人信息系统的交互认证，学工重试和锁屏验证不联动。 */
+@Composable
+private fun ProfileRetryCard(retry: suspend () -> HelloProfile?, onLoaded: (HelloProfile) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var retrying by remember { mutableStateOf(false) }
+    fun request() {
+        if (retrying) return
+        retrying = true
+        scope.launch {
+            try {
+                val loaded = retry()
+                ensureActive()
+                if (loaded != null) onLoaded(loaded)
+            } finally {
+                retrying = false
+            }
+        }
+    }
+    InfoCard(null) {
+        ErrorState(
+            title = AccountStrings.current.profileStudentInfoTitle,
+            message = AccountStrings.current.profileFetchFailed,
+            onRetry = ::request,
+            retrying = retrying,
+            compact = true,
+        )
     }
 }
 
