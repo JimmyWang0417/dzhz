@@ -3,6 +3,7 @@ package com.xjtu.toolbox.archive
 import com.xjtu.toolbox.jiaocai1.LOCAL_PDF_PREFIX
 import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -318,7 +319,7 @@ class SharedArchiveImportTest {
             target.failWriteRows = true
 
             val outcome = assertIs<SharedArchiveImportOutcome.Failed>(SharedArchiveImport.apply(planned))
-            assertTrue(outcome.reason.contains("已撤回这次导入写下的所有内容"), outcome.reason)
+            assertTrue(outcome.reason.contains(SettingsStrings.current.archiveRollbackAll), outcome.reason)
             assertEquals(before, target.snapshotState(), "mode=$mode 必须完整回滚")
             assertFalse(ledger.contains(planned.identity))
         }
@@ -347,7 +348,7 @@ class SharedArchiveImportTest {
         val outcome = assertIs<SharedArchiveImportOutcome.Failed>(
             SharedArchiveImport.apply(planned) { ++calls <= 2 }
         )
-        assertTrue(outcome.reason.contains("已撤回这次导入写下的所有内容"), outcome.reason)
+        assertTrue(outcome.reason.contains(SettingsStrings.current.archiveRollbackAll), outcome.reason)
         assertEquals(before, target.snapshotState())
         assertFalse(ledger.contains(planned.identity))
     }
@@ -372,7 +373,7 @@ class SharedArchiveImportTest {
         target.failPutFile = true
         target.failRemoveKey = true
         val failed = assertIs<SharedArchiveImportOutcome.Failed>(SharedArchiveImport.apply(planned))
-        assertTrue(failed.reason.contains("没能撤回"), failed.reason)
+        assertTrue(failed.reason.contains(SettingsStrings.current.archiveRollbackPartial(1)), failed.reason)
 
         val healthy = FakeArchiveTarget()
         val throwingLedger = object : ArchiveImportLedger {
@@ -491,7 +492,7 @@ class SharedArchiveImportTest {
             partition == "first"
         }
         assertIs<SharedArchiveImportOutcome.Failed>(result)
-        assertTrue(result.reason.contains("没能撤回"), result.reason)
+        assertTrue(result.reason.contains(SettingsStrings.current.archiveRollbackPartial(1)), result.reason)
         assertEquals(0, undoCalls)
         assertFalse(ledger.contains(planned.identity))
     }
