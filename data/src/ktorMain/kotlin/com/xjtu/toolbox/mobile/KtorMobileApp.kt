@@ -601,6 +601,11 @@ internal class KtorWorkspace(
             scope = scope,
             cacheDirectory = platform::appCacheDirectory,
             lastModifiedMillis = platform::lastModifiedMillis,
+            readTimer = { platform.notifications.loadLibraryTimer(accountId) },
+            writeTimer = { timer ->
+                platform.notifications.saveLibraryTimer(accountId, timer)
+                KtorCampusLiveActivity.notifyChanged()
+            },
             onMyPageSeatCard = platform.notifications::updateSeatCard,
             onDeskBookingConfirmed = platform.notifications::confirmQuietSeatAtDesk,
             bulletinQuietEnabled = platform.notifications::bulletinQuietEnabled,

@@ -104,7 +104,7 @@ internal suspend fun KtorScheduleHost.agentScheduleQuery(
         custom = { term -> customCourses.getByTerm(accountId, term) },
         readHolidays = { holidays.peekCached(screenCache) },
         changes = { term -> MobileScheduleRouter.changeEvents(term, accountId) },
-        lmsLinks = { cachedScheduleLmsLinks(screenCache, accountId, current) },
+        lmsLinks = { cachedScheduleLmsLinks(screenCache, accountId, current, loadDues = com.xjtu.toolbox.lms.LmsDueStore::load) },
         nextTermNote = { day ->
             if (current() && isOnline()) CalendarAgentQueries(screenCache, publicFeeds.calendar).nextTermNote(day)
             else ""
