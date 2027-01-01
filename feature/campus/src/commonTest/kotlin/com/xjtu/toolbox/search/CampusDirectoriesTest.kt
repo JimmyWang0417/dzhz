@@ -2,6 +2,7 @@ package com.xjtu.toolbox.search
 
 import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.home.SearchWords
+import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.writeAs
 import com.xjtu.toolbox.yellowpage.YellowPageApi
@@ -49,6 +50,30 @@ class CampusDirectoriesTest {
         // 同名的各校区都列
         assertTrue("曲江校区" in CampusPlaceDirectory.places("西二楼").map { it.first.campus })
         assertTrue(CampusPlaceDirectory.places("挂科").isEmpty())
+    }
+
+    @Test
+    fun officialServicesOpenByNameOrSearchInside() = runTest {
+        var raw: String? = null
+        val directory = OfficialServiceDirectory { raw }
+        // 没有目录时带着词进去搜，等别处都没有才出
+        val inside = directory.find("心理咨询").single()
+        assertTrue(inside.lastResort)
+        assertEquals(AppRoute.OfficialServices("心理咨询"), inside.route)
+
+        fun service(name: String, department: String, clicks: Int) =
+            """{"id":"$name","serviceName":"$name","serviceUrl":"https://a.example/","serviceDepartmentName":"$department","clickNum":$clicks}"""
+        raw = """{"code":0,"data":[{"label":"学生","services":[${service("本科生选课", "教务处", 5)},${service("选课手册", "教务处", 9)},
+            ${service("心理咨询预约", "心理中心", 1)},${service("教务处公章", "教务处", 1)}]}]}"""
+        // 用得多的在前，写明部门，点开的是这一项
+        assertEquals(listOf("选课手册", "本科生选课"), directory.find("选课").map { it.title })
+        val counselling = directory.find(SearchWords.subjectOf("心理咨询在哪")).first()
+        assertEquals(AppRoute.OfficialServices("心理咨询预约"), counselling.route)
+        assertEquals("心理中心", counselling.note)
+        // 名字有对上的就不按部门列；都对不上才按部门
+        assertEquals(listOf("教务处公章"), directory.find("教务处").map { it.title })
+        assertEquals(listOf("心理咨询预约"), directory.find("心理中心").map { it.title })
+        assertTrue(directory.find("食堂").isEmpty())
     }
 
     @Test

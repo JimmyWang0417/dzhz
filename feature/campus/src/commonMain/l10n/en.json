@@ -547,6 +547,7 @@
   "official_search_empty_title": "No matching services",
   "official_search_empty_subtitle": "Try service name, pinyin, or department",
   "official_search_results": "Search Results",
+  "official_search_for": "Search Official Services for \"{query}\"",
   "official_favorites_title": "Favorites",
   "official_footer_note": "Services open in the built-in browser with your Unified Authentication session. Campus-only services automatically route via WebVPN when off campus.",
   "official_a11y_detail": "Service details",

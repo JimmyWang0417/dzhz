@@ -547,6 +547,7 @@
   "official_search_empty_title": "没有找到相关服务",
   "official_search_empty_subtitle": "试试服务名、拼音或主管部门",
   "official_search_results": "搜索结果",
+  "official_search_for": "在官方服务中搜索「{query}」",
   "official_favorites_title": "我的收藏",
   "official_footer_note": "服务在内置浏览器里打开，统一认证的登录态有效时免密进入；进入本页时会先确认登录态，必要时重新登录。校内服务在校外自动走 WebVPN。",
   "official_a11y_detail": "服务详情",

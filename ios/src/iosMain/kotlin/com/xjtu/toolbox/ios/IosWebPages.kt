@@ -46,7 +46,7 @@ internal const val IOS_OFFICIAL_SERVICES_STORE = "official_services_cache"
 private const val MAX_DIRECTORY_CHARS = 2 * 1024 * 1024
 
 @Composable
-internal fun IosOfficialServicesPage(context: IosPageContext) {
+internal fun IosOfficialServicesPage(context: IosPageContext, find: String) {
     if (context.demo != null) {
         IosPageBox { ErrorState(message = DEMO_UNAVAILABLE, modifier = Modifier.fillMaxSize()) }
         return
@@ -59,6 +59,7 @@ internal fun IosOfficialServicesPage(context: IosPageContext) {
             vm = viewModel { OfficialServicesDirectoryViewModel(IosDirectorySource(session)) },
             onBack = context.back,
             onOpen = open,
+            find = find,
             toVpnUrl = iosWebVpn::toVpnUrl,
             // 学校网站的明文链接浏览器会先换成 HTTPS 打开，换不了时再提示
             cleartextAllowed = { host -> iosCleartextAllowed(host) || isSchoolHost(host) },

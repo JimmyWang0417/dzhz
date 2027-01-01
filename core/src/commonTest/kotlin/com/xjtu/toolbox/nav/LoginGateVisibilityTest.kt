@@ -24,6 +24,15 @@ class LoginGateVisibilityTest {
         assertEquals(null, online.mobileRouteGate(true, false, false))
     }
 
+    @Test fun loginGateIsTitledByThePageEvenWithArguments() {
+        for (route in listOf(AppRoute.OfficialServices(), AppRoute.OfficialServices("选课"))) {
+            assertEquals("官方服务", route.mobileRouteGate(false, false, false)?.title)
+        }
+        // 网页也带参数，不能认成目录里的「网站导航」
+        val print = AppRoute.Browser("https://dzpz.xjtu.edu.cn/").mobileRouteGate(false, false, false)
+        assertEquals(com.xjtu.toolbox.auth.LoginType.DZPZ.label, print?.title)
+    }
+
     @Test fun textbookLaunchersPreserveGuestShelfAndReaderArguments() {
         val opened = mutableListOf<AppRoute>()
         for (route in listOf(AppRoute.Jiaocai, AppRoute.Jiaocai1)) {

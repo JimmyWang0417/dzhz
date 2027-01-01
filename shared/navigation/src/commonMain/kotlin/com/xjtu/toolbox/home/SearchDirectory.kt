@@ -16,8 +16,11 @@ interface SearchDirectory {
     suspend fun find(subject: String): List<DirectoryHit>
 }
 
-/** 点了打开 [route]，没有的打开 [link]（`tel:` 是拨号）。 */
-class DirectoryHit(val title: String, val note: String, val route: AppRoute? = null, val link: String? = null)
+/**
+ * 点了打开 [route]，没有的打开 [link]（`tel:` 是拨号）。
+ * [lastResort] 是本机没有目录、要点进去才查得到的，别的都没找到时才出。
+ */
+class DirectoryHit(val title: String, val note: String, val route: AppRoute? = null, val link: String? = null, val lastResort: Boolean = false)
 
 /** 按名字找；整句里带着名字的也算，取最长的。 */
 fun <T> Iterable<T>.searchNamed(subject: String, names: (T) -> List<String>): List<T> = searchRanked(subject, names).ifEmpty {

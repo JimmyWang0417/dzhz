@@ -184,6 +184,9 @@ private fun SearchResultList(
     val url = remember(query) { searchUrlOf(query) }
     val screens = results.filterIsInstance<SearchEntry.Screen>()
     val prompts = results.filterIsInstance<SearchEntry.AgentPrompt>()
+    // 要点进去才查得到的，只在手上什么都没找到时出
+    val known = found?.filter { group -> group.hits.none { it.lastResort } }
+    val groups = known?.ifEmpty { if (screens.isEmpty() && answers.isEmpty() && url == null) found else known }
 
     // 末尾让出小白条和键盘，最后一条结果能滚到它们上面
     val bottomInset = WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
@@ -217,14 +220,14 @@ private fun SearchResultList(
                 Spacer(Modifier.height(SEARCH_GROUP_GAP))
             }
         }
-        for (group in found.orEmpty()) item(key = "directory_${group.directory.owner.id}") {
+        for (group in groups.orEmpty()) item(key = "directory_${group.directory.owner.id}") {
             SectionLabel(group.directory.title)
             ResultGroup {
                 group.hits.forEach { hit ->
                     SearchResultRow(
                         SearchIcon.Route(group.directory.owner), hit.title, hit.note,
                         // 同名的楼靠校区区分，说明也要念
-                        spoken = "${hit.title}, ${hit.note}",
+                        spoken = listOf(hit.title, hit.note).filter { it.isNotEmpty() }.joinToString(", "),
                         onClickLabel = strings.searchA11yCall.takeIf { hit.route == null },
                     ) { hit.route?.let(onNavigate) ?: hit.link?.let(onOpenLink) }
                 }
@@ -241,7 +244,7 @@ private fun SearchResultList(
                     SearchResultRow(SearchIcon.Agent, query, strings.searchAskWithQuery, onClick = { onAskAgent(query) })
                 }
             }
-        } else if (url == null && screens.isEmpty() && answers.isEmpty() && found?.isEmpty() == true) {
+        } else if (url == null && screens.isEmpty() && answers.isEmpty() && groups?.isEmpty() == true) {
             item(key = "empty") { EmptyState(strings.searchNoMatches) }
         }
     }

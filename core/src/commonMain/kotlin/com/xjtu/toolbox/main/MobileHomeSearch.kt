@@ -101,7 +101,7 @@ class MobileSearchHost(
     val accountType: AccountType,
     /** 功能目录之外的入口（插件的公开页）。 */
     val extraServices: @Composable () -> List<AppService> = { emptyList() },
-    /** 搜索时一起查的目录（地图、黄页），换账号时才换。 */
+    /** 搜索时一起查的目录（官方服务、地图、黄页），换账号时才换。 */
     val directories: List<SearchDirectory> = emptyList(),
     /** 把输入的网址用 WebVPN 打开；null = 这一端没有 WebVPN，不显示这一项。 */
     val openWithWebVpn: ((String) -> Unit)? = null,
