@@ -123,10 +123,10 @@ internal fun KtorHomeScreen(
         else workspace.accounts.profileFor(workspace.epoch, workspace.accountId)
     }
     val profile = profileFlow?.collectAsState()?.value
-    val greetingName = demo?.student?.name
+    val fullName = demo?.student?.name
         ?: profile?.name?.takeIf { it.isNotBlank() }
         ?: accountState.active?.takeIf { it.accountId == workspace.accountId }?.nickname?.takeIf { it.isNotBlank() }
-        ?: workspace.accountId
+        ?: ""
     val demoBooking = demo?.library?.currentBooking?.collectAsState(demo.library.bookingInfo())?.value
     val cardSnapshot by workspace.card.snapshotFlow.collectAsState()
     val cardCache = remember(cardSnapshot, now.date) {
@@ -198,7 +198,7 @@ internal fun KtorHomeScreen(
 
     val settingsOpen = remember { mutableStateOf(false) }
     val todayNow = rememberUpdatedState(now.date)
-    val greetingNow = rememberUpdatedState(greetingName)
+    val fullNameNow = rememberUpdatedState(fullName)
     val pluginServicesNow = rememberUpdatedState(pluginServices)
     val inboxNow = rememberUpdatedState(inboxSummary)
     val cardCacheNow = rememberUpdatedState(cardCache)
@@ -214,7 +214,7 @@ internal fun KtorHomeScreen(
             scope = scope,
             usageStore = usageStore,
             today = { todayNow.value },
-            greeting = { greetingNow.value },
+            readFullName = { fullNameNow.value },
             pluginServices = { pluginServicesNow.value },
             inboxProvider = { inboxNow.value },
             cardCache = { cardCacheNow.value },
@@ -611,7 +611,7 @@ internal class KtorHomeHost(
     private val scope: CoroutineScope,
     private val usageStore: SiteUsageStore,
     private val today: () -> LocalDate,
-    private val greeting: () -> String,
+    private val readFullName: () -> String,
     private val pluginServices: () -> List<AppService>,
     private val inboxProvider: () -> HomeInboxSummary?,
     private val cardCache: () -> MobileHomeCardCache,
@@ -674,8 +674,7 @@ internal class KtorHomeHost(
     @Composable
     override fun weatherDay() = if (workspace.isLoggedIn) state.weatherDay else null
 
-    override val greetingName: String
-        get() = greeting()
+    override val fullName: String get() = readFullName()
     override val dateLabel: String
         get() = today().let { "${L10nFormat.monthDay(it)} ${L10nFormat.weekdayFull(it.dayOfWeek)}" }
     override val weekNumber: Int get() = state.weekNumber

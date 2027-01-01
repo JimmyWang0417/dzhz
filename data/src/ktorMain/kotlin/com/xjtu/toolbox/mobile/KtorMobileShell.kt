@@ -49,6 +49,7 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.MfaRequiredException
 import com.xjtu.toolbox.auth.SiteLoginGateResult
 import com.xjtu.toolbox.cache.SavedPagesHost
+import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.data.SiteUsageStore
 import com.xjtu.toolbox.feedback.AppFeedbackSource
@@ -242,9 +243,19 @@ internal fun KtorMainShell(
     val loggedIn = workspace.isLoggedIn
     val type = workspace.accountType
     val agentEnabled = ktorSettings.agentEnabled
-    remember(workspace) {
+    val campusForOwner = remember(workspace) {
         SavedPagesHost.open = if (demo || !loggedIn) null else ({ _ -> workspace.cache })
-        workspace
+        val lookup: (String?) -> String? = { owner ->
+            if (demo || owner != workspace.accountId || !workspace.isCurrent()) null
+            else workspace.accounts.profileFor(workspace.epoch, workspace.accountId)?.value?.campusName
+        }
+        UsualCampus.profileCampus = lookup
+        lookup
+    }
+    DisposableEffect(campusForOwner) {
+        onDispose {
+            if (UsualCampus.profileCampus === campusForOwner) UsualCampus.profileCampus = { null }
+        }
     }
     LaunchedEffect(workspace) { ExpandOrigins.clear() }
     val backStack = remember(workspace) { pageStackOf(AppRoute.Main) }

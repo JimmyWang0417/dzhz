@@ -165,6 +165,8 @@ private class KtorSettingsHost(
 ) : SettingsHost {
     private val workspace get() = context.workspace
     private val platform get() = workspace.platform
+    override val account: String? get() = workspace.accountId.takeIf { workspace.isLoggedIn }
+    override val fullName: String get() = workspace.fullName
     override val accountType: AccountType get() = workspace.accountType
     override val versionText: String = mobileVersionText(platform.appVersion, platform.appVersionCode, preview = platform.appPreview)
     override val honoredRows: Set<SettingsRow> = SettingsRow.entries.filterTo(LinkedHashSet()) {
