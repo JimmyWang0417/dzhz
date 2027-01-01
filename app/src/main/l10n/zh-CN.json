@@ -506,7 +506,7 @@
   "settings_notice_sources": "推送来源",
   "settings_group_bg_remind": "后台提醒",
   "settings_remind_library_desc": "签到快超时、暂离未返座",
-  "settings_remind_schedule_desc": "调课、停课、考前 3 天",
+  "settings_remind_schedule_desc": "调课、停课；考前 3 天、前一晚和考前 1 小时",
   "settings_remind_swipe_desc": "下课前 10 分钟查一次，没查到刷卡记录就通知",
   "settings_remind_lms_due_desc": "作业截止前 48 小时未交",
   "settings_remind_lms_msg_desc": "作业退回、成绩、讨论回复和公告",

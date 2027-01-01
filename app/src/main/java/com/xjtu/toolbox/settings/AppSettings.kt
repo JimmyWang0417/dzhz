@@ -984,7 +984,10 @@ internal fun setAndroidReminder(context: Context, kind: ReminderKind, enabled: B
     ReminderStore.setEnabled(kind, enabled)
     when (kind) {
         ReminderKind.LIBRARY -> if (!enabled) LibraryReminderScheduler.sync(context, null)
-        ReminderKind.SCHEDULE -> ScheduleWatchScheduler.apply(context)
+        ReminderKind.SCHEDULE -> {
+            ScheduleWatchScheduler.apply(context)
+            com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(context)
+        }
         ReminderKind.LMS, ReminderKind.LMS_MESSAGE -> LmsDeadlineScheduler.apply(context)
         ReminderKind.GRADE -> GradeWatchScheduler.apply(context)
         ReminderKind.CAMPUS_CARD -> CampusCardWatchScheduler.apply(context)

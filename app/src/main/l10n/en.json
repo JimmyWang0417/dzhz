@@ -506,7 +506,7 @@
   "settings_notice_sources": "Sources",
   "settings_group_bg_remind": "Background reminders",
   "settings_remind_library_desc": "Before check-in or return deadlines",
-  "settings_remind_schedule_desc": "Schedule changes, cancellations, and 3 days before exams",
+  "settings_remind_schedule_desc": "Schedule changes and cancellations; 3 days before, the night before, and 1 hour before exams",
   "settings_remind_swipe_desc": "Checks 10 min before class ends and alerts if no swipe found",
   "settings_remind_lms_due_desc": "Unsubmitted assignments 48h before deadline",
   "settings_remind_lms_msg_desc": "Returned work, grades, replies, and announcements",

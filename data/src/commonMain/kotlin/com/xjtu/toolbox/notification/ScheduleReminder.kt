@@ -70,6 +70,7 @@ class ScheduleReminder(
         holidays: () -> Map<LocalDate, String> = { emptyMap() },
         scheduleChanged: () -> Unit = {},
         examsChanged: () -> Unit = {},
+        planExams: (List<ExamItem>) -> Boolean = { false },
     ): List<ReminderMessage> {
         if (owner.isBlank() || reading.term.isBlank() || !current() || !state.isEnabled(ReminderKind.SCHEDULE)) {
             return emptyList()
@@ -80,7 +81,7 @@ class ScheduleReminder(
             schedule = { reading.schedule }, exams = { reading.exams },
             publish = { if (current()) it() }, send = { messages += it },
             scheduleChanged = scheduleChanged, examsChanged = examsChanged,
-            retryScheduleFailure = false,
+            retryScheduleFailure = false, planExams = planExams,
         )
         return if (current()) messages else emptyList()
     }
@@ -111,6 +112,8 @@ class ScheduleReminder(
         scheduleChanged: () -> Unit,
         examsChanged: () -> Unit,
         retryScheduleFailure: Boolean,
+        /** 到点提醒的端收下考试表、返回 true，这里就不再发临考提醒。 */
+        planExams: (List<ExamItem>) -> Boolean = { false },
     ) {
         currentCoroutineContext().ensureActive()
         if (!current()) return
@@ -166,13 +169,15 @@ class ScheduleReminder(
                     ScheduleCache.writeExams(store, term, items)
                     examsChanged()
                 }
-                val now = clock().toLocalDateTime(CampusTimeZone)
+                val at = clock()
+                val now = at.toLocalDateTime(CampusTimeZone)
                 val seen = state.seenExams(account)
-                val due = ReminderRules.dueExams(items, now) { it in seen }
+                val due = if (planExams(items)) emptyList<ExamCountdown.Next>() else ReminderRules.dueExams(items, now) { it in seen }
                 if (due.isNotEmpty()) {
                     val receipt = state.pendingExamKey(account, due.map { ReminderRules.examId(it.exam) })
                     // 新到期的才发，但正文写全这几天没考的：同一个通知位，只写新的会把之前提醒过、还没考的那场顶掉
-                    val message = if (receipt != null) ReminderRules.examMessage(ReminderRules.dueExams(items, now) { false }) else null
+                    val pending = ReminderRules.dueExams(items, now) { false }.map { it.exam }
+                    val message = if (receipt != null) ExamReminderPlan.message(pending, at.toEpochMilliseconds()) else null
                     if (message != null && receipt != null) send(message.copy(key = receipt))
                 }
             },

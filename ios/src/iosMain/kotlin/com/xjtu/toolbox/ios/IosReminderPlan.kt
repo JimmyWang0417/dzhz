@@ -8,18 +8,18 @@ import com.xjtu.toolbox.emptyroom.StudySeatRules
 import com.xjtu.toolbox.emptyroom.StudySeatStore
 import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.library.MyBookingInfo
+import com.xjtu.toolbox.notification.ExamReminderPlan
+import com.xjtu.toolbox.notification.ExamReminders
 import com.xjtu.toolbox.notification.LibraryReminderDeadline
 import com.xjtu.toolbox.notification.LibraryReminderPlan
 import com.xjtu.toolbox.notification.LibraryReminderWork
 import com.xjtu.toolbox.notification.ReminderKind
-import com.xjtu.toolbox.notification.ReminderRules
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.notification.SelfTodoReminderPlan
 import com.xjtu.toolbox.notification.TimedReminders
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.CourseItem
-import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.weather.CampusWeather
 import com.xjtu.toolbox.weather.CampusWeatherStore
@@ -35,7 +35,6 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
-import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -74,9 +73,6 @@ internal data class IosScheduledNotices(
 internal object IosReminderPlan {
     /** 往后排几天。超过系统上限时留最近的，之后每次打开都会补上。 */
     private const val DAYS = 14
-    private const val EVENING_MINUTE = 20 * 60
-    private const val MORNING_MINUTE = 9 * 60
-    private const val BEFORE_EXAM_MS = 60 * 60_000L
 
     /** [term] 是本学期的课表和考试，还没同步过是 null。 */
     suspend fun build(accountId: String, term: ScheduleCards.TermSchedule?, cache: ScheduleCacheStore): IosScheduledNotices {
@@ -88,7 +84,7 @@ internal object IosReminderPlan {
         val notices = buildList {
             if (term != null) {
                 addAll(classes(term, now, IosReminderOptions.classAheadMinutes, weather))
-                if (ReminderState().isEnabled(ReminderKind.SCHEDULE)) addAll(exams(term, now))
+                if (ReminderState().isEnabled(ReminderKind.SCHEDULE)) addAll(exams(accountId, cache, now))
             }
             addAll(IosTodoReminders.plan(accountId, now))
             addAll(studySeat(accountId, now))
@@ -135,35 +131,20 @@ internal object IosReminderPlan {
         )
     }
 
-    /** 考试：前 3 天早上、前一天晚上各一次，写明时刻的开考前 1 小时再一次。 */
-    private fun exams(term: ScheduleCards.TermSchedule, now: Long): List<IosNotice> {
-        val upcoming = ExamCountdown.upcoming(term.exams, campusDateTimeOf(now))
-        val early = upcoming.groupBy { it.date }.flatMap { (date, sameDay) ->
-            listOf(ReminderRules.EXAM_AHEAD_DAYS to MORNING_MINUTE, 1 to EVENING_MINUTE).mapNotNull { (days, minute) ->
-                // 文案按弹出那天说「还有几天」，不是按排的这一刻
-                val message = ReminderRules.examMessage(sameDay.map { it.copy(daysLeft = days) }) ?: return@mapNotNull null
-                IosNotice(
-                    id = "exam:$date:$days",
-                    title = message.title,
-                    body = message.lines.ifEmpty { listOf(message.text) }.joinToString("\n"),
-                    link = SCHEDULE_LINK,
-                    at = campusMinuteMs(date.minus(days, DateTimeUnit.DAY), minute),
-                    thread = "exam",
-                )
-            }
-        }
-        val soon = upcoming.mapIndexedNotNull { index, next ->
-            val start = ExamCountdown.startTimeOf(next.exam) ?: return@mapIndexedNotNull null
+    /** 考试：时刻和文字见 [ExamReminderPlan]，文字按响的那一刻写。考试表经 [ExamReminders]，学校返回空表时照原来的排。 */
+    private fun exams(accountId: String, cache: ScheduleCacheStore, now: Long): List<IosNotice> {
+        val exams = ExamReminders(accountId).also { it.refresh(cache, now) }.exams
+        return ExamReminderPlan.rings(exams).filter { it.at > now }.mapNotNull { ring ->
+            val message = ExamReminderPlan.messageOn(exams, ring.date, ring.at) ?: return@mapNotNull null
             IosNotice(
-                id = "exam:${next.date}:soon:$index",
-                title = IosStrings.current.reminderExamTitle(next.exam.courseName),
-                body = ReminderRules.examDetail(next.exam),
+                id = "exam:${ring.date}:${ring.at}",
+                title = message.title,
+                body = message.lines.ifEmpty { listOf(message.text) }.joinToString("\n"),
                 link = SCHEDULE_LINK,
-                at = campusEpochMsOf(LocalDateTime(next.date, start)) - BEFORE_EXAM_MS,
+                at = ring.at,
                 thread = "exam",
             )
         }
-        return early + soon
     }
 
     /** 「我坐这儿」：这间教室下一节有课之前提醒。 */

@@ -238,6 +238,7 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
                     HomeSignals.scheduleVersion++
                     com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
                     com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+                    com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(context)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -251,6 +252,8 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
     val resumeScope = rememberCoroutineScope()
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestForegroundRefresh(context)
+        // 可能刚从系统设置里打开通知权限或渠道回来
+        com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(context)
         com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
         resumeScope.launch {
             launch { runCatching { loginState.ensureCampusDetected() } }

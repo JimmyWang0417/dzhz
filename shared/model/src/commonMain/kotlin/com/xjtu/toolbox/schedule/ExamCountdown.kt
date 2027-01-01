@@ -223,7 +223,8 @@ object ExamCountdown {
 
     private fun value(raw: String): String = clean(raw).takeUnless { it.lowercase() in UNSET }.orEmpty()
 
-    private fun normalized(exam: ExamItem): ExamItem {
+    /** 统一全半角、日期和时间的写法，「未定」一类当作没写。不同来源的考试表先过一遍再比较。 */
+    fun normalized(exam: ExamItem): ExamItem {
         val cleaned = exam.copy(examTime = value(exam.examTime))
         val start = startTimeOf(cleaned)
         val end = endTimeOf(cleaned)
