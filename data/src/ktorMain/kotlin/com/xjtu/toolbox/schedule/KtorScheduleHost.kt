@@ -5,6 +5,7 @@ import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.account.courseLinks
 import com.xjtu.toolbox.account.emptyRooms
 import com.xjtu.toolbox.account.fetchSchedule
+import com.xjtu.toolbox.account.reminderLmsTodos
 import com.xjtu.toolbox.account.siteChannel
 import com.xjtu.toolbox.account.timetable
 import com.xjtu.toolbox.auth.AccountType
@@ -15,9 +16,11 @@ import com.xjtu.toolbox.home.PublicHomeCards
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.lms.LmsDueStore
+import com.xjtu.toolbox.lms.LmsDueCollector
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.LmsSource
 import com.xjtu.toolbox.mobile.publicHomeFeeds
+import com.xjtu.toolbox.mobile.GuestKeyValueStore
 import com.xjtu.toolbox.social.FriendTimetables
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -102,9 +105,10 @@ internal class KtorScheduleHost(
         return true
     }
 
-    private val files = PrivateScheduleStorage(accountId, ::isCurrent)
-    override val customCourses: CustomCourseStore = files.customCourses
-    private val store = KeyValueScheduleCacheStore(files.cacheStore())
+    private val files = if (accountId.isEmpty()) null else PrivateScheduleStorage(accountId, ::isCurrent)
+    override val customCourses: CustomCourseStore = files?.customCourses
+        ?: KeyValueCustomCourseStore(GuestKeyValueStore(), ownerAccountId = "")
+    private val store = KeyValueScheduleCacheStore(files?.cacheStore() ?: GuestKeyValueStore())
 
     override fun changeEvents(termCode: String): List<ScheduleChangeEvent> {
         if (!isLoggedIn) return emptyList()
@@ -137,7 +141,15 @@ internal class KtorScheduleHost(
     override fun captureSession(): () -> Boolean = ::isCurrent
 
     override suspend fun dueHomeworks(accountId: String): List<LmsDue> {
-        if (accountId != this.accountId || !isLoggedIn) return emptyList()
+        if (accountId != this.accountId || accountId == DEMO_ACCOUNT_ID || !isLoggedIn) return emptyList()
+        LmsDueCollector.refreshIfStale(
+            account = accountId,
+            todos = { accounts.withAccount(epoch) { it.reminderLmsTodos() } },
+            allowed = { isCurrent() && isOnline() && accounts.canRefreshSilently(epoch, accountId) },
+            publish = { write -> accounts.withIdentityLock { if (isCurrent()) write() } },
+            isCurrent = ::isCurrent,
+        )
+        if (!isCurrent()) return emptyList()
         return LmsDueStore.load(accountId).takeIf { isCurrent() }.orEmpty()
     }
 
@@ -158,7 +170,7 @@ internal class KtorScheduleHost(
     internal suspend fun visitCache(clear: Boolean): Long {
         if (!isCurrent()) throw CancellationException(DataStrings.current.ktorAccountSwitched)
         val extra = visitExtraCaches(accountId, clear, ::isCurrent)
-        return files.visitCachedEntries(clear) + extra
+        return (files?.visitCachedEntries(clear) ?: 0L) + extra
     }
 
     override val isLoggedIn: Boolean get() = source != null && accountId.isNotEmpty() && captureSession()()

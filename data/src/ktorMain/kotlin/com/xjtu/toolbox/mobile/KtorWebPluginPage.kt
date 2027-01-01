@@ -7,7 +7,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountSnapshot
 import com.xjtu.toolbox.account.BrowserSessionHandoff
 import com.xjtu.toolbox.auth.casUrlOrNull
@@ -35,7 +34,7 @@ internal fun KtorWebPluginRoute(
     mainTabs: MainTabState,
     tabId: String?,
     identity: AccountSnapshot,
-    active: Account?,
+    workspace: KtorWorkspace,
     epoch: Long,
     vpn: CampusWebVpnCodec,
     plugins: KtorPluginsHandle,
@@ -44,9 +43,12 @@ internal fun KtorWebPluginRoute(
     onBack: () -> Unit,
     renderBrowser: @Composable (MobileEmbeddedBrowserPage, () -> Boolean) -> Unit,
 ) {
+    if (workspace.isDemo || !workspace.isCurrent() || identity.epoch != epoch) return
     val accounts = platform.accounts
+    val active = identity.active?.takeIf { it.accountId == workspace.accountId && accounts.ownsSession(epoch, it.accountId) }
+    if (!workspace.isGuest && active == null) return
     val signal = LocalPageVisible.current
-    val visible = { navigator.isVisibleRoute(mainTabs, route, tabId, signal.value) }
+    val visible = { workspace.isCurrent() && navigator.isVisibleRoute(mainTabs, route, tabId, signal.value) }
     if (visible() && identity.ready && !identity.unavailable) {
         key(route, epoch, active?.accountId) {
             var page by remember { mutableStateOf<MobileEmbeddedBrowserPage?>(null) }
@@ -128,6 +130,7 @@ internal fun KtorWebPluginRoute(
                             }
                         } else null
                     } else null
+                    if (!visible() || !session.current()) return@LaunchedEffect
                     val opened = platform.browser.openPage(
                         KtorBrowserOpenSpec(
                             startUrl = startUrl,
@@ -147,10 +150,8 @@ internal fun KtorWebPluginRoute(
                     try {
                         session.awaitRemoval()
                     } finally {
-                        if (session.current() && navigator.backStack.any { it === route } &&
-                            opened.actionUrl(vpn) != null
-                        ) {
-                            pluginPositions.save(route, session.record, opened.url)
+                        if (workspace.isCurrent() && session.current() && navigator.backStack.any { it === route }) {
+                            opened.actionUrl(vpn)?.let { pluginPositions.save(route, session.record, it) }
                         }
                     }
                     page = null

@@ -216,6 +216,7 @@ fun MobilePluginManagement(
 fun MobilePluginsPage(
     host: MobilePluginHost,
     onBack: () -> Unit,
+    settingsAvailable: Boolean = true,
     onOpenDetail: (String) -> Unit,
 ) {
     val strings = CoreStrings.current
@@ -273,8 +274,10 @@ fun MobilePluginsPage(
         title = strings.routeTitlePlugins,
         onBack = onBack,
         actions = {
-            GlassToolbarActionButton(onClick = { showSettings = true }) {
-                Icon(Icons.Default.Tune, contentDescription = strings.pluginSettingsDesc)
+            if (settingsAvailable) {
+                GlassToolbarActionButton(onClick = { showSettings = true }) {
+                    Icon(Icons.Default.Tune, contentDescription = strings.pluginSettingsDesc)
+                }
             }
         },
         bottomContent = {
@@ -361,7 +364,7 @@ fun MobilePluginsPage(
                         host = host,
                         installed = host.records.associate { it.id to it.versionCode },
                         settingsRevision = settingsRevision,
-                        onOpenSettings = { showSettings = true },
+                        onOpenSettings = { if (settingsAvailable) showSettings = true },
                         onOpenEntry = { entry -> onOpenDetail(entry.id) },
                         modifier = Modifier.fillMaxSize(),
                         glassTop = page.top,
@@ -371,7 +374,7 @@ fun MobilePluginsPage(
             }
         }
 
-        if (showSettings) {
+        if (settingsAvailable && showSettings) {
             MobilePluginSettingsSheet(
                 host = host,
                 onDismiss = {
@@ -1001,6 +1004,13 @@ private fun PluginIconTile(name: String, iconName: String, type: String, size: D
     }
 }
 
+private fun checkedPluginLink(url: String): String? = try {
+    PluginRepoUrlParser.requireSafePublicHttpsUrl(url)
+} catch (invalid: IllegalArgumentException) {
+    invalid.message?.let { showFailure(it) }
+    null
+}
+
 @Composable
 private fun MobilePluginSettingsSheet(
     host: MobilePluginHost,
@@ -1008,15 +1018,17 @@ private fun MobilePluginSettingsSheet(
     onInstallFromFile: () -> Unit,
 ) {
     val strings = CoreStrings.current
-    var indexUrl by remember { mutableStateOf(PluginCatalogSettings.url) }
-    fun updateUrl(url: String) {
-        indexUrl = url
-        PluginCatalogSettings.url = url
+    val initialUrl = remember { PluginCatalogSettings.url }
+    var indexUrl by remember { mutableStateOf(initialUrl) }
+    fun saveCatalog() {
+        val url = indexUrl.trim().ifBlank { PluginCatalogSettings.DEFAULT_INDEX_URL }
+        if (url == initialUrl) return
+        checkedPluginLink(url)?.let { PluginCatalogSettings.url = it }
     }
 
     RoundSheet(
         show = true,
-        onDismissRequest = onDismiss,
+        onDismissRequest = { saveCatalog(); onDismiss() },
         title = strings.pluginSettingsDesc,
         halfFirst = false,
         sideMargin = 0.dp,
@@ -1040,7 +1052,7 @@ private fun MobilePluginSettingsSheet(
                 ) {
                     TextField(
                         value = indexUrl,
-                        onValueChange = ::updateUrl,
+                        onValueChange = { indexUrl = it },
                         label = strings.pluginSettingsIndexUrl,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -1056,7 +1068,7 @@ private fun MobilePluginSettingsSheet(
                     trailing = {
                         PillButton(
                             text = strings.pluginSettingsResetBtn,
-                            onClick = { updateUrl(PluginCatalogSettings.DEFAULT_INDEX_URL) },
+                            onClick = { indexUrl = PluginCatalogSettings.DEFAULT_INDEX_URL },
                             small = true,
                             enabled = indexUrl != PluginCatalogSettings.DEFAULT_INDEX_URL,
                         )
@@ -1069,7 +1081,7 @@ private fun MobilePluginSettingsSheet(
                 ArrowPreference(
                     title = strings.pluginSettingsInstallFileTitle,
                     summary = strings.pluginSettingsInstallFileSub,
-                    onClick = onInstallFromFile,
+                    onClick = { saveCatalog(); onInstallFromFile() },
                 )
                 PreferenceItem(
                     title = strings.pluginSettingsClearCacheTitle,
@@ -1274,7 +1286,7 @@ fun MobilePluginDetailScreen(
                 notes = notes,
                 notesUrl = notesUrl,
                 hasUpdate = record != null && offer != null,
-                onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                onOpenUrl = { url -> checkedPluginLink(url)?.let { runCatching { uriHandler.openUri(it) } } },
             )
 
             // Toggles & Pages (installed only)
@@ -1312,7 +1324,7 @@ fun MobilePluginDetailScreen(
                 binding = binding,
                 candidateSource = candidateSource,
                 installedSizeBytes = installedSizeBytes,
-                onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                onOpenUrl = { url -> checkedPluginLink(url)?.let { runCatching { uriHandler.openUri(it) } } },
             )
 
             // Uninstall
@@ -2495,7 +2507,7 @@ private fun MobileInstallDialogHost(
                     isUpdate = isUpdate,
                     capState = capState,
                     consentDecisions = consentDecisions,
-                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                    onOpenUrl = { url -> checkedPluginLink(url)?.let { runCatching { uriHandler.openUri(it) } } },
                 )
             }
 

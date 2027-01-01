@@ -23,6 +23,8 @@ internal const val PIDAI_BACKGROUND_SYSTEM_PROMPT =
         "否则只输出 JSON：{\"title\":\"不超过 16 字\",\"body\":\"不超过 150 字，纯文本不含 Markdown\"}。"
 
 private const val MAX_TOOL_RESULT_CHARS = 12_000
+// 与前台 AgentRunner 的工具调用总数上限一致，整轮超过剩余额度时不执行部分调用。
+private const val MAX_BACKGROUND_TOOL_CALLS = 20
 
 /**
  * Pure-KMP Ktor background task runner shared by non-Android hosts:
@@ -45,7 +47,7 @@ internal object KtorPidaiBackgroundRunner {
     }
 
     suspend fun runPublicTask(
-        wire: KtorAgentWire,
+        wire: AgentTransport,
         config: AgentConfig,
         today: String,
         prompt: String,
@@ -68,16 +70,20 @@ internal object KtorPidaiBackgroundRunner {
         )
         val format = config.copy(thinkingEnabled = false)
         val rounds = maxRounds.coerceAtLeast(1)
+        var remainingCalls = MAX_BACKGROUND_TOOL_CALLS
+        var tainted = false
 
         return try {
             for (round in 0 until rounds) {
                 currentCoroutineContext().ensureActive()
                 if (!current()) return null
-                val allowTools = toolDefs.isNotEmpty() && round < rounds - 1
+                val allowTools = toolDefs.isNotEmpty() && remainingCalls > 0 && round < rounds - 1
                 val reqBody = buildRequest(format, history, toolDefs, toolArray, allowTools)
                 val reply = wire.stream(format, reqBody, {}, {})
                 if (!current()) return null
                 if (allowTools && reply.toolCalls.isNotEmpty()) {
+                    if (reply.toolCalls.size > remainingCalls) return null
+                    remainingCalls -= reply.toolCalls.size
                     history += buildJsonObject {
                         put("role", "assistant")
                         if (reply.content.isNotBlank()) put("content", reply.content)
@@ -101,21 +107,27 @@ internal object KtorPidaiBackgroundRunner {
                     for (call in reply.toolCalls) {
                         currentCoroutineContext().ensureActive()
                         if (!current()) return null
-                        val output = if (call.name in allowedNames) {
-                            try {
-                                tools.execute(call.name, call.arguments)
+                        val output = when {
+                            call.name !in allowedNames -> ToolReply.notFound("tool", call.name)
+                            // 后台无人可以确认，不执行需要用户同意的调用。
+                            tools.approvalFor(call.name, call.arguments, ToolCallContext(tainted)) != null ->
+                                "status: approval_required"
+                            else -> try {
+                                val result = tools.execute(call.name, call.arguments).take(MAX_TOOL_RESULT_CHARS)
+                                if (tools.isExternalSource(call.name)) {
+                                    tainted = true
+                                    "${ToolReply.EXTERNAL_DATA_BELOW}\n$result\n${ToolReply.EXTERNAL_DATA}"
+                                } else result
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (_: Exception) {
                                 "error: tool_failed"
                             }
-                        } else {
-                            ToolReply.notFound("tool", call.name)
                         }
                         history += buildJsonObject {
                             put("role", "tool")
                             put("tool_call_id", call.id)
-                            put("content", output.take(MAX_TOOL_RESULT_CHARS))
+                            put("content", output)
                         }
                     }
                     continue

@@ -76,7 +76,7 @@ fun planDynamicSchedule(items: List<DynamicScheduleItem>, now: Instant): Dynamic
     val midnight = today.plus(1, DateTimeUnit.DAY).atStartOfDayIn(CampusTimeZone).toEpochMilliseconds()
     val remaining = items.filter { it.endAt > nowMs }
     val ongoing = remaining.filter { it.startAt <= nowMs }.minByOrNull { it.endAt }
-    val current = ongoing ?: remaining.firstOrNull()
+    val current = ongoing ?: remaining.minByOrNull { it.startAt }
     val nextBoundary = remaining.flatMap { listOf(it.startAt, it.endAt) }
         .filter { it > nowMs }.minOrNull() ?: midnight
     return DynamicSchedulePlan(

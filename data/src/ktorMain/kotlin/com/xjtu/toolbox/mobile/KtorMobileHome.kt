@@ -21,6 +21,7 @@ import com.xjtu.toolbox.account.coupons
 import com.xjtu.toolbox.account.judge
 import com.xjtu.toolbox.account.paymentCode
 import com.xjtu.toolbox.account.ktorFitnessSource
+import com.xjtu.toolbox.account.reminderLmsTodos
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
@@ -72,6 +73,7 @@ import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.library.LibraryFocus
 import com.xjtu.toolbox.library.LibraryLastSeat
 import com.xjtu.toolbox.lms.loadLmsHome
+import com.xjtu.toolbox.lms.LmsDueCollector
 import com.xjtu.toolbox.main.BottomTab
 import com.xjtu.toolbox.main.HomeTabFrame
 import com.xjtu.toolbox.main.SiteLoginHost
@@ -447,7 +449,16 @@ internal class KtorHomeState(pinned: List<String>?) {
                             courses = lms::myCourses,
                             activities = lms::courseActivities,
                             isCurrent = workspace::isCurrent,
-                            collectDeadlines = {},
+                            collectDeadlines = {
+                                if (workspace.accounts.canRefreshSilently(workspace.epoch, workspace.accountId)) {
+                                    LmsDueCollector.collect(
+                                        account = workspace.accountId,
+                                        todos = { workspace.accounts.withAccount(workspace.epoch) { it.reminderLmsTodos() } },
+                                        publish = workspace::publishIfCurrent,
+                                        isCurrent = workspace::isCurrent,
+                                    )
+                                }
+                            },
                         )
                         saveStat(AppRoute.Lms(), stat)
                     }

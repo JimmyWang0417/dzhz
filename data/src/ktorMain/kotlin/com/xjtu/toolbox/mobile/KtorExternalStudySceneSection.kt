@@ -18,6 +18,7 @@ import io.github.dzhz.ui.lists.SettingsCard
 import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.lists.SwitchPreference
 import io.github.dzhz.ui.theme.DzhzTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** Platform-neutral specification for an external scene automation study nudge section. */
@@ -53,13 +54,16 @@ internal fun KtorExternalStudySceneSection(platform: KtorMobilePlatform) {
                     if (updating) return@SwitchPreference
                     updating = true
                     scope.launch {
-                        val ok = platform.setExternalStudySceneEnabled(target)
-                        if (ok) {
-                            enabled = target
-                        } else {
+                        try {
+                            if (platform.setExternalStudySceneEnabled(target)) enabled = target
+                            else showFailure(spec.syncFailed)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
                             showFailure(spec.syncFailed)
+                        } finally {
+                            updating = false
                         }
-                        updating = false
                     }
                 },
             )

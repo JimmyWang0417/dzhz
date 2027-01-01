@@ -205,11 +205,7 @@ private fun KtorOnlineLobbyContent(
         kind = kind,
         ruleParam = ruleParam,
         onSessionReady = onSessionReady,
-        onCancel = {
-            nearLinkHandle.close()
-            bleHandle.close()
-            onCancel()
-        },
+        onCancel = onCancel,
         copy = copy,
         hostOptions = hostOptions,
         onRequestHost = ::requestHost,

@@ -16,6 +16,8 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.dzhz.ui.page.LocalPageVisible
 import com.xjtu.toolbox.agent.PidaiHideOrb
 import com.xjtu.toolbox.account.attendanceSite
 import com.xjtu.toolbox.attendance.AppAttendanceSource
@@ -76,20 +78,6 @@ private fun KtorFaceVerification(
             accountId = workspace.accountId,
         )
     }
-    val dark = LocalIsDarkTheme.current
-    LaunchedEffect(handle, handle.attempt, handle.bounds.isEmpty) {
-        if (!handle.bounds.isEmpty) handle.show()
-    }
-    LaunchedEffect(handle, handle.bounds, dark) { handle.updateArea(dark) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { handle.setFaceVisible(true) }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { handle.setFaceVisible(false) }
-    DisposableEffect(handle) {
-        handle.setFaceVisible(true)
-        onDispose {
-            handle.setFaceVisible(false)
-            handle.close()
-        }
-    }
     if (!workspace.isCurrent() || !handle.current()) {
         return KtorPageBox {
             ErrorState(DataStrings.current.ktorAccountSwitched, onRetry = null, modifier = Modifier.fillMaxSize())
@@ -98,6 +86,24 @@ private fun KtorFaceVerification(
     val failure = handle.failure
     if (failure != null) {
         return KtorPageBox { ErrorState(failure, onRetry = onRetry, modifier = Modifier.fillMaxSize()) }
+    }
+    val dark = LocalIsDarkTheme.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val visible = LocalPageVisible.current
+    LaunchedEffect(handle, handle.attempt, handle.bounds.isEmpty) {
+        if (!handle.bounds.isEmpty) handle.show()
+    }
+    LaunchedEffect(handle, handle.bounds, dark) { handle.updateArea(dark) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { handle.setFaceVisible(visible.value) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { handle.setFaceVisible(false) }
+    LaunchedEffect(handle, visible.value, lifecycle) {
+        handle.setFaceVisible(visible.value && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(handle) {
+        onDispose {
+            handle.setFaceVisible(false)
+            handle.close()
+        }
     }
     Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) {
         FaceVerificationFrame(

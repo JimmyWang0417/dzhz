@@ -1,6 +1,7 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.lms.KtorLmsIdentity
 import com.xjtu.toolbox.lms.LmsLogin
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.freshRsaPublicKey
@@ -106,6 +107,7 @@ internal class CampusSession(
     internal val readySites = ready.asStateFlow()
     private val webSso = Mutex()
     internal val lmsWebSso = Mutex()
+    internal val lmsIdentity = KtorLmsIdentity()
     internal val pluginCasLock = Mutex()
     internal val pluginWebVpnLock = Mutex()
     internal val pluginCasSessions = mutableMapOf<String, PluginCasBinding>()

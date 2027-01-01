@@ -421,6 +421,7 @@ internal interface KtorNotificationsBridge {
         nowEpochMs: Long = kotlin.time.Clock.System.now().toEpochMilliseconds(),
     ): String = "unsupported"
     suspend fun clearCampusLiveActivity() {}
+    fun clearCampusLiveActivityOnExit() {}
 }
 
 internal interface KtorPluginsHandle {

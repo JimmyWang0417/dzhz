@@ -61,6 +61,7 @@ import com.xjtu.toolbox.auth.SilentReAuth
 import com.xjtu.toolbox.auth.MfaDialogHost
 import com.xjtu.toolbox.auth.ktorCampusPublicClient
 import com.xjtu.toolbox.lms.AppLmsSource
+import com.xjtu.toolbox.lms.KtorLmsIdentity
 import com.xjtu.toolbox.lms.LMS_NON_DEADLINE_TYPES
 import com.xjtu.toolbox.lms.LmsApi
 import com.xjtu.toolbox.lms.LmsBulletin
@@ -276,7 +277,7 @@ private const val ONBOARDING_STORE = "onboarding"
 private const val FIRST_RUN_LOGIN_DONE_KEY = "first_run_login_done"
 
 /** 未登录访客模式用的纯内存键值存储，避免触碰空账号的私有磁盘分区。 */
-private class GuestKeyValueStore : KeyValueStore {
+internal class GuestKeyValueStore : KeyValueStore {
     private val data = mutableMapOf<String, Any>()
     override fun getString(key: String): String? = data[key] as? String
     override fun putString(key: String, value: String?) {
@@ -319,7 +320,7 @@ internal class KtorWorkspace(
 ) {
     val isDemo: Boolean get() = demo != null
     val isGuest: Boolean get() = demo == null && accountId.isEmpty()
-    val isLoggedIn: Boolean get() = demo != null || (!isGuest && accounts.ownsSession(epoch, accountId))
+    val isLoggedIn: Boolean get() = !isGuest && isCurrent()
     val nickname: String?
         get() = if (isGuest) null else accounts.state.value.active?.takeIf { it.accountId == accountId }?.nickname?.ifBlank { null }
 
@@ -327,10 +328,16 @@ internal class KtorWorkspace(
         get() = demo?.student?.name ?: accounts.profileFor(epoch, accountId)?.value?.name?.ifBlank { null }
             ?: nickname.orEmpty()
 
-    fun isCurrent(): Boolean = demo != null || (!isGuest && accounts.ownsSession(epoch, accountId))
+    fun isCurrent(): Boolean {
+        if (!scope.isActive || options.demo != isDemo) return false
+        if (isDemo) return true
+        if (!isGuest) return accounts.ownsSession(epoch, accountId)
+        val state = accounts.state.value
+        return state.ready && !state.unavailable && state.active == null && state.epoch == epoch &&
+            AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == null
+    }
 
-    fun isCurrentAgentSession(): Boolean = scope.isActive && options.demo == isDemo &&
-        (if (isGuest) agent.isCurrentAccount() else isCurrent())
+    fun isCurrentAgentSession(): Boolean = isCurrent() && (!isGuest || agent.isCurrentAccount())
 
     /** 小岱在页面真正可见时才会取走内容，写入和取出时都要核对来源会话。 */
     fun openAgentPrompt(
@@ -349,13 +356,13 @@ internal class KtorWorkspace(
     }
 
     fun publishIfCurrent(block: () -> Unit) {
-        if (demo != null) block()
-        else if (!isGuest) accounts.withIdentityLock {
-            if (accounts.ownsSession(epoch, accountId)) block()
+        accounts.withIdentityLock {
+            if (isCurrent()) block()
         }
     }
 
     val vpn: CampusWebVpnCodec by lazy { CampusWebVpnCodec(::webVpnAesCfb128) }
+    val lmsIdentity = accounts.sessionFor(epoch, accountId)?.lmsIdentity ?: KtorLmsIdentity()
     val pluginPositions = BrowserReturnPositions()
 
     internal val privateStorage by lazy {
@@ -489,43 +496,65 @@ internal class KtorWorkspace(
         StoreLmsCache(cache, Dispatchers.IO)
     }
 
+    // The queue belongs to the authenticated workspace, not to a page composition.
+    val replayDownloads: KtorReplayDownloadsHandle? by lazy {
+        if (isDemo || isGuest) null
+        else platform.media.createReplayDownloads(epoch, accountId, scope) { id ->
+            checkNotNull(lms).activityDetail(id)
+        }
+    }
+
+    private fun createLms(interactive: Boolean): LmsSource {
+        val delegate = platform.media.createLmsFiles(epoch, accountId, exportedFiles)
+        return AppLmsSource(
+            siteProvider = { accounts.siteChannel(epoch, LoginType.LMS, interactive = interactive) },
+            files = object : LmsFiles {
+                override suspend fun image(url: String): ByteArray? = delegate.image(url)
+                override suspend fun upload(upload: LmsUpload): ByteArray? = delegate.preview(upload)
+                override val canSave: Boolean = interactive
+                override suspend fun save(job: LmsDownloadJob): LmsDownloadResult {
+                    check(interactive && isCurrent())
+                    return delegate.save(job)
+                }
+                override fun publicPathLabel(): String = ""
+                override val supportsVideoQueue: Boolean = interactive
+                override val replayQueueChanges get() = if (interactive) replayDownloads?.delegate?.changes else null
+                override fun replayQueueKey(activityId: Int, video: LmsReplayVideo) =
+                    com.xjtu.toolbox.lms.lmsReplayTaskKey(activityId, video)
+                override suspend fun queueReplayVideos(
+                    courseName: String,
+                    activityTitle: String,
+                    activityId: Int,
+                    videos: List<LmsReplayVideo>,
+                ): Int {
+                    if (!interactive || !isCurrent()) return 0
+                    return replayDownloads?.delegate?.enqueue(courseName, activityTitle, activityId, videos) ?: 0
+                }
+                override suspend fun replayDownloadStates(activityId: Int): Map<String, String> =
+                    if (interactive && isCurrent()) replayDownloads?.delegate?.states(activityId).orEmpty() else emptyMap()
+            },
+            canAnswerRollcall = false,
+            createApi = { site ->
+                LmsApi(site) { request -> ktorCampusPublicClient.readLmsReplay(request) }
+            },
+        )
+    }
+
     val lms: LmsSource? by lazy {
         when {
             demo != null -> demo.lms
             isGuest -> null
-            else -> {
-                val delegate = platform.media.createLmsFiles(epoch, accountId, exportedFiles)
-                AppLmsSource(
-                    siteProvider = { accounts.siteChannel(epoch, LoginType.LMS, interactive = false) },
-                    files = object : LmsFiles {
-                        override suspend fun image(url: String): ByteArray? = delegate.image(url)
-                        override suspend fun upload(upload: LmsUpload): ByteArray? = delegate.preview(upload)
-                        override val canSave: Boolean = true
-                        override suspend fun save(job: LmsDownloadJob): LmsDownloadResult = delegate.save(job)
-                        override fun publicPathLabel(): String = ""
-                        override val supportsVideoQueue: Boolean = false
-                        override suspend fun queueReplayVideos(
-                            courseName: String,
-                            activityTitle: String,
-                            activityId: Int,
-                            videos: List<LmsReplayVideo>,
-                        ): Int = 0
-                        override suspend fun replayDownloadStates(activityId: Int): Map<String, String> = emptyMap()
-                    },
-                    canAnswerRollcall = false,
-                    createApi = { site ->
-                        LmsApi(site) { request -> ktorCampusPublicClient.readLmsReplay(request) }
-                    },
-                )
+            else -> object : LmsSource by createLms(interactive = false) {
+                override suspend fun markBulletinRead(bulletin: LmsBulletin) = false
+                override suspend fun markNotificationsRead() = false
+                override suspend fun markNonDeadlineNotificationsRead() = false
             }
         }
     }
 
-    // Only the foreground LMS page receives this adapter. Background readers, the
-    // schedule and agent keep the non-interactive source and cannot send receipts.
     val foregroundLms: LmsSource? by lazy {
-        val reads = lms ?: return@lazy null
-        if (isDemo) return@lazy reads
+        if (isDemo || isGuest) return@lazy lms
+        val reads = createLms(interactive = true)
         object : LmsSource by reads {
             // Mobile export prompts for a destination per file. The batch queue
             // serializes these requests instead of opening concurrent pickers.
@@ -727,7 +756,8 @@ private fun KtorAccountRoot(
             // 与 Android 主壳一致：未登录也直接进入主界面，首启自动打开一次账号管理页
             val id = if (isLoggedIn) (active?.accountId ?: DEMO_ACCOUNT_ID) else ""
             val type = active?.accountType ?: AccountType.UNDERGRADUATE
-            val epoch = if (demo != null) AccountContext.switchEpoch else state.epoch
+            // 演示不持有任何真实登录代次，不能借此申请站点会话或接收网页凭据。
+            val epoch = if (demo != null) Long.MIN_VALUE else state.epoch
             // A corrected profile type can change the available routes without an epoch change.
             val session = Triple(id, epoch, type)
             AccountPageScope(session, demo != null) {

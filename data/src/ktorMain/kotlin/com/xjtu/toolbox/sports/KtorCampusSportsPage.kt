@@ -83,7 +83,7 @@ import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import io.github.dzhz.ui.theme.SemanticColors
 import kotlin.math.abs
-import kotlin.time.Clock
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -323,7 +323,13 @@ private fun KtorSportsRunView(
     var darkCover by remember(controller) { mutableStateOf(false) }
     var dragDistancePx by remember(controller) { mutableFloatStateOf(0f) }
     val unlockDragPx = with(LocalDensity.current) { OLED_UNLOCK_DRAG_DP.toPx() }
-    val runStartedAtMs = remember(controller) { Clock.System.now().toEpochMilliseconds() }
+    if (!workspace.isCurrent()) {
+        KtorPageBox {
+            ErrorState(message = s.ktorAccountSwitched, onRetry = null, modifier = Modifier.fillMaxSize())
+        }
+        return
+    }
+    val runTime = remember(controller) { RunTime() }
 
     LaunchedEffect(controller, bgBridgeEnabled) {
         controller.bgLocationBridge = bgBridgeEnabled
@@ -342,18 +348,20 @@ private fun KtorSportsRunView(
             if (!ready) return@LaunchedEffect
         }
     }
-    LaunchedEffect(controller, controller.running) {
+    val running = controller.running
+    LaunchedEffect(controller, running) {
+        runTime.transition(running)
+        if (!runTime.started) return@LaunchedEffect
         while (workspace.isCurrent()) {
-            val nowMs = Clock.System.now().toEpochMilliseconds()
-            val elapsedSec = ((nowMs - runStartedAtMs) / 1000L).coerceAtLeast(0L)
             KtorCampusLiveActivity.setActiveRun(
                 workspace.accountId,
                 CampusLiveActivityPolicy.Snapshot.SportsRun(
-                    elapsedSeconds = elapsedSec,
+                    elapsedSeconds = runTime.seconds(),
                     distanceText = s.ktorSportsRunLiveTiming,
-                    paused = !controller.running,
+                    paused = !running,
                 ),
             )
+            if (!running) break
             delay(5_000L)
         }
     }
@@ -361,19 +369,13 @@ private fun KtorSportsRunView(
         onDispose {
             controller.darkCover = false
             controller.dismissLeave()
+            controller.leave()
             KtorCampusLiveActivity.setActiveRun(workspace.accountId, null)
         }
     }
 
     BackHandler(enabled = true) {
         if (!darkCover) controller.guardedBack()
-    }
-
-    if (!workspace.isCurrent()) {
-        KtorPageBox {
-            ErrorState(message = s.ktorAccountSwitched, onRetry = null, modifier = Modifier.fillMaxSize())
-        }
-        return
     }
 
     Box(Modifier.fillMaxSize().background(colors.page)) {
@@ -518,4 +520,23 @@ private fun KtorSportsRunView(
             danger = true,
         )
     }
+}
+
+private class RunTime {
+    private var startedAt: kotlin.time.TimeMark? = null
+    private var elapsed = kotlin.time.Duration.ZERO
+    var started = false
+        private set
+
+    fun transition(running: Boolean) {
+        if (running && startedAt == null) {
+            startedAt = TimeSource.Monotonic.markNow()
+            started = true
+        } else if (!running) {
+            startedAt?.let { elapsed += it.elapsedNow() }
+            startedAt = null
+        }
+    }
+
+    fun seconds(): Long = (elapsed + (startedAt?.elapsedNow() ?: kotlin.time.Duration.ZERO)).inWholeSeconds
 }
