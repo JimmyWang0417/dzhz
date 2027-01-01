@@ -23,8 +23,6 @@ internal object WebTranscriptSaveSink : TranscriptSaveSink {
 
     override val actionLabel: String get() = WebStrings.current.transcriptActionLabel
 
-    override val hint: String get() = WebStrings.current.transcriptHint
-
     /** 空串 = 不画「将保存到 X」那一行（见类 KDoc 第 1 条）。 */
     override val locationLabel: String = ""
 

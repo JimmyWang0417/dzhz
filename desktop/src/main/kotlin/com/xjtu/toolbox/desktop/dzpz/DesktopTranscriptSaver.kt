@@ -2,7 +2,6 @@ package com.xjtu.toolbox.desktop.dzpz
 
 import com.xjtu.toolbox.desktop.DesktopZyxfSaver
 import com.xjtu.toolbox.desktop.l10n.DesktopStrings
-import com.xjtu.toolbox.desktop.userDownloadsDir
 import com.xjtu.toolbox.dzpz.TranscriptSaveSink
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
@@ -13,8 +12,6 @@ import kotlinx.coroutines.withContext
 object DesktopTranscriptSaver : TranscriptSaveSink {
 
     override val actionLabel: String get() = DesktopStrings.current.transcriptSaveToDownloads
-
-    override val hint: String get() = DesktopStrings.current.transcriptSaveHint(userDownloadsDir())
 
     override val locationLabel: String get() = DesktopStrings.current.transcriptLocationLabel
 

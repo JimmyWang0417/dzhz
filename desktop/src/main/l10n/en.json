@@ -110,7 +110,6 @@
   "meal_report_save_title": "Save Campus Dining Poster (?)",
   "meal_report_save_failed": "Failed to save image, please try again",
   "transcript_save_to_downloads": "Save to Downloads",
-  "transcript_save_hint": "Saves to Downloads ({dir}/); open with any PDF reader.",
   "transcript_location_label": "Downloads/",
   "transcript_default_filename": "transcript.pdf",
   "transcript_save_failed": "Save failed; check whether the Downloads folder is writable",

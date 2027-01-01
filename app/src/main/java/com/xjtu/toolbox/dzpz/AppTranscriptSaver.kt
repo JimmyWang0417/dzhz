@@ -18,8 +18,6 @@ class AppTranscriptSaver(context: Context) : TranscriptSaveSink {
 
     override val actionLabel: String get() = AppStrings.current.dzpzSaveToDownloads
 
-    override val hint: String get() = AppStrings.current.dzpzSaveHint
-
     override val locationLabel: String get() = LmsDownloadStore.publicDisplayPath()
 
     override suspend fun save(filename: String, bytes: ByteArray) {

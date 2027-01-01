@@ -46,7 +46,6 @@
   "academic_auth_expired_refresh": "Academic session expired. Please refresh and try again.",
   "academic_transcript_title": "Official Transcript",
   "academic_transcript_save_share": "Save & Share",
-  "academic_transcript_hint": "Files are saved to Downloads and the system share sheet opens so you can print or save elsewhere.",
   "academic_location_downloads": "Downloads",
   "academic_save_check_space": "Failed to save. Please check available storage.",
   "academic_judge_title": "Course Evaluation",

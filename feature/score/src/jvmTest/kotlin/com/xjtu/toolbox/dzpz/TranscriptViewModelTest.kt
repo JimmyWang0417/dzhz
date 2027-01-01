@@ -78,8 +78,10 @@ class TranscriptViewModelTest {
 
         source.failDownloadWith = null
         source.calls.clear()
+        val done = source.recordDone { vm.workflowDone }
         vm.start()
         assertEquals(WorkflowState.SUCCESS, vm.workflowState)
+        assertEquals(listOf(5f / 6), done, "前五步已经办完，进度不能从头再走")
         assertNotNull(vm.pdfBytes)
         assertEquals(1, source.calls.size, source.calls.toString())
         assertTrue(source.calls.single().startsWith("downloadPdf"))
@@ -106,8 +108,10 @@ class TranscriptViewModelTest {
         val ctx = vm.formContext!!
         val type = ctx.typeOptions.single().value
 
+        val done = source.recordDone { vm.workflowDone }
         vm.start()
 
+        assertEquals(List(6) { it / 6f }, done, "每办完一步进一格")
         assertEquals(
             listOf(
                 "getLinkageData($type)",
@@ -139,7 +143,8 @@ class TranscriptViewModelTest {
             source.calls,
         )
         // 文案来自 FriendlyError（不是异常原文），且停在失败那一步的标签上
-        assertNotNull(vm.workflowProgress)
+        assertEquals("正在保存申请…", vm.workflowProgress)
+        assertNotNull(vm.failureText)
         assertNull(vm.downloadInfo)
         assertNull(vm.pdfBytes)
     }
@@ -187,6 +192,19 @@ private class FakeTranscriptSource : TranscriptSource {
 
     val calls: MutableList<String> = mutableListOf()
     val formCalls: MutableList<Int> = mutableListOf()
+    private var readDone: (() -> Float)? = null
+    private val done = mutableListOf<Float>()
+
+    /** 每次请求时记下此刻的进度。 */
+    fun recordDone(read: () -> Float): List<Float> {
+        readDone = read
+        return done
+    }
+
+    private fun log(call: String) {
+        calls += call
+        readDone?.let { done += it() }
+    }
     var failLoadWith: Throwable? = null
     var failSubmitWith: Throwable? = null
     var failReloadWith: Throwable? = null
@@ -216,7 +234,7 @@ private class FakeTranscriptSource : TranscriptSource {
     }
 
     override suspend fun getLinkageData(ctx: FormContext, typeValue: Int): LinkageResult {
-        calls += "getLinkageData($typeValue)"
+        log("getLinkageData($typeValue)")
         return LinkageResult("2021000001", "2021", "/CPT/假.cpt", "电子证明（假）", ctx.workflowId.toString())
     }
 
@@ -225,13 +243,13 @@ private class FakeTranscriptSource : TranscriptSource {
         linkage: LinkageResult,
         typeValue: Int,
     ): SubmitResult {
-        calls += "submitCreate($typeValue)"
+        log("submitCreate($typeValue)")
         failSubmitWith?.let { throw it }
         return SubmitResult(555, "SK-假-1", 1L)
     }
 
     override suspend fun generatePreviewPdf(workflowId: Int, typeValue: Int, requestId: Int) {
-        calls += "generatePreviewPdf($workflowId, $typeValue, requestId=$requestId)"
+        log("generatePreviewPdf($workflowId, $typeValue, requestId=$requestId)")
     }
 
     override suspend fun reloadAndForward(
@@ -239,18 +257,18 @@ private class FakeTranscriptSource : TranscriptSource {
         firstResult: SubmitResult,
         typeValue: Int,
     ): SubmitResult {
-        calls += "reloadAndForward($typeValue, first=${firstResult.requestId})"
+        log("reloadAndForward($typeValue, first=${firstResult.requestId})")
         failReloadWith?.let { throw it }
         return SubmitResult(555, "SK-假-2", 2L)
     }
 
     override suspend fun getDownloadInfo(secondResult: SubmitResult): DownloadInfo {
-        calls += "getDownloadInfo(second=${secondResult.requestId})"
+        log("getDownloadInfo(second=${secondResult.requestId})")
         return DownloadInfo("成绩单（假）.pdf", "https://dzpz.xjtu.edu.cn/weaver/file/download?fid=9001", "12.3 KB")
     }
 
     override suspend fun downloadPdf(url: String): ByteArray {
-        calls += "downloadPdf($url)"
+        log("downloadPdf($url)")
         failDownloadWith?.let { if (failDownloadTimes-- > 0) throw it }
         return "PDF-假".toByteArray()
     }

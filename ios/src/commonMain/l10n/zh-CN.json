@@ -46,7 +46,6 @@
   "academic_auth_expired_refresh": "教务登录已失效，请刷新重试",
   "academic_transcript_title": "电子成绩单",
   "academic_transcript_save_share": "保存并分享",
-  "academic_transcript_hint": "文件存入下载管理，并打开系统分享面板，可打印或存储到其他位置。",
   "academic_location_downloads": "下载管理",
   "academic_save_check_space": "保存失败，请检查剩余空间",
   "academic_judge_title": "学生评教",

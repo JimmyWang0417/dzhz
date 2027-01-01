@@ -1,69 +1,72 @@
 package com.xjtu.toolbox.dzpz
 
-import io.github.dzhz.ui.lists.Station
-import io.github.dzhz.ui.lists.StationLine
-import io.github.dzhz.ui.lists.PageList
-import io.github.dzhz.ui.theme.TextSizes
-import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Icon
-import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.controls.ChoiceTile
-import androidx.compose.foundation.selection.selectableGroup
-import io.github.dzhz.ui.feedback.ProgressLine
-import io.github.dzhz.ui.controls.IconTile
-import io.github.dzhz.ui.surface.SolidCard
-import io.github.dzhz.ui.glass.ReportScrollPosition
-import io.github.dzhz.ui.glass.rememberPageGlass
-import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.glass.PageScaffold
-
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.layout.*
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.runtime.*
-import com.xjtu.toolbox.auth.LocalAuthExpiry
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import io.github.dzhz.ui.motion.DrawCheckmark
-import io.github.dzhz.ui.feedback.ErrorState
-import io.github.dzhz.ui.feedback.LoadingState
-import io.github.dzhz.ui.motion.SuccessGreen
-import io.github.dzhz.ui.motion.breath
-import io.github.dzhz.ui.motion.rememberLoopPhase
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.score.l10n.ScoreStrings
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.LocalContentColor
 import io.github.dzhz.ui.theme.SemanticColors
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * 电子成绩单下载页面
+ * 电子成绩单：上面一张卡选种类，底部一颗按钮走完申请、等待、保存。
  *
- * 流程：加载表单 → 选择学校提供的类型 → 一键申请 → 自动提交 → 下载 PDF
- * 申请前列出步骤，申请中显示当前进度
- *
- * ## 两端各一份取数，屏自己不区分
- *
- * 能走完七步的端（Android / 桌面 / **serve 模式下的 `:web`**——它在 serve 契约里是**两段式**，
- * 七步里有几步是「同一发 HTTP」或空壳，见 `CampusTranscriptApi` 的 KDoc 表格）⇒
- * [TranscriptSource.canRunWorkflow] 为 `true`，画「一键申请成绩单」与那五步的步骤预览。
- *
- * 走不完的端（campus-api 形态的 `:web` —— 那条老路只有建单表单）⇒ `canRunWorkflow` 为 `false`，
- * 这块位置画的是 [TranscriptWorkflowGapCard]（说清缺哪几步、为什么缺）—— 点了必然失败的东西不摆出来。
- *
- * 「把 PDF 存到本端该存的地方」是宿主槽位 [TranscriptSaveSink]（Android = MediaStore / 桌面 = 文件选择框 /
- * 浏览器 = Blob + 下载锚点），本端不给就不画那个按钮。
+ * 取数由各端的 [TranscriptSource] 给，能不能走完整个申请看 [TranscriptSource.canRunWorkflow]：
+ * 走不完的端不画按钮，只说明去哪里申请。把 PDF 存到哪里由宿主的 [TranscriptSaveSink] 决定，没给就不画保存。
  */
 @Composable
 fun TranscriptScreen(
@@ -82,17 +85,15 @@ fun TranscriptScreen(
     }
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.Transcript, hasContent = { vm.formContext != null }, onBack) } }
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
-
-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
     val strings = ScoreStrings.current
     val lang = AppLocale.current
+    val form = vm.formContext.takeIf { !vm.isLoading && vm.errorText == null }
 
-    // ── UI ──
     PageScaffold(
         title = strings.transcriptTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
+        bottomBar = { if (form != null && source.canRunWorkflow) TranscriptDock(vm, saveSink) },
     ) { page ->
         when {
             vm.isLoading -> LoadingState(
@@ -104,73 +105,41 @@ fun TranscriptScreen(
                 onRetry = vm::loadForm,
                 modifier = Modifier.fillMaxSize().padding(top = page.top)
             )
-            else -> {
-                val ctx = vm.formContext ?: return@PageScaffold
+            form != null -> {
+                val types = form.typeOptions.filterNot { it.cancelled }
                 val listState = rememberLazyListState()
-                io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
-
-                // 成功后自动滚动到底部
-                LaunchedEffect(vm.workflowState) {
-                    if (vm.workflowState == WorkflowState.SUCCESS) {
-                        listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - 1)
-                    }
-                }
-
+                ReportScrollPosition(listState, scrollBehavior)
                 PageList(
                     state = listState,
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     item {
-                        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(strings.transcriptTypeTitle, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
-                            ctx.typeOptions.filterNot { it.cancelled }.forEach { option ->
-                                ChoiceTile(
-                                    option.name, option.value == vm.selectedType, multiple = false,
-                                    onClick = { vm.selectType(option.value) },
-                                    enabled = vm.workflowState != WorkflowState.RUNNING,
-                                )
+                        Text(
+                            if (types.isEmpty()) strings.transcriptNoTypes else strings.transcriptTypeTitle,
+                            Modifier.padding(horizontal = 4.dp), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small,
+                        )
+                    }
+                    if (types.isNotEmpty()) item {
+                        SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 6.dp)) {
+                            Column(Modifier.selectableGroup()) {
+                                types.forEach { option ->
+                                    TypeRow(
+                                        option.name, option.value == vm.selectedType,
+                                        enabled = vm.workflowState != WorkflowState.RUNNING,
+                                    ) { vm.selectType(option.value) }
+                                }
                             }
-                            if (ctx.typeOptions.none { !it.cancelled }) Text(strings.transcriptNoTypes, modifier = Modifier.padding(horizontal = 4.dp))
                         }
                     }
-
-                    // ── 工作流状态 ──
-                    item {
-                        if (source.canRunWorkflow) {
-                            WorkflowProgressCard(
-                                state = vm.workflowState,
-                                progress = vm.workflowProgressText?.resolve(lang).orEmpty(),
-                                onStart = vm::start,
-                                enabled = vm.workflowState != WorkflowState.RUNNING && vm.selectedType != null,
-                            )
-                        } else {
-                            TranscriptWorkflowGapCard()
-                        }
+                    if (!source.canRunWorkflow) item {
+                        Text(strings.transcriptUnsupported, Modifier.padding(horizontal = 4.dp), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small)
                     }
-
-                    // ── 下载完成区域 ──
-                    if (vm.workflowState == WorkflowState.SUCCESS && vm.pdfBytes != null) {
-                        item {
-                            DownloadSuccessCard(
-                                info = vm.downloadInfo!!,
-                                pdfBytes = vm.pdfBytes!!,
-                                sink = saveSink,
-                            )
-                        }
-                    }
-
-                    // 底部留白
-                    item { Spacer(Modifier.height(32.dp)) }
                 }
             }
         }
     }
 }
-
-// ══════════════════════════════════════
-//  工作流状态
-// ══════════════════════════════════════
 
 enum class WorkflowState {
     IDLE,       // 等待用户点击
@@ -179,203 +148,81 @@ enum class WorkflowState {
     ERROR       // 失败
 }
 
-/** serve 模式下替代 [WorkflowProgressCard] 的那张卡（见屏的 KDoc）：契约只端了七步里的第一步，第 2~7 步没有端点——这里把哪几步没有、为什么没有写在屏幕上，而不是画一个点了会失败的按钮。 */
+/** 一种成绩单。选中的字用主色，右边打勾。 */
 @Composable
-private fun TranscriptWorkflowGapCard() {
-    val strings = ScoreStrings.current
-    SolidCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(
-                strings.transcriptUnsupportedTitle,
-                fontSize = TextSizes.Small,
-                fontWeight = FontWeight.SemiBold,
-                color = DzhzTheme.colors.ink
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                strings.transcriptUnsupportedSubtitle,
-                fontSize = TextSizes.Note,
-                color = DzhzTheme.colors.muted,
-            )
-        }
+private fun TypeRow(name: String, selected: Boolean, enabled: Boolean, onSelect: () -> Unit) {
+    val colors = DzhzTheme.colors
+    CompositionLocalProvider(LocalContentColor provides if (selected) colors.accent else colors.ink) {
+        ListRow(
+            name,
+            Modifier.selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect),
+            trailing = { Box(Modifier.size(20.dp)) { if (selected) Icon(Icons.Default.Check, null, Modifier.fillMaxSize(), tint = colors.accent) } },
+        )
     }
 }
 
-// ══════════════════════════════════════
-//  工作流进度卡片
-// ══════════════════════════════════════
-
+/** 底部的一颗按钮：申请、走到哪一步、保存都是它；失败的原因和办好的文件在它上面。 */
 @Composable
-private fun WorkflowProgressCard(
-    state: WorkflowState,
-    progress: String,
-    onStart: () -> Unit,
-    enabled: Boolean
-) {
+private fun TranscriptDock(vm: TranscriptViewModel, sink: TranscriptSaveSink?) {
     val strings = ScoreStrings.current
-    SolidCard(Modifier.fillMaxWidth()) {
-        Column(
-            // 必须 fillMaxWidth：IDLE/RUNNING/ERROR 三态都有撑满宽度的按钮或进度条，
-            // 唯独 SUCCESS 态只有图标 + 一行字，Column 会缩到内容宽度并贴在卡片左侧，
-            // 看起来就是「已生成」没居中。
-            Modifier.fillMaxWidth().padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            when (state) {
-                WorkflowState.IDLE -> {
-                    // 步骤预览
-                    StepsPreview()
-                    Spacer(Modifier.height(16.dp))
-                    PillButton(
-                        text = strings.transcriptApplyButton,
-                        onClick = onStart,
-                        primary = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                WorkflowState.RUNNING -> {
-                    // 处理中动画
-                    Spacer(Modifier.height(8.dp))
-                    ProgressLine(null, Modifier.fillMaxWidth(), height = 4.dp)
-                    Spacer(Modifier.height(16.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val phase = rememberLoopPhase()
-                        Icon(
-                            Icons.Default.HourglassTop,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp).graphicsLayer { alpha = breath(phase.value, low = 0.4f) },
-                            tint = DzhzTheme.colors.accent
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            progress,
-                            fontSize = TextSizes.Small,
-                            color = DzhzTheme.colors.ink.copy(alpha = 0.8f)
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-                WorkflowState.SUCCESS -> {
-                    DrawCheckmark(size = 56.dp)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        progress,
-                        fontSize = TextSizes.Body,
-                        fontWeight = FontWeight.Medium,
-                        color = SuccessGreen
-                    )
-                }
-                WorkflowState.ERROR -> {
-                    Icon(
-                        Icons.Default.Error,
-                        contentDescription = null,
-                        modifier = Modifier.size(48.dp),
-                        tint = DzhzTheme.colors.danger
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        progress,
-                        fontSize = TextSizes.Small,
-                        color = DzhzTheme.colors.danger,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    PillButton(
-                        text = strings.transcriptReapplyButton,
-                        onClick = onStart,
-                        primary = true, tonal = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StepsPreview() {
-    val strings = ScoreStrings.current
-    StationLine(
-        listOf(
-            strings.transcriptStepVerify,
-            strings.transcriptStepGenerate,
-            strings.transcriptStepSubmit,
-            strings.transcriptStepSign,
-            strings.transcriptStepDownload,
-        ).map { Station(it) },
-        Modifier.fillMaxWidth(),
-    )
-}
-
-// ══════════════════════════════════════
-//  下载成功卡片
-// ══════════════════════════════════════
-
-@Composable
-private fun DownloadSuccessCard(
-    info: DownloadInfo,
-    pdfBytes: ByteArray,
-    /** 见屏的 `saveSink` 槽位。 */
-    sink: TranscriptSaveSink?,
-) {
-    val strings = ScoreStrings.current
-    // 取成局部 val：`sink` 是函数参数，下面的 lambda（点击回调）里拿不到 smart cast
-    val saver = sink
+    val lang = AppLocale.current
+    val step = vm.workflowProgressText?.resolve(lang).orEmpty()
+    val failure = vm.failureText?.resolve(lang)
+    val file = vm.downloadInfo?.takeIf { vm.workflowState == WorkflowState.SUCCESS }
+    val pdf = vm.pdfBytes
+    val running = vm.workflowState == WorkflowState.RUNNING
+    // 从头再来时直接归零，不往回缩
+    val filled = animateFloatAsState(vm.workflowDone, if (vm.workflowDone == 0f) snap() else tween(400))
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
-    val fileColors = SemanticColors.current.info
-    SolidCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            // 文件信息
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconTile(Icons.Default.PictureAsPdf, fileColors.foreground, size = 48.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        info.filename,
-                        fontSize = TextSizes.Small,
-                        fontWeight = FontWeight.Medium,
-                        color = DzhzTheme.colors.ink,
-                        maxLines = 2
-                    )
-                    // 目标位置与本端存法都是宿主告诉屏的；本端没有保存路径就不画这一行。
-                    if (info.filesize.isNotEmpty() && saver != null && saver.locationLabel.isNotEmpty()) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            strings.transcriptFilesizeLocation(info.filesize, saver.locationLabel),
-                            fontSize = TextSizes.Note,
-                            color = DzhzTheme.colors.ink.copy(alpha = 0.5f)
-                        )
-                    }
-                }
-            }
+    // 按钮过一会儿才显示进度，这之前不换字
+    var label by remember { mutableStateOf(strings.transcriptApplyButton) }
+    if (!running) label = if (failure != null) strings.transcriptReapplyButton else strings.transcriptApplyButton
 
-            Spacer(Modifier.height(16.dp))
-
-            if (saver != null) {
-                // 操作按钮
-                PillButton(
-                    saver.actionLabel,
-                    onClick = {
-                        saving = true
-                        // 存到一半离开这页也要存完，并告诉用户结果
-                        scope.launch { withContext(NonCancellable) { saver.save(info.filename, pdfBytes) }; saving = false }
-                    },
-                    enabled = !saving,
-                    primary = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Default.SaveAlt,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    saver.hint,
-                    style = DzhzTheme.type.note,
-                    color = DzhzTheme.colors.muted
+    Column(
+        // 从底边往上长，多出一行时按钮不动
+        Modifier.fillMaxWidth().animateContentSize(alignment = Alignment.BottomStart)
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (failure != null) {
+            Text(failure, Modifier.padding(horizontal = 4.dp), color = DzhzTheme.colors.danger, style = DzhzTheme.type.small)
+        }
+        if (file != null) {
+            val place = sink?.locationLabel.orEmpty()
+            SolidCard(Modifier.fillMaxWidth()) {
+                ListRow(
+                    file.filename,
+                    overline = step,
+                    note = if (file.filesize.isNotEmpty() && place.isNotEmpty()) strings.transcriptFilesizeLocation(file.filesize, place) else file.filesize,
+                    leading = { IconTile(Icons.Default.PictureAsPdf, SemanticColors.current.info.foreground) },
                 )
             }
+        }
+        val modifier = Modifier.fillMaxWidth()
+        if (file == null) {
+            PillButton(
+                label, vm::start, modifier,
+                primary = true,
+                enabled = vm.selectedType != null,
+                phase = if (running) ButtonPhase.Busy else ButtonPhase.Idle,
+                progress = { filled.value },
+                busyText = step,
+            )
+        } else if (sink != null && pdf != null) {
+            PillButton(
+                sink.actionLabel,
+                {
+                    saving = true
+                    // 存到一半离开这页也要存完，并告诉用户结果
+                    scope.launch { withContext(NonCancellable) { sink.save(file.filename, pdf) }; saving = false }
+                },
+                modifier,
+                primary = true,
+                phase = if (saving) ButtonPhase.Busy else ButtonPhase.Idle,
+                busyText = strings.transcriptSaving,
+            )
         }
     }
 }
@@ -388,8 +235,6 @@ private fun DownloadSuccessCard(
 interface TranscriptSaveSink {
     /** 按钮上的字（Android = 「保存到下载」）。 */
     val actionLabel: String
-    /** 按钮下面那句说明（怎么打开、存到哪儿）。 */
-    val hint: String
     /** 界面上那一行「将保存到 X」的目标位置；空串 = 本端不显示这一行。 */
     val locationLabel: String
 

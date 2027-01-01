@@ -110,7 +110,6 @@
   "meal_report_save_title": "保存干饭人账单",
   "meal_report_save_failed": "图片没存下来，再试一次",
   "transcript_save_to_downloads": "保存到下载",
-  "transcript_save_hint": "保存到「下载」目录（{dir}/），可用任意 PDF 阅读器打开。",
   "transcript_location_label": "下载/",
   "transcript_default_filename": "成绩单.pdf",
   "transcript_save_failed": "保存失败，请检查下载目录能否写入",

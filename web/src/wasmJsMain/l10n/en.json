@@ -235,7 +235,6 @@
   "tab_services": "Study Support",
   "tab_profile": "Me",
   "transcript_action_label": "Download to device",
-  "transcript_hint": "Your browser will save it to your default download folder using the filename above.",
   "transcript_save_failed": "Failed to save transcript: {error}",
   "venue_pay_hop_note": "Payment will open in a new tab. Follow the prompts on the university page to finish.",
   "venue_no_pay_target": "Payment page is unavailable right now. Please try again later.",

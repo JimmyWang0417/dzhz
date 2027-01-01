@@ -235,7 +235,6 @@
   "tab_services": "学辅",
   "tab_profile": "我的",
   "transcript_action_label": "下载到本机",
-  "transcript_hint": "浏览器会把它存到你自己的下载目录（文件名就是上面那个）。",
   "transcript_save_failed": "保存成绩单失败：{error}",
   "venue_pay_hop_note": "支付将在新标签页打开，请按学校页面提示完成。",
   "venue_no_pay_target": "支付页面暂不可用，请稍后重试。",

@@ -155,7 +155,6 @@ internal fun IosTranscriptPage(context: IosPageContext) {
 /** 存进下载管理，再弹系统分享面板：打印、另存、发给别人都在里面。 */
 private class IosTranscriptSaver(private val files: IosFiles) : TranscriptSaveSink {
     override val actionLabel get() = IosStrings.current.academicTranscriptSaveShare
-    override val hint get() = IosStrings.current.academicTranscriptHint
     override val locationLabel get() = IosStrings.current.academicLocationDownloads
 
     override suspend fun save(filename: String, bytes: ByteArray) {
