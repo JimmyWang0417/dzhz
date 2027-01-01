@@ -6,10 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.campus.IosCampusSession
-import com.xjtu.toolbox.campus.libraryBookingSilently
+import com.xjtu.toolbox.campus.silentLibrary
 import com.xjtu.toolbox.campus.librarySeats
 import com.xjtu.toolbox.campus.reopenLibrary
-import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
@@ -26,7 +25,6 @@ import com.xjtu.toolbox.library.seatFact
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.AppJson
-import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -90,9 +88,6 @@ internal class IosLibraryStatus(accountId: String) {
     /** 最近查到的座位；没有预约时是 null。 */
     val fact: LibrarySeatFact? get() = read(KEY_SEAT)
 
-    /** 上次查成功的时刻，没查过是 0。 */
-    val checkedAt: Long get() = store.getLong(KEY_CHECKED, 0L)
-
     val timer: LibraryBookingTimer? get() = read<SavedTimer>(KEY_TIMER)?.toTimer()
 
     /** 图书馆页里约座、离开之后调；记下时刻，好认出更早发出的查询。 */
@@ -109,17 +104,7 @@ internal class IosLibraryStatus(accountId: String) {
         val now = iosNowMs()
         store.putString(KEY_SEAT, booking.seatFact(now)?.let { AppJson.encodeToString(it) })
         writeTimer(LibraryCountdownRules.reconcile(booking, timer, now))
-        store.putLong(KEY_CHECKED, now)
         return true
-    }
-
-    /** 首页那一格：座位号，下面是区域和倒计时。昨天的预约不算。 */
-    fun homeStat(now: Long = iosNowMs()): HomeStat? {
-        val seat = fact?.takeIf { it.active } ?: return null
-        if (campusDateTimeOf(seat.at).date != campusDateTimeOf(now).date) return null
-        val countdown = timer?.takeIf { it.seatId == seat.seat }?.let { LibraryCountdownRules.summaryText(it, now) }
-        val detail = listOf(seat.area, countdown ?: seat.status).filter { it.isNotBlank() }.joinToString(" · ")
-        return HomeStat(seat.seat, detail.ifBlank { null })
     }
 
     private fun writeTimer(timer: LibraryBookingTimer?) =
@@ -131,7 +116,6 @@ internal class IosLibraryStatus(accountId: String) {
     private companion object {
         const val KEY_SEAT = "seat"
         const val KEY_TIMER = "timer"
-        const val KEY_CHECKED = "checked_at"
         const val KEY_LOCAL = "local_action_at"
     }
 }
@@ -176,6 +160,6 @@ internal fun publishIosLibrary(workspace: IosWorkspace, booking: MyBookingInfo?,
 /** 静默查一次预约并发出去。没查成抛异常，绝不当成「没有预约」。 */
 internal suspend fun refreshIosLibrary(workspace: IosWorkspace, session: IosCampusSession) {
     val askedAt = iosNowMs()
-    val booking = session.libraryBookingSilently().getOrThrow()
+    val booking = session.silentLibrary().fetchMyBooking().getOrThrow()
     withContext(Dispatchers.Main) { publishIosLibrary(workspace, booking, askedAt) }
 }

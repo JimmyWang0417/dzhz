@@ -29,6 +29,9 @@ import com.xjtu.toolbox.campus.activities
 import com.xjtu.toolbox.campus.campusCard
 import com.xjtu.toolbox.campus.emptyRooms
 import com.xjtu.toolbox.campus.iosBus
+import com.xjtu.toolbox.home.HomeStatStore
+import com.xjtu.toolbox.home.couponEntry
+import com.xjtu.toolbox.home.publishCoupons
 import com.xjtu.toolbox.campus.iosAccountSuffix
 import com.xjtu.toolbox.campus.iosNotices
 import com.xjtu.toolbox.campus.iosPublicRooms
@@ -120,13 +123,12 @@ internal fun IosCampusCardPage(context: IosPageContext) {
         return
     }
     IosSiteGate(context, LoginType.CAMPUS_CARD) { session ->
-        val coupons = remember(session) { iosCouponSummary(context.workspace) }
         CampusCardScreen(
             source = remember(session) { session.campusCard(IosCardCache(context.workspace)) },
             onBack = context.back,
             glass = LocalGlassStyle.current,
             onOpenCoupon = { context.open(AppRoute.Coupon) },
-            couponStat = { withContext(Dispatchers.Default) { coupons.entry() } },
+            couponStat = { withContext(Dispatchers.Default) { HomeStatStore(context.workspace.cache).couponEntry() } },
             mealReportExport = mealReportExport,
         )
     }
@@ -187,11 +189,13 @@ private fun FullBrightness() {
 internal fun IosCouponPage(context: IosPageContext) {
     if (context.demo != null) return IosNoDemoPage(IosStrings.current.campusMealCouponTitle, context)
     IosSiteGate(context, LoginType.COUPON) { session ->
-        val summary = remember(session) { iosCouponSummary(context.workspace) }
+        val stats = remember(session) { HomeStatStore(context.workspace.cache) }
         CouponScreen(
             source = remember(session) { session.mealCoupons() },
             onBack = context.back,
-            onSummary = summary::publish,
+            onSummary = { value, detail, count ->
+                session.publishIfCurrent { stats.publishCoupons(value, detail, count) }
+            },
         )
     }
 }

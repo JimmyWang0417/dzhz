@@ -54,7 +54,13 @@ internal const val IOS_CUSTOM_COURSE_STORE = "custom_courses"
 internal val iosCustomCourses: CustomCourseStore by lazy { KeyValueCustomCourseStore(keyValueStore(IOS_CUSTOM_COURSE_STORE)) }
 
 /** 静默查作业截止的节流，与桌面同一份规则；日程宿主重建后接着算。 */
-private val dueRefresh = LmsDueRefresh()
+internal val iosDueRefresh = LmsDueRefresh()
+
+/** 静默拉一次学堂待办存下，收纳和提醒跟着更新。失败抛错，旧记录不动。 */
+internal suspend fun refreshIosHomework(session: IosCampusSession) = session.refreshLmsDue { saved ->
+    InboxStore.setTodos(InboxCategories.LMS, OwnInbox.lmsTodos(saved), session.accountId)
+    IosSignals.scheduleChanged()
+}
 
 /** 真实账号的日程宿主。演示账号用 `DemoScheduleHost`，不会走到这里。 */
 internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHost {
@@ -121,7 +127,7 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
         ): ServedSchedule = campus.fetchSchedule(source, termCode, userInitiated)
     }
 
-    override val holidays: HolidaySource by lazy { iosHolidays() }
+    override val holidays: HolidaySource get() = iosHolidays
 
     override val courseLinks: CourseLinkAccess by lazy { campus.courseLinks() }
 
@@ -132,12 +138,7 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
     /** 先静默查一轮学堂再读本机记录；登不上（含要短信验证）只记日志，照旧读上次的。 */
     override suspend fun dueHomeworks(accountId: String): List<LmsDue> {
         if (accountId != campus.accountId) return emptyList()
-        dueRefresh.ifStale(accountId, allowed = { isOnline() && campus.canRefreshSilently() }) {
-            campus.refreshLmsDue { saved ->
-                InboxStore.setTodos(InboxCategories.LMS, OwnInbox.lmsTodos(saved), accountId)
-                IosSignals.scheduleChanged()
-            }
-        }
+        iosDueRefresh.ifStale(accountId, allowed = { isOnline() && campus.canRefreshSilently() }) { refreshIosHomework(campus) }
         return LmsDeadlineCache.load(accountId)
     }
 

@@ -93,7 +93,7 @@ object AppServices {
                     features = listOf(s.appServiceScheduleFeature0, s.appServiceScheduleFeature1)),
                 AppService(AppRoute.EmptyRoom, s.appServiceEmptyRoomTitle, s.appServiceEmptyRoomSubtitle, ServiceCategory.STUDY, listOf("空教室", "自习", "教室"), // l10n-ignore
                     features = listOf(s.appServiceEmptyRoomFeature0)),
-                AppService(AppRoute.Lms(), s.appServiceLmsTitle, s.appServiceLmsSubtitle, ServiceCategory.CLASS, listOf("思源学堂", "lms", "作业", "课件", "新思源", "思源学堂2.0", "lms-new"), // l10n-ignore
+                AppService(AppRoute.Lms(), s.appServiceLmsTitle, s.appServiceLmsSubtitle, ServiceCategory.CLASS, listOf("思源学堂", "lms", "作业", "课件", "新思源", "思源学堂2.0", "lms-new", "录播"), // l10n-ignore
                     features = listOf(s.appServiceLmsFeature0, s.appServiceLmsFeature1)),
                 AppService(AppRoute.SchoolCourse, s.appServiceSchoolCourseTitle, s.appServiceSchoolCourseSubtitle, ServiceCategory.CLASS, listOf("开课", "选课", "查课")), // l10n-ignore
                 AppService(AppRoute.Attendance, s.appServiceAttendanceTitle, s.appServiceAttendanceSubtitle, ServiceCategory.CLASS, listOf("考勤", "考勤查询", "出勤", "迟到", "缺勤", "新考勤", "请假", "病假", "私事假", "销假")), // l10n-ignore
@@ -164,7 +164,7 @@ object AppServices {
                     features = listOf(s.appServiceTermReportFeature0, s.appServiceTermReportFeature1, s.appServiceTermReportFeature2)),
 
                 AppService(AppRoute.DownloadManager(), s.appServiceDownloadManagerTitle, s.appServiceDownloadManagerSubtitle, ServiceCategory.TOOL, listOf("下载", "已下载"), showOnHome = false), // l10n-ignore
-                AppService(AppRoute.Settings, s.appServiceSettingsTitle, s.appServiceSettingsSubtitle, ServiceCategory.TOOL, listOf("偏好", "主题"), showOnHome = false), // l10n-ignore
+                AppService(AppRoute.Settings, s.appServiceSettingsTitle, s.appServiceSettingsSubtitle, ServiceCategory.TOOL, listOf("偏好", "主题", "深色模式", "底栏", "语言"), showOnHome = false), // l10n-ignore
                 AppService(AppRoute.Accounts, s.appServiceAccountsTitle, s.appServiceAccountsSubtitle, ServiceCategory.TOOL, listOf("切换账号", "多账号"), showOnHome = false), // l10n-ignore
                 AppService(AppRoute.Tips, s.appServiceTipsTitle, s.appServiceTipsSubtitle, ServiceCategory.TOOL, listOf("tips", "技巧", "常见问题", "帮助", "新手", "彩蛋"), showOnHome = false), // l10n-ignore
             )

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.bus.BusTrips
 import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.CampusEmptyRoomApi
 import com.xjtu.toolbox.core.net.CampusAttendanceApi
@@ -117,6 +118,11 @@ internal class WebScheduleHost(
     )
 
     override val holidays: HolidaySource = WebHolidaySource(client, mode, cacheOnly)
+
+    init {
+        // 每周重复的校车要避开节假日
+        BusTrips.holidays = { account -> holidays.peekCached(cache(account)).keys }
+    }
 
     /** 课程详情的两项下钻本端没有 ⇒ 不画。 */
     /**

@@ -3,7 +3,7 @@ package com.xjtu.toolbox.home
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.datetime.LocalTime
 
-/** 按时刻打招呼。 */
+/** 按时刻分问好的时段，说什么由界面那边按语言取。 */
 object Greeting {
 
     /** 北京时间的此刻：问候和课表、提醒用同一个钟。 */
@@ -20,19 +20,17 @@ object Greeting {
         in 18..21 -> GreetingPeriod.EVENING
         else -> GreetingPeriod.NIGHT
     }
-
-    fun of(time: LocalTime = now()): String = period(time).text
 }
 
 /** 问好分几个时段。[key] 是主题包里换掉这一句用的名字，改了旧主题就认不出来。 */
-enum class GreetingPeriod(val key: String, val text: String) {
-    LATE_NIGHT("lateNight", "夜深了"),
-    DAWN("dawn", "早安"),
-    MORNING("morning", "早上好"),
-    FORENOON("forenoon", "上午好"),
-    NOON("noon", "中午好"),
-    SIESTA("siesta", "午安"),
-    AFTERNOON("afternoon", "下午好"),
-    EVENING("evening", "晚上好"),
-    NIGHT("night", "晚安"),
+enum class GreetingPeriod(val key: String) {
+    LATE_NIGHT("lateNight"),
+    DAWN("dawn"),
+    MORNING("morning"),
+    FORENOON("forenoon"),
+    NOON("noon"),
+    SIESTA("siesta"),
+    AFTERNOON("afternoon"),
+    EVENING("evening"),
+    NIGHT("night"),
 }

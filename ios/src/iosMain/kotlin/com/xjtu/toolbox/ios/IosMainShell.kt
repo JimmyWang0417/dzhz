@@ -17,6 +17,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
+import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.ChatterFactsLoader
 import com.xjtu.toolbox.agent.PidaiStage
@@ -29,8 +31,11 @@ import com.xjtu.toolbox.auth.AuthExpiryHandler
 import com.xjtu.toolbox.auth.AutoReopenGuard
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.cache.SavedPagesHost
+import com.xjtu.toolbox.bus.BusTrips
+import com.xjtu.toolbox.campus.iosBus
 import com.xjtu.toolbox.campus.iosWebVpn
 import com.xjtu.toolbox.main.SiteLoginHost
+import com.xjtu.toolbox.search.campusDirectories
 import com.xjtu.toolbox.main.AgentRoutePage
 import com.xjtu.toolbox.main.AppRouter
 import com.xjtu.toolbox.main.BarTab
@@ -179,6 +184,7 @@ private fun IosMainTabs(
         ),
         searchHost = MobileSearchHost(
             accountType = workspace.accountType,
+            directories = remember(workspace) { campusDirectories(if (demo) null else workspace.cache) },
             openWithWebVpn = if (demo) null else ({ url -> context.openWeb(iosWebVpn.toVpnUrl(url)) }),
         ),
         isLoggedIn = true,
@@ -292,6 +298,18 @@ private fun IosAccountEffects(workspace: IosWorkspace) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(workspace, lifecycle) {
         if (workspace.demo == null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { IosAutoSync.runIfDue(workspace) }
+    }
+    // 每周重复的校车，每天第一次打开时核对时刻表；后台刷新系统不一定给机会
+    LaunchedEffect(workspace, lifecycle) {
+        if (workspace.demo == null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                BusTrips.checkNearDays(workspace.accountId, iosBus)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w("IosBus", "校车时刻表没查到", failure) // l10n-ignore
+            }
+        }
     }
     if (workspace.demo == null) {
         io.github.dzhz.ui.page.VisiblePageEffect {

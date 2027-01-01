@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jwapp
 
+import com.xjtu.toolbox.schedule.shortTermName
+import com.xjtu.toolbox.schedule.termTitle
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -221,7 +223,7 @@ fun JwappScoreScreen(
         if (selectedTermIndex != 0) emptyList()
         else groupedTerms.sortedBy { it.first }.mapNotNull { (_, name, scores) ->
             com.xjtu.toolbox.score.ScoreCalculator.calculateGpaForCourses(scores).takeIf { it.totalCredits > 0 }
-                ?.let { shortTermName(name, strings) to it.gpa }
+                ?.let { shortTermName(name) to it.gpa }
         }
     }
 
@@ -282,7 +284,7 @@ fun JwappScoreScreen(
         GpaMappingDialog(show = showGpaTips)
         ReportSheet(
             show = showReport,
-            termName = termList.firstOrNull { it.first == latestTerm }?.second.orEmpty(),
+            termName = termList.firstOrNull { it.first == latestTerm }?.second?.let(::termTitle).orEmpty(),
             grades = vm.reportGrades,
             filled = vm.reportFilled.values.toSet(),
             loading = vm.reportLoading,
@@ -384,7 +386,7 @@ fun JwappScoreScreen(
                                     selected = selectedTermIndex,
                                     onSelect = { selectedTermIndex = it; expandedCourseId = null },
                                     // 只写「2026 夏」这样的简称（见 shortTermName）
-                                    label = { if (it == 0) strings.scoreAllTerms else shortTermName(termList[it - 1].second, strings) },
+                                    label = { if (it == 0) strings.scoreAllTerms else shortTermName(termList[it - 1].second) },
                                     bleed = 16.dp,
                                 )
                             }
@@ -440,7 +442,7 @@ fun JwappScoreScreen(
                             val panel: @Composable () -> Unit = {
                                 Box(Modifier.enterOnce()) {
                                     TermPanel(
-                                        termName = shortTermName(termName, strings),
+                                        termName = shortTermName(termName),
                                         scores = termScores,
                                         // 只看一个学期时上面的总览就是这学期的 GPA，标题行不再重复
                                         showGpa = !single,
@@ -618,21 +620,6 @@ fun GpaCard(
             onOpenTranscript?.let { TranscriptFooter(it, textColor) }
         }
       }
-    }
-}
-
-/**
- * 胶囊上的学期简称：自然年 + 季节，「2025-2026学年 第一学期」→「2025 秋」、第二学期 →「2026 春」、
- * 夏季小学期 →「2026 夏」。完整名字留在下拉菜单里。认不出的格式原样返回。
- */
-private fun shortTermName(name: String, strings: ScoreStringsTable): String {
-    val match = Regex("""^(\d{4})-(\d{4})学年\s*(.*)$""").find(name.trim()) ?: return name // l10n-ignore
-    val (first, second, rest) = match.destructured
-    return when {
-        "第一" in rest || "秋" in rest -> strings.scoreTermAutumn(first) // l10n-ignore
-        "夏" in rest || "小学期" in rest -> strings.scoreTermSummer(second) // l10n-ignore
-        "第二" in rest || "春" in rest -> strings.scoreTermSpring(second) // l10n-ignore
-        else -> name
     }
 }
 

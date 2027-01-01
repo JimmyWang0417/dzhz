@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Density
 import com.xjtu.toolbox.campusmap.CampusMaps
+import com.xjtu.toolbox.campusmap.decodePolyline
 import io.github.dzhz.ui.theme.DzhzTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -32,6 +33,50 @@ private object ImmediateFrameClock : MonotonicFrameClock {
 }
 
 class CampusMapStateTest {
+
+    @Test
+    fun `兴庆校区初始视野按建筑群水平居中且东西边缘均可见`() {
+        val map = CampusMaps.of("兴庆校区")!!
+        val state = CampusMapState(map)
+        state.syncLayout(Size(1280f, 2832f), nextTop = 320f, nextBottom = 380f)
+
+        val inside = map.places.filter { it.lon in map.minLon..map.maxLon && it.lat in map.minLat..map.maxLat }
+            .flatMap { place ->
+                listOf(state.plane.at(place)) + decodePolyline(place.outline).map { (lat, lon) -> state.plane.at(lat, lon) }
+            }
+        val minX = state.toScreen(Offset(inside.minOf { it.x }, 0f)).x
+        val maxX = state.toScreen(Offset(inside.maxOf { it.x }, 0f)).x
+        val screenCenter = (minX + maxX) / 2f
+        assertTrue(abs(screenCenter - 640f) < 1f, "expected centered x=640, got $screenCenter (minX=$minX, maxX=$maxX)")
+        assertTrue(minX >= 0f && maxX <= 1280f, "buildings clipped: minX=$minX, maxX=$maxX")
+    }
+
+    @Test
+    fun `曲江校区初始视野完整显示西一楼和西五楼轮廓`() {
+        val map = CampusMaps.of("曲江校区")!!
+        val state = CampusMapState(map)
+        state.syncLayout(Size(1080f, 2400f), nextTop = 220f, nextBottom = 320f)
+
+        for (name in listOf("西一楼", "西五楼")) {
+            val outline = decodePolyline(map.places.single { it.name == name }.outline)
+            assertTrue(outline.isNotEmpty(), "$name 缺少轮廓")
+            for ((lat, lon) in outline) {
+                val point = state.toScreen(state.plane.at(lat, lon))
+                assertTrue(point.x in 0f..1080f && point.y in 220f..2080f, "$name 轮廓被裁切 $point")
+            }
+        }
+    }
+
+    @Test
+    fun `所有校区初始视野缩放有效且保持居中`() {
+        for (map in CampusMaps.all) {
+            val state = CampusMapState(map)
+            state.syncLayout(Size(1080f, 2400f), nextTop = 220f, nextBottom = 320f)
+            assertTrue(state.scale.isFinite() && state.scale > 0f, "${map.campus} invalid scale=${state.scale}")
+            val frameCenter = state.toScreen(state.initialFrame.center)
+            assertTrue(abs(frameCenter.x - 540f) < 1f, "${map.campus} frame center x=${frameCenter.x}")
+        }
+    }
 
     @Test
     fun `横屏矮窗口里，顶栏遮住的部分不算进看得见的范围`() {

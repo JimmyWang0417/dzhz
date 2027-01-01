@@ -155,7 +155,7 @@ internal object IosSync {
             rollbackStorage = IosRollbackStorage(rollbackPath),
             onOutcome = { outcome ->
                 IosSyncProvider.end()
-                if (outcome is SyncOutcome.Synced && outcome.appliedKeys + outcome.deletedKeys + outcome.appliedFiles > 0) {
+                if (outcome is SyncOutcome.Synced && outcome.changedLocal) {
                     dispatch_async(dispatch_get_main_queue()) { refreshAfterIosArchive(refreshAppearance) }
                 }
             },

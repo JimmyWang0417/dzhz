@@ -9,6 +9,7 @@ import com.xjtu.toolbox.cache.SavedPages
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
@@ -21,6 +22,8 @@ internal class BusViewModel(
     private val source: BusSource,
     today: LocalDate = todayOnCampus(),
     private val pages: SavedPages? = null,
+    /** 现查到了哪天的时刻表。 */
+    private val onLoaded: (LocalDate, List<BusRun>) -> Unit = { _, _ -> },
 ) : ViewModel() {
     /** 正显示着上次的班次（没有座位数），它是什么时候的。 */
     var savedAt by mutableStateOf<Long?>(null); private set
@@ -58,6 +61,7 @@ internal class BusViewModel(
         get() = BusRules.search(runs.orEmpty(), query).filter { run -> category.let { it == null || run.category == it } }
 
     private var job: Job? = null
+    private var checkJob: Job? = null
 
     /** 线路名 → 分类，从带标签的那几天学来。 */
     private val lineCategories = mutableMapOf<String, String>()
@@ -74,6 +78,29 @@ internal class BusViewModel(
         load()
     }
 
+    /** [day] 的班次，不换掉正在看的那天；没查到是 null。 */
+    suspend fun runsOn(day: LocalDate): List<BusRun>? = runs.takeIf { day == date && savedAt == null } ?: try {
+        source.runs(day)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    /** 改了重复的日子后就地核对一次时刻表；连着点几下只查最后一次。没查成的等每天那次。 */
+    fun checkSoon(check: suspend (BusSource) -> Unit) {
+        checkJob?.cancel()
+        checkJob = viewModelScope.launch {
+            delay(CHECK_DELAY_MS)
+            try {
+                check(source)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     fun load() {
         job?.cancel()
         isLoading = true
@@ -84,6 +111,7 @@ internal class BusViewModel(
                 if (runs == null) showSaved(target)
                 val loaded = source.runs(target)
                 savedAt = null
+                onLoaded(target, loaded)
                 loaded.forEach { if (it.category.isNotEmpty()) lineCategories[it.lineName] = it.category }
                 // 明后天的班次上游常常还没打分类标签：按线路名补上已知的分类，补不上就拿线路名当分类，
                 // 不然这两天整排筛选都不出来
@@ -127,5 +155,6 @@ internal class BusViewModel(
     private companion object {
         const val PAGE_KEY = "bus"
         const val DAY_COUNT = 3
+        const val CHECK_DELAY_MS = 600L
     }
 }

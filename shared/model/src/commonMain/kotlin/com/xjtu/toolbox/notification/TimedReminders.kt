@@ -11,9 +11,12 @@ import kotlin.time.Clock
 /**
  * 到点说一句的提醒：场馆快开始、校车快发车。时刻都是死的，提前就能算好，不用后台去查。
  * [at] 是提醒的时刻，[until] 之后就不用再提了；[route] 是点开去哪一页（`AppRoute.id`）。
+ * [immediate] 是刚查到、没能提前排的：提前把通知交给系统的端（iOS）要自己马上发出去。
  */
 @Serializable
-data class TimedReminder(val id: String, val title: String, val text: String, val at: Long, val until: Long, val route: String)
+data class TimedReminder(
+    val id: String, val title: String, val text: String, val at: Long, val until: Long, val route: String, val immediate: Boolean = false,
+)
 
 /**
  * 各账号排着的 [TimedReminder]，存在本机。这里只管存和取，到点叫醒、发通知归各端：

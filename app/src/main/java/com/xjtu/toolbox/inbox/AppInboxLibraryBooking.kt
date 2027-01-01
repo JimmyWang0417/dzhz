@@ -28,6 +28,6 @@ fun appInboxLibraryBooking(context: Context, sessionManager: SessionManager?): s
 fun appInboxHomework(context: Context, sessionManager: SessionManager?, account: String): suspend () -> Unit = requery@{
     val manager = sessionManager ?: return@requery
     if (LmsDueCollector.requeryForUser(account, manager)) {
-        withContext(Dispatchers.IO) { HomeStats.invalidate(context, AppRoute.Lms(), account) }
+        withContext(Dispatchers.IO) { HomeStats.store(context, account).invalidate(AppRoute.Lms()) }
     }
 }

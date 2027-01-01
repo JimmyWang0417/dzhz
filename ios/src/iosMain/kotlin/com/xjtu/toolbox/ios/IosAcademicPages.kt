@@ -22,6 +22,8 @@ import com.xjtu.toolbox.campus.attendanceRecords
 import com.xjtu.toolbox.campus.courseLinks
 import com.xjtu.toolbox.campus.degreeProgress
 import com.xjtu.toolbox.campus.faceCheckins
+import com.xjtu.toolbox.home.HomeStatStore
+import com.xjtu.toolbox.judge.JudgeStatus
 import com.xjtu.toolbox.campus.fitnessScores
 import com.xjtu.toolbox.campus.iosSchoolCalendar
 import com.xjtu.toolbox.campus.schoolCourses
@@ -34,9 +36,6 @@ import com.xjtu.toolbox.dzpz.TranscriptSaveSink
 import com.xjtu.toolbox.dzpz.TranscriptScreen
 import com.xjtu.toolbox.fitness.FitnessScreen
 import com.xjtu.toolbox.iclassface.IclassfaceScreen
-import com.xjtu.toolbox.inbox.InboxCategories
-import com.xjtu.toolbox.inbox.InboxStore
-import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.judge.JudgeListScreen
 import com.xjtu.toolbox.judge.JudgeViewModel
 import com.xjtu.toolbox.judge.QmsQuestionnaire
@@ -215,18 +214,13 @@ internal fun IosJudgePage(context: IosPageContext) {
     }
     IosSiteGate(context, LoginType.QMS) { session ->
         val vm: JudgeViewModel<QmsQuestionnaire> = viewModel(key = "judge-qms") {
-            JudgeViewModel(session.undergraduateJudge()) { unfinished, _ -> publishJudgeTodo(session, unfinished) }
+            JudgeViewModel(session.undergraduateJudge()) { todo, done ->
+                // 评完当场更新待办和首页那格
+                session.publishIfCurrent { JudgeStatus.publish(HomeStatStore(context.workspace.cache), todo, done, session.accountId) }
+            }
         }
         JudgeListScreen(IosStrings.current.academicJudgeTitle, vm, context.back)
     }
-}
-
-/** 每次拉到列表都更新收纳里的「评教未完成」，评完当场撤掉。 */
-private fun publishJudgeTodo(session: IosCampusSession, unfinished: Int) = session.publishIfCurrent {
-    val todos = if (unfinished > 0) {
-        listOf(OwnInbox.todo(InboxCategories.JUDGE, "judge", IosStrings.current.academicJudgeInboxTitle, IosStrings.current.academicJudgeInboxTodo(unfinished), AppRoute.Judge.id))
-    } else emptyList()
-    InboxStore.setTodos(InboxCategories.JUDGE, todos, session.accountId)
 }
 
 /** 考勤。查到的流水存在本机，课表上的角标读同一份。 */

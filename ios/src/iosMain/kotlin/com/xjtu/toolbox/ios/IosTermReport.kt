@@ -78,7 +78,7 @@ private class IosReportFiles(private val path: String) : ReportFiles {
 private const val FITNESS_KEY = "term_report_fitness"
 
 /** 手账要的数据。联网的几项都静默：密码被拒过、在冷却期、要短信验证时返回 null，那一项就跳过。 */
-private class IosTermReportEnv(private val workspace: IosWorkspace) : TermReportEnv {
+internal class IosTermReportEnv(private val workspace: IosWorkspace) : TermReportEnv {
     private val session: IosCampusSession? get() = workspace.session
 
     private fun owns(account: String?) = account == null || account == workspace.accountId

@@ -1,7 +1,11 @@
 package com.xjtu.toolbox.desktop.notify
 
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.SilentReAuth
+import com.xjtu.toolbox.bus.BusApi
+import com.xjtu.toolbox.bus.BusTrips
 import com.xjtu.toolbox.desktop.DesktopAuth
+import com.xjtu.toolbox.desktop.yellowPageClient
 import com.xjtu.toolbox.inbox.SelfTodoHooks
 import com.xjtu.toolbox.notification.ReminderChecks
 import com.xjtu.toolbox.notification.ReminderScheduler
@@ -53,7 +57,7 @@ internal class DesktopReminderService(
     fun stop() = scheduler.stop()
 
     /**
-     * 五类提醒各一条协程。周期与 `:app` 的 Worker 一致（都是 4 小时，成绩 6 小时）；
+     * 各类提醒各一条协程。周期与 `:app` 的 Worker 一致（都是 4 小时，成绩 6 小时）；
      * 自建待办要精确到分钟，所以单独一条短周期。
      */
     internal fun tasks(): List<ReminderScheduler.Task> = listOf(
@@ -68,6 +72,10 @@ internal class DesktopReminderService(
             // 通知站是阻塞调用，别占着计时器的调度线程
             run = { withContext(Dispatchers.IO) { checks.notice() } },
         ),
+        // 每周重复的校车每天核对一次时刻表；周期短些，当天没查成的早点再查
+        ReminderScheduler.Task("bus", 4 * HOUR_MS, run = {
+            AccountContext.activeAccountId?.let { account -> withContext(Dispatchers.IO) { BusTrips.checkNearDays(account, BusApi(yellowPageClient)) } }
+        }),
         ReminderScheduler.Task(
             "todo",
             TO_DO_INTERVAL_MS,

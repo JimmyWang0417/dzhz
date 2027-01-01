@@ -1,8 +1,10 @@
 package com.xjtu.toolbox.ios
 
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.bus.BusTrips
 import com.xjtu.toolbox.campus.IosCampusSession
 import com.xjtu.toolbox.campus.IosReminderReader
+import com.xjtu.toolbox.campus.iosBus
 import com.xjtu.toolbox.campus.iosCommunityReader
 import com.xjtu.toolbox.campus.iosReminderNotices
 import com.xjtu.toolbox.campus.readSilently
@@ -136,6 +138,7 @@ internal object IosRefreshRound {
             launch { step("学校通知") { schoolNotices(session) } } // l10n-ignore
             if (session != null) {
                 launch { step("社区") { community(session) } } // l10n-ignore
+                launch { step("校车") { buses(session, this@coroutineScope) } } // l10n-ignore
                 step("教务与校园卡") { campus(session, this) } // l10n-ignore
             }
         }
@@ -147,6 +150,16 @@ internal object IosRefreshRound {
         throw cancelled
     } catch (failure: Exception) {
         Log.w(TAG, "$name 本轮跳过：${failure.message}") // l10n-ignore
+    }
+
+    /** 每周重复的校车，每天核对一次时刻表，提醒跟着重排。 */
+    private suspend fun buses(session: IosCampusSession, scope: CoroutineScope) {
+        if (!BusTrips.needsCheck(session.accountId)) return
+        val checked = runCatching { BusTrips.checkNearDays(session.accountId, iosBus) }
+        (checked.exceptionOrNull() as? CancellationException)?.let { throw it }
+        // 没查成的，提醒也往后排过了
+        IosSystem.sync(IosWorkspace(iosAccounts, LocalDemoAccountSettings(), session, null, scope) {})
+        checked.getOrThrow()
     }
 
     // ── 要登录的几项 ──
@@ -331,6 +344,8 @@ internal object IosRefreshRound {
             state,
             lastSync = { store.getLong(NOTICE_SYNCED, 0L) },
             saveSync = { store.putLong(NOTICE_SYNCED, it) },
+            // 首页的通知卡读这一份
+            cardRevision = { iosNowMs().toString() },
         ).refresh(
             force = false,
             publishIfCurrent = publish,

@@ -7,7 +7,7 @@ struct CardEntry: TimelineEntry {
 }
 
 struct CardProvider: TimelineProvider {
-    private static let sample = CardSnapshot(savedAt: Date().timeIntervalSince1970 * 1000, balance: 86.5, todaySpend: 23)
+    private static let sample = CardSnapshot(savedAt: Date().timeIntervalSince1970 * 1000, balance: 86.5, todaySpend: 23, mask: nil, maskLabel: nil)
 
     func placeholder(in context: Context) -> CardEntry { CardEntry(date: Date(), card: Self.sample) }
 
@@ -46,12 +46,16 @@ private struct CardView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Label("校园卡", systemImage: "creditcard").font(.caption).foregroundColor(.secondary)
                 Spacer(minLength: 0)
-                Text(yuan(card.balance))
+                let balance = card.mask ?? card.balance.map(yuan) ?? "--"
+                Text(balance)
                     .font(.title2.bold().monospacedDigit())
                     .lineLimit(1).minimumScaleFactor(0.6)
+                    .accessibilityLabel(card.maskLabel ?? balance)
                     .privacySensitive()
-                if let spend = card.todaySpend, CampusClock.sameDay(card.savedDate, entry.date) {
-                    Text("今日消费 \(yuan(spend))").font(.caption).foregroundColor(.secondary).lineLimit(1).privacySensitive()
+                if let spend = card.mask ?? card.todaySpend.map(yuan), CampusClock.sameDay(card.savedDate, entry.date) {
+                    Text("今日消费 \(spend)").font(.caption).foregroundColor(.secondary).lineLimit(1)
+                        .accessibilityLabel("今日消费 \(card.maskLabel ?? spend)")
+                        .privacySensitive()
                 }
                 Text("\(CampusClock.timestamp(card.savedDate)) 更新").font(.caption2).foregroundColor(.secondary)
                     .lineLimit(1).minimumScaleFactor(0.8)

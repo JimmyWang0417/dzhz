@@ -83,14 +83,11 @@ fun IosCampusSession.librarySeats(restoreScope: CoroutineScope): LibrarySource =
 /** 用户在图书馆页点「重新认证」：丢掉旧登录，重登一次。 */
 suspend fun IosCampusSession.reopenLibrary() = call { it.refreshLibraryLogin() }
 
-/** 首页用：静默查一次预约，不弹登录。成功但没有预约时是 `Result.success(null)`。 */
-suspend fun IosCampusSession.libraryBookingSilently(): Result<MyBookingInfo?> = withContext(Dispatchers.IO) {
-    LibraryService(
-        // 不用 silentReader()：它会丢掉页面回调，图书馆记录就断了
-        exchange = { request -> call { it.libraryRequest(request.copy(interactive = false)) } },
-        onMyPage = { html, url, booking -> recordLibraryPage(html, url, booking) },
-    ).fetchMyBooking()
-}
+/** 后台读图书馆用，绝不弹登录。不用 `silentReader()`：它会丢掉页面回调，图书馆记录就断了。 */
+fun IosCampusSession.silentLibrary(): LibraryService = LibraryService(
+    exchange = { request -> withContext(Dispatchers.IO) { call { it.libraryRequest(request.copy(interactive = false)) } } },
+    onMyPage = { html, url, booking -> recordLibraryPage(html, url, booking) },
+)
 
 private fun IosCampusSession.recordLibraryPage(html: String, url: String, booking: MyBookingInfo?) {
     val cards = LibraryPages.parseCards(html, url)

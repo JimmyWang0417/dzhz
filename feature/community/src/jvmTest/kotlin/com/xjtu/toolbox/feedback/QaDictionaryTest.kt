@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.feedback
 
 import com.xjtu.toolbox.home.AppServices
+import com.xjtu.toolbox.home.SearchWords
+import com.xjtu.toolbox.home.foldWidth
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -18,7 +20,7 @@ class QaDictionaryTest {
         fun checkTerm(term: String) {
             assertTrue(term.isNotBlank() && term == term.trim().foldWidth(), "词条为空或未规范化：$term")
         }
-        for (group in data.synonyms) {
+        for (group in SearchWords.synonyms) {
             assertTrue(group.size >= 2, "同义词组至少包含两个词：$group")
             assertTrue(group.first().matches(Regex("[一-鿿]+|[a-z0-9]+")), "首词应为纯中文或字母数字：$group")
             for (term in group) {
@@ -33,12 +35,12 @@ class QaDictionaryTest {
             val parts = queryParts(word, drafting = false).single()
             assertTrue(parts.containsAll(targets), word)
         }
-        with(data.filters) { (stopWords + draftOnly + noServiceExpansion).forEach(::checkTerm) }
+        (data.filters.draftOnly + SearchWords.genericWords).forEach(::checkTerm)
     }
 
     @Test fun serviceKeywordsReachTheirServiceInSearch() {
         val titles = AppServices.all.map { it.title }.toSet()
-        for ((title, keywords) in lexicon.serviceKeywords) {
+        for ((title, keywords) in SearchWords.serviceKeywords) {
             assertTrue(title in titles, title)
             val item = FeedbackPublicQa(title, "")
             for (word in keywords) {
