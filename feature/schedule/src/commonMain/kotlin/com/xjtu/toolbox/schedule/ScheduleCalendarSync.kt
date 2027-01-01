@@ -939,11 +939,16 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
                     }
                     if (review.course == null) Text(strings.calDialogWeekRescheduleNote, Modifier.padding(top = 8.dp), color = DzhzTheme.colors.muted, fontSize = TextSizes.Note)
                     changes.forEach { change ->
-                        change.previous?.let { Text("${strings.calDiffPrevious}\n${calendarSyncSummary(it.fields, strings)}") }
-                        val action = if (change.previous == null) strings.calPlanActionAdd else strings.calDiffUpdateTo
-                        Text("$action\n${calendarSyncSummary(change.fields, strings)}", modifier = Modifier.padding(top = 8.dp))
+                        PreviewCard {
+                            change.previous?.let { ChangeText(strings.calDiffPrevious, calendarSyncSummary(it.fields, strings)) }
+                            ChangeText(if (change.previous == null) strings.calPlanActionAdd else strings.calDiffUpdateTo, calendarSyncSummary(change.fields, strings))
+                        }
                     }
-                    review.unchanged.forEach { Text(strings.calDiffUnchangedRow(it.title, calendarSyncDateTime(it.startMs))) }
+                    if (review.unchanged.isNotEmpty()) PreviewCard {
+                        review.unchanged.forEach {
+                            Text(strings.calDiffUnchangedRow(it.title, calendarSyncDateTime(it.startMs)), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small)
+                        }
+                    }
                 }
             }
             if (renaming) PillButton(
@@ -1027,22 +1032,41 @@ internal fun TermPlanDetails(plan: CalendarSyncBatchPlan, scroll: ScrollState) {
         Modifier.onPlaced { top = it.positionInParent().y.roundToInt() }, style = DzhzTheme.type.note, expanded = expanded,
     )
     ExpandBody(expanded) {
-        rows.forEach { row ->
-            Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-                Text(
-                    row.label(strings),
-                    fontSize = TextSizes.Small,
-                    color = if (row.isRemoval) SemanticColors.current.warning.foreground
-                        else DzhzTheme.colors.ink,
-                )
-                Text(
-                    (if (row.count > 1 || row.first.recurrence != null) strings.calTimeFrom(calendarSyncDateTime(row.first.startMs)) else calendarSyncDateTime(row.first.startMs)) +
-                        row.first.location.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty(),
-                    fontSize = TextSizes.Note,
-                    color = DzhzTheme.colors.muted,
-                )
+        PreviewCard {
+            rows.forEach { row ->
+                Column(Modifier.fillMaxWidth()) {
+                    Text(
+                        row.label(strings),
+                        fontSize = TextSizes.Small,
+                        color = if (row.isRemoval) SemanticColors.current.warning.foreground
+                            else DzhzTheme.colors.ink,
+                    )
+                    Text(
+                        (if (row.count > 1 || row.first.recurrence != null) strings.calTimeFrom(calendarSyncDateTime(row.first.startMs)) else calendarSyncDateTime(row.first.startMs)) +
+                            row.first.location.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty(),
+                        fontSize = TextSizes.Note,
+                        color = DzhzTheme.colors.muted,
+                    )
+                }
             }
         }
+    }
+}
+
+/** 同步预览里的一张明细。 */
+@Composable
+private fun PreviewCard(content: @Composable () -> Unit) {
+    SolidCard(Modifier.fillMaxWidth().padding(top = 8.dp), padding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+    }
+}
+
+/** 「原日程」「更新为」这几个字小一号，下面是日程本身。 */
+@Composable
+private fun ChangeText(label: String, summary: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, color = DzhzTheme.colors.muted, style = DzhzTheme.type.note)
+        Text(summary, style = DzhzTheme.type.small)
     }
 }
 

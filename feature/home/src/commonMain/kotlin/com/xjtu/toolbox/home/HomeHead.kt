@@ -2,6 +2,7 @@
 // 头图、大卡怎么画在组件库里；显示什么由 HomeHeadline.kt 的规则定，这里把两边接起来。
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -391,7 +392,7 @@ private fun HeadSheet(
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             notices.filter { it.urgent }.takeIf { it.isNotEmpty() }?.let { panel(it) }
             if (dated.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth()) {
+                SolidCard(Modifier.fillMaxWidth()) {
                     dated.forEach { item ->
                         DatedRow(item, now) {
                             leave {

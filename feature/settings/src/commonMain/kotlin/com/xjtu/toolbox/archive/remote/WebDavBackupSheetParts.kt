@@ -335,37 +335,18 @@ internal fun WebDavStatusRow(
     status: BackupStatus?,
     onCancel: (() -> Unit)? = null,
 ) {
-    if (busy) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            LoadingArc(size = 16.dp, strokeWidth = 2.dp)
-            Text(
-                text = busyLabel.ifBlank { SettingsStrings.current.webdavBusyDefault },
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted,
-                modifier = Modifier.weight(1f),
-            )
-            if (onCancel != null) {
-                PillButton(
-                    text = CommonStrings.current.cancel,
-                    onClick = onCancel,
-                    primary = true, tonal = true,
-                )
-            }
-        }
-        return
-    }
-    val current = status ?: return
+    if (!busy && status == null) return
     NoticeBar(
-        current.message,
-        tone = when (current.tone) {
-            BackupStatusTone.INFO -> NoticeTone.Info
+        if (busy) busyLabel.ifBlank { SettingsStrings.current.webdavBusyDefault } else status?.message.orEmpty(),
+        tone = if (busy) NoticeTone.Plain else when (status?.tone) {
             BackupStatusTone.SUCCESS -> NoticeTone.Success
             BackupStatusTone.WARNING -> NoticeTone.Warning
             BackupStatusTone.DANGER -> NoticeTone.Danger
+            BackupStatusTone.INFO, null -> NoticeTone.Info
         },
+        trailing = if (!busy) null else ({
+            LoadingArc(Modifier.padding(end = if (onCancel == null) 10.dp else 0.dp), size = 16.dp, strokeWidth = 2.dp)
+            if (onCancel != null) PillButton(CommonStrings.current.cancel, onCancel, primary = true, tonal = true, small = true)
+        }),
     )
 }

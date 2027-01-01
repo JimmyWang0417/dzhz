@@ -138,6 +138,7 @@
 
 ### 选择与批量操作
 
+- 从几项里选，扫一眼就能定的，用 `AppOptionGroup` 加 `AppCheckRow` 合成一张卡，只能选一项时传 `multiple = false`，并给 `AppOptionGroup` 加 `Modifier.selectableGroup()`。每项都要读一段话、或者能自己填的（投票、检测方式），才用 `ChoiceList`、`ChoiceTile` 一项一张。单独一句要勾选的用带 `label` 的 `AppCheckbox`。
 - 开关一律用 `SwitchPreference`（设置行）或 `Switch`，两者都可以按住拖。要等结果回来才算生效的传 `loading = true`，期间不能再点。
 - 滚轮（时间、节次）用 `AppWheelPicker`，不自己拿列表拼。
 - 列表进入多选后，页面用 `AppSelectionBarHost` 包住：操作条由它画在底部，写法见函数说明。

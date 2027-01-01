@@ -970,6 +970,18 @@ private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackRepl
                             Text(text, style = DzhzTheme.type.body)
                         }
                     }
+                    if (detail is FeedbackDetail.Mine) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            strings.ticketIdLabel(detail.ticket.id),
+                            style = DzhzTheme.type.note,
+                            fontFamily = FontFamily.Monospace,
+                            color = colors.muted,
+                            modifier = Modifier.weight(1f),
+                        )
+                        AppIconButton({ clipboard.setText(AnnotatedString(detail.ticket.id)); showBriefMessage(common.copied) }) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = strings.copyTicketId, modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
             }
         }
@@ -984,22 +996,6 @@ private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackRepl
                     } else {
                         reply.items.forEach { ReplyBlock(it) }
                     }
-                }
-            }
-        }
-        if (detail is FeedbackDetail.Mine) {
-            item(key = "ticket") {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        strings.ticketIdLabel(detail.ticket.id),
-                        style = DzhzTheme.type.note,
-                        fontFamily = FontFamily.Monospace,
-                        color = colors.muted,
-                        modifier = Modifier.weight(1f),
-                    )
-                    AppIconButton({ clipboard.setText(AnnotatedString(detail.ticket.id)); showBriefMessage(common.copied) }) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = strings.copyTicketId, modifier = Modifier.size(18.dp))
-                }
                 }
             }
         }

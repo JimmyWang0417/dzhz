@@ -10,7 +10,7 @@ import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
-import io.github.dzhz.ui.controls.ChoiceTile
+import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.Avatar
 import androidx.compose.ui.graphics.takeOrElse
 import io.github.dzhz.ui.controls.Tag
@@ -757,7 +757,7 @@ private fun DeleteConfirmDialog(
         onDismissRequest = onDismiss
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!target.isDemoAccount) ChoiceTile(strings.deleteCacheOption, deleteCache, multiple = true, onClick = { onCacheToggle(!deleteCache) })
+            if (!target.isDemoAccount) AppCheckbox(deleteCache, onCacheToggle, strings.deleteCacheOption)
             DialogButtons(commonStrings.delete, onConfirm, cancel = commonStrings.cancel, onCancel = onDismiss, danger = true)
         }
     }

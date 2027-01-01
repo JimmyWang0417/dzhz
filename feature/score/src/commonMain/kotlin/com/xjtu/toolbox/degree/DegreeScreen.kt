@@ -19,7 +19,8 @@ import io.github.dzhz.ui.lists.LegendItem
 import io.github.dzhz.ui.lists.Legend
 import io.github.dzhz.ui.lists.ExpandBody
 import io.github.dzhz.ui.lists.ExpandArrow
-import io.github.dzhz.ui.controls.ChoiceTile
+import io.github.dzhz.ui.controls.AppCheckRow
+import androidx.compose.foundation.selection.selectableGroup
 import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.theme.Corners
@@ -804,10 +805,12 @@ private fun GroupPicker(target: PickTarget, roots: List<DegreeNode>, onPick: (St
                 val leaves = root.flattened.filter { it.children.isEmpty() }
                 if (leaves.isEmpty()) return@forEach
                 Text(root.name, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = cs.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-                leaves.forEach { node ->
-                    val current = node.id == target.current
-                    val amount = if (node.required > 0) "${credits(node.counted)}/${credits(node.required)}" else strings.degreeNodeEarnedOnly(credits(node.earned))
-                    ChoiceTile(node.name, current, multiple = false, note = amount, onClick = { if (!current) onPick(node.id) })
+                AppOptionGroup(Modifier.selectableGroup()) {
+                    leaves.forEach { node ->
+                        val current = node.id == target.current
+                        val amount = if (node.required > 0) "${credits(node.counted)}/${credits(node.required)}" else strings.degreeNodeEarnedOnly(credits(node.earned))
+                        AppCheckRow(node.name, current, note = amount, multiple = false) { if (!current) onPick(node.id) }
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -953,22 +956,24 @@ private fun PlanPicker(vm: DegreeViewModel, onDismiss: () -> Unit) {
             SearchField(query = query, onQueryChange = { query = it }, label = strings.degreePlanSearchLabel, modifier = Modifier.fillMaxWidth())
             AppChipTabRow(vm.gradeChoices, grade, { grade = it }, { strings.degreeGradeChip(it) }, containerColor = LayerColors.sheet, bleed = 16.dp)
             Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (vm.browsing) {
-                    ChoiceTile(strings.degreeOfficialPlan, selected = false, multiple = false, note = if (vm.defaultPlan != null) strings.degreeOfficialPlanKeepDefaultNote else "", onClick = {
+                if (vm.browsing) AppOptionGroup {
+                    AppCheckRow(strings.degreeOfficialPlan, false, note = if (vm.defaultPlan != null) strings.degreeOfficialPlanKeepDefaultNote else "", multiple = false) {
                         vm.backToMine()
                         onDismiss()
-                    })
+                    }
                 }
                 when {
                     vm.planLoading && vm.planResults.isEmpty() -> io.github.dzhz.ui.feedback.LoadingState(message = null, compact = true)
                     vm.planErrorText != null -> io.github.dzhz.ui.feedback.ErrorState(vm.planErrorText?.resolve(lang).orEmpty(), onRetry = { vm.searchPlans(query, grade) }, compact = true)
                     vm.planResults.isEmpty() -> io.github.dzhz.ui.feedback.EmptyState(strings.degreePlanSearchEmpty, compact = true)
-                    else -> vm.planResults.forEach { plan ->
-                        val note = listOf(if (plan.code == vm.defaultPlan?.code) strings.degreePlanDefaultBadge else "", plan.college).filter { it.isNotBlank() }.joinToString(" · ")
-                        ChoiceTile(plan.name, selected = plan.code == vm.viewingPlan?.code, multiple = false, note = note, onClick = {
-                            vm.browse(plan)
-                            onDismiss()
-                        })
+                    else -> AppOptionGroup(Modifier.selectableGroup()) {
+                        vm.planResults.forEach { plan ->
+                            val note = listOf(if (plan.code == vm.defaultPlan?.code) strings.degreePlanDefaultBadge else "", plan.college).filter { it.isNotBlank() }.joinToString(" · ")
+                            AppCheckRow(plan.name, plan.code == vm.viewingPlan?.code, note = note, multiple = false) {
+                                vm.browse(plan)
+                                onDismiss()
+                            }
+                        }
                     }
                 }
                 if (vm.planHasMore) {

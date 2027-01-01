@@ -33,7 +33,6 @@ import io.github.dzhz.ui.glass.GlassToolbarTextButton
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.lists.ListRow
-import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.surface.AppInsetColor
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
@@ -249,9 +248,7 @@ private fun FaceCheckInForm(
             FaceLocationCard(locationState, selection, selectable, blocked, refresh)
             Text(words.faceChoose, Modifier.padding(start = 4.dp), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
             FaceCourseListCard(info, courses, selection, selected, onSelect)
-            Spacer(Modifier.height(2.dp))
         }
-        SectionDivider(0.dp, 0.dp)
         FaceCheckInFooter(selected, selection, service, canOpen) { open(selected) }
     }
 }
@@ -470,29 +467,31 @@ private fun FaceCheckInFooter(
     val words = AttendanceStrings.current
     val colors = DzhzTheme.colors
     val semantic = SemanticColors.current
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            selectedCourseLabel(selected, selection, words),
-            Modifier.weight(1f),
-            style = DzhzTheme.type.small,
-            maxLines = 2,
-        )
-        Tag(
-            serviceStatusLabel(service, words),
-            color = serviceStatusColor(service, semantic.success.foreground, semantic.warning.foreground, colors.muted),
+    SolidCard(Modifier.fillMaxWidth().padding(vertical = 12.dp), padding = PaddingValues(14.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                selectedCourseLabel(selected, selection, words),
+                Modifier.weight(1f),
+                style = DzhzTheme.type.small,
+                maxLines = 2,
+            )
+            Tag(
+                serviceStatusLabel(service, words),
+                color = serviceStatusColor(service, semantic.success.foreground, semantic.warning.foreground, colors.muted),
+            )
+        }
+        PillButton(
+            words.faceOpen,
+            { if (canOpen) onOpen() },
+            Modifier.fillMaxWidth().padding(top = 12.dp),
+            primary = true,
+            enabled = canOpen,
         )
     }
-    PillButton(
-        words.faceOpen,
-        { if (canOpen) onOpen() },
-        Modifier.fillMaxWidth().padding(bottom = 12.dp),
-        primary = true,
-        enabled = canOpen,
-    )
 }
 
 private fun selectedCourseLabel(

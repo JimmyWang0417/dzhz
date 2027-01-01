@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.sports
 
-import io.github.dzhz.ui.controls.ChoiceTile
+import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.lists.PageList
@@ -263,8 +263,8 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                 Text(if (vm.unknownWrite) AppStrings.current.sportsReleaseUnknownBody
                     else AppStrings.current.sportsReleaseKnownBody)
                 Text(AppStrings.current.sportsReleaseRiskNote)
-                ChoiceTile(AppStrings.current.sportsReleaseCheck1, schoolRecordsChecked, multiple = true, onClick = { schoolRecordsChecked = !schoolRecordsChecked })
-                ChoiceTile(AppStrings.current.sportsReleaseCheck2, releaseRiskAccepted, multiple = true, onClick = { releaseRiskAccepted = !releaseRiskAccepted })
+                AppCheckbox(schoolRecordsChecked, { schoolRecordsChecked = it }, AppStrings.current.sportsReleaseCheck1)
+                AppCheckbox(releaseRiskAccepted, { releaseRiskAccepted = it }, AppStrings.current.sportsReleaseCheck2)
                 DialogButtons(
                     AppStrings.current.sportsReleaseConfirm,
                     {

@@ -670,6 +670,26 @@ private fun CourseDetailSheet(
                     )
                     CapacityBar(course)
                     HoursBar(course)
+                    // 零碎信息收成一行标签 + 一行脚注，放在同一张卡的末尾
+                    val tags = listOfNotNull(
+                        if (course.isPublicElective) strings.scTagPublicElective + course.electiveCategory.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() else null,
+                        course.className.takeIf { it.isNotBlank() },
+                    )
+                    if (tags.isNotEmpty()) {
+                        androidx.compose.foundation.layout.FlowRow(
+                            Modifier.fillMaxWidth().padding(top = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) { tags.forEach { Tag(it) } }
+                    }
+                    if (course.teachingClassId.isNotBlank()) {
+                        Text(
+                            strings.scTeachingClassId(course.teachingClassId),
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                    }
                 }
             }
 
@@ -697,28 +717,6 @@ private fun CourseDetailSheet(
                                 Text(slot, style = DzhzTheme.type.small)
                             }
                         }
-            }
-
-            // 零碎信息收成一行标签 + 一行脚注，不再各占一个分区
-            val strings = com.xjtu.toolbox.schedule.l10n.ScheduleStrings.current
-            val tags = listOfNotNull(
-                if (course.isPublicElective) strings.scTagPublicElective + course.electiveCategory.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() else null,
-                course.className.takeIf { it.isNotBlank() },
-            )
-            if (tags.isNotEmpty()) {
-                androidx.compose.foundation.layout.FlowRow(
-                    Modifier.fillMaxWidth().padding(top = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) { tags.forEach { Tag(it) } }
-            }
-            if (course.teachingClassId.isNotBlank()) {
-                Text(
-                    strings.scTeachingClassId(course.teachingClassId),
-                    style = DzhzTheme.type.note,
-                    color = DzhzTheme.colors.muted,
-                    modifier = Modifier.padding(start = 4.dp, top = 10.dp),
-                )
             }
 
             Spacer(Modifier.height(16.dp))

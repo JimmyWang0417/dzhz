@@ -1,16 +1,14 @@
 package com.xjtu.toolbox.pay
 
 import io.github.dzhz.ui.theme.TextSizes
-import io.github.dzhz.ui.theme.Corners
-import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.lists.ListRow
-import io.github.dzhz.ui.controls.ChoiceTile
+import io.github.dzhz.ui.controls.AppCheckRow
+import io.github.dzhz.ui.controls.AppOptionGroup
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.CodePlate
 import io.github.dzhz.ui.feedback.LoadingArc
-import androidx.compose.foundation.background
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
@@ -33,7 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -352,11 +349,12 @@ private fun VoucherSelectorCard(
                     TextLink(text = common.retry, onClick = onRetry)
                 }
                 else -> Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    vouchers.take(4).forEach { voucher ->
-                        val checked = voucher.showCardId in selectedIds
-                        val due = strings.payVoucherDue(formatYuan(voucher.amountFen), voucher.endDate.ifBlank { "—" })
-                        if (canSelect) ChoiceTile(voucher.voucherName, checked, multiple = true, onClick = { onToggle(voucher) }, note = due)
-                        else ListRow(voucher.voucherName, Modifier.clip(ContinuousRoundedShape(Corners.Menu)).background(DzhzTheme.colors.card), note = due, titleLines = 1, noteLines = 1)
+                    AppOptionGroup {
+                        vouchers.take(4).forEach { voucher ->
+                            val due = strings.payVoucherDue(formatYuan(voucher.amountFen), voucher.endDate.ifBlank { "—" })
+                            if (canSelect) AppCheckRow(voucher.voucherName, voucher.showCardId in selectedIds, note = due) { onToggle(voucher) }
+                            else ListRow(voucher.voucherName, note = due, titleLines = 1, noteLines = 1)
+                        }
                     }
                     if (vouchers.size > 4) {
                         Text(

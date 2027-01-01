@@ -6,7 +6,8 @@ import com.xjtu.toolbox.l10n.UiText
 import com.xjtu.toolbox.lms.l10n.LmsStrings
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import androidx.compose.foundation.layout.Arrangement
-import io.github.dzhz.ui.controls.ChoiceTile
+import io.github.dzhz.ui.controls.AppCheckRow
+import io.github.dzhz.ui.controls.AppOptionGroup
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -503,14 +504,16 @@ private fun BatchDownloadDialog(
         onDismissRequest = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            BatchOptionRow(strings.batchOptPerActivityTitle, strings.batchOptPerActivityDesc, perActivity) { perActivity = it }
-            BatchOptionRow(strings.batchOptUploadsTitle, strings.batchOptUploadsDesc, uploads) { uploads = it }
-            if (hasHomework) {
-                BatchOptionRow(strings.batchOptSubmissionsTitle, strings.batchOptSubmissionsDesc, submissions) { submissions = it }
-                BatchOptionRow(strings.batchOptMarkedTitle, strings.batchOptMarkedDesc, marked) { marked = it }
-            }
-            if (hasLesson && supportsVideoQueue) {
-                BatchOptionRow(strings.batchOptReplaysTitle, strings.batchOptReplaysDesc, replays) { replays = it }
+            AppOptionGroup {
+                BatchOptionRow(strings.batchOptPerActivityTitle, strings.batchOptPerActivityDesc, perActivity) { perActivity = it }
+                BatchOptionRow(strings.batchOptUploadsTitle, strings.batchOptUploadsDesc, uploads) { uploads = it }
+                if (hasHomework) {
+                    BatchOptionRow(strings.batchOptSubmissionsTitle, strings.batchOptSubmissionsDesc, submissions) { submissions = it }
+                    BatchOptionRow(strings.batchOptMarkedTitle, strings.batchOptMarkedDesc, marked) { marked = it }
+                }
+                if (hasLesson && supportsVideoQueue) {
+                    BatchOptionRow(strings.batchOptReplaysTitle, strings.batchOptReplaysDesc, replays) { replays = it }
+                }
             }
             Spacer(Modifier.height(4.dp))
             DialogButtons(
@@ -524,7 +527,7 @@ private fun BatchDownloadDialog(
 }
 @Composable
 private fun BatchOptionRow(title: String, summary: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    ChoiceTile(title, checked, multiple = true, { onChange(!checked) }, Modifier.fillMaxWidth(), note = summary)
+    AppCheckRow(title, checked, note = summary) { onChange(!checked) }
 }
 @Composable
 private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) {

@@ -1,10 +1,7 @@
 package com.xjtu.toolbox.schedule
 
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import io.github.dzhz.ui.overlay.DialogButtons
-import io.github.dzhz.ui.controls.ChoiceTile
+import androidx.compose.foundation.selection.selectableGroup
 import io.github.dzhz.ui.controls.AppOptionGroup
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -231,12 +228,9 @@ private fun ReminderPickerDialog(initial: List<Int>?, onDismiss: () -> Unit, onC
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-                    ChoiceTile(strings.calReminderOptKeep, picked == null, multiple = false, { picked = null }, Modifier.weight(1f))
-                    ChoiceTile(strings.calReminderOptOff, picked?.isEmpty() == true, multiple = false, { picked = emptyList() }, Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(10.dp))
-                AppOptionGroup(Modifier.fillMaxWidth()) {
+                AppOptionGroup {
+                    AppCheckRow(strings.calReminderOptKeep, picked == null, multiple = false) { picked = null }
+                    AppCheckRow(strings.calReminderOptOff, picked?.isEmpty() == true, multiple = false) { picked = emptyList() }
                     reminderChoices.forEach { minutes ->
                         val selected = picked.orEmpty().contains(minutes)
                         AppCheckRow(strings.calReminderOptMin(minutes.toString()), selected) {
@@ -285,16 +279,21 @@ private fun TargetCalendarPickerDialog(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                ChoiceTile(
-                    text = strings.calTargetAppOwnedName,
-                    note = strings.calTargetAppOwnedNote,
-                    selected = selectedId == null,
-                    multiple = false,
-                    onClick = {
+                AppOptionGroup(Modifier.selectableGroup()) {
+                    AppCheckRow(strings.calTargetAppOwnedName, selectedId == null, note = strings.calTargetAppOwnedNote, multiple = false) {
                         sync.selectTargetCalendar(null)
                         onDismiss()
-                    },
-                )
+                    }
+                    if (!sync.loadingCalendars && !sync.calendarsNeedPermission) sync.writableCalendars.filter { !it.isAppOwned }.forEach { cal ->
+                        AppCheckRow(
+                            cal.displayName, cal.calendarId != null && cal.calendarId == selectedId,
+                            note = cal.accountName.ifBlank { strings.calTargetWritableFallback }, multiple = false,
+                        ) {
+                            sync.selectTargetCalendar(cal)
+                            onDismiss()
+                        }
+                    }
+                }
                 if (sync.loadingCalendars) {
                     LoadingState(strings.calTargetLoading, compact = true)
                 } else if (sync.calendarsNeedPermission) {
@@ -310,19 +309,6 @@ private fun TargetCalendarPickerDialog(
                         modifier = Modifier.fillMaxWidth(),
                         primary = true,
                     )
-                } else {
-                    sync.writableCalendars.filter { !it.isAppOwned }.forEach { cal ->
-                        ChoiceTile(
-                            text = cal.displayName,
-                            note = cal.accountName.ifBlank { strings.calTargetWritableFallback },
-                            selected = cal.calendarId != null && cal.calendarId == selectedId,
-                            multiple = false,
-                            onClick = {
-                                sync.selectTargetCalendar(cal)
-                                onDismiss()
-                            },
-                        )
-                    }
                 }
             }
             PillButton(

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -72,15 +73,17 @@ internal fun LibraryHabitsSheet(show: Boolean, cards: () -> List<LibraryCard>, o
                 if (habits.days >= MIN_WEEKDAY_DAYS) {
                     SmallTitle(strings.weekdayFrequency)
                     val most = habits.weekdays.max().coerceAtLeast(1)
-                    HeatGrid(
-                        rows = listOf(strings.heatmapDaysRow),
-                        columns = listOf(
-                            strings.weekdayMon, strings.weekdayTue, strings.weekdayWed,
-                            strings.weekdayThu, strings.weekdayFri, strings.weekdaySat, strings.weekdaySun,
-                        ),
-                        value = { _, day -> habits.weekdays[day].toFloat() / most },
-                        text = { _, day -> habits.weekdays[day].takeIf { it > 0 }?.toString().orEmpty() },
-                    )
+                    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
+                        HeatGrid(
+                            rows = listOf(strings.heatmapDaysRow),
+                            columns = listOf(
+                                strings.weekdayMon, strings.weekdayTue, strings.weekdayWed,
+                                strings.weekdayThu, strings.weekdayFri, strings.weekdaySat, strings.weekdaySun,
+                            ),
+                            value = { _, day -> habits.weekdays[day].toFloat() / most },
+                            text = { _, day -> habits.weekdays[day].takeIf { it > 0 }?.toString().orEmpty() },
+                        )
+                    }
                 }
             }
             Text(
