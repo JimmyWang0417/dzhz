@@ -167,6 +167,11 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             supported = true
             onChanged = { com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(this@XjtuApp) }
         }
+        // 每周重复的校车：避开的节假日从课表缓存里读；有没有重复的变了，就排上或撤掉每天的核对
+        com.xjtu.toolbox.bus.BusTrips.apply {
+            holidays = { account -> com.xjtu.toolbox.schedule.HolidayApi.peekCached(com.xjtu.toolbox.data.DataCache(this@XjtuApp, account)).keys }
+            onRepeatingChanged = { com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(this@XjtuApp) }
+        }
         // 小游戏全服榜的服务端地址（构建期可覆盖，见 app/build.gradle.kts；空串 = 不出现排行榜）
         com.xjtu.toolbox.game.board.LeaderboardApi.install(BuildConfig.LEADERBOARD_BASE_URL)
         CampusProbe.init(this)

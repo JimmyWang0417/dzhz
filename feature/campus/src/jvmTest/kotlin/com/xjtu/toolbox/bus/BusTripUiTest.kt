@@ -4,6 +4,7 @@ import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.emptyroom.SeatReminderRequest
 import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.util.CampusTimeZone
+import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -16,12 +17,12 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
 
 class BusTripUiTest {
-    private val account = "bus_trip_ui"
+    // 每条测试一个账号，不用清上一条留下的
+    private val account = "bus_trip_ui_${Random.nextLong()}"
     private val briefs = mutableListOf<String>()
 
     @BeforeTest
     fun start() {
-        BusTrips.all(account).forEach { BusTrips.remove(account, it.id) }
         BusTrips.preferAhead(account, 15)
         BriefMessages.sink = { briefs += it.text }
     }

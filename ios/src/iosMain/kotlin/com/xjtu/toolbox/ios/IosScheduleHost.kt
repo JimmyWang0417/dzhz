@@ -121,7 +121,7 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
         ): ServedSchedule = campus.fetchSchedule(source, termCode, userInitiated)
     }
 
-    override val holidays: HolidaySource by lazy { iosHolidays() }
+    override val holidays: HolidaySource get() = iosHolidays
 
     override val courseLinks: CourseLinkAccess by lazy { campus.courseLinks() }
 

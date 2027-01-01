@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.campus.iosHolidays
+import com.xjtu.toolbox.bus.BusTrips
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.todaySummaryOf
@@ -44,6 +46,7 @@ internal object IosSystem {
         StudySeatHooks.onChanged = { IosSignals.scheduleChanged() }
         TimedReminders.supported = true
         TimedReminders.onChanged = { IosSignals.scheduleChanged() }
+        BusTrips.holidays = { account -> iosHolidays.peekCached(iosAccountCache(account)).keys }
     }
 
     /**
@@ -89,6 +92,16 @@ internal object IosSystem {
             IosNotify.replacePlan(previous, notices, keep)
             IosWidgets.publish(widget, card)
             planned().putString(PLANNED_OWNER, owner)
+        }
+        if (!demo && allowed) postImmediate(workspace)
+    }
+
+    /** 刚查到的（校车停开）没有提前排过，在这里立即发；系统收下了才算发过，没收下的下次再发。 */
+    private suspend fun postImmediate(workspace: IosWorkspace) {
+        val now = iosNowMs()
+        TimedReminders.all(workspace.accountId, now).filter { it.immediate && it.at <= now }.forEach { item ->
+            val notice = IosNotice("now:${item.id}", item.title, item.text, "xjtu://${item.route}", thread = item.route)
+            if (IosNotify.post(notice, workspace::publishIfCurrent)) TimedReminders.remove(workspace.accountId, item.id)
         }
     }
 

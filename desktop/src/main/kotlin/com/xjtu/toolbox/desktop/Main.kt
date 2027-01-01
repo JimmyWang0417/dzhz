@@ -87,6 +87,8 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
         com.xjtu.toolbox.cache.UpgradeCaches.sweepStores(DesktopBuildConfig.VERSION_NAME) { secureKeyValueStore(it) }
     }
     com.xjtu.toolbox.cache.SavedPagesHost.open = ::desktopAccountCache
+    // 每周重复的校车要避开节假日。只读实例也显示日程，所以不放在提醒排程里
+    com.xjtu.toolbox.bus.BusTrips.holidays = { account -> com.xjtu.toolbox.schedule.HolidayApi.peekCached(desktopAccountCache(account)).keys }
     // 被拒的密码、待短信验证和登录退避，重启后接着算
     CasGate.persistIn { secureKeyValueStore(CasGate.STORE_NAME) }
 
