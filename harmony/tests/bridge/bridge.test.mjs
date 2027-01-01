@@ -1553,7 +1553,7 @@ if (baseline) {
     host.enqueue(cancel(1), cancel(1), web(2))
     await host.flush()
     assert.deepEqual(host.replies, [[1, 0, '已取消'], [0, 1, 'xjtu://fixture/after-cancel']])
-    assert.deepEqual(host.privacyResets, [])
+    assert.deepEqual(host.privacyResets, [['cookies', true], ['storage', true]])
     assert.equal(host.page.webRequests[0]?.id, 2)
     assert.equal(previousWeb.stopped, true)
     assert.notEqual(host.page.web, previousWeb)
@@ -1754,11 +1754,27 @@ if (baseline) {
     host.enqueue({ id: 2, op: 'reset', value: '' })
     await host.flush()
     assert.equal(host.page.webRequests.length, 0)
-    assert.deepEqual(host.privacyResets, [['cookies', true], ['storage', true]])
+    // Both closing the anonymous page and resetting the account enforce the storage barrier.
+    assert.deepEqual(host.privacyResets, [['cookies', true], ['storage', true], ['cookies', true], ['storage', true]])
     assert.deepEqual(host.replies, [[1, 0, '已取消'], [2, 1, ''], [0, 1, 'xjtu://fixture/after-reset']])
   })
 
-  test('disappear only unbinds the host and ignores an old wakeup', async () => {
+  test('a background location lease keeps the queue alive for cancellation', async () => {
+    const host = setup()
+    host.show()
+    host.page.locationHeld = true
+    host.page.syncBgGeo = () => {}
+    host.page.web.onActive = () => {}
+    host.page.onPageHide()
+    assert.equal(host.subscriptions.size, 1)
+    host.enqueue(toast('not while hidden'))
+    await host.flush()
+    assert.deepEqual(host.toasts, [])
+    host.page.aboutToDisappear()
+    assert.equal(host.subscriptions.size, 0)
+  })
+
+  test('disappear clears the incognito profile, unbinds the host and ignores an old wakeup', async () => {
     const host = setup()
     host.show()
     host.enqueue(web(1))
@@ -1774,9 +1790,9 @@ if (baseline) {
     const reads = host.reads
     oldWake()
     await host.flush()
-    assert.deepEqual(host.privacyResets, [])
-    assert.deepEqual(host.replies, [])
-    assert.equal(webController.stopped, false)
+    assert.deepEqual(host.privacyResets, [['cookies', true], ['storage', true]])
+    assert.deepEqual(host.replies, [[1, 0, '已取消']])
+    assert.equal(webController.stopped, true)
     assert.equal(host.reads, reads)
     assert.deepEqual(host.toasts, [])
   })

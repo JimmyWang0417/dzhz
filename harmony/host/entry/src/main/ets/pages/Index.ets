@@ -272,7 +272,7 @@ struct Index {
   private deferredCommands: Command[] = []
   private readonly legacyTasks: LegacyContinuousTaskCoordinator = new LegacyContinuousTaskCoordinator()
   private transfer: BackgroundTransfer = new BackgroundTransfer(() => {
-    if (!this.pageVisible) this.stop()
+    if (!this.pageVisible && !this.locationHeld && !this.agentLease.active) this.stop()
   }, this.legacyTasks)
   private agentPdfs?: AgentPdfSessions
   private exports: Set<number> = new Set()
@@ -705,6 +705,7 @@ struct Index {
       this.locationHeld = active
       if (!this.pageVisible && !active) {
         try { view.onInactive() } catch (_) {}
+        if (!this.transfer.active && !this.agentLease.active) this.stop()
       } else if (!this.pageVisible && active) {
         this.syncBgGeo(command)
       }
@@ -1589,7 +1590,11 @@ struct Index {
       }
       return
     }
-    if (area.isolated !== true || area.staticLink || !httpsSubdomain(command.value, area.domain, true)) return
+    if (area.isolated !== true || area.staticLink || !httpsSubdomain(command.value, area.domain, true)) {
+      // Anonymous pages may create cookies in the shared incognito profile even without an import.
+      this.sessionInUse = true
+      return
+    }
     const payload = native.readSession(command.id, command.value)
     this.sessionInUse = true
     try {
@@ -2433,7 +2438,7 @@ struct Index {
     this.rive.visibility(false)
     deviceOperation(this.context(), 'deviceWindowHide', '')
     this.syncGame()
-    if (!this.transfer.active && !this.agentLease.active) {
+    if (!this.transfer.active && !this.agentLease.active && !this.locationHeld) {
       this.finishQueuedReminders()
       this.stop()
     } else {
