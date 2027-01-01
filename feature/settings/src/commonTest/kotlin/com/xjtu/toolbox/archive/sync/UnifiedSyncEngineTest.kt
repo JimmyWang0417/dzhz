@@ -15,14 +15,9 @@ import com.xjtu.toolbox.archive.StoreArchive
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.archive.archiveSourceOfBytes
-import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
-import com.xjtu.toolbox.core.net.webdav.WebDavNotFoundException
-import com.xjtu.toolbox.core.net.webdav.WebDavObjectResult
-import com.xjtu.toolbox.core.net.webdav.WebDavPreconditionFailedException
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.Sha256
-import io.ktor.http.ContentType
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.test.Test
@@ -1012,85 +1007,6 @@ class UnifiedSyncEngineTest {
             rollbackStorage = rollbackStorage,
             nowMs = { now++ },
         )
-    }
-
-    private class MemoryBaselineStorage : SyncBaselineStorage {
-        private val data = mutableMapOf<String, SyncBaseline>()
-        override fun load(destinationKey: String): SyncBaseline? = data[destinationKey]
-        override fun save(destinationKey: String, baseline: SyncBaseline) { data[destinationKey] = baseline }
-        override fun clear(destinationKey: String) { data.remove(destinationKey) }
-    }
-
-    private class MemoryRollbackStorage : SyncRollbackStorage {
-        private var raw: String? = null
-        override fun loadAll(): String? = raw
-        override fun saveAll(json: String) { raw = json }
-    }
-
-    private class JsonZipCodec : SyncZipCodec {
-        override fun encode(entries: Map<String, ByteArray>): ByteArray =
-            AppJson.encodeToString(entries.mapValues { Base64.Default.encode(it.value) }).encodeToByteArray()
-
-        override suspend fun decode(bytes: ByteArray): Map<String, ByteArray> =
-            AppJson.decodeFromString<Map<String, String>>(bytes.decodeToString())
-                .mapValues { Base64.Default.decode(it.value) }
-    }
-
-    private class FakeSyncTransport : SyncTransport {
-        data class Obj(val bytes: ByteArray, val etag: String)
-        val objects = linkedMapOf<String, Obj>()
-        val getPaths = mutableListOf<String>()
-        val putPaths = mutableListOf<String>()
-        var etagCounter = 1
-        var stateConflictBudget = 0
-        var statePutAttempts = 0
-        var failNextWith: Throwable? = null
-        var omitEtagOnGet = false
-        var onGetShared: (() -> Unit)? = null
-        var onBeforeStatePut: (() -> Unit)? = null
-        var onAfterStatePut: (() -> Unit)? = null
-
-        fun putDirect(path: String, bytes: ByteArray) {
-            objects[path] = Obj(bytes.copyOf(), "\"e${etagCounter++}\"")
-        }
-
-        override suspend fun getObject(config: WebDavConfig, relativePath: String, maxBytes: Long): Result<WebDavObjectResult> {
-            failNextWith?.let { err -> failNextWith = null; return Result.failure(err) }
-            getPaths += relativePath
-            val obj = objects[relativePath] ?: return Result.failure(WebDavNotFoundException("404: $relativePath"))
-            if (relativePath.startsWith("shared/")) onGetShared?.invoke()
-            return Result.success(WebDavObjectResult(obj.bytes.copyOf(), if (omitEtagOnGet && relativePath == SyncPaths.STATE_FILE) null else obj.etag))
-        }
-
-        override suspend fun headObject(config: WebDavConfig, relativePath: String): Result<RemoteBackupMeta> {
-            val obj = objects[relativePath] ?: return Result.success(RemoteBackupMeta(exists = false, fileName = relativePath))
-            return Result.success(RemoteBackupMeta(exists = true, fileName = relativePath, sizeBytes = obj.bytes.size.toLong(), etag = obj.etag))
-        }
-
-        override suspend fun putObject(
-            config: WebDavConfig, relativePath: String, bytes: ByteArray, contentType: ContentType,
-            ifMatch: String?, ifNoneMatch: String?, maxBytes: Long,
-        ): Result<RemoteBackupMeta> {
-            if (relativePath == SyncPaths.STATE_FILE) {
-                onBeforeStatePut?.invoke()
-                statePutAttempts++
-                if (stateConflictBudget > 0) {
-                    stateConflictBudget--
-                    return Result.failure(WebDavPreconditionFailedException("412 simulated"))
-                }
-            }
-            val existing = objects[relativePath]
-            if (ifMatch != null && existing?.etag != ifMatch) return Result.failure(WebDavPreconditionFailedException("412 etag mismatch"))
-            if (ifNoneMatch == "*" && existing != null) return Result.failure(WebDavPreconditionFailedException("412 already exists"))
-            val etag = "\"e${etagCounter++}\""
-            objects[relativePath] = Obj(bytes.copyOf(), etag)
-            putPaths += relativePath
-            if (relativePath == SyncPaths.STATE_FILE) onAfterStatePut?.invoke()
-            return Result.success(RemoteBackupMeta(exists = true, fileName = relativePath, sizeBytes = bytes.size.toLong(), etag = etag))
-        }
-
-        override suspend fun deleteObject(config: WebDavConfig, relativePath: String): Result<Boolean> =
-            Result.success(objects.remove(relativePath) != null)
     }
 
     private class FakeHost(

@@ -8,6 +8,7 @@ import com.xjtu.toolbox.archive.ArchiveFile
 import com.xjtu.toolbox.archive.ArchivePaths
 import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveRegistry.SyncClass
+import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.archive.ExportOptions
 import com.xjtu.toolbox.archive.StoreArchive
 import com.xjtu.toolbox.archive.StoreSnapshot
@@ -138,8 +139,11 @@ internal object SyncLegacyMigration {
         val manifest = sharedEntries["manifest.json"]?.decodeToString()
             ?.let { runCatching { ArchiveCodec.decodeManifest(it) }.getOrNull() }
         val accounts = manifest?.accounts.orEmpty()
+        // 旧桌面版把自建日程整段又存了一份。新版只更新按行的那份，这份可能是旧的，不能盖回去。
+        val rowsByFile = ArchivePaths.filePath("", ArchiveRowFamilies.CUSTOM_COURSES_REL) in sharedEntries
         val stores = sharedEntries.entries.mapNotNull { (path, bytes) ->
             val (base, suffix) = ArchivePaths.parseStorePath(path) ?: return@mapNotNull null
+            if (rowsByFile && base == ArchiveRowFamilies.Family.CUSTOM_COURSES.key) return@mapNotNull null
             if (SyncValueCodec.isForbiddenStore(base, ArchivePaths.rawStoreName(base, suffix))) return@mapNotNull null
             decodeStoreOrThrow(path, bytes)
         }.map { materializeMediaMarkers(it, blobs) }.toMutableList()
@@ -170,6 +174,11 @@ internal object SyncLegacyMigration {
         )
     }
 
+    /** 快照清单里的账号。 */
+    fun accountIdsOf(entries: Map<String, ByteArray>): List<String> = entries[SyncScope.MANIFEST]?.decodeToString()
+        ?.let { runCatching { ArchiveCodec.decodeManifest(it) }.getOrNull() }
+        ?.accounts.orEmpty().map { it.accountId }
+
     fun decodeState(bytes: ByteArray): SyncState? =
         runCatching { AppJson.decodeFromString<SyncState>(bytes.decodeToString()) }.getOrNull()
 
@@ -189,8 +198,13 @@ internal object SyncLegacyMigration {
         return shas
     }
 
+    /** 写到哪份存储由内容里的名字决定，和路径对不上的当作坏了。 */
     private fun decodeStoreOrThrow(path: String, bytes: ByteArray): StoreSnapshot =
-        runCatching { ArchiveCodec.decodeStore(bytes.decodeToString()).snapshot }
+        runCatching {
+            val record = ArchiveCodec.decodeStore(bytes.decodeToString())
+            check(ArchivePaths.parseStorePath(path) == record.base to record.suffix)
+            record.snapshot
+        }
             .getOrElse { throw IllegalStateException(SettingsStrings.current.syncErrStoreDecode(path), it) }
 
     private fun mergeProfileIntoStores(stores: MutableList<StoreSnapshot>, profilePayload: SyncProfilePayload?) {

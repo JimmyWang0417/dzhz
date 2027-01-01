@@ -26,13 +26,14 @@ object AccountPreferences {
 
     private val losslessNames = setOf(
         "schedule_diff", "attendance_records_ug", "attendance_records_pg", "score_cursor", "widget_balance",
-        "pidai_budget", "pidai_brief_runs", "weekly_report", "course_colors", "lms_due",
+        "pidai_budget", "pidai_brief_runs", "weekly_report", "course_colors",
     )
 
     /** 课程名称与自选配色共用同一个保留策略。 */
     fun stores(name: String, accountId: String): List<String> {
         // 与 InboxStore 的读写和清理保持一致。行存储不能认领旧版替换字符后同名的收纳记录。
         if (name == "inbox") return listOf(name + collectionSuffix(accountId))
+        if (name == "lms_due") return listOf(name + collectionSuffix(accountId.ifEmpty { null }))
         if (name !in losslessNames) return listOf(name + AccountContext.suffixFor(accountId))
         val suffix = AccountContext.scheduleSuffix(accountId)
         return if (name == "course_colors") listOf("course_colors$suffix", "course_colors_seen$suffix")
@@ -50,6 +51,11 @@ object AccountPreferences {
 
     fun cleanupStores(name: String, accountId: String, savedIds: Collection<String>?): List<String> {
         val current = stores(name, accountId)
+        if (name == "lms_due") {
+            // LmsDueStore 在旧 iOS 缓存中仍会回读这个分区。
+            val oldIos = name + AccountContext.scheduleSuffix(accountId.ifEmpty { null })
+            return if (oldIos in current) current else current + oldIos
+        }
         if (name !in losslessNames) return current
         val legacy = legacySuffix(accountId, savedIds) ?: return current
         return if (name == "course_colors") current + listOf("course_colors$legacy", "course_colors_seen$legacy")
@@ -65,18 +71,28 @@ object AccountPreferences {
         removeKeys("friend_timetables") { it in keys }
     }
 
-    /**
-     * 几个账号共用一份、键名里带账号的存储：删掉这个账号的键。
-     * 以账号结尾的是图书馆的上次座位和校区、好友课表、小岱按页面记的对话；以账号开头的是手账「学校没有这块」的记录。
-     */
+    /** 几个账号共用一份的存储，键名以账号结尾：图书馆的上次座位和校区、小岱按页面记的对话。 */
+    private val keysEndWithAccount = listOf("library_favorites", "agent_page_sessions")
+
+    /** 键名以账号开头：手账「学校没有这块」的记录。 */
+    private const val KEYS_START_WITH_ACCOUNT = "term_report_unavailable"
+
+    /** 共用存储 [name] 里的 [key] 是不是这个账号的。 */
+    fun isSharedKeyOf(name: String, key: String, accountId: String): Boolean = when (name) {
+        // 同步须识别新旧两种键。删号时仍由 clearFriends 判断旧键是否有歧义。
+        "friend_timetables" -> key in friendKeys(accountId, emptyList())
+        in keysEndWithAccount -> key.endsWith(AccountContext.suffixFor(accountId))
+        KEYS_START_WITH_ACCOUNT -> key.startsWith("$accountId|")
+        else -> false
+    }
+
+    /** 共用存储里删掉这个账号的键。 */
     fun clearSharedKeys(accountId: String) {
-        val suffix = AccountContext.suffixFor(accountId)
         val cleanup = AccountCleanup()
         cleanup.step { clearFriends(accountId, null) }
-        for (name in listOf("library_favorites", "agent_page_sessions")) {
-            cleanup.step { removeKeys(name) { it.endsWith(suffix) } }
+        for (name in keysEndWithAccount + KEYS_START_WITH_ACCOUNT) {
+            cleanup.step { removeKeys(name) { isSharedKeyOf(name, it, accountId) } }
         }
-        cleanup.step { removeKeys("term_report_unavailable") { it.startsWith("$accountId|") } }
         cleanup.finish()
     }
 

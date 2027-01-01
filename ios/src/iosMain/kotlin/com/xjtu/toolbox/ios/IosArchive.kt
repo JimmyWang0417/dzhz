@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.ios
 
 import com.xjtu.toolbox.archive.AppearanceImport
+import com.xjtu.toolbox.archive.ArchiveBinaryPaths
 import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.ArchiveImportPlan
 import com.xjtu.toolbox.archive.ArchiveInspection
@@ -8,6 +9,7 @@ import com.xjtu.toolbox.archive.ArchiveNames
 import com.xjtu.toolbox.archive.ArchivePaths
 import com.xjtu.toolbox.archive.ArchivePlanOutcome
 import com.xjtu.toolbox.archive.ArchiveRowFamilies
+import com.xjtu.toolbox.archive.ArchiveScoreReport
 import com.xjtu.toolbox.archive.CourseArchiveImport
 import com.xjtu.toolbox.archive.ImportResult
 import com.xjtu.toolbox.archive.PortablePreferences
@@ -58,6 +60,25 @@ internal object IosArchive {
 
     /** 读一份存档，本机什么都不动。读不出来抛异常，消息可以直接给用户看。 */
     fun open(zip: ByteArray, workspace: IosWorkspace?): IosArchiveImport = open(IosZip.decode(zip), workspace)
+
+    /** 云端备份的预览：只留这台手机上有的账号的、认得出来的。 */
+    fun forPreview(entries: Map<String, ByteArray>): Map<String, ByteArray> {
+        val suffixes = IosArchiveSnapshot.suffixes(IosArchiveSnapshot.accounts())
+        return entries.filter { (path, content) -> usedHere(path, content, suffixes) }
+    }
+
+    private fun usedHere(path: String, content: ByteArray, suffixes: List<String>): Boolean {
+        if (path == "manifest.json") return true
+        ArchivePaths.parseStorePath(path)?.let { (base, suffix) ->
+            return (suffix.isEmpty() || suffix in suffixes) && IosArchiveRules.acceptsStore(base) &&
+                IosArchiveRules.isNamed(content, base, suffix)
+        }
+        val (relPath, suffix) = ArchivePaths.parseFilePath(path) ?: return false
+        if (ArchiveBinaryPaths.isBinaryRelPath(relPath)) return true
+        if (suffix.isNotEmpty() && suffix !in suffixes) return false
+        if (ArchiveScoreReport.isFamily(relPath) && relPath != ArchiveScoreReport.CANONICAL_REL) return false
+        return IosArchiveRules.acceptsFile(suffix, relPath)
+    }
 
     private fun open(entries: Map<String, ByteArray>, workspace: IosWorkspace?): IosArchiveImport {
         val manifest = when (val checked = StoreArchive.inspect(archiveSourceOfBytes(entries))) {

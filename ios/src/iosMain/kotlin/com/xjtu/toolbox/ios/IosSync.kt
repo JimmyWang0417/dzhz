@@ -3,16 +3,13 @@ package com.xjtu.toolbox.ios
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.archive.ArchiveAccount
 import com.xjtu.toolbox.archive.ArchiveBinaryFile
-import com.xjtu.toolbox.archive.ArchiveBinaryPaths
 import com.xjtu.toolbox.archive.ArchiveFile
 import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.ArchiveImportPlan
 import com.xjtu.toolbox.archive.ArchiveImportTarget
-import com.xjtu.toolbox.archive.ArchivePaths
 import com.xjtu.toolbox.archive.ArchivePlanOutcome
 import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
-import com.xjtu.toolbox.archive.ArchiveScoreReport
 import com.xjtu.toolbox.archive.ImportResult
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.remote.RemoteBackupChannel
@@ -22,7 +19,6 @@ import com.xjtu.toolbox.archive.remote.WebDavSyncStore
 import com.xjtu.toolbox.archive.sync.SyncBaseline
 import com.xjtu.toolbox.archive.sync.SyncBaselineStorage
 import com.xjtu.toolbox.archive.sync.SyncOutcome
-import com.xjtu.toolbox.archive.sync.SyncPaths
 import com.xjtu.toolbox.archive.sync.SyncRollbackStorage
 import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
 import com.xjtu.toolbox.archive.sync.SyncTransport
@@ -34,7 +30,6 @@ import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
-import com.xjtu.toolbox.core.net.webdav.WebDavNotFoundException
 import com.xjtu.toolbox.core.net.webdav.WebDavObjectResult
 import com.xjtu.toolbox.platform.AnonymousId
 import com.xjtu.toolbox.platform.Log
@@ -289,19 +284,9 @@ private class IosSyncRun(val config: WebDavConfig, val owner: IosSyncOwner) {
     @Volatile
     var suffixes: List<String>? = null
 
-    /** 解包时摘出来、打包时要放回去的条目。 */
+    /** 这一轮刚取回来的内容，解包时靠它认出是不是这一轮的。 */
     @Volatile
-    var held: Map<String, ByteArray> = emptyMap()
-
-    @Volatile
-    var sharedBytes: ByteArray? = null
-
-    @Volatile
-    var legacyBytes: ByteArray? = null
-
-    /** 云端还是旧的单包备份，或者什么都没有。 */
-    @Volatile
-    var withoutState = false
+    var fetched: ByteArray? = null
 }
 
 /** 给引擎读写本机数据。一轮同步从头到尾只认开始时的那个账号，中途换了就停。 */
@@ -334,6 +319,9 @@ private object IosSyncProvider : SyncSnapshotProvider {
     /** 这一端没有自定义头像。 */
     override val supportsBinaryFiles: Boolean = false
 
+    override fun acceptsStore(base: String, suffix: String): Boolean = IosArchiveRules.acceptsStore(base)
+    override fun acceptsFile(suffix: String, relPath: String): Boolean = IosArchiveRules.acceptsFile(suffix, relPath)
+
     override fun accounts(): List<ArchiveAccount> {
         val owner = run?.owner
         check(owner == null || owner == current()) { IosStrings.current.syncAccountChangedStop }
@@ -363,22 +351,13 @@ private object IosSyncProvider : SyncSnapshotProvider {
 }
 
 /**
- * 云端快照里有一部分这台手机用不上：别的端自己的存储、没在这里登录过的账号的数据。
- * 引擎拿两边的差别推断删除，本机一直没有的会被当成删掉了，其他设备下次同步就真的删。
- * 所以解包时先把这些摘出来，不让引擎看见，打包上传时原样放回去。
- *
- * 摘出来的记在这一轮同步名下，预览解的包不会改到它。
+ * 给引擎收发和解压云端的内容，顺带看着这一轮有没有被取消。
+ * 预览也走这里，预览被取消不影响正在跑的同步。
  */
 private class IosSyncChannel(private val transport: SyncTransport) : SyncTransport, SyncZipCodec {
     override suspend fun getObject(config: WebDavConfig, relativePath: String, maxBytes: Long): Result<WebDavObjectResult> {
         val result = request(config) { transport.getObject(config, relativePath, maxBytes) }
-        val run = runOf(config) ?: return result
-        val missing = result.exceptionOrNull() is WebDavNotFoundException
-        when {
-            relativePath == SyncPaths.STATE_FILE -> if (missing || result.isSuccess) run.withoutState = missing
-            relativePath == SyncPaths.LEGACY_ARCHIVE_FILE -> run.legacyBytes = result.getOrNull()?.bytes
-            relativePath.startsWith("${SyncPaths.SHARED_DIR}/") -> run.sharedBytes = result.getOrNull()?.bytes
-        }
+        runOf(config)?.fetched = result.getOrNull()?.bytes
         return result
     }
 
@@ -402,7 +381,7 @@ private class IosSyncChannel(private val transport: SyncTransport) : SyncTranspo
 
     private fun runOf(config: WebDavConfig): IosSyncRun? = IosSyncProvider.run?.takeIf { it.config === config }
 
-    /** 取消会让引擎直接退出，不报结果。预览被取消不影响正在跑的同步。 */
+    /** 取消会让引擎直接退出，不报结果。 */
     private inline fun <T> request(config: WebDavConfig, send: () -> Result<T>): Result<T> = try {
         send().also { if (it.exceptionOrNull() is CancellationException && runOf(config) != null) IosSyncProvider.end() }
     } catch (e: Throwable) {
@@ -410,45 +389,23 @@ private class IosSyncChannel(private val transport: SyncTransport) : SyncTranspo
         throw e
     }
 
-    /** 预览也走这里，多带几条无妨：读的时候会按名单再筛一遍。 */
-    override fun encode(entries: Map<String, ByteArray>): ByteArray = IosZip.encode(IosSyncProvider.run?.held.orEmpty() + entries)
+    override fun encode(entries: Map<String, ByteArray>): ByteArray = IosZip.encode(entries)
 
     override suspend fun decode(bytes: ByteArray): Map<String, ByteArray> {
-        val run = IosSyncProvider.run?.takeIf { bytes === it.sharedBytes || bytes === it.legacyBytes }
+        val ours = IosSyncProvider.run?.fetched === bytes
         try {
-            return withContext(Dispatchers.Default) {
-                val suffixes = IosArchiveSnapshot.suffixes(IosArchiveSnapshot.accounts())
-                val (mine, others) = IosZip.decode(bytes).entries.partition { usedHere(it.key, it.value, suffixes) }
-                // 有新快照时引擎还可能去旧单包里找布局，那一份不算数
-                if (run != null && (run.withoutState || bytes === run.sharedBytes)) {
-                    run.held = others.associate { it.key to it.value }
-                }
-                mine.associate { it.key to it.value }
-            }
+            // 预览在重组前就筛掉用不上的：别的账号有一份解不开的存储时，不能连自己的也看不了
+            return withContext(Dispatchers.Default) { IosZip.decode(bytes).let { if (ours) it else IosArchive.forPreview(it) } }
         } catch (cancel: CancellationException) {
-            if (run != null) IosSyncProvider.end()
+            if (ours) IosSyncProvider.end()
             throw cancel
         }
-    }
-
-    private fun usedHere(path: String, content: ByteArray, suffixes: List<String>): Boolean {
-        if (path == "manifest.json") return true
-        ArchivePaths.parseStorePath(path)?.let { (base, suffix) ->
-            return (suffix.isEmpty() || suffix in suffixes) && IosArchiveRules.acceptsStore(base) &&
-                IosArchiveRules.isNamed(content, base, suffix)
-        }
-        val (relPath, suffix) = ArchivePaths.parseFilePath(path) ?: return false
-        // 图片由引擎另外按内容存，这里不拦
-        if (ArchiveBinaryPaths.isBinaryRelPath(relPath)) return true
-        if (suffix.isNotEmpty() && suffix !in suffixes) return false
-        if (ArchiveScoreReport.isFamily(relPath) && relPath != ArchiveScoreReport.CANONICAL_REL) return false
-        return IosArchiveRules.acceptsFile(suffix, relPath)
     }
 }
 
 @Serializable
 private data class IosSavedBaseline(
-    /** 存的时候本机有哪些账号。 */
+    /** 存的时候本机有哪些账号。基线里自己也记，这里只为装回旧版本时还读得懂。 */
     val accounts: List<String>,
     val baseline: SyncBaseline,
 )
@@ -460,12 +417,10 @@ private class IosBaselineStorage(private val path: String) : SyncBaselineStorage
     /** 同步跑到一半基线作废了，这一轮算出来的也不能再存回去。 */
     private var forgotten = false
 
-    /** 那时有、现在没有的账号，数据是跟着账号一起没的，不是逐条删的：这份基线不能再用。 */
     override fun load(destinationKey: String): SyncBaseline? = IosSyncProvider.endOnFailure {
-        val local = IosArchiveSnapshot.accounts().map { it.accountId }
         synchronizedBlock(lock) {
             forgotten = false
-            readAll()[destinationKey]?.takeIf { local.containsAll(it.accounts) }?.baseline
+            readAll()[destinationKey]?.baseline
         }
     }
 

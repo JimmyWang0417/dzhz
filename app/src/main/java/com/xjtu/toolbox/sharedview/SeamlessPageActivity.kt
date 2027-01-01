@@ -228,13 +228,8 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         }
         // 子页上的悬浮小岱球和大半屏，与主界面同一套：页面登记的面板（通知盘点、排今天…）在这里也点得开
         val pidaiStage = com.xjtu.toolbox.main.rememberPidaiStage(top = { topRoute }, tabTitle = { null })
-        // 问小岱（各页的小岱卡片、「问小岱」「转给小岱」、小岱给的建议）：这里没有底栏，一律就地弹大半屏
-        SideEffect {
-            router.pidaiOverlay = {
-                pidaiStage.hover = true
-                true
-            }
-        }
+        // 问小岱（各页的小岱卡片、「问小岱」「转给小岱」、小岱给的建议）：这里没有底栏，一律就地弹大半屏，页面不让弹的去整页
+        SideEffect { router.pidaiOverlay = pidaiStage::popUp }
         com.xjtu.toolbox.main.ProvidePidaiStage(pidaiStage) {
             Box(Modifier.fillMaxSize().feedPidaiTouch()) {
                 PageHost(backStack, back, screenCornerPx = screenCornerPx, canSwipeBack = backStack::allowsSwipeBack) { expand ->

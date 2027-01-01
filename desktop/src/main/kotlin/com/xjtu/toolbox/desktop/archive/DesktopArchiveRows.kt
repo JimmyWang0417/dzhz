@@ -65,7 +65,8 @@ internal object DesktopArchiveRows {
         val merged = linkedMapOf<String, JsonObject>()
         for (id in targetAccounts) {
             val raw = rowsOf(ArchiveRowFamilies.Family.JIAOCAI_SHELF, storeOf, id) ?: continue
-            val arr = runCatching { AppJson.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: continue
+            // 解不开就原样交出去，由同步报错停下；跳过的话，这个账号的书会被当成都删了
+            val arr = runCatching { AppJson.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return raw
             for (elem in arr) {
                 val obj = elem as? JsonObject ?: continue
                 val ssno = (obj["ssno"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content

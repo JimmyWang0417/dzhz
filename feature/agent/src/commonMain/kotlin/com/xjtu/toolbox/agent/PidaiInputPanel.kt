@@ -37,6 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -72,6 +73,8 @@ class PidaiPanelState {
         agent.keepDraft = false
         whisper = null
         tumble.snapTo(0f)
+        // 卡片没长出来就收起的，组件库来不及复位档位
+        sheet.moveTo(DockDetent.Bar)
     }
 
     /** 翻到卡片后面，过一会儿自己蹦上来。 */
@@ -94,6 +97,7 @@ class PidaiPanelState {
  * 发出去以后长成弹窗（铺满宽、贴着屏幕底），再往上拉铺满。打开时页面压暗；点外面、按返回、往下拽都收回去。
  *
  * [figure] 是这只小岱：从 [figureOrigin] 出发，之后一直踩着卡片上沿，靠左还是靠右由 [onLeft] 定，卡片顶到屏幕上沿时隐去。
+ * [figureOrigin] 为 null 时它没有地方可回：打开时从卡片后面探出来，收起时随卡片落到后面。
  * 位置都是窗口坐标，在布局阶段读。[onTakeOff]、[onLand] 是起跳和踩住的那一刻。[still] 为真时（朴素图标）没有这一段。
  * [floor] 是这次最矮能收到哪一档。
  */
@@ -102,7 +106,7 @@ fun PidaiInputPanel(
     state: PidaiPanelState,
     visible: Boolean,
     dock: ElementAnchor?,
-    figureOrigin: () -> Rect?,
+    figureOrigin: (() -> Rect?)?,
     figure: @Composable (room: () -> Float) -> Unit,
     onDismiss: () -> Unit,
     onLeft: Boolean = false,
@@ -117,9 +121,14 @@ fun PidaiInputPanel(
     val sheet = state.sheet
     LaunchedEffect(visible) {
         if (visible) return@LaunchedEffect
-        // 底栏那只就地站着，跟着卡片缩回底栏，收完了才算回到原处
-        sheet.awaitClosed()
-        if (dock != null) state.fly.snapTo(0f)
+        if (dock == null && figureOrigin != null && sheet.open.value > 0f) {
+            // 从边上来的跳回边上
+            state.fly.animateTo(0f, tween(BACK_MS, easing = LinearEasing))
+        } else {
+            // 别的就地站着，跟着卡片收完才算回到原处；卡片还没长出来的直接回去
+            sheet.awaitClosed()
+            state.fly.snapTo(0f)
+        }
     }
     LaunchedEffect(state.whisper) {
         if (state.whisper == null) return@LaunchedEffect
@@ -145,46 +154,49 @@ fun PidaiInputPanel(
         floor = floor, pinned = state.agent.pinned,
         // 砸出来的那一条从落脚的地方开始，比小岱略宽
         spot = DpSize(PERCH_BOX + 16.dp, 52.dp), spotAtStart = onLeft,
-        beforeOpen = if (still) null else {
+        beforeOpen = if (still || figureOrigin == null) null else {
             {
                 onTakeOff()
                 state.fly.animateTo(1f, tween(if (dock == null) DROP_MS else HOP_MS, easing = LinearEasing))
             }
         },
         onOpen = {
-            // 收到一半又点开、朴素图标：没有跳这一段，直接站上去
-            if (state.fly.value < 1f) scope.launch { state.fly.animateTo(1f, tween(if (still) 0 else 160)) }
+            // 收到一半又点开、朴素图标、从卡片后面出来的：没有跳这一段，直接站上去
+            if (state.fly.value < 1f) scope.launch { state.fly.animateTo(1f, tween(if (still || figureOrigin == null) 0 else 160)) }
             onLand()
         },
-        // 从边上来的跳回边上
-        beforeClose = { if (dock == null) state.fly.animateTo(0f, tween(BACK_MS, easing = LinearEasing)) },
         above = {
             // 小岱站在卡片上沿；往上没地方站了就隐去
             val room: () -> Float = { ((sheet.top - status.getTop(density)) / perch * 2f - 1f).coerceIn(0f, 1f) }
-            Box(
-                Modifier.layout { measurable, constraints ->
-                    val placeable = measurable.measure(Constraints())
-                    val p = sheet.open.value
-                    val from = sheet.origin
-                    val end = sheet.settled
-                    fun standOn(left: Float, right: Float, top: Float) = Offset(if (onLeft) left + gap else right - gap - placeable.width, top - placeable.height)
-                    val start = standOn(from.left, from.right, from.top)
-                    val home = figureOrigin()?.topLeft ?: start
+            // 没有地方可回时藏在卡片后面几成：跟着卡片长起来露出，卡片淡掉之前藏严
+            val sunk: () -> Float = { if (figureOrigin?.invoke() != null) 0f else 1f - ((sheet.open.value - 0.45f) / 0.5f).coerceIn(0f, 1f) }
+            val drop: () -> Float = { sunk().let { if (it > 0f) maxOf(it, state.tumble.value) else state.tumble.value } }
+            Layout({
+                Box(
+                    // 翻到卡片后面时，卡片上沿以下的不画
+                    Modifier.drawWithContent {
+                        if (drop() <= 0f) drawContent()
+                        else clipRect(left = -size.width, top = -size.height * 2, right = size.width * 2, bottom = size.height) { this@drawWithContent.drawContent() }
+                    }.graphicsLayer { translationY = drop() * size.height * 1.3f },
+                ) { figure(room) }
+            }) { measurables, constraints ->
+                val placeable = measurables.single().measure(Constraints())
+                val p = sheet.open.value
+                val from = sheet.origin
+                val end = sheet.settled
+                fun standOn(left: Float, right: Float, top: Float) = Offset(if (onLeft) left + gap else right - gap - placeable.width, top - placeable.height)
+                val start = standOn(from.left, from.right, from.top)
+                val stand = standOn(lerp(from.left, end.left, p), lerp(from.right, end.right, p), sheet.top)
+                val at = figureOrigin?.invoke()?.topLeft?.let { home ->
                     // 踩住之后一直踩着卡片上沿走；在底栏上时和站位差的那一点路上补齐
                     val off = if (dock == null) Offset.Zero else home - start
-                    val ground = standOn(lerp(from.left, end.left, p), lerp(from.right, end.right, p), sheet.top) + off * (1f - p)
+                    val ground = stand + off * (1f - p)
                     // 踩住之前：横向匀速、竖向越掉越快，叠一道小抛物线
                     val t = state.fly.value
-                    val at = Offset(lerp(home.x, ground.x, t), lerp(home.y, ground.y, t * t) - HOP.toPx() * PidaiMotion.hopArc(t))
-                    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(at.x.roundToInt(), at.y.roundToInt()) }
-                }
-                    // 翻到卡片后面时，卡片上沿以下的不画
-                    .drawWithContent {
-                        if (state.tumble.value <= 0f) drawContent()
-                        else clipRect(left = -size.width, top = -size.height * 2, right = size.width * 2, bottom = size.height) { this@drawWithContent.drawContent() }
-                    }
-                    .graphicsLayer { translationY = state.tumble.value * size.height * 1.3f },
-            ) { figure(room) }
+                    Offset(lerp(home.x, ground.x, t), lerp(home.y, ground.y, t * t) - HOP.toPx() * PidaiMotion.hopArc(t))
+                } ?: stand
+                layout(constraints.maxWidth, constraints.maxHeight) { if (sunk() < 1f) placeable.place(at.x.roundToInt(), at.y.roundToInt()) }
+            }
             PidaiSpeech(
                 text = state.whisper.takeIf { sheet.open.value > 0.6f && visible },
                 onLeft = onLeft,

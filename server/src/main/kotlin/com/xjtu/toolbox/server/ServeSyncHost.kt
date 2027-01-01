@@ -248,14 +248,29 @@ internal class ServeSnapshotProvider(
     override fun accounts(): List<ArchiveAccount> = AccountStore().list().map {
         ArchiveAccount(it.accountId, ArchiveNames.suffixFor(it.accountId), it.accountType.name, it.lastUsedAt)
     }
+
+    /** 账号表里没有、但数据目录里有对话的也算：那是导入进来的。 */
+    override fun ownsSuffix(suffix: String, accounts: List<ArchiveAccount>): Boolean =
+        suffix in discoverSessionSuffixes(dataRoot, accounts.map { it.suffix })
+
+    /** 课表缓存和书架这一端不读，也没有地方写。 */
+    override fun acceptsFile(suffix: String, relPath: String): Boolean =
+        relPath == ArchiveRowFamilies.CUSTOM_COURSES_REL || ArchivePaths.isJsonIn("agent_sessions", relPath)
+
     override fun readStores(): List<StoreSnapshot> = archiveStoreBackend().let { b -> b.storeNames().mapNotNull(b::readStore) }
     override fun snapshot(includeSessions: Boolean): SyncSourceSnapshot {
         val accounts = accounts()
-        // Serve 的文件层只有会话。未授权同步时连目录和正文也不读。
-        return SyncSourceSnapshot(accounts, readStores(), if (includeSessions) sessionFiles(accounts) else emptyList())
+        // 未授权同步会话时连目录和正文也不读。
+        return SyncSourceSnapshot(accounts, readStores(), courseFiles() + if (includeSessions) sessionFiles(accounts) else emptyList())
     }
 
-    override fun readFiles(): List<ArchiveFile> = sessionFiles(accounts())
+    override fun readFiles(): List<ArchiveFile> = courseFiles() + sessionFiles(accounts())
+
+    private fun courseFiles(): List<ArchiveFile> {
+        val courses = ArchiveRowFamilies.Family.CUSTOM_COURSES
+        val rows = ArchiveRowFamilies.rowsForArchive(courses, secureKeyValueStore(courses.key).getString(courses.key))
+        return listOfNotNull(rows?.let { ArchiveFile("", courses.relPath, it) })
+    }
 
     private fun sessionFiles(accounts: List<ArchiveAccount>): List<ArchiveFile> {
         val fb = fileBackend() ?: return emptyList()
@@ -271,7 +286,22 @@ internal class ServeArchiveImportTarget(
     private val dataRoot: File,
     private val storeOf: (String) -> KeyValueStore = { secureKeyValueStore(it) },
 ) : ArchiveImportTarget {
-    override fun supportsRowFamily(relPath: String): Boolean = false
+    /** 自建日程与桌面版是同一份键值存储；下载任务和书架这一端没有。 */
+    override fun supportsRowFamily(relPath: String): Boolean = relPath == courses.relPath
+    private val courses = ArchiveRowFamilies.Family.CUSTOM_COURSES
+
+    override fun applyRowFile(suffix: String, relPath: String, content: String): Boolean {
+        if (suffix.isNotEmpty() || !supportsRowFamily(relPath)) return false
+        storeOf(courses.key).putString(courses.key, content)
+        return true
+    }
+
+    override fun deleteRowFile(suffix: String, relPath: String): Boolean {
+        if (suffix.isNotEmpty() || !supportsRowFamily(relPath)) return false
+        storeOf(courses.key).remove(courses.key)
+        return true
+    }
+
     override fun readStore(rawName: String): StoreSnapshot? = archiveStoreBackend().readStore(rawName)
     override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) {
         val s = storeOf(rawName)
@@ -289,8 +319,11 @@ internal class ServeArchiveImportTarget(
     override fun removeKey(rawName: String, key: String): Boolean = runCatching {
         storeOf(rawName).apply { remove(key); remove(key + ArchiveCodec.WRITTEN_AT_SUFFIX) }; true
     }.getOrDefault(false)
-    override fun readFile(suffix: String, relPath: String): String? =
-        if (ArchiveScoreReport.isFamily(relPath)) null else archiveFileBackend()?.read(suffix, relPath)
+    override fun readFile(suffix: String, relPath: String): String? = when {
+        ArchiveScoreReport.isFamily(relPath) -> null
+        suffix.isEmpty() && supportsRowFamily(relPath) -> storeOf(courses.key).getString(courses.key)
+        else -> archiveFileBackend()?.read(suffix, relPath)
+    }
     override fun fileRelPath(suffix: String, accountId: String?, relPath: String): String? =
         if (relPath.startsWith("agent_sessions/") && ArchivePaths.isSafeSuffix(suffix)) relPath else null
     override fun putFile(suffix: String, relPath: String, content: String) {

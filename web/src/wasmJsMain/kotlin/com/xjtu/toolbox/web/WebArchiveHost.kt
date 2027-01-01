@@ -188,6 +188,16 @@ internal object WebArchiveHost {
         override val supportsBinaryFiles: Boolean = false
         override val supportsSessions: Boolean = false
         override fun accounts() = emptyList<com.xjtu.toolbox.archive.ArchiveAccount>()
+
+        /** 网页没有账号表；它自己建的日程，账号写成 `web:` 开头的标识，见 [readScheduleOwner]。 */
+        override fun ownsAccount(accountId: String, accounts: List<com.xjtu.toolbox.archive.ArchiveAccount>): Boolean =
+            accountId.startsWith("web:")
+
+        /** 成绩缓存走文件。 */
+        override fun acceptsStore(base: String, suffix: String): Boolean = base != ArchiveScoreReport.WEB_STORE
+
+        override fun acceptsFile(suffix: String, relPath: String): Boolean =
+            suffix.isEmpty() && (ArchiveScoreReport.isFamily(relPath) || WebArchiveRows.of(relPath) != null)
         override fun snapshot(includeSessions: Boolean): SyncSourceSnapshot {
             val all = WebArchiveHost.readStores()
             return SyncSourceSnapshot(
