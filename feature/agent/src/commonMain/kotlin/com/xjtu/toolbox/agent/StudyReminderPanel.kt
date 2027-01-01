@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +37,7 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.xjtu.toolbox.ui.components.SearchFromTop
 import io.github.dzhz.ui.background.OpaquePageOverWallpaper
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.ChoiceTile
@@ -164,10 +166,12 @@ private fun StudyPicker(
         val inset = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
         SearchField(query = query, onQueryChange = { query = it }, label = "搜索应用", modifier = inset)
         val matches = remember(apps, query) { apps.orEmpty().filter { query.isBlank() || it.name.matchesSearch(query.trim()) } }
+        val listState = rememberLazyListState()
+        SearchFromTop(listState, query, matches)
         when {
             apps == null -> LoadingState(message = "正在读取应用列表…", compact = true)
             matches.isEmpty() -> EmptyState("没有找到应用", compact = true)
-            else -> LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth()) {
+            else -> LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), listState) {
                 items(matches, key = { it.id }) { app ->
                     LaunchedEffect(app.id) { if (app.id !in icons) loadIcon(app.id)?.let { icons[app.id] = it } }
                     val on = app.id in draft

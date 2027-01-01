@@ -15,6 +15,7 @@ import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStrings
 import com.xjtu.toolbox.jiaocai1.Jiaocai1Source
+import com.xjtu.toolbox.ui.components.BelowTopBar
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -58,7 +59,7 @@ internal fun JiaocaiSearchContent(
     vm: JiaocaiViewModel,
     onOpenFullText: (ssno: String, title: String) -> Unit,
     modifier: Modifier = Modifier,
-) {
+) = BelowTopBar {
     val strings = JiaocaiStrings.current
     val listState = rememberRetainedLazyStaggeredGridState("jiaocai_search")
     val keyword = vm.keyword

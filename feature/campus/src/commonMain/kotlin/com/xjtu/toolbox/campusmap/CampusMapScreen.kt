@@ -6,14 +6,24 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Layers
@@ -33,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +56,7 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.components.CampusMapExplorer
 import com.xjtu.toolbox.ui.components.CampusMapState
+import com.xjtu.toolbox.ui.components.SearchFromTop
 import com.xjtu.toolbox.ui.components.rememberCampusMapState
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.util.searchRanked
@@ -102,14 +114,9 @@ fun CampusMapScreen(
     var locating by remember { mutableStateOf(false) }
     /** 刚定位到、要移过去看的位置。 */
     var focus by remember { mutableStateOf<Pair<Double, Double>?>(null) }
-    var topBarHeight by remember { mutableFloatStateOf(0f) }
     var cover by remember { mutableFloatStateOf(0f) }
-    val topCover = topBarHeight
     val bottomCover = cover
-    SideEffect {
-        state.topCover = topCover
-        state.bottomCover = bottomCover
-    }
+    SideEffect { state.bottomCover = bottomCover }
 
     /** 当前位置在这个校区附近时，可以当起点用。 */
     val herePlace = here?.let { (lat, lon) -> CampusMaps.originAt(lat, lon)?.takeIf { it.map === map }?.place }
@@ -195,11 +202,20 @@ fun CampusMapScreen(
                 )
             }
         },
+        bottomContent = {
+            Column(Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)).widthIn(max = PANEL_WIDTH)) {
+                SearchField(query, { query = it }, Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp), label = strings.mapSearchHint)
+                OpensDown(
+                    open = query.isNotBlank(),
+                    row = { AppChipTabRow(CampusMaps.all.map { it.campus }, campus, { campus = it; leave() }, { campusShortLabel(it, strings) }) },
+                ) { SearchResults(query, map) { on, place -> open(place, on) } }
+            }
+        },
     ) { page ->
-        // 地图铺到顶栏后面，搜索框让开顶栏
+        // 地图铺到顶栏后面，顶栏一直有底，楼名不和标题混在一起
         ReportScrollPosition({ true })
-        val barHeight = with(LocalDensity.current) { page.top.toPx() }
-        SideEffect { state.topInset = barHeight }
+        val topCover = with(LocalDensity.current) { page.top.toPx() }
+        SideEffect { state.topCover = topCover }
         Box(Modifier.fillMaxSize()) {
             CampusMapExplorer(
                 map = map,
@@ -214,24 +230,6 @@ fun CampusMapScreen(
                 tileLoader = tileLoader,
                 showUnderlay = showUnderlay,
             )
-
-            Column(
-                Modifier.widthIn(max = PANEL_WIDTH).fillMaxWidth().onSizeChanged {
-                    if (query.isBlank()) {
-                        val next = it.height.toFloat()
-                        topBarHeight = next
-                        state.topCover = next
-                    }
-                }.padding(top = page.top + 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SearchField(query, { query = it }, Modifier.padding(horizontal = 16.dp), label = strings.mapSearchHint)
-                if (query.isBlank()) {
-                    AppChipTabRow(CampusMaps.all.map { it.campus }, campus, { campus = it; leave() }, { campusShortLabel(it, strings) })
-                } else {
-                    SearchResults(query, map) { on, place -> open(place, on) }
-                }
-            }
 
             Column(
                 Modifier.align(Alignment.BottomStart).widthIn(max = PANEL_WIDTH).fillMaxWidth().padding(12.dp),
@@ -373,14 +371,24 @@ internal fun campusPlaceNote(map: CampusMapData, place: CampusPlace, strings: Ca
     strings.mapSearchItemNote(place.kind.localizedLabel(strings), campusTitle(map.campus)) +
         place.note.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
 
+/** 平时是 [row]；[open] 时换成 [list]，从同一处往下展开，盖在地图上。高度一直按 [row] 算，顶栏和地图不跟着动。 */
+@Composable
+private fun OpensDown(open: Boolean, row: @Composable () -> Unit, list: @Composable () -> Unit) =
+    Layout({ row(); if (open) list() }) { measurables, constraints ->
+        val parts = measurables.map { it.measure(constraints.copy(minHeight = 0)) }
+        layout(parts.first().width, parts.first().height) { parts.last().place(0, 0) }
+    }
+
 @Composable
 private fun SearchResults(query: String, current: CampusMapData, onPick: (CampusMapData, CampusPlace) -> Unit) {
     val strings = CampusStrings.current
     val found = remember(query, current) { searchCampusPlaces(query, current) }
-    SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    val listState = rememberLazyListState()
+    SearchFromTop(listState, query, found)
+    SolidCard(Modifier.navigationBarsPadding().imePadding().fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (found.isEmpty()) {
             EmptyState(strings.mapSearchEmpty(query), modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp))
-        } else LazyColumn(Modifier.heightIn(max = 300.dp)) {
+        } else LazyColumn(Modifier.heightIn(max = 300.dp), listState) {
             items(found) { (map, place) ->
                 ListRow(
                     place.name,

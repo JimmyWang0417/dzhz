@@ -81,6 +81,7 @@ import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStringsTable
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.l10n.L10nFormat
 import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.ui.components.BelowTopBar
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.page.AppTabPager
 import kotlin.time.Clock
@@ -201,7 +202,7 @@ fun Jiaocai1BrowseContent(
     // 分类树什么时候出现：没限定分类，并且关键词为空或者还没按下检索。
     val showBrowse = vm.cls.isBlank() && (vm.keyword.isBlank() || vm.result == null) &&
         !vm.loading && vm.error == null
-    run {
+    BelowTopBar {
         SearchTab(
             showBrowse = showBrowse,
             browse = {
