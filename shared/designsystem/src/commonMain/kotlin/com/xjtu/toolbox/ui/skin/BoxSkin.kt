@@ -54,7 +54,21 @@ object AppSkins {
     fun icon(route: String): ImageVector? = current?.look?.icons?.get(keyOf(route))
 
     /** 按时刻打招呼，主题改了这一句就用主题的。 */
-    fun greeting(time: LocalTime = Greeting.now()): String = Greeting.period(time).let { current?.copy?.greeting?.get(it.key) ?: it.text }
+    fun greeting(time: LocalTime = Greeting.now()): String = Greeting.period(time).let { current?.copy?.greeting?.get(it.key) ?: words(it) }
+
+    private fun words(period: GreetingPeriod): String = with(CommonStrings.current) {
+        when (period) {
+            GreetingPeriod.LATE_NIGHT -> greetingLateNight
+            GreetingPeriod.DAWN -> greetingDawn
+            GreetingPeriod.MORNING -> greetingMorning
+            GreetingPeriod.FORENOON -> greetingForenoon
+            GreetingPeriod.NOON -> greetingNoon
+            GreetingPeriod.SIESTA -> greetingSiesta
+            GreetingPeriod.AFTERNOON -> greetingAfternoon
+            GreetingPeriod.EVENING -> greetingEvening
+            GreetingPeriod.NIGHT -> greetingNight
+        }
+    }
 
     fun scene(route: String): SkinScene? = current?.look?.scenes?.get(keyOf(route))
 

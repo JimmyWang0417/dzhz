@@ -45,6 +45,7 @@ import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.atStartOfDayIn
@@ -549,8 +550,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         host::onSystemCalendarChanged,
     )
 
-    /** 把要坐的校车移出日程，提醒一起撤掉。 */
-    fun leaveBus(event: SystemCalendarEvent) = BusTrips.remove(accountId, event.originId)
+    /** 把要坐的校车移出日程，提醒一起撤掉；每周重复的只去掉这一天。 */
+    fun leaveBus(event: SystemCalendarEvent) = BusTrips.cancel(accountId, event.originId, event.begin.toLocalDateTime(CampusTimeZone).date)
 
     /** 把系统日历的一条填进新建日程的草稿；全天的、不在本学期的填不了，返回 false。 */
     fun draftFromCalendar(event: SystemCalendarEvent): Boolean {
@@ -1546,7 +1547,8 @@ internal suspend fun ScheduleHost.outsideEvents(from: Instant, to: Instant): Lis
     } catch (_: Exception) {
         emptyList()
     }
-    val own = (venues + BusTrips.all(account).mapNotNull { it.toCalendarEvent() }).filter { it.end > from && it.begin < to }
+    val buses = BusTrips.between(account, from.toLocalDateTime(CampusTimeZone).date, to.toLocalDateTime(CampusTimeZone).date)
+    val own = (venues + buses.mapNotNull { it.toCalendarEvent() }).filter { it.end > from && it.begin < to }
     return if (own.isEmpty()) systemCalendarEvents(from, to) else (systemCalendarEvents(from, to) + own).sortedBy { it.begin }
 }
 

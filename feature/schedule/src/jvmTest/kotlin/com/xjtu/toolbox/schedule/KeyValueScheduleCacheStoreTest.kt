@@ -19,6 +19,22 @@ class KeyValueScheduleCacheStoreTest {
     @BeforeTest fun setUp() { keyValueStoreRootOverride = Files.createTempDirectory("schedule-cache-").toFile() }
     @AfterTest fun tearDown() { keyValueStoreRootOverride = previous }
 
+    @Test fun onlyTheSelectedScheduleChangeCanBeConsumed() {
+        val store = keyValueStore("pending-test")
+        store.putString("pending", "旧版调课")
+        val legacy = checkNotNull(ScheduleDiff.pendingChange(store))
+        ScheduleDiff.setPending(store, "新调课")
+        val selected = checkNotNull(ScheduleDiff.pendingChange(store))
+        ScheduleDiff.consumePending(store, legacy)
+        assertEquals(selected, ScheduleDiff.pendingChange(store))
+        ScheduleDiff.setPending(store, selected.text)
+        ScheduleDiff.consumePending(store, selected)
+        val next = checkNotNull(ScheduleDiff.pendingChange(store))
+        assertTrue(next.revision > selected.revision)
+        ScheduleDiff.consumePending(store, next)
+        assertNull(ScheduleDiff.pending(store))
+    }
+
     @Test fun clearCachePreservesCoursesAndDismissalsButRemovesConfirmedTerm() = runTest {
         val files = PrivateScheduleStorage("a") { true }
         val store = files.cacheStore()

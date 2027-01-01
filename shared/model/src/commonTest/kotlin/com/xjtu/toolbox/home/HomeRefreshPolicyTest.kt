@@ -10,7 +10,7 @@ class HomeRefreshPolicyTest {
     private val minute = 60_000L
 
     private fun fetch(succeeded: Long, failed: Long? = null, early: Boolean = false) =
-        HomeRefreshPolicy.shouldFetch(now, now - succeeded, failed?.let { now - it }, 10 * minute, early)
+        HomeRefreshPolicy.shouldFetch(now, now - succeeded, failed?.let { HomeRest(now - it, HomeRefreshPolicy.FAILURE_RETRY_MS) }, 10 * minute, early)
 
     @Test
     fun failureRestsHalfAnHourEvenWhenDataIsStale() {
@@ -35,10 +35,13 @@ class HomeRefreshPolicyTest {
     }
 
     @Test
-    fun retryStampExpiresAfterTheRetryInterval() {
-        val ttl = 5 * minute
-        val stamp = HomeRefreshPolicy.retryStamp(now, ttl, failed = true)
-        assertFalse(HomeRefreshPolicy.due(now + 30 * minute - 1, stamp, ttl))
-        assertTrue(HomeRefreshPolicy.due(now + 30 * minute, stamp, ttl))
+    fun failureAfterSuccessIsRetriedBeforeTheNormalInterval() {
+        val day = 24 * 60 * minute
+        fun due(rest: HomeRest?) = HomeRefreshPolicy.shouldFetch(now, now - 60 * minute, rest, day, early = false)
+        assertFalse(due(null))
+        assertFalse(due(HomeRest(now - 30 * minute + 1, HomeRefreshPolicy.FAILURE_RETRY_MS)))
+        assertTrue(due(HomeRest(now - 30 * minute, HomeRefreshPolicy.FAILURE_RETRY_MS)))
+        assertFalse(due(HomeRest(now - 59 * minute, HomeRefreshPolicy.EMPTY_RETRY_MS)))
+        assertTrue(due(HomeRest(now - 60 * minute, HomeRefreshPolicy.EMPTY_RETRY_MS)))
     }
 }

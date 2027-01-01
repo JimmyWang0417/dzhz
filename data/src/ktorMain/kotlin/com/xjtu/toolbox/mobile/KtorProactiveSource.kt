@@ -39,6 +39,7 @@ internal class KtorProactiveSource(
     private val lock = Any()
     private val consumedIds = linkedSetOf<String>()
     private var lastSnapshot: ProactiveSignalsMapper.Snapshot? = null
+    private var selectedChange: ScheduleDiff.PendingChange? = null
 
     override fun facts(): ChatterFacts = cachedFacts
 
@@ -72,6 +73,7 @@ internal class KtorProactiveSource(
         val balance = readCachedBalance(accountId, now.date)
         val inbox = InboxStore.load(accountId.ifBlank { null })
         val consumedCopy = synchronizedBlock(lock) { consumedIds.toSet() }
+        val change = if (workspace.isDemo) null else ScheduleDiff.pendingChange(changes)
         val snapshot = ProactiveSignalsMapper.map(
             now = now,
             nowMs = nowMs,
@@ -80,12 +82,15 @@ internal class KtorProactiveSource(
             balance = balance,
             nextCourseName = next?.title,
             minutesToClass = minutesToClass,
-            scheduleChange = if (workspace.isDemo) null else ScheduleDiff.pending(changes),
+            scheduleChange = change?.text,
             inbox = inbox,
             consumedIds = consumedCopy,
         )
         if (!workspace.isCurrent()) return@withContext ProactiveSignals()
-        synchronizedBlock(lock) { lastSnapshot = snapshot }
+        synchronizedBlock(lock) {
+            lastSnapshot = snapshot
+            selectedChange = change
+        }
         snapshot.signals
     }
 
@@ -101,7 +106,10 @@ internal class KtorProactiveSource(
     override fun consumed(id: String) {
         if (!workspace.isCurrent()) return
         when (id) {
-            "schedule_change" -> if (!workspace.isDemo) ScheduleDiff.setPending(changes, null)
+            "schedule_change" -> {
+                val selected = synchronizedBlock(lock) { selectedChange.also { selectedChange = null } }
+                if (selected != null && workspace.isCurrent()) ScheduleDiff.consumePending(changes, selected)
+            }
             "grade" -> synchronizedBlock(lock) { lastSnapshot?.gradeIds?.let(consumedIds::addAll) }
             "notice" -> synchronizedBlock(lock) { lastSnapshot?.noticeId?.let(consumedIds::add) }
             "attendance" -> synchronizedBlock(lock) { lastSnapshot?.attendanceId?.let(consumedIds::add) }

@@ -22,3 +22,13 @@ kotlin {
         }
     }
 }
+
+// 首页搜索和反馈问答共用的说法
+val embedSearchWords = tasks.register<EmbedJsonTask>("embedSearchWords") {
+    sources.from(fileTree("search-words") { include("*.json") })
+    packageName.set("com.xjtu.toolbox.home")
+    constantName.set("SEARCH_WORDS_JSON")
+    outputDir.set(layout.buildDirectory.dir("generated/searchWords/kotlin"))
+}
+
+kotlin.sourceSets.commonMain { kotlin.srcDir(embedSearchWords.flatMap { it.outputDir }) }

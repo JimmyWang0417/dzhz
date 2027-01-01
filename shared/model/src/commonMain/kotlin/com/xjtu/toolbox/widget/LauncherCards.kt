@@ -70,10 +70,17 @@ data class BalanceCard(
     }
 
     companion object {
-        fun money(value: Float, format: (Float, Int) -> String = ::formatFixed) =
-            if (value < 0f) "--" else "¥" + format(value, 2)
+        /** 打开「隐藏余额和成绩」后，小组件里的金额都写成这个，没查到的也一样。 */
+        const val HIDDEN = "••••"
 
-        fun meal(value: Float, format: (Float, Int) -> String = ::formatFixed) = when {
+        fun money(value: Float, format: (Float, Int) -> String = ::formatFixed, hidden: Boolean = false) = when {
+            hidden -> HIDDEN
+            value < 0f -> "--"
+            else -> "¥" + format(value, 2)
+        }
+
+        fun meal(value: Float, format: (Float, Int) -> String = ::formatFixed, hidden: Boolean = false) = when {
+            hidden -> HIDDEN
             value < 0f -> "--"
             value >= 100f -> format(value, 0)
             value >= 10f -> format(value, 1)
@@ -94,6 +101,15 @@ class BalanceCardStore(account: String) {
     fun update(amount: Float, at: Long, today: LocalDate, summary: TodaySpendSummary?, isCurrent: () -> Boolean) {
         prefs.withFreshSnapshot {
             if (isCurrent()) prefs.putString("summary", Json.encodeToString(read().refresh(amount, at, today, summary)))
+        }
+    }
+
+    /** 流水更新不代表余额也刷新了，保留上次成功查询的金额和时间。 */
+    fun updateSpending(today: LocalDate, summary: TodaySpendSummary, isCurrent: () -> Boolean) {
+        prefs.withFreshSnapshot {
+            val existing = read()
+            val next = existing.refresh(existing.balance, existing.cacheTime, today, summary)
+            if (isCurrent()) prefs.putString("summary", Json.encodeToString(next))
         }
     }
 

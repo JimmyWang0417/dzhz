@@ -51,8 +51,6 @@
   "academic_judge_title": "学生评教",
   "academic_judge_pg_unsupported_title": "暂不支持研究生评教",
   "academic_judge_pg_unsupported_subtitle": "研究生评教请在安卓版使用",
-  "academic_judge_inbox_title": "评教",
-  "academic_judge_inbox_todo": "{count, plural, other {还有 # 门课没评教}}",
   "academic_attendance_streams_title": "快速考勤流水",
   "academic_pe_test_title": "体测",
   "agent_inflate_init_failed": "解压初始化失败",

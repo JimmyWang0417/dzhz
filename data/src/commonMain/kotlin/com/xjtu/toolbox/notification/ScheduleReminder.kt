@@ -6,7 +6,6 @@ import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.Log
-import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.JwxtScheduleSource
@@ -94,7 +93,7 @@ class ScheduleReminder(
     fun undelivered(message: ReminderMessage, owner: String?) {
         if (message.tag != ReminderMessage.SCHEDULE) return
         val prefs = scheduleDiffStore(owner)
-        prefs.withFreshSnapshot { ScheduleDiff.setPending(prefs, message.text) }
+        ScheduleDiff.setPending(prefs, message.text)
     }
 
     /** 同步投递端按原顺序边取边发。课表异常留到考试检查结束后再交给原调度器。 */

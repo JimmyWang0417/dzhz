@@ -367,6 +367,11 @@ internal fun searchCampusPlaces(query: String, current: CampusMapData): List<Pai
         .take(20)
 }
 
+/** 结果下面那行：类别、校区，有补充说明的接在后面。 */
+internal fun campusPlaceNote(map: CampusMapData, place: CampusPlace, strings: CampusStringsTable): String =
+    strings.mapSearchItemNote(place.kind.localizedLabel(strings), campusFullLabel(map.campus, strings)) +
+        place.note.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
+
 @Composable
 private fun SearchResults(query: String, current: CampusMapData, onPick: (CampusMapData, CampusPlace) -> Unit) {
     val strings = CampusStrings.current
@@ -376,10 +381,9 @@ private fun SearchResults(query: String, current: CampusMapData, onPick: (Campus
             EmptyState(strings.mapSearchEmpty(query), modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp))
         } else LazyColumn(Modifier.heightIn(max = 300.dp)) {
             items(found) { (map, place) ->
-                val extra = place.note.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
                 ListRow(
                     place.name,
-                    note = strings.mapSearchItemNote(place.kind.localizedLabel(strings), campusFullLabel(map.campus, strings)) + extra,
+                    note = campusPlaceNote(map, place, strings),
                     onClick = { onPick(map, place) },
                 )
             }

@@ -32,6 +32,8 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.home.AppService
+import com.xjtu.toolbox.home.HomeHost
+import com.xjtu.toolbox.home.SearchDirectory
 import com.xjtu.toolbox.home.ServiceSearchContent
 import com.xjtu.toolbox.inbox.InboxBell
 import com.xjtu.toolbox.inbox.InboxUnreadBadge
@@ -99,17 +101,22 @@ class MobileSearchHost(
     val accountType: AccountType,
     /** 功能目录之外的入口（插件的公开页）。 */
     val extraServices: @Composable () -> List<AppService> = { emptyList() },
+    /** 搜索时一起查的目录（地图、黄页），换账号时才换。 */
+    val directories: List<SearchDirectory> = emptyList(),
     /** 把输入的网址用 WebVPN 打开；null = 这一端没有 WebVPN，不显示这一项。 */
     val openWithWebVpn: ((String) -> Unit)? = null,
 )
 
 @Composable
-internal fun HomeSearchResults(top: Dp, search: HomeSearch, router: AppRouter, host: MobileSearchHost) {
+internal fun HomeSearchResults(top: Dp, search: HomeSearch, router: AppRouter, host: MobileSearchHost, home: HomeHost) {
     ServiceSearchContent(
         topPadding = top,
         query = search.query,
         onQueryChange = { search.query = it },
         accountType = host.accountType,
+        home = home,
+        directories = host.directories,
+        openable = home.openableRouteIds,
         extraServices = host.extraServices(),
         // 跳进子页面时搜索页原样留着：先关搜索的话，底栏和小岱球会在新页面盖上来之前闪出来；
         // 返回时也正好回到搜索结果

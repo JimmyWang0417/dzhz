@@ -153,6 +153,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             // 否则桌面上会挂着一条已经交掉的作业
             runCatching { com.xjtu.toolbox.widget.SmartWidgetUpdater.requestUpdate(this) }
         }
+        com.xjtu.toolbox.widget.followHiddenAmounts(this)
         // 自建待办的截止提醒：存储在 :shared:model（各端共用），排期要 WorkManager（只在 :app）⇒ 同样挂回调。
         com.xjtu.toolbox.inbox.SelfTodoHooks.onChanged = { account, before, after ->
             com.xjtu.toolbox.inbox.SelfTodoReminders.sync(this, account, before, after)
@@ -166,6 +167,11 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         com.xjtu.toolbox.notification.TimedReminders.apply {
             supported = true
             onChanged = { com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(this@XjtuApp) }
+        }
+        // 每周重复的校车：避开的节假日从课表缓存里读；有没有重复的变了，就排上或撤掉每天的核对
+        com.xjtu.toolbox.bus.BusTrips.apply {
+            holidays = { account -> com.xjtu.toolbox.schedule.HolidayApi.peekCached(com.xjtu.toolbox.data.DataCache(this@XjtuApp, account)).keys }
+            onRepeatingChanged = { com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(this@XjtuApp) }
         }
         // 小游戏全服榜的服务端地址（构建期可覆盖，见 app/build.gradle.kts；空串 = 不出现排行榜）
         com.xjtu.toolbox.game.board.LeaderboardApi.install(BuildConfig.LEADERBOARD_BASE_URL)

@@ -113,7 +113,7 @@ class MainActivity : AppWindowActivity() {
         lifecycleScope.launch(Dispatchers.Default) { runCatching { com.xjtu.toolbox.agent.bot.warmUpBotEngine() } }
         // 首页统计快照先读进内存：首页（可能在后台预组合）组合时就不同步读盘
         lifecycleScope.launch(Dispatchers.IO) {
-            runCatching { com.xjtu.toolbox.home.HomeStats.preloadSnapshot(applicationContext) }
+            runCatching { com.xjtu.toolbox.home.HomeStats.snapshot(applicationContext) }
             runCatching { com.xjtu.toolbox.hello.HelloProfileStore.preload(applicationContext) }
         }
         // 网页内核的后台准备提前做，第一次打开内置浏览器少等一会儿；等首屏忙完再开始，内存小的手机不做

@@ -12,6 +12,7 @@ import com.xjtu.toolbox.archive.remote.RemoteBackupHost
 import com.xjtu.toolbox.archive.remote.WebDavBackupChannel
 import com.xjtu.toolbox.archive.remote.WebDavSyncStore
 import com.xjtu.toolbox.archive.sync.SyncOptions
+import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
 import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
 import com.xjtu.toolbox.archive.sync.WebDavSyncTransport
@@ -26,6 +27,7 @@ import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.deviceInstallId
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.ui.PrivateThings
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -155,7 +157,7 @@ object AppArchiveUx {
         check(!file.exists() || file.delete()) { "同步记录没删干净" } // l10n-ignore
     }
 
-    /** 构建 Android 端 [UnifiedSyncEngine]；默认 `onOutcome` 留空，避免与 `performSyncNow` 重复记账。 */
+    /** 构建 Android 端 [UnifiedSyncEngine]；`onOutcome` 不记账，避免与 `performSyncNow` 重复。 */
     fun createAndroidSyncEngine(context: Context, syncStore: WebDavSyncStore): UnifiedSyncEngine {
         val appContext = context.applicationContext ?: context
         val formFactor = if (appContext.resources.configuration.smallestScreenWidthDp >= TABLET_MIN_SW_DP) {
@@ -174,6 +176,8 @@ object AppArchiveUx {
             zipCodec = ArchiveSyncZipCodec,
             baselineStorage = FileSyncBaselineStorage(File(appContext.filesDir, BASELINE_FILE)),
             rollbackStorage = FileSyncRollbackStorage(File(appContext.filesDir, ROLLBACK_PATH)),
+            // 同步直接改存储，隐藏开关要重读
+            onOutcome = { if (it is SyncOutcome.Synced && it.changedLocal) PrivateThings.reload() },
         )
     }
 
@@ -224,7 +228,10 @@ object AppArchiveUx {
                 withContext(Dispatchers.IO) {
                     if (plan.mode == ArchiveImportMode.MIRROR) forgetSyncBaseline(appContext)
                     AppArchiveImport.applyPlan(appContext, plan, lastAccountIds)
+                        .also { if (it is ImportResult.Ok && it.changedLocal) PrivateThings.reload() }
                 }
+
+            override fun onUserLocalDataChanged() = PrivateThings.reload()
 
             override fun discardRemotePreview() {
                 lastAccountIds = emptyList()
@@ -386,7 +393,9 @@ object AppArchiveUx {
     /** 第二步：用户确认之后才落地。 */
     fun finishImport(context: Context, planned: AppArchivePlanOutcome.Planned): ArchiveImportOutcome {
         if (planned.plan.mode == ArchiveImportMode.MIRROR) forgetSyncBaseline(context)
-        return log(AppArchiveImport.apply(planned))
+        val outcome = AppArchiveImport.apply(planned)
+        if (outcome is ArchiveImportOutcome.Imported && outcome.result.changedLocal) PrivateThings.reload()
+        return log(outcome)
     }
 
     private fun log(outcome: ArchiveImportOutcome): ArchiveImportOutcome {

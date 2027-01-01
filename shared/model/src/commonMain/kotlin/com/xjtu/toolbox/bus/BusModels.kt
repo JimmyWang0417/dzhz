@@ -94,6 +94,15 @@ object BusRules {
         }
     }
 
+    /** 是不是同一趟：线路、起点、发车时刻都一样。车牌每天可能不同，不算。 */
+    fun sameDeparture(a: BusRun, b: BusRun): Boolean = a.time == b.time && a.lineName == b.lineName && a.from == b.from
+
+    /** 同一段路在 [run] 前后相近的几班，按时刻排；同一时刻发两辆的只留一辆。 */
+    fun nearby(runs: List<BusRun>, run: BusRun, each: Int = 2): List<BusRun> {
+        val same = runs.filter { it.from == run.from && it.to == run.to }.distinctBy { it.time to it.lineName }.sortedBy { it.time }
+        return same.filter { it.time < run.time }.takeLast(each) + same.filter { it.time > run.time }.take(each)
+    }
+
     /** 同一分钟算还没走：人可能正在上车。 */
     fun hasDeparted(run: BusRun, nowHhmm: String): Boolean = run.time < nowHhmm
 }

@@ -51,8 +51,6 @@
   "academic_judge_title": "Course Evaluation",
   "academic_judge_pg_unsupported_title": "Graduate evaluation not supported yet",
   "academic_judge_pg_unsupported_subtitle": "Please use the Android app for graduate course evaluations.",
-  "academic_judge_inbox_title": "Evaluation",
-  "academic_judge_inbox_todo": "{count, plural, one {# course left to evaluate} other {# courses left to evaluate}}",
   "academic_attendance_streams_title": "Quick Check-in Log(?)",
   "academic_pe_test_title": "Fitness Test",
   "agent_inflate_init_failed": "Failed to initialize decompression",

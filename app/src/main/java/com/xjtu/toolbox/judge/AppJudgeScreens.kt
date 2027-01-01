@@ -5,6 +5,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.home.HomeStats
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.app.l10n.AppStrings
 
@@ -19,7 +20,7 @@ fun JudgeScreen(site: SiteSession, onBack: () -> Unit) {
         // 写收纳、写首页摘要都要落盘，别占着主线程；离页了也写完
         JudgeViewModel(source) { todo, done ->
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                runCatching { JudgeStatus.publish(context, todo, done, account) }
+                runCatching { JudgeStatus.publish(HomeStats.store(context, account), todo, done, account) }
             }
         }
     }

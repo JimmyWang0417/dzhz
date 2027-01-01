@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.CreditCard
 import com.xjtu.toolbox.card.CampusCardSnapshot
+import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.dailySpendRate
 import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.nav.AppRoute
@@ -74,10 +75,9 @@ object MobileHomeSummary {
         }
     }
 
-    fun cardStat(snap: CampusCardSnapshot): HomeStat {
+    fun cardStat(balance: Double, transactions: List<Transaction>): HomeStat {
         val strings = HomeStrings.current
-        val balance = snap.cardInfo.balance
-        val last = snap.transactions.firstOrNull()
+        val last = transactions.firstOrNull()
         fun signed(amount: Double) = (if (amount >= 0) "+" else "") + formatFixed(amount, 2)
         return HomeStat(
             "¥" + formatFixed(balance, 2),
@@ -86,7 +86,7 @@ object MobileHomeSummary {
                 last != null -> strings.summaryRecentMerchant(last.displayMerchant.take(8), signed(last.amount))
                 else -> strings.summaryCardBalance
             },
-            lines = snap.transactions.take(4).map { t -> HomeLine(t.displayMerchant.take(10) + "  " + signed(t.amount)) },
+            lines = transactions.take(4).map { t -> HomeLine(t.displayMerchant.take(10) + "  " + signed(t.amount)) },
         )
     }
 }

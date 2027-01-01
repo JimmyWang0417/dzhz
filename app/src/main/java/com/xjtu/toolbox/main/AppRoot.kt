@@ -43,7 +43,7 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.isSchoolLinkLaunch
 import com.xjtu.toolbox.auth.MfaDialogHost
 import com.xjtu.toolbox.game.board.LeaderboardHost
-import com.xjtu.toolbox.home.HomeStatsRefresher
+import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.auth.handleAuthExpired
 import com.xjtu.toolbox.auth.relogin
 import com.xjtu.toolbox.auth.ensureSite
@@ -763,9 +763,9 @@ internal fun NetworkChangeWatcher(loginState: AppLoginState, window: String) {
                     }
                     // 断网那几秒没拉成的首页数据补一轮（各源仍按 TTL，断网失败不记退避）。
                     // 单独起协程：下一次网络回调会取消本 job，别把跑到一半的刷新也带走
-                    if (!resumeOnly && loginState.isLoggedIn && HomeStatsRefresher.isOnline(context)) {
+                    if (!resumeOnly && loginState.isLoggedIn && HomeStats.isOnline(context)) {
                         scope.launch {
-                            com.xjtu.toolbox.home.HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType)
+                            HomeStats.refreshDue(context, loginState.sessionManager, loginState.accountType)
                             com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
                         }
                     }
