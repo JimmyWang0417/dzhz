@@ -30,6 +30,7 @@ import com.xjtu.toolbox.jiaocai.MobileTextbookReader
 import com.xjtu.toolbox.jiaocai.TextbookScreen
 import com.xjtu.toolbox.jiaocai.currentTermTextbooks
 import com.xjtu.toolbox.jiaocai.importShelfPdf
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.lms.LocalLmsRoute
 import com.xjtu.toolbox.lms.StoreLmsCache
@@ -112,6 +113,13 @@ internal fun IosLmsPage(context: IosPageContext, route: AppRoute.Lms) {
                 classroomPlayer = { task, close -> IosLessonPlayer(workspace, task, close) },
                 files = study.files,
                 videoPlayer = remember(workspace) { IosVideoPlayer(ownsAccount = workspace::isCurrent) },
+                // 交完就退回待办时页面已经没了，复查要能继续，到换账号为止
+                homeworkScope = workspace.scope,
+                onHomeworkSubmitted = { course, activity ->
+                    withContext(Dispatchers.IO) {
+                        session.publishHomework { LmsDueStore.confirmSubmitted(session.accountId, course, activity) }
+                    }
+                },
             )
         }
     }

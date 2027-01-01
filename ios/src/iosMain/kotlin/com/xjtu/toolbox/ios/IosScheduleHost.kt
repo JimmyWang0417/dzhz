@@ -12,15 +12,14 @@ import com.xjtu.toolbox.campus.scheduleChanges
 import com.xjtu.toolbox.campus.iosHolidays
 import com.xjtu.toolbox.campus.iosRoomTable
 import com.xjtu.toolbox.campus.openTeaching
-import com.xjtu.toolbox.campus.refreshLmsDue
+import com.xjtu.toolbox.campus.lmsTodos
 import com.xjtu.toolbox.campus.reopenTeaching
 import com.xjtu.toolbox.campus.timetable
-import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
-import com.xjtu.toolbox.lms.LmsDeadlineCache
 import com.xjtu.toolbox.lms.LmsDue
-import com.xjtu.toolbox.lms.LmsDueRefresh
+import com.xjtu.toolbox.lms.LmsDueCollector
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.CourseLinkAccess
@@ -53,12 +52,9 @@ internal const val IOS_CUSTOM_COURSE_STORE = "custom_courses"
 
 internal val iosCustomCourses: CustomCourseStore by lazy { KeyValueCustomCourseStore(keyValueStore(IOS_CUSTOM_COURSE_STORE)) }
 
-/** 静默查作业截止的节流，与桌面同一份规则；日程宿主重建后接着算。 */
-internal val iosDueRefresh = LmsDueRefresh()
-
-/** 静默拉一次学堂待办存下，收纳和提醒跟着更新。失败抛错，旧记录不动。 */
-internal suspend fun refreshIosHomework(session: IosCampusSession) = session.refreshLmsDue { saved ->
-    InboxStore.setTodos(InboxCategories.LMS, OwnInbox.lmsTodos(saved), session.accountId)
+/** 作业截止落盘时用：账号还是这个才写，写完让提醒和小组件跟着更新。 */
+internal fun IosCampusSession.publishHomework(write: () -> Unit) = publishIfCurrent {
+    write()
     IosSignals.scheduleChanged()
 }
 
@@ -138,8 +134,11 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
     /** 先静默查一轮学堂再读本机记录；登不上（含要短信验证）只记日志，照旧读上次的。 */
     override suspend fun dueHomeworks(accountId: String): List<LmsDue> {
         if (accountId != campus.accountId) return emptyList()
-        iosDueRefresh.ifStale(accountId, allowed = { isOnline() && campus.canRefreshSilently() }) { refreshIosHomework(campus) }
-        return LmsDeadlineCache.load(accountId)
+        LmsDueCollector.refreshIfStale(
+            accountId, campus::lmsTodos, allowed = { isOnline() && campus.canRefreshSilently() },
+            publish = campus::publishHomework, isCurrent = campus::isCurrent,
+        )
+        return LmsDueStore.load(accountId)
     }
 
     override val attendanceBadgeEnabled: Boolean get() = iosSettings.scheduleAttendanceBadge

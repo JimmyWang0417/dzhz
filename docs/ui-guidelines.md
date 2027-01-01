@@ -172,6 +172,7 @@
 - 整页没有内容时放在页面正中：外面包 `FullPageState`，列表里的一项用 `fillParentMaxSize()`；上面还有筛选、占不满一屏的给 `heightIn(min = 320.dp)`。
 - 弹层、卡片里传 `compact = true`。单独一行的「暂无××」（卡片里某个字段没有值）照常写一行小字。
 - 排版特别、放不进 `LoadingState` 的（如扫码登录）用 `ThemedLoader`，只要那段动画。
+- 要相机、蓝牙、日历这类系统权限的，用 `rememberPermissionGate`，各端只实现 `SystemPermission`。被拒绝后按钮的字和动作取 `resolveText`、`resolve`：系统还肯弹窗就再问一次，不肯了就去系统设置。
 - 短提示一律 `showBriefMessage`，没办成的用 `showFailure`，从顶上出来；能反悔的先把事情做完，再用 `showUndo`，在底部带「撤销」。各端由外壳统一画，页面不自己挂宿主，也不直接弹系统 Toast。
 - `PageStateGuardTest` 会拦住自己再写一套的；确有理由的例外加进它的名单，写清原因。
 

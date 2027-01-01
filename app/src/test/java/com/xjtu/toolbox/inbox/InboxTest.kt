@@ -97,7 +97,7 @@ class InboxTest {
                 )
             }
         }
-        val stored = com.xjtu.toolbox.lms.LmsDueStore.mergeDue(emptyList(), items, at)
+        val stored = com.xjtu.toolbox.lms.LmsDueStore.mergeDue(emptyList(), items, kotlin.time.Instant.fromEpochMilliseconds(at.toEpochMilli()))
         val data = InboxData(todos = mapOf(InboxCategories.LMS to OwnInbox.lmsTodos(stored)))
         assertEquals(
             listOf("lms:5:3", "lms:4:4", "lms:9:5", "lms:9:6"),

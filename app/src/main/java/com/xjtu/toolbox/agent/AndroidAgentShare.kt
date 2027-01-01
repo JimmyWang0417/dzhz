@@ -31,9 +31,12 @@ internal data class ImportedAgentShare(
     val tooLarge: Boolean = false,
     /** 图片超过一次能附的张数，后面的没导入。 */
     val imagesOmitted: Boolean = false,
+    /** 有文件读不了时的具体原因。 */
+    val problem: String? = null,
 ) {
     /** 要告诉用户的具体原因；没有或只是类型不支持时为 null，由各入口自己说。 */
     val notice: String? get() = when {
+        problem != null -> problem
         tooLarge -> AppStrings.current.shareDocumentTooLarge(MAX_DOCUMENT_BYTES / (1024 * 1024))
         imagesOmitted && !unsupported -> AppStrings.current.mainShareImageLimitDynamic(AgentVision.MAX_IMAGES_PER_MESSAGE)
         else -> null
@@ -50,6 +53,7 @@ internal suspend fun importAgentShare(context: Context, text: String, uris: List
     var unsupported = false
     var tooLarge = false
     var imagesOmitted = false
+    var problem: String? = null
     try {
         for (raw in uris) {
             ensureActive()
@@ -85,9 +89,11 @@ internal suspend fun importAgentShare(context: Context, text: String, uris: List
                     else -> unsupported = true
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: BrokenDocument) { problem = AppStrings.current.shareDocumentBroken }
+            catch (_: OversizedDocument) { problem = AppStrings.current.shareDocumentOversized }
             catch (_: Exception) { unsupported = true }
         }
-        ImportedAgentShare(joinSharedTexts(text, texts, MAX_CHARS), images, unsupported, tooLarge, imagesOmitted)
+        ImportedAgentShare(joinSharedTexts(text, texts, MAX_CHARS), images, unsupported, tooLarge, imagesOmitted, problem)
     } catch (cancelled: CancellationException) {
         images.forEach { File(it).delete() }
         throw cancelled
@@ -132,7 +138,7 @@ private fun readSharedDocument(context: Context, uri: Uri, name: String, kind: S
     if (bytes.isEmpty()) return SharedDocument.Unreadable
     val title = "「${name.ifBlank { "${strings.shareDocumentUntitled}.$kind" }}」"
     if (kind != "pdf") {
-        val text = AgentDocReader.officeText("x.$kind", bytes) ?: return SharedDocument.Unreadable
+        val text = AgentDocReader.officeText("x.$kind", bytes, com.xjtu.toolbox.platform.JvmZipCodec) ?: return SharedDocument.Unreadable
         return SharedDocument.Read(SharedText(title, text))
     }
     val pdf = AgentPdfReader.shared(context, bytes, MAX_CHARS, imageRoom.coerceAtLeast(0))

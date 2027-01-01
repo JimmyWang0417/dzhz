@@ -308,7 +308,8 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
         )
     }
     DynamicSchedulePreference()
-    SystemCalendarPreference()
+    val calendarContext = LocalContext.current
+    com.xjtu.toolbox.schedule.SystemCalendarSection(remember(calendarContext) { com.xjtu.toolbox.calendar.SystemCalendar.access(calendarContext) })
     SmallTitle(AppStrings.current.settingsGroupBgRemind)
     SettingsCard {
         SwitchPreference(

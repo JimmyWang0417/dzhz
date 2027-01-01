@@ -10,13 +10,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 
 /** [LmsDueCollector.refreshIfStale] 的节流规则：桌面和 serve 每次读待交缓存前都会调它。 */
 class LmsDueCollectorJvmTest {
 
     private var siteCalls = 0
-    private val offlineSite: suspend () -> com.xjtu.toolbox.auth.SiteSession = {
+    private val offlineSite: suspend () -> List<LmsTodo> = {
         siteCalls++
         error("学堂登不上")
     }
@@ -57,7 +60,7 @@ class LmsDueCollectorJvmTest {
         assertEquals(2, siteCalls)
     }
 
-    private val now = java.time.Instant.parse("2026-12-07T08:00:00Z")
+    private val now = Instant.parse("2026-12-07T08:00:00Z")
     private fun todo(id: Int, end: String?, type: String = "homework") = LmsTodo(type, id, 1, "课", "作业$id", end)
     private fun due(id: Int, deadline: String, submitted: Boolean = false, exam: Boolean = false) =
         LmsDue(courseId = 1, activityId = id, title = "作业$id", deadline = deadline, submitted = submitted, exam = exam)
@@ -79,20 +82,20 @@ class LmsDueCollectorJvmTest {
 
     @Test
     fun `还在待办里的一律没交，哪怕旧记录写着已交`() {
-        val merged = LmsDueCollector.merge(listOf(todo(7, "2026-12-10T00:00:00Z")), listOf(due(7, "2026-12-10T00:00:00Z", submitted = true)), now)
+        val merged = LmsDueStore.merge(listOf(todo(7, "2026-12-10T00:00:00Z")), listOf(due(7, "2026-12-10T00:00:00Z", submitted = true)), now)
         assertEquals(listOf(false), merged.map { it.submitted })
     }
 
     @Test
     fun `截止解析不了也留在待办里，有旧截止就沿用`() {
-        val merged = LmsDueCollector.merge(listOf(todo(7, "坏的"), todo(8, null)), listOf(due(7, "2026-12-10T00:00:00Z")), now)
+        val merged = LmsDueStore.merge(listOf(todo(7, "坏的"), todo(8, null)), listOf(due(7, "2026-12-10T00:00:00Z")), now)
         assertEquals(mapOf(7 to "2026-12-10T00:00:00Z", 8 to ""), merged.associate { it.activityId to it.deadline })
         assertTrue(merged.none { it.submitted })
     }
 
     @Test
     fun `作业与测试同号互不顶替，不在待办里且没到截止的算交了`() {
-        val merged = LmsDueCollector.merge(
+        val merged = LmsDueStore.merge(
             listOf(todo(7, "2026-12-10T00:00:00Z", type = "exam")),
             listOf(due(7, "2026-12-09T00:00:00Z")),
             now,
@@ -105,7 +108,7 @@ class LmsDueCollectorJvmTest {
         val deadline = "2026-12-10T00:00:00Z"
         val later = "2026-12-11T00:00:00Z"
         val n = LmsNotification(type = "homework_expiring", courseId = 1, activityId = 7, timestamp = 2, deadline = deadline)
-        val merged = LmsDueCollector.merge(
+        val merged = LmsDueStore.merge(
             listOf(todo(7, null), todo(7, null, "exam"), todo(8, later), todo(9, null)),
             emptyList(), now,
             listOf(
@@ -125,7 +128,7 @@ class LmsDueCollectorJvmTest {
         val notification = LmsNotification(
             type = "homework_expiring", courseId = 1, activityId = 7, timestamp = 1, deadline = future,
         )
-        val merged = LmsDueCollector.merge(
+        val merged = LmsDueStore.merge(
             listOf(todo(7, null), todo(8, null), todo(9, null), todo(10, null)),
             listOf(due(7, stored), due(9, "bad"), due(10, past)), now,
             listOf(
@@ -149,22 +152,22 @@ class LmsDueCollectorJvmTest {
         val first = notice(1, "2026-12-07T09:00:00Z")
         val corrected = notice(2, "2026-12-07T12:00:00Z")
         val pending = listOf(todo(7, null))
-        val original = roundTrip(LmsDueCollector.merge(pending, emptyList(), now, listOf(first)))
+        val original = roundTrip(LmsDueStore.merge(pending, emptyList(), now, listOf(first)))
         assertEquals(1L, original.single().deadlineNotificationAt)
-        val seen = ReminderRules.lmsFresh(original, kotlin.time.Instant.parse(now.toString())) { false }
+        val seen = ReminderRules.lmsFresh(original, now) { false }
             .mapTo(mutableSetOf()) { it.first }
         assertEquals(1, seen.size)
         // 普通首页刷新没有通知，不能把上一次补全变成已确认截止。
-        val later = now.plusSeconds(7200)
-        val cached = roundTrip(LmsDueCollector.merge(pending, original, later))
+        val later = now + 2.hours
+        val cached = roundTrip(LmsDueStore.merge(pending, original, later))
         assertEquals(1L, cached.single().deadlineNotificationAt)
-        val incoming = LmsDueCollector.merge(listOf(todo(7, "bad")), cached, later.plusSeconds(1), listOf(corrected))
+        val incoming = LmsDueStore.merge(listOf(todo(7, "bad")), cached, later + 1.seconds, listOf(corrected))
         val saved = roundTrip(LmsDueStore.mergeDue(cached, incoming, later))
         assertEquals(corrected.deadline, saved.single().deadline)
         assertEquals(2L, saved.single().deadlineNotificationAt)
-        val dueAt = kotlin.time.Instant.parse(corrected.deadline!!)
+        val dueAt = Instant.parse(corrected.deadline!!)
         assertEquals(dueAt.toEpochMilliseconds(), OwnInbox.lmsTodos(saved).single().expiresAt)
-        val checkTime = kotlin.time.Instant.parse(later.toString())
+        val checkTime = later
         val reminder = ReminderRules.lmsFresh(saved, checkTime, seen::contains).single()
         assertEquals("1-7-$dueAt", reminder.first)
         seen.add(reminder.first)
@@ -175,7 +178,7 @@ class LmsDueCollectorJvmTest {
     fun expiredCorrectionInvalidatesFutureFallbackAndRejectsReplayedNotifications() {
         val pending = listOf(todo(7, null))
         fun refresh(old: List<LmsDue>, vararg notifications: LmsNotification) =
-            roundTrip(LmsDueCollector.merge(pending, old, now, notifications.toList()))
+            roundTrip(LmsDueStore.merge(pending, old, now, notifications.toList()))
         val future = notice(10, "2026-12-08T00:00:00Z")
         val fallback = refresh(emptyList(), future)
         val expiration = notice(12, "2026-12-07T08:00:00Z")
@@ -183,7 +186,7 @@ class LmsDueCollectorJvmTest {
         assertEquals("", cleared.single().deadline)
         assertEquals(12L, cleared.single().deadlineNotificationAt)
         assertEquals(cleared, refresh(cleared, future, notice(13, "bad")))
-        assertTrue(ReminderRules.lmsFresh(cleared, kotlin.time.Instant.parse(now.toString())) { false }.isEmpty())
+        assertTrue(ReminderRules.lmsFresh(cleared, now) { false }.isEmpty())
         assertEquals(future.deadline, refresh(cleared, future.copy(timestamp = 14)).single().deadline)
     }
 
@@ -191,14 +194,14 @@ class LmsDueCollectorJvmTest {
     fun realTodoReplacesFallbackAndLegacyDeadlinesKeepTheirPriority() {
         val real = "2026-12-08T02:00:00Z"
         val message = notice(1, "2026-12-08T01:00:00Z")
-        val fallback = LmsDueCollector.merge(listOf(todo(7, null)), emptyList(), now, listOf(message))
-        val confirmed = roundTrip(LmsDueCollector.merge(listOf(todo(7, real)), fallback, now))
+        val fallback = LmsDueStore.merge(listOf(todo(7, null)), emptyList(), now, listOf(message))
+        val confirmed = roundTrip(LmsDueStore.merge(listOf(todo(7, real)), fallback, now))
         assertEquals(null, confirmed.single().deadlineNotificationAt)
         val legacy = AppJson.decodeFromString<List<LmsDue>>(
             """[{"courseId":1,"activityId":7,"deadline":"$real"}]""",
         )
         for (old in listOf(confirmed, legacy)) {
-            val result = LmsDueCollector.merge(listOf(todo(7, null)), old, now, listOf(message.copy(timestamp = 2)))
+            val result = LmsDueStore.merge(listOf(todo(7, null)), old, now, listOf(message.copy(timestamp = 2)))
             assertEquals(real, result.single().deadline)
             assertEquals(null, result.single().deadlineNotificationAt)
         }
@@ -209,11 +212,11 @@ class LmsDueCollectorJvmTest {
         val real = "2026-12-08T02:00:00Z"
         val old = listOf(due(7, real).copy(fetchedAt = 9))
         for (todos in listOf(emptyList(), listOf(todo(7, null)))) {
-            val refreshed = LmsDueCollector.merge(todos, old, now).single()
-            assertEquals(now.toEpochMilli(), refreshed.fetchedAt)
+            val refreshed = LmsDueStore.merge(todos, old, now).single()
+            assertEquals(now.toEpochMilliseconds(), refreshed.fetchedAt)
             assertEquals(9L, refreshed.confirmedAt)
         }
-        val observed = LmsDueCollector.merge(listOf(todo(7, real)), old, now).single()
-        assertEquals(now.toEpochMilli(), observed.confirmedAt)
+        val observed = LmsDueStore.merge(listOf(todo(7, real)), old, now).single()
+        assertEquals(now.toEpochMilliseconds(), observed.confirmedAt)
     }
 }

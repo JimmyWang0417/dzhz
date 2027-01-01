@@ -1,6 +1,7 @@
 // l10n-ignore-file (LLM agent tool schema & result text)
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.platform.JvmZipCodec
 import com.xjtu.toolbox.util.collapseWhitespace
 import android.content.Context
 import android.graphics.Bitmap
@@ -29,7 +30,7 @@ internal object AgentPdfReader {
     /** 本机一趟的产物：[renders] 是待 OCR 或直接看的页面图（页码 → JPEG）。 */
     private class Pass(val text: String, val renders: Map<Int, ByteArray> = emptyMap(), val forOcr: Boolean = false)
 
-    suspend fun read(context: Context, name: String, bytes: ByteArray, o: AgentDocReader.Options, ocr: DeepSeekOcr?): AgentDocReader.Doc {
+    suspend fun read(context: Context, name: String, bytes: ByteArray, o: AgentDocReader.Options, ocr: AgentOcrClient?): AgentDocReader.Doc {
         require(o.mode in MODES) { "mode 应为 auto、info、search、text 或 images" }
         require(o.textOffset >= 0) { "text_offset 不能为负数" }
         val pass = try {
@@ -85,7 +86,7 @@ internal object AgentPdfReader {
     }
 
     /** 空文字页逐页 OCR；识别为空（多半是纯图）或失败的页退回页面图。 */
-    private suspend fun withOcr(pass: Pass, ocr: DeepSeekOcr, name: String, bytes: ByteArray): AgentDocReader.Doc {
+    private suspend fun withOcr(pass: Pass, ocr: AgentOcrClient, name: String, bytes: ByteArray): AgentDocReader.Doc {
         val doc = AgentDocReader.contentKey(bytes)
         val results = coroutineScope {
             pass.renders.map { (page, jpeg) -> async { page to AgentDocReader.cachedOcr(ocr, "$doc:$page", "$name-p$page.jpg", jpeg) } }.awaitAll()
@@ -93,11 +94,11 @@ internal object AgentPdfReader {
         val text = StringBuilder(pass.text)
         val fallback = linkedMapOf<Int, ByteArray>()
         for ((page, r) in results) {
-            val recognized = (r as? DeepSeekOcr.Result.Ok)?.pages?.firstOrNull().orEmpty()
+            val recognized = (r as? AgentOcrClient.Result.Ok)?.pages?.firstOrNull().orEmpty()
             if (recognized.isNotBlank()) {
                 text.append("\n【PDF 第 $page 页·OCR】\n").append(recognized.take(TEXT_LIMIT / OCR_PAGES * 2))
             } else {
-                text.append("\n【PDF 第 $page 页·OCR】").append(if (r is DeepSeekOcr.Result.Failed) "failed: ${r.reason}" else "无文字，可能是纯图")
+                text.append("\n【PDF 第 $page 页·OCR】").append(if (r is AgentOcrClient.Result.Failed) "failed: ${r.reason}" else "无文字，可能是纯图")
                 if (fallback.size < IMAGE_PAGES) fallback[page] = pass.renders.getValue(page)
             }
         }
@@ -222,8 +223,9 @@ internal fun agentJpeg(bmp: android.graphics.Bitmap): ByteArray =
 
 /** 手机上的文档读法：PDF 用系统 PdfRenderer，图片按 1600px 长边缩放成 JPEG。 */
 internal class AndroidDocBackend(private val context: Context) : AgentDocBackend {
+    override val zip = JvmZipCodec
 
-    override suspend fun pdf(name: String, bytes: ByteArray, options: AgentDocReader.Options, ocr: DeepSeekOcr?) =
+    override suspend fun pdf(name: String, bytes: ByteArray, options: AgentDocReader.Options, ocr: AgentOcrClient?) =
         AgentPdfReader.read(context, name, bytes, options, ocr)
 
     override fun image(name: String, bytes: ByteArray): AgentDocReader.Doc {

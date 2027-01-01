@@ -1,7 +1,11 @@
 package com.xjtu.toolbox.ios
 
+import androidx.compose.runtime.Composable
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.platform.PermissionResult
+import com.xjtu.toolbox.platform.SystemPermission
 import com.xjtu.toolbox.schedule.CalendarSyncIds
+import com.xjtu.toolbox.schedule.SystemCalendarAccess
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
 import com.xjtu.toolbox.schedule.SystemCalendarRow
@@ -41,7 +45,7 @@ import kotlin.time.Instant
 import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 系统日历（EventKit）：把别的日历里的日程读进来显示，以及把课表写成一个单独的日历。 */
-internal object IosCalendar {
+internal object IosCalendar : SystemCalendarAccess {
     private const val TAG = "IosCalendar"
 
     /** 整个 App 共用一份：每份都要和系统的日历服务连一次，而且各份之间看不到对方没提交的改动。 */
@@ -51,12 +55,19 @@ internal object IosCalendar {
     val source: SystemCalendarWriter = IosCalendarWriter(store)
 
     /** 「在日程里显示系统日历」那几个开关，改完首页、日程、小组件都重读。 */
-    val preferences = SystemCalendarPreferences(onChanged = IosSignals::scheduleChanged)
+    override val preferences = SystemCalendarPreferences(onChanged = IosSignals::scheduleChanged)
 
     fun hasPermission(): Boolean = status() == EKAuthorizationStatusFullAccess
 
-    /** 用户拒绝过或被家长控制限制，系统不会再弹窗。 */
-    fun isBlocked(): Boolean = !hasPermission() && !canAsk()
+    override val permission: SystemPermission = object : SystemPermission {
+        override fun granted(): Boolean = hasPermission()
+
+        @Composable
+        override fun rememberRequest(): suspend () -> PermissionResult =
+            { if (requestPermission()) PermissionResult.Granted else if (canAsk()) PermissionResult.Denied else PermissionResult.Blocked }
+
+        override fun openSettings() = openIosSettings()
+    }
 
     private fun canAsk() = status().let { it == EKAuthorizationStatusNotDetermined || it == EKAuthorizationStatusWriteOnly }
 
@@ -80,7 +91,7 @@ internal object IosCalendar {
     }
 
     /** 设备上的全部日历，供用户选哪些要显示。 */
-    suspend fun sources(): List<SystemCalendarSource> = read(emptyList()) {
+    override suspend fun sources(): List<SystemCalendarSource> = read(emptyList()) {
         calendars().map { SystemCalendarSource(it.calendarIdentifier, it.title.ifBlank { IosStrings.current.commonUnnamedCalendar }, it.source?.title.orEmpty()) }
             .sortedBy { it.account }
     }

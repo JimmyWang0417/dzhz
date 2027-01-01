@@ -12,6 +12,7 @@ import com.xjtu.toolbox.desktop.notify.DesktopReminders
 import com.xjtu.toolbox.emptyroom.publicRoomSource
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
+import com.xjtu.toolbox.lms.LmsApi
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.LmsDueCollector
 import com.xjtu.toolbox.lms.LmsDueStore
@@ -67,13 +68,13 @@ internal class DesktopScheduleHost(private val auth: DesktopAuth) : ScheduleHost
     override val gapNotes: Map<ScheduleCapability, String> = emptyMap()
 
     /**
-     * 「接下来」的作业截止：缓存过了 [com.xjtu.toolbox.lms.LmsDueRefresh.TTL] 就先静默采一轮学堂，再读 `:data` 那份落盘缓存。
+     * 「接下来」的作业截止：缓存过了 [com.xjtu.toolbox.lms.LmsDueRefresh.TTL] 就先静默采一轮学堂，再读本机记录。
      * 桌面没有后台排程，进日程页是唯一的采集时机；学堂登不上（含撞短信验证）只记日志，照旧读缓存。
      */
     override suspend fun dueHomeworks(accountId: String): List<LmsDue> {
         LmsDueCollector.refreshIfStale(
             account = accountId,
-            site = { auth.sessionManager.ensureSite(DesktopAuth.LMS_SITE_KEY, silent = true) },
+            todos = { LmsApi(auth.sessionManager.ensureSite(DesktopAuth.LMS_SITE_KEY, silent = true)).getTodos() },
             isCurrent = { AccountContext.activeAccountId == accountId },
         )
         return LmsDueStore.load(accountId)

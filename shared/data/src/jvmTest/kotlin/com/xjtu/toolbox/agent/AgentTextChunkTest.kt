@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class KmpAgentDocReaderChunkTest {
+class AgentTextChunkTest {
     @Test
     fun consecutiveSurrogatePairsAtShiftedBoundariesAddAPageWithoutLosingText() {
         // 原文恰好 12000 个 UTF-16 单元，两处代理对恰好都跨过本段的 6000 单元边界。

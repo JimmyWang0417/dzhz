@@ -42,7 +42,7 @@ class PidaiTaskTest {
 
     @Test
     fun `要查登录后的数据时先说明，旧任务默认查不了`() {
-        val context = ToolCallContext(false, emptySet())
+        val context = ToolCallContext()
         fun detail(extra: String) = PidaiTaskAgentTools.approvalFor("task", """{"action":"add","prompt":"看成绩","time":"08:00"$extra}""", context)!!.detail
         assertEquals(true, "登录学校系统" in detail(""","campus_data":true"""))
         assertEquals(false, "登录学校系统" in detail(""))
@@ -53,6 +53,6 @@ class PidaiTaskTest {
     @Test
     fun `取消任务的旧工具名也要用户点头`() {
         val args = """{"keyword":"通知"}"""
-        assertEquals(true, PidaiTaskAgentTools.approvalFor("cancel_task", args, ToolCallContext(false, emptySet())) != null)
+        assertEquals(true, PidaiTaskAgentTools.approvalFor("cancel_task", args, ToolCallContext()) != null)
     }
 }

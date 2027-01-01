@@ -4,10 +4,9 @@ import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.inbox.InboxStore
-import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.lms.LMS_MESSAGE_PAGE_SIZE
-import com.xjtu.toolbox.lms.LmsDeadlineCache
 import com.xjtu.toolbox.lms.LmsDue
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.lms.LmsNotification
 import com.xjtu.toolbox.lms.LmsNotificationGroups
 import com.xjtu.toolbox.lms.LmsTodo
@@ -27,9 +26,7 @@ class LmsReminder(
     private val state: ReminderState = ReminderState(),
     private val clock: () -> Instant = { Clock.System.now() },
     private val post: (List<InboxItem>, String) -> Unit = { items, owner -> InboxStore.postDurably(items, owner) },
-    private val setTodos: (List<InboxItem>, String) -> Unit = { items, owner ->
-        InboxStore.setTodosDurably(InboxCategories.LMS, items, owner)
-    },
+    private val save: (List<LmsDue>, String) -> List<LmsDue> = LmsDueStore::save,
 ) {
     internal class Batch(val message: ReminderMessage, val ids: List<String>)
 
@@ -162,36 +159,33 @@ class LmsReminder(
         if (delivered) state.commitLmsDelivery(receipt)
     }
 
-    internal fun mergeDue(todos: List<LmsTodo>, owner: String): List<LmsDue> =
-        LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(owner), clock())
+    internal fun mergeDue(
+        todos: List<LmsTodo>, owner: String, notifications: List<LmsNotification>, observedAt: Instant = clock(),
+    ): List<LmsDue> = LmsDueStore.merge(todos, LmsDueStore.load(owner), observedAt, notifications)
 
-    /** 待办包含测试，截止提醒只报作业。完成状态只影响通知，不能删掉收纳和课表的历史。 */
+    /** 待办包含测试，截止提醒只报作业。[notifications] 是这一轮取到的学堂消息，待办没给截止时用它补。 */
     fun checkDue(
         todos: List<LmsTodo>, owner: String, expectedGeneration: Int? = null,
-        completed: Set<Pair<Int, Int>> = emptySet(),
-    ): List<ReminderMessage> {
-        val items = mergeDue(todos, owner)
-        val hidden = items.filterTo(mutableSetOf()) { !it.exam && Pair(it.courseId, it.activityId) in completed }
-        return publishDue(items, owner, expectedGeneration, hidden)
-    }
+        notifications: List<LmsNotification> = emptyList(),
+    ): List<ReminderMessage> =
+        publishDue(mergeDue(todos, owner, notifications), owner, expectedGeneration, emptySet())
 
     suspend fun checkFilteredDue(
         todos: List<LmsTodo>, owner: String, expectedGeneration: Int,
-        current: () -> Boolean, lookup: suspend (Int) -> Set<Int>,
+        current: () -> Boolean, notifications: List<LmsNotification> = emptyList(), lookup: suspend (Int) -> Set<Int>,
     ): List<ReminderMessage> {
-        val items = mergeDue(todos, owner)
+        val items = mergeDue(todos, owner, notifications)
         val completed = completedDue(items, current, lookup)
         if (!current()) return emptyList()
         return publishDue(items, owner, expectedGeneration, completed)
     }
 
-    private fun publishDue(
+    internal fun publishDue(
         items: List<LmsDue>, owner: String, expectedGeneration: Int?, completed: Set<LmsDue>,
     ): List<ReminderMessage> =
         prepare(ReminderKind.LMS, owner, expectedGeneration) { seen, _ ->
-            val saved = LmsDeadlineCache.save(items, owner) ?: return@prepare emptyList()
             // 和首页、课表使用同一份待办，临时过滤不能触发完成、重开或清除忽略标记。
-            setTodos(OwnInbox.lmsTodos(saved), owner)
+            val saved = save(items, owner)
             listOfNotNull(dueBatch(saved.filterNot { it in completed }, seen))
         }
 

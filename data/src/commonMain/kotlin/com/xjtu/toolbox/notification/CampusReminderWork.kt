@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import com.xjtu.toolbox.lms.LmsNotificationGroups
+import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.LmsTodo
 import com.xjtu.toolbox.lms.LmsNotification
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
@@ -20,6 +21,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlinx.serialization.json.put
+import kotlin.time.Clock
 
 /** The network callback must finish and release its session before publication. */
 class CampusReminderWork(private val state: ReminderState = ReminderState()) {
@@ -59,17 +61,20 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
                         page: suspend (Int, () -> Boolean) -> List<LmsNotification>,
                         lookup: suspend (Int) -> Set<Int>,
                     ): LearningReading {
+                        val observedAt = Clock.System.now()
                         val rows = if (due()) optionalReminderRead { todos() } else null
                         val notices = if (messages()) optionalReminderRead {
                             val recent = reminders.recentNotifications(messages) { offset -> page(offset, messages) }
                             reminders.visibleMessages(recent, due(), messages, lookup)
                         } else null
                         // 网络补查仍在这次会话内完成。发布时只使用结果，绝不跨会话保留查询对象。
-                        val completed = if (rows != null && due() && state.filterCompletedLms) {
-                            reminders.completedDue(reminders.mergeDue(rows, owner), due, lookup)
-                                .mapTo(mutableSetOf()) { it.courseId to it.activityId }
+                        val items = if (rows != null && due()) {
+                            reminders.mergeDue(rows, owner, notices.orEmpty(), observedAt)
+                        } else null
+                        val completed = if (items != null && state.filterCompletedLms) {
+                            reminders.completedDue(items, due, lookup)
                         } else emptySet()
-                        return LearningReading(rows, notices, completed)
+                        return LearningReading(rows, notices, completed, items)
                     }
                 })
             }
@@ -108,7 +113,8 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
     data class LearningReading(
         val todos: List<LmsTodo>?,
         val messages: List<LmsNotification>?,
-        val completed: Set<Pair<Int, Int>> = emptySet(),
+        val completed: Set<LmsDue> = emptySet(),
+        val dueItems: List<LmsDue>? = null,
     )
 
     suspend fun learning(
@@ -130,8 +136,11 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         val reading = read(::current, ::canReadDue, ::canReadMessages, reminders) ?: return ""
         currentCoroutineContext().ensureActive()
         val output = buildList {
-            if (reading.todos != null && canReadDue())
-                addAll(reminders.checkDue(reading.todos, owner, due, reading.completed))
+            if (reading.todos != null && canReadDue()) {
+                // 保持本轮观察时间与核实过的整条记录，不能用过期的完成状态遮住退回重交。
+                val items = reading.dueItems ?: reminders.mergeDue(reading.todos, owner, reading.messages.orEmpty())
+                addAll(reminders.publishDue(items, owner, due, reading.completed))
+            }
             if (reading.messages != null && canReadMessages())
                 addAll(reminders.checkMessages(reading.messages, owner, messages))
         }

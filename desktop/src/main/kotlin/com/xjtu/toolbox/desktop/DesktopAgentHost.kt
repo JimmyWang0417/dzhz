@@ -95,17 +95,17 @@ internal class DesktopAgentHost(
      */
     override fun interactiveTools(config: AgentConfig): AgentTools = buildTools(config, interactive = true)
 
-    private fun buildTools(config: AgentConfig, interactive: Boolean): AgentTools =
-        demo?.let { com.xjtu.toolbox.agent.demoAgentTools(it, memory(), DesktopDocBackend, this, interactive, pageOpenable = { r -> r.id in DESKTOP_OPENABLE_ROUTE_IDS }) { com.xjtu.toolbox.yellowpage.YellowPageApi(yellowPageClient) } } ?: CompositeAgentTools(
-        primary = AgentToolRegistry(
+    private fun buildTools(config: AgentConfig, interactive: Boolean): AgentTools {
+        demo?.let { com.xjtu.toolbox.agent.demoAgentTools(it, memory(), DesktopDocBackend, this, interactive, pageOpenable = { r -> r.id in DESKTOP_OPENABLE_ROUTE_IDS }) { com.xjtu.toolbox.yellowpage.YellowPageApi(yellowPageClient) } }?.let { return it }
+        val campus = AgentToolRegistry(
             // 每次调用重建一份：env 与 `AgentMemory` 都按当前账号解析存储（切账号即切文件）。
             env = DesktopAgentToolEnv(auth),
             memory = agentMemory(),
             host = this,
             allowInteractiveLogin = interactive,
             ocrKey = config.webSearchKey,
-        ),
-        extras = listOfNotNull(
+        )
+        return CompositeAgentTools(campus, listOfNotNull(
             com.xjtu.toolbox.agent.WeatherAgentTools(refresh = interactive),
             com.xjtu.toolbox.inbox.SelfTodoAgentTools,
             com.xjtu.toolbox.degree.DegreeAgentTools(
@@ -116,9 +116,9 @@ internal class DesktopAgentHost(
             com.xjtu.toolbox.campusmap.CampusMapAgentTools(),
             com.xjtu.toolbox.bus.BusAgentTools(com.xjtu.toolbox.bus.BusApi(yellowPageClient)),
             com.xjtu.toolbox.venue.venueAgentTools(auth.sessionManager, interactive),
-            config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it) },
-        ),
-    )
+            config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it, own = campus::ownIdentity) },
+        ))
+    }
 
     override val appSettings: AgentAppSettings? get() = if (demo == null) AgentAppSettings(
         desktopSettings,

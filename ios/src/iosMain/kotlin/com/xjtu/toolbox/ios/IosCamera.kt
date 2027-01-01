@@ -2,13 +2,14 @@ package com.xjtu.toolbox.ios
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
+import com.xjtu.toolbox.platform.PermissionResult
+import com.xjtu.toolbox.platform.SystemPermission
 import com.xjtu.toolbox.qrlogin.QrCamera
 import kotlin.coroutines.resume
 import kotlinx.cinterop.useContents
@@ -40,11 +41,6 @@ import platform.CoreImage.CIImage
 import platform.CoreImage.CIQRCodeFeature
 import platform.Foundation.NSData
 import platform.QuartzCore.CATransaction
-import platform.UIKit.UIAlertAction
-import platform.UIKit.UIAlertActionStyleCancel
-import platform.UIKit.UIAlertActionStyleDefault
-import platform.UIKit.UIAlertController
-import platform.UIKit.UIAlertControllerStyleAlert
 import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.UIKit.UIColor
 import platform.UIKit.UIImage
@@ -60,53 +56,34 @@ import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import platform.darwin.dispatch_queue_create
-import com.xjtu.toolbox.ios.l10n.IosStrings
 
-internal object IosCameraAccess {
+/** 系统设置里岱宗盒子那一页，相机、蓝牙、日历的开关都在上面。 */
+internal fun openIosSettings() = openInSafari(UIApplicationOpenSettingsURLString)
+
+/** 相机授权。第一次用时系统弹窗，答复过之后不再弹，只能去系统设置里改。 */
+private object IosCameraPermission : SystemPermission {
     private val status get() = AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo)
 
-    /** 用户还没被问过。问过一次之后系统不再弹窗，只能去系统设置里改。 */
-    val undecided: Boolean get() = status == AVAuthorizationStatusNotDetermined
+    override fun granted(): Boolean = status == AVAuthorizationStatusAuthorized
 
-    /** 第一次用时弹系统授权，之后直接返回结果。 */
-    suspend fun request(): Boolean {
-        if (!undecided) return status == AVAuthorizationStatusAuthorized
-        return suspendCancellableCoroutine { waiting ->
-            AVCaptureDevice.requestAccessForMediaType(AVMediaTypeVideo) { granted ->
-                if (waiting.isActive) waiting.resume(granted)
+    @Composable
+    override fun rememberRequest(): suspend () -> PermissionResult = ::request
+
+    private suspend fun request(): PermissionResult {
+        if (status == AVAuthorizationStatusNotDetermined) {
+            suspendCancellableCoroutine<Unit> { waiting ->
+                AVCaptureDevice.requestAccessForMediaType(AVMediaTypeVideo) { _ -> if (waiting.isActive) waiting.resume(Unit) }
             }
         }
+        return if (granted()) PermissionResult.Granted else PermissionResult.Blocked
     }
 
-    /** 系统设置里岱宗盒子那一页，相机、蓝牙的开关都在上面。 */
-    fun openSettings() = openInSafari(UIApplicationOpenSettingsURLString)
-
-    fun explainDenied() {
-        val alert = UIAlertController.alertControllerWithTitle(
-            title = IosStrings.current.cameraUnavailableTitle,
-            message = IosStrings.current.cameraPermissionSettings,
-            preferredStyle = UIAlertControllerStyleAlert,
-        )
-        alert.addAction(UIAlertAction.actionWithTitle(IosStrings.current.commonCancel, UIAlertActionStyleCancel, null))
-        alert.addAction(UIAlertAction.actionWithTitle(IosStrings.current.commonOpenSettings, UIAlertActionStyleDefault) { openSettings() })
-        presentIos(alert)
-    }
+    override fun openSettings() = openIosSettings()
 }
 
 /** 扫二维码用的相机：扫一扫、匹配交友、联机对战共用。 */
 internal object IosQrCamera : QrCamera {
-
-    @Composable
-    override fun RequestPermission(result: (Boolean) -> Unit) {
-        val reply by rememberUpdatedState(result)
-        LaunchedEffect(Unit) {
-            val askedBefore = !IosCameraAccess.undecided
-            val granted = IosCameraAccess.request()
-            // 以前拒绝过的，系统不会再弹窗，这里给一条去系统设置的路
-            if (!granted && askedBefore) IosCameraAccess.explainDenied()
-            reply(granted)
-        }
-    }
+    override val permission: SystemPermission = IosCameraPermission
 
     @Composable
     override fun Preview(modifier: Modifier, onResult: (String) -> Unit, onFailure: () -> Unit) {

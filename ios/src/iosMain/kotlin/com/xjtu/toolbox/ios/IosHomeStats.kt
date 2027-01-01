@@ -26,13 +26,13 @@ import com.xjtu.toolbox.library.LibraryBookingTimer
 import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.library.LibraryService
 import com.xjtu.toolbox.library.MyBookingInfo
-import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.campus.lmsTodos
+import com.xjtu.toolbox.lms.LmsDueCollector
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.NoticeCard
 import com.xjtu.toolbox.notification.NoticeWatchState
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.TermAgenda
-import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
@@ -114,22 +114,17 @@ internal class IosHomeStatsHost(
 
     override fun degree(): DegreeSource = session.degreeProgress(cache, interactive = false)
 
-    override suspend fun collectHomework(site: SiteChannel) = refreshIosHomework(session)
+    override suspend fun collectHomework(site: SiteChannel) {
+        LmsDueCollector.collect(session::lmsTodos, accountId, session::publishHomework, isCurrent = ::isCurrent)
+    }
 
-    override suspend fun homeworkChanged(open: suspend () -> SiteChannel): Boolean {
-        val before = pendingHomework()
-        if (before.isEmpty()) return false
-        val asked = iosDueRefresh.ifStale(accountId) {
+    override suspend fun homeworkChanged(open: suspend () -> SiteChannel): Boolean = LmsDueCollector.requeryPending(
+        accountId,
+        todos = {
             open()
-            refreshIosHomework(session)
-        }
-        return asked && !before.containsAll(pendingHomework())
-    }
-
-    /** 还没交、没过截止的。标题或截止改了就算另一份。 */
-    private fun pendingHomework(): Set<List<Any>> {
-        val now = Clock.System.now()
-        return LmsDeadlineCache.load(accountId).filter { !it.submitted && !LmsDeadlineCache.isPast(it, now) }
-            .mapTo(HashSet()) { listOf(it.courseId, it.activityId, it.exam, it.title, it.deadline) }
-    }
+            session.lmsTodos()
+        },
+        publish = session::publishHomework,
+        isCurrent = ::isCurrent,
+    )
 }

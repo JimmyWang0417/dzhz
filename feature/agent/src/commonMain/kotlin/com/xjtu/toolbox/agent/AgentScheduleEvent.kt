@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.schedule.CustomCourse
 import com.xjtu.toolbox.schedule.CustomCourseConflicts
 import com.xjtu.toolbox.schedule.CustomCourseStore
 import com.xjtu.toolbox.schedule.MAX_SECTIONS
@@ -23,7 +24,8 @@ private val CLOCK = Regex("""(\d{1,2})[:：](\d{2})""")
  * 写入前查冲突：正式课表（缓存）和已有的自建日程都算，周次、星期、时间三样都重叠才算撞。
  * 撞了默认不写，把冲突列给模型，由它问过用户再带 force 重试：日程页手动添加时也是先弹「时间冲突」让人选。
  *
- * [loadSchedule] 在本机还没有课表时补取，返回给模型看的原因，null 表示已经就绪；[current] 见 [checkAgentTurn]。
+ * [loadSchedule] 在本机还没有课表时补取，返回给模型看的原因，null 表示已经就绪；[current] 见 [checkAgentTurn]；
+ * [onAdded] 交出写进去的那条。
  */
 suspend fun agentAddScheduleEvent(
     args: JsonObject,
@@ -32,6 +34,7 @@ suspend fun agentAddScheduleEvent(
     store: CustomCourseStore,
     loadSchedule: suspend () -> String?,
     current: () -> Boolean = { true },
+    onAdded: suspend (CustomCourse) -> Unit = {},
 ): String {
     val title = args.argStr("title")?.trim()?.takeIf { it.isNotEmpty() } ?: return ToolReply.missing("title")
     val day = args.argStr("date")?.trim()?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
@@ -59,7 +62,7 @@ suspend fun agentAddScheduleEvent(
         return "error: conflict; not_added: true; with: ${conflicts.joinToString("；")}; retry_with: force=true"
     }
     checkAgentTurn(current)
-    store.insert(plan.event)
+    onAdded(plan.event.copy(id = store.insert(plan.event)))
     return "ok: added; term: $term; title: $title; weekday: ${plan.event.dayOfWeek}; " +
         "time: ${minuteOfDayText(start)}-${minuteOfDayText(end)}; " +
         "weeks: ${weeksText(plan.weeks.sorted())}" +

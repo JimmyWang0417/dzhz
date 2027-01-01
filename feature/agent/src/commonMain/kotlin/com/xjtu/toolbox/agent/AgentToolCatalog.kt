@@ -6,7 +6,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 // read_zyxf_file 与 get_lms_activity 读附件共用的参数说明
-private const val DOC_READ_NOTE = "auto 文字优先，扫描页能 OCR 就转文字、否则给页面图；doc(x)/ppt(x)/xlsx 取正文，图片直接看。读过的有缓存。"
+private const val DOC_READ_NOTE = "auto 文字优先，扫描页能 OCR 就转文字、否则给页面图；docx/pptx/xlsx 取正文，老式 doc/ppt 能 OCR 才读得了，图片直接看。读过的有缓存。"
 private const val DOC_PAGES_PROP = "页码从 1 起：5、3-5、1,3,7-8。缺省：前 2 页。PDF 文字最多 20 页、页面图最多 4 页；其他长文本按段号。"
 private const val DOC_MODE_PROP = "PDF：info=每页首行；search=按 query 找页；text=只要文字；images=页面图（公式、图表）；auto=默认。"
 private const val DOC_QUERY_PROP = "mode=search 的检索词。"
@@ -74,7 +74,7 @@ fun agentToolDefinitions(
             add("until" to agentStrProp("HH:mm，只要从现在起能一直坐到这个时刻的，仅今天。"))
             add("room" to agentStrProp("教室名，如 主楼A-403：只看这一间今天能坐到几点，正在上课的也给。"))
             if (AgentCapability.STUDY_SEAT in honored) {
-                add("seat" to agentEnumProp("set=记下用户坐在 room 这间（同时只记一间，当天有效，有课前 10 分钟提醒）；clear=取消。用户要求时才用，执行前会弹窗让用户确认。", "set", "clear"))
+                add("seat" to agentEnumProp("set=记下用户坐在 room 这间（同时只记一间，当天有效，有课前 10 分钟提醒）；clear=取消。用户要求时才用。", "set", "clear"))
             }
         }.toTypedArray())))
     arr.add(agentTool("get_attendance",

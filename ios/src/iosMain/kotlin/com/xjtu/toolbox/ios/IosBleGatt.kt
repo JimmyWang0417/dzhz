@@ -2,10 +2,13 @@
 
 package com.xjtu.toolbox.ios
 
+import androidx.compose.runtime.Composable
 import com.xjtu.toolbox.platform.BleGatt
 import com.xjtu.toolbox.platform.BleLink
 import com.xjtu.toolbox.platform.BleListener
 import com.xjtu.toolbox.platform.BleProfile
+import com.xjtu.toolbox.platform.PermissionResult
+import com.xjtu.toolbox.platform.SystemPermission
 import kotlin.uuid.Uuid
 import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.coroutines.CompletableDeferred
@@ -75,13 +78,20 @@ private fun onMain(block: () -> Unit) {
  * 联机对战用的蓝牙。服务、特征、分帧都由公共层定，与安卓一致；这里只管收发一段段字节。
  * 所有系统回调都在主线程。同一时间只有一件事：要么开房，要么加入。
  */
-internal class IosBleGatt : BleGatt {
+internal class IosBleGatt : BleGatt, SystemPermission {
     private var current: BleConnection? = null
     private val centralEvents = CentralEvents { current as? GuestLink }
     private var central: CBCentralManager? = null
 
+    override fun granted(): Boolean = permitted()
+
+    @Composable
+    override fun rememberRequest(): suspend () -> PermissionResult = ::requestPermission
+
+    override fun openSettings() = openIosSettings()
+
     /** 第一次用时系统会问蓝牙权限；答完、并且读到蓝牙开没开才返回。 */
-    suspend fun requestPermission(): Boolean = withContext(Dispatchers.Main) {
+    private suspend fun requestPermission(): PermissionResult = withContext(Dispatchers.Main) {
         val manager = central ?: CBCentralManager(
             delegate = centralEvents,
             queue = null,
@@ -93,7 +103,11 @@ internal class IosBleGatt : BleGatt {
                     manager.state != CBManagerStateUnknown && manager.state != CBManagerStateResetting
             }
         }
-        permitted()
+        when {
+            permitted() -> PermissionResult.Granted
+            CBManager.authorization == CBManagerAuthorizationNotDetermined -> PermissionResult.Denied
+            else -> PermissionResult.Blocked
+        }
     }
 
     override fun permitted(): Boolean = CBManager.authorization == CBManagerAuthorizationAllowedAlways

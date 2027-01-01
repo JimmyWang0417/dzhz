@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.agent.AgentOcrClient.Result
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
@@ -22,17 +23,13 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class DeepSeekOcr(
     private val apiKey: String,
     private val baseUrl: String = AgentConfig.DEEPSEEK_BASE_URL,
-) {
-    sealed interface Result {
-        class Ok(val pages: List<String>) : Result
-        class Failed(val reason: String) : Result
-    }
+) : AgentOcrClient {
 
     /**
      * 服务端会偶发把整页返回成空串且照样 stop（2026-11 实测），所以有空页就整份重识别，
      * 按页取首个非空结果，最多 [ATTEMPTS] 次。真空白页也会多跑这几次，调用方宜按单页送。
      */
-    suspend fun recognize(fileName: String, bytes: ByteArray): Result {
+    override suspend fun recognize(fileName: String, bytes: ByteArray): Result {
         var merged: MutableList<String>? = null
         var lastFailure: Result.Failed? = null
         repeat(ATTEMPTS) {
