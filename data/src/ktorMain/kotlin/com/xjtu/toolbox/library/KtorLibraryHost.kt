@@ -22,7 +22,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -50,13 +52,15 @@ internal class KtorLibraryHost(
 ) {
     // Both pages share this order under the account lock. A local action invalidates all older reads.
     private val history = KtorBookingHistoryOrder()
+    private class SupersededBookingRead : CancellationException("Superseded booking query")
 
     private fun beginHistoryRead(): (String, String, MyBookingInfo?) -> Unit {
         val order = accounts.withIdentityLock { history.begin() }
         return { html, url, booking ->
             val cards = LibraryPages.parseCards(html, url)
             val submit = accounts.withIdentityLock {
-                if (!isCurrent() || !history.accept(order)) throw StaleSessionOperation()
+                if (!isCurrent()) throw StaleSessionOperation()
+                if (!history.accept(order)) throw SupersededBookingRead()
                 val registration = onMyPageSeatCard(account, booking)
                 LibraryLog.recordCards(account, cards)
                 LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText)
@@ -77,7 +81,13 @@ internal class KtorLibraryHost(
         begin = ::beginHistoryRead,
     )
 
-    suspend fun readForHome(): MyBookingInfo? = homeReader.fetchMyBooking().getOrThrow()
+    suspend fun readForHome(): Result<MyBookingInfo?> = try {
+        homeReader.fetchMyBooking()
+    } catch (superseded: SupersededBookingRead) {
+        // Skip just the outdated seat result. A real cancellation must still stop home refresh.
+        currentCoroutineContext().ensureActive()
+        Result.failure(superseded)
+    }
 
     private val plans = LibraryPlanCache(cacheDirectory, lastModifiedMillis)
 

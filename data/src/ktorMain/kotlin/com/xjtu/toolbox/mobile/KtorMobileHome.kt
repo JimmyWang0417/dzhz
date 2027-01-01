@@ -424,8 +424,9 @@ internal class KtorHomeState(pinned: List<String>?) {
                 } catch (_: Exception) {
                 }
                 try {
-                    val booking = checkNotNull(workspace.library).readForHome()
-                    saveStat(AppRoute.Library, sources.libraryStat(booking))
+                    checkNotNull(workspace.library).readForHome().onSuccess { booking ->
+                        saveStat(AppRoute.Library, sources.libraryStat(booking))
+                    }
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (_: Exception) {
