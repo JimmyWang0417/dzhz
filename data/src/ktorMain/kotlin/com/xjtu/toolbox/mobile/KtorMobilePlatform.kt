@@ -114,7 +114,7 @@ internal interface KtorAgentDocReader {
 internal interface KtorMobileAgentHandle {
     val host: AgentHost
     val accountId: String
-    var greetingName: String
+    var greetingNameProvider: () -> String
     var onPidaiTasksChanged: (() -> Unit)?
     var termWeekProvider: (() -> Int?)?
     var loginKeyValue: String

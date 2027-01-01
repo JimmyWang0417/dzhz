@@ -102,6 +102,8 @@ import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.schedule.KtorScheduleHost
+import com.xjtu.toolbox.profile.CallNames
+import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.schedule.PrivateScheduleStorage
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
@@ -321,6 +323,10 @@ internal class KtorWorkspace(
     val nickname: String?
         get() = if (isGuest) null else accounts.state.value.active?.takeIf { it.accountId == accountId }?.nickname?.ifBlank { null }
 
+    val fullName: String
+        get() = demo?.student?.name ?: accounts.profileFor(epoch, accountId)?.value?.name?.ifBlank { null }
+            ?: nickname.orEmpty()
+
     fun isCurrent(): Boolean = demo != null || (!isGuest && accounts.ownsSession(epoch, accountId))
 
     fun isCurrentAgentSession(): Boolean = scope.isActive && options.demo == isDemo &&
@@ -366,7 +372,9 @@ internal class KtorWorkspace(
 
     val agent: KtorMobileAgentHandle by lazy {
         platform.createAgent(epoch, accountId).apply {
-            greetingName = nickname.orEmpty()
+            greetingNameProvider = {
+                if (isCurrent()) CallNames.of(accountId, this@KtorWorkspace.fullName) else ""
+            }
             loginKeyValue = when {
                 demo != null -> DEMO_ACCOUNT_ID
                 isGuest -> ""
@@ -418,7 +426,7 @@ internal class KtorWorkspace(
             val room = RoomAgentQueries.query(
                 source = checkNotNull(ktorSchedule).roomTools,
                 args = args,
-                profileCampus = accounts.profileFor(epoch, accountId)?.value?.campusName?.ifBlank { null },
+                usualCampus = UsualCampus.of(accountId, cache),
             )
             ScheduleAgentResult(room.text, room.widget)
         },
