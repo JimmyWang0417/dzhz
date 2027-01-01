@@ -372,6 +372,11 @@ internal class KtorHomeState(pinned: List<String>?) {
                     },
                 )
                 try {
+                    if (force && workspace.isCurrent()) {
+                        val source = workspace.card.homeSource()
+                        val info = source.card()
+                        if (workspace.isCurrent()) source.persistCard(info, workspace.accountId)
+                    }
                     val cardSnapshot = workspace.card.homeSnapshot(workspace.accountId)
                     if (cardSnapshot != null && workspace.isCurrent()) {
                         saveStat(AppRoute.CampusCard, MobileHomeSummary.cardStat(cardSnapshot))
@@ -478,8 +483,8 @@ internal class KtorHomeState(pinned: List<String>?) {
                     val available = couponSource.queryCoupons(CouponFilter.AVAILABLE, pageSize = 20)
                     val usable = couponSource.queryCoupons(CouponFilter.USABLE, pageSize = 20)
                     if (workspace.isCurrent()) {
-                        val pending = available.records.size
-                        val usableCount = usable.records.size
+                        val pending = available.total
+                        val usableCount = usable.total
                         val strings = CampusStrings.current
                         val parts = buildList {
                             if (pending > 0) add(strings.couponSummaryPending(pending))
@@ -508,14 +513,14 @@ internal class KtorHomeState(pinned: List<String>?) {
                     }
                     try {
                         val stat = cards.emptyRoom(feeds.rooms)
-                        if (stat != null && workspace.isCurrent()) saveStat(AppRoute.EmptyRoom, stat)
+                        saveStat(AppRoute.EmptyRoom, stat)
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {
                     }
                     try {
                         val stat = cards.calendar(feeds.calendar)
-                        if (stat != null && workspace.isCurrent()) saveStat(AppRoute.SchoolCalendar, stat)
+                        saveStat(AppRoute.SchoolCalendar, stat)
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {

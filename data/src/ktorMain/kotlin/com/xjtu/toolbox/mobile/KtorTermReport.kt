@@ -133,9 +133,14 @@ private class KtorTermReportHost(
     @Composable
     override fun Web(content: ReportWebContent, events: ReportWebEvents, modifier: Modifier) {
         val bridgePage = remember(surface, workspace) { KtorReportWebPage(surface, workspace.scope) }
+        val currentEvents by rememberUpdatedState(events)
         DisposableEffect(surface, bridgePage) {
-            events.onPage(bridgePage)
-            onDispose { events.onPage(null) }
+            surface.setRendererGoneListener { currentEvents.onGone() }
+            currentEvents.onPage(bridgePage)
+            onDispose {
+                surface.setRendererGoneListener(null)
+                currentEvents.onPage(null)
+            }
         }
         surface.Mount(
             html = remember(content.html) { content.prepared() },
