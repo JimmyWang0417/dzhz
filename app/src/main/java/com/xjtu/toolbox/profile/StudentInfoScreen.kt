@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.profile
 
+import io.github.dzhz.ui.nav.RecedingBody
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -112,13 +113,10 @@ fun StudentInfoScreen(
 
     val glass = rememberPageGlass()
     val scroll = rememberGlassTopAppBarScrollBehavior()
-    AppPageScaffold(topBar = { GlassTopAppBar(AppStrings.current.profileStudentInfoTitle, glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
-        Column(
+    AppPageScaffold(topBar = { GlassTopAppBar(AppStrings.current.profileStudentInfoTitle, glass = glass, scrollBehavior = scroll, onBack = onBack) }, recedeBody = false) { padding ->
+        Box(Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection).overScrollVertical().glassSource(glass)) { RecedingBody { Column(
             Modifier
                 .fillMaxSize()
-                .nestedScroll(scroll.nestedScrollConnection)
-                .overScrollVertical()
-                .glassSource(glass)
                 .verticalScroll(rememberReportedScrollState(scroll))
                 .padding(horizontal = 16.dp)
                 .padding(top = padding.glassTop(glass) + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp),
@@ -140,7 +138,7 @@ fun StudentInfoScreen(
             if (sections?.hasSensitive == true) SensitiveCard(sections, ss, Modifier.enterOnce())
             else if (ss.loading) InfoCard(null) { LoadingState(AppStrings.current.profileLoadingStudentInfo, compact = true) }
             else ss.error?.let { InfoCard(null) { ErrorState(it, onRetry = { ss.load(interactive = true) }, compact = true) } }
-        }
+        } } }
     }
 }
 

@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
-import io.github.dzhz.ui.nav.RecedingContent
+import io.github.dzhz.ui.nav.RecedingPage
 import io.github.dzhz.ui.page.tabSwipeZone
 import androidx.compose.foundation.background
 import io.github.dzhz.ui.background.PageWallpaperHost
@@ -97,18 +97,20 @@ internal fun ShellBarPage(
                     // 注意它在 [contentModifier]（含采样层）外面：上移是摆放位移，不能录进采样层里，
                     // 否则层内坐标就带上了折叠量，顶栏的模糊采样会跟着错位
                     val body: @Composable () -> Unit = {
-                        val aside = if (ownBackground) Modifier else Modifier.padding(sides).consumeWindowInsets(sides)
-                        Box(Modifier.underCollapsingTop(heights, underTop).then(contentModifier).then(aside)) {
-                            if (underTop) {
-                                val top = heights.stable
-                                heights.composed = top
-                                page(with(density) { top.toDp() })
-                            } else {
-                                page(0.dp)
-                            }
+                        if (underTop) {
+                            val top = heights.stable
+                            heights.composed = top
+                            page(with(density) { top.toDp() })
+                        } else {
+                            page(0.dp)
                         }
                     }
-                    if (ownBackground) body() else RecedingContent(Modifier.fillMaxSize()) { body() }
+                    Box(Modifier.underCollapsingTop(heights, underTop).then(contentModifier)) {
+                        // 打开别的页时只有正文往后退，顶栏不动。在采样层里面退，顶栏糊的才和栏下面露出来的对得上。
+                        // 自己画背景的页自己分背景和正文（见首页）
+                        if (ownBackground) body()
+                        else RecedingPage(Modifier.fillMaxSize()) { Box(Modifier.padding(sides).consumeWindowInsets(sides)) { body() } }
+                    }
                 }
             },
             {
@@ -117,7 +119,7 @@ internal fun ShellBarPage(
                         LocalGlassPageBackdrop provides couiPageBackdrop,
                     ) {
                         // 顶栏上左右滑一律是换页
-                        RecedingContent(Modifier.tabSwipeZone()) {
+                        Box(Modifier.tabSwipeZone()) {
                             Box(Modifier.padding(start = sides.calculateStartPadding(direction), end = sides.calculateEndPadding(direction))) { bar() }
                         }
                     }

@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.nav.RecedingBody
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -334,6 +335,8 @@ internal fun ChatPanel(
                 .then(if (glass) couiChatBackdrop?.recordInto(Modifier) ?: Modifier else Modifier)
                 .background(pageBackgroundColor)
         ) {
+            // 打开下一页时只有对话往后退，输入栏留在原处
+            RecedingBody {
             Box(Modifier.fillMaxSize().clipToBounds()) {
             // 切会话（含首屏「接着聊」）：旧会话淡出、新会话略微上浮淡入
             AnimatedContent(
@@ -364,6 +367,7 @@ internal fun ChatPanel(
             // 不走底栏气泡（会压住输入框），也不打断对话。
             if (!home) {
                 pokeWhisper(Modifier.align(Alignment.BottomCenter).padding(remember { AboveComposer(composerHeight, bottom = 10.dp) { density } }))
+            }
             }
             }
         }
