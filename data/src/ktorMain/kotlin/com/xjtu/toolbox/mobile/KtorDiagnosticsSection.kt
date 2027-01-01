@@ -115,11 +115,9 @@ internal fun KtorDiagnosticsSection(
             checked = telemetryEnabled,
             startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
             onCheckedChange = { enabled ->
-                if (onTelemetryOptInChanged(enabled)) {
-                    telemetryEnabled = enabled
-                } else {
-                    showFailure(s.ktorSaveFailedRetry)
-                }
+                val saved = onTelemetryOptInChanged(enabled)
+                telemetryEnabled = telemetryPrefs.isEnabled
+                if (!saved) showFailure(s.ktorSaveFailedRetry)
             },
         )
     }

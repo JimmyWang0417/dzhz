@@ -98,19 +98,25 @@ internal suspend fun visitOfficialServicesCache(
     cacheDirectory: suspend () -> String,
 ): Long {
     if (accountId.isBlank()) return 0L
-    val rawBytes = runCatching {
+    val rawBytes = try {
         val store = keyValueStore(officialServicesCacheStoreName(accountId))
         val size = store.withFreshSnapshot {
             store.getString(OfficialServicesQuery.CACHE_KEY)?.encodeToByteArray()?.size?.toLong() ?: 0L
         }
         if (clear) store.erasePartition()
         size
-    }.getOrDefault(0L)
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (failure: Exception) {
+        if (clear) throw failure
+        0L
+    }
     val root = try {
         cacheDirectory().also { knownOfficialCacheRoot = it }
     } catch (cancel: CancellationException) {
         throw cancel
-    } catch (_: Exception) {
+    } catch (failure: Exception) {
+        if (clear) throw failure
         return rawBytes
     }
     val partition = officialServicesPartition(accountId)

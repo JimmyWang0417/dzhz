@@ -35,7 +35,13 @@ internal class KtorCampusCard private constructor(
 
     fun homeSnapshot(accountId: String): CampusCardSnapshot? = store.current(accountId)
 
-    fun homeSource(): CampusCardSource = AppCampusCardSource(accounts.cardChannel(epoch, interactive = false), store.homeStore())
+    fun needsHomeLedger(accountId: String, from: LocalDate, to: LocalDate, nowMs: Long) =
+        store.needsHomeLedger(accountId, from, to, nowMs)
+
+    fun homeSource(): CampusCardSource = AppCampusCardSource(accounts.cardChannel(epoch, interactive = false), store.requestStore())
+
+    override fun forRefresh(): CampusCardSource =
+        AppCampusCardSource(accounts.cardChannel(epoch, interactive = true), store.requestStore(detail = true))
 }
 
 private fun KtorAccounts.cardChannel(epoch: Long, interactive: Boolean): SiteChannel = object : SiteChannel {
@@ -67,10 +73,31 @@ private class KtorCardMemory(
     private var droppedPending = false
     private var writeRevision = 0L
     private var ledgerRevision = 0L
+    // savedAt belongs to the balance. A resume/payment balance read must not extend ledger freshness.
+    private var ledgerAt: Long? = null
     val snapshots: StateFlow<CampusCardSnapshot?> = cached.asStateFlow()
 
     fun current(accountId: String?): CampusCardSnapshot? = accounts.withIdentityLock {
         cached.value?.takeIf { validOwner(accountId) }
+    }
+
+    fun needsHomeLedger(accountId: String, from: LocalDate, to: LocalDate, nowMs: Long) = accounts.withIdentityLock {
+        if (!validOwner(accountId)) return@withIdentityLock false
+        val snapshot = cached.value ?: return@withIdentityLock true
+        val at = ledgerAt ?: return@withIdentityLock true
+        !snapshot.transactionsComplete || snapshot.rangeStart > from.toString() || snapshot.rangeEnd < to.toString() ||
+            campusDateTimeOf(at).date != to || nowMs - at !in 0 until 60_000L
+    }
+
+    private fun sameBalance(a: CardInfo, b: CardInfo) = a.account == b.account && a.studentNo == b.studentNo &&
+        a.balance == b.balance && a.pendingAmount == b.pendingAmount
+
+    private fun updateBalance(card: CardInfo, at: Long) {
+        val previous = cached.value
+        if (previous == null || !sameBalance(previous.cardInfo, card)) ledgerAt = null
+        cached.value = previous?.copy(cardInfo = card, savedAt = at)
+            ?: CampusCardSnapshot(cardInfo = card, savedAt = at)
+        updateWidget(card, at, null)
     }
 
     private fun validOwner(accountId: String?) = owner != null && owner == accountId &&
@@ -123,9 +150,11 @@ private class KtorCardMemory(
         if (validOwner(account)) onWidgetUpdated()
     }
 
-    // 首页请求发出后，详情页可能已写入更近的数据。
-    fun homeStore(): CampusCardStore {
-        val home = accounts.withIdentityLock { HomeWrite(writeRevision) }
+    // A detail request without a balance cannot use the CardInfo identity in pending.
+    // Capture its fallback revision before either request starts, just as for home reads.
+    fun requestStore(detail: Boolean = false): CampusCardStore {
+        val request = accounts.withIdentityLock { HomeWrite(writeRevision) }
+        val home = request.takeUnless { detail }
         return object : CampusCardStore by this@KtorCardMemory {
             override suspend fun persistCard(card: CardInfo, accountId: String?) =
                 this@KtorCardMemory.persistCard(card, accountId, home)
@@ -135,7 +164,7 @@ private class KtorCardMemory(
                 from: LocalDate,
                 to: LocalDate,
                 accountId: String?,
-            ) = this@KtorCardMemory.persistTransactions(transactions, from, to, accountId, home)
+            ) = this@KtorCardMemory.persistTransactions(transactions, from, to, accountId, request)
 
             override suspend fun persist(
                 card: CardInfo,
@@ -163,9 +192,7 @@ private class KtorCardMemory(
                 }
                 pending += card to writeRevision
             }
-            cached.value = cached.value?.copy(cardInfo = card, savedAt = at)
-                ?: CampusCardSnapshot(cardInfo = card, savedAt = at)
-            updateWidget(card, at, null)
+            updateBalance(card, at)
         }
     }
 
@@ -196,6 +223,7 @@ private class KtorCardMemory(
             val previous = cached.value ?: return@publish
             // An unavailable balance must not acquire a new timestamp from a successful ledger request.
             ledgerRevision = ++writeRevision
+            ledgerAt = Clock.System.now().toEpochMilliseconds()
             cached.value = previous.withTransactions(transactions.toList(), from, to)
             updateSpending(transactions, from, to)
         }
@@ -221,6 +249,7 @@ private class KtorCardMemory(
                 ) {
                     ledgerRevision = started
                     writeRevision++
+                    ledgerAt = at.takeIf { sameBalance(newer.cardInfo, card) }
                     cached.value = newer.withTransactions(transactions.toList(), from, to)
                     updateSpending(transactions, from, to)
                 }
@@ -229,12 +258,11 @@ private class KtorCardMemory(
             if (home == null && droppedPending) return@publish
             writeRevision++
             if (!coversCurrentCardPeriod(to, today)) {
-                cached.value = cached.value?.copy(cardInfo = card, savedAt = at)
-                    ?: CampusCardSnapshot(cardInfo = card, savedAt = at)
-                updateWidget(card, at, null)
+                updateBalance(card, at)
                 return@publish
             }
             ledgerRevision = writeRevision
+            ledgerAt = at
             cached.value = CampusCardSnapshot(
                 card, transactions.toList(), from.toString(), to.toString(),
                 at, transactionsComplete = true,

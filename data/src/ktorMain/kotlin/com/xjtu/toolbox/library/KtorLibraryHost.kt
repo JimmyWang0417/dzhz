@@ -48,20 +48,36 @@ internal class KtorLibraryHost(
     private val claimQuietSeatRefresh: (String, Instant) -> QuietSeatRefreshTarget? = { _, _ -> null },
     private val onQuietSeatRefreshed: (String, MyBookingInfo?, LibrarySeatFact?) -> (suspend (() -> Boolean) -> Unit)? = { _, _, _ -> null },
 ) {
-    private val service = LibraryService(
-        exchange = { request -> accounts.withAccount(epoch) { it.libraryRequest(request) } },
-        onMyPage = { html, url, booking ->
+    // Both pages share this order under the account lock. A local action invalidates all older reads.
+    private val history = KtorBookingHistoryOrder()
+
+    private fun beginHistoryRead(): (String, String, MyBookingInfo?) -> Unit {
+        val order = accounts.withIdentityLock { history.begin() }
+        return { html, url, booking ->
             val cards = LibraryPages.parseCards(html, url)
             val submit = accounts.withIdentityLock {
-                if (!isCurrent()) return@withIdentityLock null
+                if (!isCurrent() || !history.accept(order)) throw StaleSessionOperation()
                 val registration = onMyPageSeatCard(account, booking)
                 LibraryLog.recordCards(account, cards)
                 LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText)
                 registration
             }
-            if (submit != null) scope.launch { submit(::isCurrent) }
-        },
+            if (submit != null) scope.launch {
+                submit { accounts.withIdentityLock { isCurrent() && history.isCurrent(order) } }
+            }
+        }
+    }
+
+    private val service = LibraryService.observingBookings(
+        exchange = { request -> accounts.withAccount(epoch) { it.libraryRequest(request) } },
+        begin = ::beginHistoryRead,
     )
+    private val homeReader = LibraryService.observingBookings(
+        exchange = { request -> accounts.withAccount(epoch) { it.libraryRequest(request.copy(interactive = false)) } },
+        begin = ::beginHistoryRead,
+    )
+
+    suspend fun readForHome(): MyBookingInfo? = homeReader.fetchMyBooking().getOrThrow()
 
     private val plans = LibraryPlanCache(cacheDirectory, lastModifiedMillis)
 
@@ -213,6 +229,7 @@ internal class KtorLibraryHost(
     fun acted(timer: LibraryBookingTimer?) {
         accounts.withIdentityLock {
             if (!isCurrent()) return@withIdentityLock
+            history.acted()
             actedAt = Clock.System.now().toEpochMilliseconds()
             writeTimer(timer)
         }

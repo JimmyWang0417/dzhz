@@ -226,10 +226,10 @@ internal suspend fun CampusSession.refreshLibraryLogin() = inSession {
     Unit
 }
 
-/** 拉取迎新系统个人档案并观测专业变化。 */
-internal suspend fun CampusSession.helloProfile(): HelloProfile = inSession {
+/** 自动补全个人档案和报告时只允许静默登录。 */
+internal suspend fun CampusSession.helloProfile(interactive: Boolean = false): HelloProfile = inSession {
     withContext(Dispatchers.IO) {
-        route(client).gate.withLock(foreground = true) {
+        route(client).gate.withLock(foreground = !isSilent(interactive)) {
             val auth = HelloLogin(client, visitor, key)
             client.withCasCaller {
                 auth.authenticateSite(
@@ -238,7 +238,7 @@ internal suspend fun CampusSession.helloProfile(): HelloProfile = inSession {
                     "hello",
                     "个人信息系统",
                     XJTULogin.AccountType.UNDERGRADUATE,
-                    silentLogin = false,
+                    silentLogin = isSilent(interactive),
                     mfa = mfa,
                 ) {
                     currentCoroutineContext().ensureActive()
