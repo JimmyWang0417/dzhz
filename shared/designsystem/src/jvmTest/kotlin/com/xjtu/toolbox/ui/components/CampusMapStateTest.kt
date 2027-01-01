@@ -34,6 +34,32 @@ private object ImmediateFrameClock : MonotonicFrameClock {
 class CampusMapStateTest {
 
     @Test
+    fun `兴庆校区初始视野按建筑群水平居中且东西边缘均可见`() {
+        val map = CampusMaps.of("兴庆校区")!!
+        val state = CampusMapState(map)
+        state.syncLayout(Size(1280f, 2832f), nextTop = 320f, nextBottom = 380f)
+
+        val inside = map.places.map { state.plane.at(it) }
+            .filter { it.x in 0f..state.plane.size.width && it.y in 0f..state.plane.size.height }
+        val minX = state.toScreen(Offset(inside.minOf { it.x }, 0f)).x
+        val maxX = state.toScreen(Offset(inside.maxOf { it.x }, 0f)).x
+        val screenCenter = (minX + maxX) / 2f
+        assertTrue(abs(screenCenter - 640f) < 1f, "expected centered x=640, got $screenCenter (minX=$minX, maxX=$maxX)")
+        assertTrue(minX >= 0f && maxX <= 1280f, "buildings clipped: minX=$minX, maxX=$maxX")
+    }
+
+    @Test
+    fun `所有校区初始视野缩放有效且保持居中`() {
+        for (map in CampusMaps.all) {
+            val state = CampusMapState(map)
+            state.syncLayout(Size(1080f, 2400f), nextTop = 220f, nextBottom = 320f)
+            assertTrue(state.scale.isFinite() && state.scale > 0f, "${map.campus} invalid scale=${state.scale}")
+            val frameCenter = state.toScreen(state.initialFrame.center)
+            assertTrue(abs(frameCenter.x - 540f) < 1f, "${map.campus} frame center x=${frameCenter.x}")
+        }
+    }
+
+    @Test
     fun `横屏矮窗口里，顶栏遮住的部分不算进看得见的范围`() {
         val state = CampusMapState(CampusMaps.of("兴庆校区")!!)
         state.topInset = 220f

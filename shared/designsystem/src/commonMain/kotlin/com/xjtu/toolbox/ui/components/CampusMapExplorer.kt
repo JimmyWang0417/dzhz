@@ -158,8 +158,31 @@ internal class MapPlane(private val map: CampusMapData) {
 class CampusMapState internal constructor(map: CampusMapData) {
     internal val plane = MapPlane(map)
 
+    /** 初始取景框：优先按校区边界内的主要建筑群居中，避免空置飞地把主校区挤偏。 */
+    internal val initialFrame: Rect = run {
+        val full = Rect(Offset.Zero, plane.size)
+        val inside = map.places.map { plane.at(it) }.filter { it.x in 0f..plane.size.width && it.y in 0f..plane.size.height }
+        if (inside.size < 2) {
+            full
+        } else {
+            val box = Rect(
+                inside.minOf { it.x },
+                inside.minOf { it.y },
+                inside.maxOf { it.x },
+                inside.maxOf { it.y },
+            )
+            if (box.width >= plane.size.width * 0.3f || box.height >= plane.size.height * 0.3f) {
+                val padX = box.width * 0.04f
+                val padY = box.height * 0.04f
+                Rect(box.left - padX, box.top - padY, box.right + padX, box.bottom + padY)
+            } else {
+                full
+            }
+        }
+    }
+
     /** 画面中心对着平面上的哪一点。 */
-    internal var center by mutableStateOf(Offset(plane.size.width / 2f, plane.size.height / 2f))
+    internal var center by mutableStateOf(initialFrame.center)
 
     /** 相对「整个校区刚好放进未遮挡区域」的倍数。 */
     internal var zoom by mutableFloatStateOf(1f)
@@ -194,8 +217,8 @@ class CampusMapState internal constructor(map: CampusMapData) {
 
     private val baseScale: Float
         get() = if (view == Size.Zero) 1f else min(
-            view.width / max(1f, plane.size.width),
-            visibleHeight / max(1f, plane.size.height),
+            view.width / max(1f, initialFrame.width),
+            visibleHeight / max(1f, initialFrame.height),
         )
 
     /** 每米多少像素。 */
@@ -237,7 +260,7 @@ class CampusMapState internal constructor(map: CampusMapData) {
         topCover = nextTop
         bottomCover = nextBottom
         if (nextView != Size.Zero && !userMoved && motion == null) {
-            center = Offset(plane.size.width / 2f, plane.size.height / 2f) + centerOffsetFromVisible()
+            center = initialFrame.center + centerOffsetFromVisible()
         }
     }
 
