@@ -14,7 +14,10 @@ class SnapshotTransactionTest {
         { emptyMap() },
         reload = { check(locks == 1 && !failRead); disk },
         persist = { next, commit -> check(locks == 1 && !failWrite); commit(); writes++; disk = next },
-        acquire = { if (descriptor >= 0) locks++; descriptor },
+        acquire = {
+            locks += if (descriptor >= 0) 1 else 0
+            descriptor
+        },
         release = { assertEquals(descriptor, it); locks-- },
     )
 

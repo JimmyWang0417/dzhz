@@ -18,6 +18,17 @@ ANDROID_PACKAGE = 'com.xjtu.toolbox'
 HARMONY_BUNDLE = 'com.xjtu.toolbox.hm'
 
 
+class _UiTreeBuilder(ElementTree.TreeBuilder):
+    def doctype(self, name, pubid, system):
+        raise ElementTree.ParseError('Unexpected doctype in device layout')
+
+
+def android_nodes(raw):
+    parser = ElementTree.XMLParser(target=_UiTreeBuilder())
+    parser.feed(raw)
+    return (node.attrib for node in parser.close().iter('node'))
+
+
 def harmony_nodes(root):
     yield root.get('attributes', {})
     for child in root.get('children', []):
@@ -92,7 +103,7 @@ class Emulator:
             self.command('shell', 'rm', '-f', path)
         try:
             if self.android:
-                return visible_controls(node.attrib for node in ElementTree.fromstring(raw).iter('node'))
+                return visible_controls(android_nodes(raw))
             return visible_controls(harmony_nodes(json.loads(raw)))
         except (ElementTree.ParseError, json.JSONDecodeError):
             raise RuntimeError(f'{self.platform}: invalid UI hierarchy') from None

@@ -6,6 +6,7 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1ApiCore
 import com.xjtu.toolbox.jiaocai1.Jiaocai1BookHandle
 import com.xjtu.toolbox.jiaocai1.Jiaocai1PageDisk
 import com.xjtu.toolbox.jiaocai1.Jiaocai1PageLoaderCore
+import com.xjtu.toolbox.jiaocai1.Jiaocai1Paging
 import com.xjtu.toolbox.jiaocai1.TextbookImage
 import com.xjtu.toolbox.jiaocai1.TextbookImages
 import com.xjtu.toolbox.jiaocai1.resolveTextbookCoverRedirect
@@ -297,6 +298,14 @@ class TextbookTransportTest {
         }
     }
 
+    private fun readerRanges(body: IntRange = IntRange.EMPTY) = List(Jiaocai1Paging.TYPE_COUNT) { type ->
+        when (type) {
+            0 -> 1..1 // Cover
+            Jiaocai1Paging.TYPE_CONTENT -> body
+            else -> IntRange.EMPTY
+        }
+    }
+
     @Test
     fun readerSharesItsPrimeRequestAndPersistsTheFirstPageWithoutStoringTheSignedUrl() = runTest {
         val home = Files.createTempDirectory("textbook-pages-test").toFile()
@@ -313,8 +322,7 @@ class TextbookTransportTest {
             Jiaocai1PageDisk({ root }) { 0 },
         ) { null }
         try {
-            val book = Jiaocai1BookHandle("42", "Test", "test-signed-path/",
-                listOf(1..1, 1..0, 1..0, 1..0, 1..0, 1..2, 1..0, 1..0), 2)
+            val book = Jiaocai1BookHandle("42", "Test", "test-signed-path/", readerRanges(1..2), 2)
             assertContentEquals(bytes, pages.pageBytes(book, book.pages.first()))
             assertContentEquals(bytes, pages.cachedFirstPageBytes(book.ssno))
             assertContentEquals(bytes, pages.pageBytes(book, book.pages.first()))
@@ -333,8 +341,7 @@ class TextbookTransportTest {
     fun corruptCachedPageIsReplacedAndFreshOpenPrimesTheSameReaderPathAgain() = runTest {
         val home = Files.createTempDirectory("reader-refresh").toFile()
         val disk = Jiaocai1PageDisk({ Path(home.absolutePath) }) { 0 }
-        val book = Jiaocai1BookHandle("42", "Test", "signed/",
-            listOf(1..1, 1..0, 1..0, 1..0, 1..0, 1..0, 1..0, 1..0), 0)
+        val book = Jiaocai1BookHandle("42", "Test", "signed/", readerRanges(), 0)
         val page = book.pages.first()
         val image = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 1, 2, 3, 4, 5, 6)
         val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -361,8 +368,7 @@ class TextbookTransportTest {
     @Test
     fun evictCancelsAnInFlightPrefetchBeforeReopening() = runTest {
         val home = Files.createTempDirectory("reader-prefetch").toFile()
-        val book = Jiaocai1BookHandle("42", "Test", "signed/",
-            listOf(1..1, 1..0, 1..0, 1..0, 1..0, 1..0, 1..0, 1..0), 0)
+        val book = Jiaocai1BookHandle("42", "Test", "signed/", readerRanges(), 0)
         val started = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
         val pages = Jiaocai1PageLoaderCore(TextbookImages { url, _, _ ->

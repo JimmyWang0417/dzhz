@@ -65,7 +65,7 @@ class AgentDocReaderTest {
         for (i in 0 until count) {
             crc = crc xor (chunk[i].toInt() and 0xff).toUInt()
             repeat(8) {
-                val mask = if ((crc and 1u) != 0u) 0xedb88320u else 0u
+                val mask = if (crc and 1u != 0u) 0xedb88320u else 0u
                 crc = (crc shr 1) xor mask
             }
         }
@@ -288,7 +288,7 @@ class AgentDocReaderTest {
             val purposeIdx = raw.indexOf("name=\"purpose\"")
             val valueIdx = raw.indexOf("text_recognition")
             val fileIdx = raw.indexOf("name=\"file\"")
-            capturedOrderOk = purposeIdx in 0 until fileIdx && valueIdx in (purposeIdx + 1) until fileIdx &&
+            capturedOrderOk = purposeIdx >= 0 && purposeIdx < valueIdx && valueIdx < fileIdx &&
                 raw.contains("application/octet-stream")
             val payload = if (attempt == 1) {
                 "\n\n{\"pages\":[{\"text\":\"<｜ref｜>title<｜/ref｜><｜box｜>[[0,0,1,1]]<｜/box｜>  第一页  \"},{\"text\":\"   \"}]}"

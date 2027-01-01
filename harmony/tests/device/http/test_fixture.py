@@ -1,4 +1,5 @@
 """Static staging contracts. Builds and device operations are intentionally excluded."""
+from ipaddress import IPv4Address
 import json
 from pathlib import Path
 import tempfile
@@ -11,7 +12,7 @@ class FixtureStageTest(unittest.TestCase):
     def test_address_requires_local_ipv4_and_explicit_valid_port(self):
         for address in ('127.0.0.1', '10.1.2.3', '172.16.1.2', '192.168.1.3'):
             self.assertEqual(origin_for(address, 8443), f'https://{address}:8443')
-        for address in ('fixture.example', '8.8.8.8', '172.32.0.1', '0.0.0.0',
+        for address in ('fixture.example', '8.8.8.8', '172.32.0.1', str(IPv4Address(0)),
                         '::1', '192.168.0.1/path', '192.168.0.1@127.0.0.1'):
             with self.subTest(address=address), self.assertRaises(ValueError):
                 origin_for(address, 8443)

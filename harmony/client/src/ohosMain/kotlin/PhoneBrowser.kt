@@ -64,7 +64,7 @@ internal class PhoneBrowser(
             require(staticLink && publicEntry == startUrl && thenUrl.isEmpty() && handoff == null &&
                 target == null && runWindow == null && parentPage == null && !faceCheckIn)
         }
-        require((target == null) == (plugin == null))
+        require(if (target == null) plugin == null else plugin != null)
         if (plugin != null) require(staticLink && thenUrl.isEmpty() && !faceCheckIn && (handoff == null || !pluginCookieHosts.isNullOrEmpty()))
         if (pluginCookieHosts != null) require(plugin != null && handoff != null && pluginCookieHosts.isNotEmpty() && pluginCookieHosts.size <= 32)
         if (pageScript != null) require(runWindow != null)
@@ -343,157 +343,161 @@ internal class PhoneBrowser(
         if (id == 0 || requestId != id || !current()) return
         when (kind) {
             10 -> document.receiveTitle(value.takeIf { it.length <= 512 })
-            11, 21 -> {
-                requestedLink = null
-                if (value.length > 8192) return
-                if (faceCheckIn) {
-                    clearPendingCameraConfirm(sendDeny = true)
-                    faceCommitted = false
-                    if (!KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
-                        stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
-                        return
-                    }
-                }
-                if (runWindow != null && !SportsRunWeb.allows(value)) return
-                if (runWindow != null && value != url) dismissLeave()
-                runWindow?.navigated(value)
-                mainFrameGet = kind == 21
-                continuation.start(value)
-                mountedOnce = true
-                directoryDocument = value.takeIf { directoryOrigin != null }
-                document.navigate(value)
-                if (plugin == null && runWindow == null && !faceCheckIn) {
-                    BrowserPreferences.pageHint(browserHost(value))?.let { showBriefMessage(it) }
-                }
-                siteDark = BrowserPreferences.enabled(url)
-                failure = null
-                progress = 0f
-            }
+            11, 21 -> onNavigationStarted(value, isGet = kind == 21)
             12 -> value.toIntOrNull()?.takeIf { it in 0..100 }?.let { if (progress != null) progress = it / 100f }
-            13 -> {
-                if (faceCheckIn) {
-                    clearPendingCameraConfirm(sendDeny = true)
-                    faceCommitted = false
-                    if (id != 0) Host.post("webFaceStop", id.toString())
-                }
-                continuation.fail(url)
-                // Keep the server's own error page unless this load would trigger a second URL.
-                if (value == "http") {
-                    progress = null
-                    if (failure != null || !continuation.awaitsDestination(url)) return
-                }
-                requestedLink = null
-                failure = when (value) {
-                    "tls" -> "学校网站的证书验证未通过"
-                    "blocked" -> "网页跳转到了不允许的地址，已停止加载"
-                    else -> "网页加载失败，请重试"
-                }
-                progress = null
-            }
-            14 -> {
-                if (faceCheckIn && !KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
-                    stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
-                    return
-                }
-                if (value != url && value != directoryDocument) {
-                    if (plugin != null || runWindow != null || faceCheckIn || directoryOrigin != null || value.length > 8192 ||
-                        !continuation.isLoadingDocument(value)) return
-                    // A fragment changed during loading. Update toolbar actions only, never the session URL.
-                    document.history(value)
-                }
-                progress = null
-                if (failure == null) {
-                    if (faceCheckIn) {
-                        faceCommitted = true
-                        shown = true
-                    }
-                    syncPageScript()
-                    if (!faceCheckIn) {
-                        continuation.finish(value, allowGatewayLogin = mainFrameGet && gatewayLogin)?.let(::load)
-                    }
-                }
-            }
+            13 -> onNavigationFailed(value)
+            14 -> onNavigationFinished(value)
             // Align with #1198: suppress toast when host marks a blocked navigation as silent
             // (e.g. non-gesture external scheme probes). ArkTS currently sends "" without the URL.
             15 -> if (value != "silent") showBriefMessage("已阻止跳转到未允许的网址")
-            24 -> {
-                if (staticLink || target != null || plugin != null || runWindow != null ||
-                    menuOpen || failure != null || bounds.isEmpty) return
-                val parts = value.split('\n', limit = 3)
-                if (parts.size != 3 || !document.acceptsGestureFrom(parts[2])) return
-                val token = parts[0].toLongOrNull() ?: return
-                val digits = com.xjtu.toolbox.browser.browserDialNumber(parts[2], parts[1])
-                val fallback = com.xjtu.toolbox.browser.browserIntentFallback(parts[2], parts[1])
-                val destination = digits ?: fallback
-                if (destination == null) {
-                    showBriefMessage("已阻止跳转到未允许的网址")
-                    return
-                }
-                exportScope?.launch {
-                    if (!current() || requestId != id || !document.acceptsGestureFrom(parts[2]) || menuOpen || bounds.isEmpty) return@launch
-                    val result = try {
-                        Host.call(if (digits != null) "webDial" else "webFallback", requestId.toString(), "$token\n$destination")
-                    } catch (_: HostError) { "unavailable" }
-                    if (current() && requestId == id && result.isNotEmpty() && result != "ok") {
-                        showBriefMessage(if (digits != null) "无法打开拨号盘" else "无法打开备用网页")
-                    }
-                }
-            }
             16 -> guardedBack(history = value == "back")
-            22 -> runWindow?.locationChanged(value)
-            23 -> if (runWindow != null) {
-                guardRevision = value
-                dismissLeave()
-            }
             17 -> showBriefMessage(if (value == "blob") BrowserDownload.Blob.message else browserDownloadResult(null))
             18 -> if (directoryOrigin != null && requestedLink == null && !menuOpen && failure == null) {
                 val link = com.xjtu.toolbox.browser.directoryCampusLink(url, value)
                 if (link != null) requestedLink = link else showBriefMessage("已阻止跳转到未允许的网址")
             }
-            20 -> if (faceCheckIn) {
-                if (!KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
-                    stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
-                } else {
-                    document.history(value)
-                    if (!KtorFaceCheckInPolicy.isStudentPage(value)) {
-                        clearPendingCameraConfirm(sendDeny = true)
-                        if (id != 0) Host.post("webFaceStop", id.toString())
-                    }
-                }
-            } else if (plugin == null && runWindow == null) {
-                document.history(value)
-            }
             // pushState and hash changes update the address to restore, without starting a new load.
-            19 -> if (faceCheckIn) {
-                if (!KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
-                    stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
-                } else {
-                    document.navigate(value)
-                    if (!KtorFaceCheckInPolicy.isStudentPage(value)) {
-                        clearPendingCameraConfirm(sendDeny = true)
-                        if (id != 0) Host.post("webFaceStop", id.toString())
-                    }
-                }
-            } else if (value != url && (plugin != null || (directoryOrigin != null && value.startsWith(directoryOrigin)))) {
-                requestedLink = null
-                if (value.length <= 8192 && value.none { it.isWhitespace() || it.isISOControl() || it == '\\' }) {
-                    document.navigate(value)
-                }
+            19, 20 -> onAddressChanged(value, historyOnly = kind == 20)
+            22 -> runWindow?.locationChanged(value)
+            23 -> if (runWindow != null) {
+                guardRevision = value
+                dismissLeave()
             }
-            25 -> if (faceCheckIn && value.toLongOrNull()?.let { it > 0L } == true) {
-                val eligible = faceVisible && faceCommitted && failure == null && !menuOpen &&
-                    KtorFaceCheckInPolicy.isStudentPage(url) && !KtorFaceCheckInPolicy.isLoginPage(url)
-                if (eligible && pendingCameraToken == null) {
-                    pendingCameraToken = value
-                    updateArea()
-                } else if (pendingCameraToken != value) {
-                    Host.post("webFaceCameraDecision", requestId.toString(), "$value\ndeny")
-                }
-            }
+            24 -> onExternalGesture(requestId, value)
+            25 -> onFaceCameraRequest(requestId, value)
             26 -> if (faceCheckIn && pendingCameraToken == value) {
                 pendingCameraToken = null
                 updateArea()
             }
+        }
+    }
+
+    private fun onNavigationStarted(value: String, isGet: Boolean) {
+        requestedLink = null
+        if (value.length > 8192) return
+        if (faceCheckIn) {
+            clearPendingCameraConfirm(sendDeny = true)
+            faceCommitted = false
+            if (!KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
+                stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
+                return
+            }
+        }
+        if (runWindow != null && !SportsRunWeb.allows(value)) return
+        if (runWindow != null && value != url) dismissLeave()
+        runWindow?.navigated(value)
+        mainFrameGet = isGet
+        continuation.start(value)
+        mountedOnce = true
+        directoryDocument = value.takeIf { directoryOrigin != null }
+        document.navigate(value)
+        if (plugin == null && runWindow == null && !faceCheckIn) {
+            BrowserPreferences.pageHint(browserHost(value))?.let { showBriefMessage(it) }
+        }
+        siteDark = BrowserPreferences.enabled(url)
+        failure = null
+        progress = 0f
+    }
+
+    private fun onNavigationFailed(value: String) {
+        if (faceCheckIn) {
+            clearPendingCameraConfirm(sendDeny = true)
+            faceCommitted = false
+            if (id != 0) Host.post("webFaceStop", id.toString())
+        }
+        continuation.fail(url)
+        // Keep the server's own error page unless this load would trigger a second URL.
+        if (value == "http") {
+            progress = null
+            if (failure != null || !continuation.awaitsDestination(url)) return
+        }
+        requestedLink = null
+        failure = when (value) {
+            "tls" -> "学校网站的证书验证未通过"
+            "blocked" -> "网页跳转到了不允许的地址，已停止加载"
+            else -> "网页加载失败，请重试"
+        }
+        progress = null
+    }
+
+    private fun onNavigationFinished(value: String) {
+        if (faceCheckIn && !KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
+            stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
+            return
+        }
+        if (value != url && value != directoryDocument) {
+            if (plugin != null || runWindow != null || faceCheckIn || directoryOrigin != null || value.length > 8192 ||
+                !continuation.isLoadingDocument(value)) return
+            // A fragment changed during loading. Update toolbar actions only, never the session URL.
+            document.history(value)
+        }
+        progress = null
+        if (failure == null) {
+            if (faceCheckIn) {
+                faceCommitted = true
+                shown = true
+            }
+            syncPageScript()
+            if (!faceCheckIn) {
+                continuation.finish(value, allowGatewayLogin = mainFrameGet && gatewayLogin)?.let(::load)
+            }
+        }
+    }
+
+    private fun onAddressChanged(value: String, historyOnly: Boolean) {
+        if (faceCheckIn) {
+            if (!KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
+                stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
+            } else {
+                if (historyOnly) document.history(value) else document.navigate(value)
+                if (!KtorFaceCheckInPolicy.isStudentPage(value)) {
+                    clearPendingCameraConfirm(sendDeny = true)
+                    if (id != 0) Host.post("webFaceStop", id.toString())
+                }
+            }
+        } else if (historyOnly) {
+            if (plugin == null && runWindow == null) document.history(value)
+        } else if (value != url && (plugin != null || (directoryOrigin != null && value.startsWith(directoryOrigin)))) {
+            requestedLink = null
+            if (value.length <= 8192 && value.none { it.isWhitespace() || it.isISOControl() || it == '\\' }) {
+                document.navigate(value)
+            }
+        }
+    }
+
+    private fun onExternalGesture(requestId: Int, value: String) {
+        if (staticLink || target != null || plugin != null || runWindow != null ||
+            menuOpen || failure != null || bounds.isEmpty) return
+        val parts = value.split('\n', limit = 3)
+        if (parts.size != 3 || !document.acceptsGestureFrom(parts[2])) return
+        val token = parts[0].toLongOrNull() ?: return
+        val digits = com.xjtu.toolbox.browser.browserDialNumber(parts[2], parts[1])
+        val fallback = com.xjtu.toolbox.browser.browserIntentFallback(parts[2], parts[1])
+        val destination = digits ?: fallback
+        if (destination == null) {
+            showBriefMessage("已阻止跳转到未允许的网址")
+            return
+        }
+        exportScope?.launch {
+            if (!current() || requestId != id || !document.acceptsGestureFrom(parts[2]) || menuOpen || bounds.isEmpty) return@launch
+            val result = try {
+                Host.call(if (digits != null) "webDial" else "webFallback", requestId.toString(), "$token\n$destination")
+            } catch (_: HostError) { "unavailable" }
+            if (current() && requestId == id && result.isNotEmpty() && result != "ok") {
+                showBriefMessage(if (digits != null) "无法打开拨号盘" else "无法打开备用网页")
+            }
+        }
+    }
+
+    private fun onFaceCameraRequest(requestId: Int, value: String) {
+        if (!faceCheckIn || value.toLongOrNull()?.let { it > 0L } != true) return
+        val eligible = faceVisible && faceCommitted && failure == null && !menuOpen &&
+            KtorFaceCheckInPolicy.isStudentPage(url) && !KtorFaceCheckInPolicy.isLoginPage(url)
+        if (eligible && pendingCameraToken == null) {
+            pendingCameraToken = value
+            updateArea()
+        } else if (pendingCameraToken != value) {
+            Host.post("webFaceCameraDecision", requestId.toString(), "$value\ndeny")
         }
     }
 

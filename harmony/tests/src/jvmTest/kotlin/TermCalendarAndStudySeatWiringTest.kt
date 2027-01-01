@@ -50,7 +50,8 @@ class TermCalendarAndStudySeatWiringTest {
         var h2 = 0x517cc1b727220a95L
         for (ch in input) {
             h1 = (h1 xor ch.code.toLong()) * 1099511628211L
-            h2 = (h2 xor (ch.code.toLong() + 31L)) * 1099511628211L
+            val saltedCode = ch.code.toLong() + 31L
+            h2 = (h2 xor saltedCode) * 1099511628211L
         }
         return (h1.toULong().toString(16).padStart(16, '0') +
             h2.toULong().toString(16).padStart(16, '0')).repeat(2)

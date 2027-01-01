@@ -18,7 +18,7 @@ import kotlinx.serialization.json.put
 import kotlin.io.encoding.Base64
 
 private const val MAX_PLATFORM_IMAGE_BYTES = 2 * 1024 * 1024
-private const val MAX_PLATFORM_IMAGE_BASE64_CHARS = ((MAX_PLATFORM_IMAGE_BYTES + 2) / 3) * 4
+private const val MAX_PLATFORM_IMAGE_BASE64_CHARS = (MAX_PLATFORM_IMAGE_BYTES + 2) / 3 * 4
 private const val MAX_SHARED_PAYLOAD_CHARS = 12 * 1024 * 1024
 
 private fun isJpeg(bytes: ByteArray): Boolean =

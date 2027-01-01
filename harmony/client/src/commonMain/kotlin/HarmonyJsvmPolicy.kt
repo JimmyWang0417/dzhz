@@ -123,7 +123,7 @@ internal object HarmonyJsvmPolicy {
         val externalMemoryBytes: Long,
     ) {
         val totalAccountedBytes: Long
-            get() = (usedHeapBytes.coerceAtLeast(0L)) + (externalMemoryBytes.coerceAtLeast(0L))
+            get() = usedHeapBytes.coerceAtLeast(0L) + externalMemoryBytes.coerceAtLeast(0L)
     }
 
     enum class MemoryVerdict {

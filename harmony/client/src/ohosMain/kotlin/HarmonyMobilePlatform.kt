@@ -360,7 +360,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
                 originRect = rect,
                 pluginCookieHosts = if (spec.faceCheckIn) null else spec.pluginCookieHosts,
                 faceCheckIn = spec.faceCheckIn,
-                canContinue = if (spec.faceCheckIn) ({ false }) else spec.canContinue,
+                canContinue = if (spec.faceCheckIn) { _ -> false } else spec.canContinue,
             )
             return HarmonyEmbeddedBrowserAdapter(page, lmsIdentity, spec.parent)
         }
@@ -679,7 +679,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
             val token = LmsNoticeHandoff.tokenFromUri(uri) ?: return null
             val target = LmsNoticeHandoff.forOwner(owner).consume(token)
             val route = target?.route ?: AppRoute.Lms(messages = true)
-            return route to (target?.inboxIds.orEmpty())
+            return route to target?.inboxIds.orEmpty()
         }
         override fun isLmsNoticeResolved(route: AppRoute.Lms, owner: String): Boolean =
             lmsNoticeAckState.isResolved(route, owner)

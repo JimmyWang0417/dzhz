@@ -89,7 +89,7 @@ private class NativeAssetEntries(partition: AssetPartition, key: String) : Asset
     }
 
     override fun writeSecret(alias: String, secret: ByteArray, group: String?) = memScoped {
-        val count = (if (group == null) 6 else 7) + (if (ownerBytes == null) 0 else 1)
+        val count = (if (group == null) 6 else 7) + if (ownerBytes == null) 0 else 1
         val attrs = allocArray<Asset_Attr>(count)
         setBlob(attrs[0], ASSET_TAG_ALIAS, assetName(alias))
         setBlob(attrs[1], ASSET_TAG_SECRET, secret)

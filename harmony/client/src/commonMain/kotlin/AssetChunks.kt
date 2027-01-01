@@ -186,7 +186,8 @@ private fun ByteArray.readInt(offset: Int): Int {
 
 private fun ByteArray.writeInt(offset: Int, number: Int) {
     for (index in 0..3) {
-        this[offset + index] = (number ushr (24 - 8 * index)).toByte()
+        val shift = 24 - 8 * index
+        this[offset + index] = (number ushr shift).toByte()
     }
 }
 
@@ -196,7 +197,8 @@ private fun ByteArray.crc32(): Int {
     for (byte in this) {
         crc = crc xor (byte.toInt() and 0xff)
         repeat(8) {
-            crc = (crc ushr 1) xor (if ((crc and 1) != 0) 0xedb88320.toInt() else 0)
+            val mask = if (crc.and(1) != 0) 0xedb88320.toInt() else 0
+            crc = (crc ushr 1) xor mask
         }
     }
     return crc.inv()

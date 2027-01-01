@@ -124,7 +124,7 @@ private fun writeStage(path: String, bytes: ByteArray, opened: () -> Unit) {
 
 internal fun privateFileExists(path: String): Boolean = memScoped {
     val info = alloc<stat>()
-    lstat(path, info.ptr) == 0 && (info.st_mode.toUInt() and S_IFMT.toUInt()) == S_IFREG.toUInt()
+    lstat(path, info.ptr) == 0 && info.st_mode.toUInt().and(S_IFMT.toUInt()) == S_IFREG.toUInt()
 }
 
 internal fun removePrivateFile(path: String): Boolean = unlink(path) == 0 || errno == ENOENT

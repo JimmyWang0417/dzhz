@@ -112,7 +112,7 @@ internal suspend fun reconcileSwipeReminders(
             active != null &&
             active.accountId == owner
         val state = ReminderState()
-        (owner.takeIf { eligible }) to (eligible && state.isEnabled(swipeKind))
+        owner.takeIf { eligible } to (eligible && state.isEnabled(swipeKind))
     } ?: return@withLock
 
     val canPost = if (enabled) {

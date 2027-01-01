@@ -213,7 +213,7 @@ private val phoneStoreEntries by lazy {
 
 internal fun phoneSyncAcceptsStore(base: String, suffix: String): Boolean {
     val entry = phoneStoreEntries[base] ?: return false
-    return (entry.scope == ArchiveRegistry.Scope.GLOBAL) == suffix.isEmpty()
+    return if (entry.scope == ArchiveRegistry.Scope.GLOBAL) suffix.isEmpty() else suffix.isNotEmpty()
 }
 
 private const val AGENT_SESSIONS_PREFIX = "agent_sessions/"

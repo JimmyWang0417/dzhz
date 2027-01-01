@@ -45,7 +45,7 @@ private fun ensurePrivateDirectory(path: String) {
     check(mkdir(path, 0x1c0u) == 0 || errno == EEXIST) { "无法创建小岱本地目录" }
     memScoped {
         val info = alloc<stat>()
-        check(lstat(path, info.ptr) == 0 && (info.st_mode.toUInt() and S_IFMT.toUInt()) == S_IFDIR.toUInt())
+        check(lstat(path, info.ptr) == 0 && info.st_mode.toUInt().and(S_IFMT.toUInt()) == S_IFDIR.toUInt())
     }
 }
 
@@ -166,7 +166,7 @@ internal class PhoneAgentFiles(accountId: String, private val current: () -> Boo
     fun imageExists(path: String): Boolean = memScoped {
         val info = alloc<stat>()
         current() && allowedImage(path) && lstat(path, info.ptr) == 0 &&
-            (info.st_mode.toUInt() and S_IFMT.toUInt()) == S_IFREG.toUInt()
+            info.st_mode.toUInt().and(S_IFMT.toUInt()) == S_IFREG.toUInt()
     }
 
     fun imageDataUri(path: String): String? = imageBytes(path)?.let { "data:image/jpeg;base64," + Base64.encode(it) }
