@@ -40,6 +40,7 @@ import com.xjtu.toolbox.notification.ReminderRules
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.schedule.ScheduleSource
+import com.xjtu.toolbox.settings.AgentSettingsSections
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.bundledChangelog
 import com.xjtu.toolbox.settings.DataPrivacySections
@@ -69,9 +70,7 @@ internal class DesktopSettingsHost(
     private val notifyAppearanceChanged: () -> Unit,
     /** 连接模式改完：按新模式重新判校内外（强制直连 / 强制 WebVPN 覆盖自动探测）。 */
     private val notifyNetworkModeChanged: () -> Unit = {},
-    override val agentModelPage: (@Composable (String, () -> Unit) -> Unit)? = null,
-    override val agentAppearanceSection: (@Composable () -> Unit)? = null,
-    override val agentReminderSection: (@Composable () -> Unit)? = null,
+    override val agentSections: AgentSettingsSections? = null,
 ) : SettingsHost {
 
     /** 版本号显示。 */

@@ -3,6 +3,7 @@ package com.xjtu.toolbox.desktop
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.dataRootOverride
 import com.xjtu.toolbox.platform.wipeSecureStore
+import com.xjtu.toolbox.settings.AgentSettingsSections
 import com.xjtu.toolbox.settings.SettingsRow
 import com.xjtu.toolbox.settings.SettingsStore
 import java.io.File
@@ -11,6 +12,7 @@ import java.util.Properties
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** 设置（`AppRoute.Settings`）在桌面端的装配验收。 */
@@ -27,6 +29,19 @@ class DesktopSettingsJvmTest {
         } finally {
             dataRootOverride = null
         }
+    }
+
+    @Test
+    fun `演示账号仍可打开模型页但不展示真实账号的形象与提醒设置`() {
+        val sections = AgentSettingsSections(modelPage = { _, _ -> }, appearance = {}, reminders = {})
+        val normal = DesktopSettingsHost({}, agentSections = sections)
+        val demo = DesktopSettingsHost({}, agentSections = sections.copy(showPreferences = false))
+        assertNotNull(normal.agentAppearanceSection)
+        assertNotNull(normal.agentReminderSection)
+        assertTrue(demo.supportsAgentToggle)
+        assertNotNull(demo.agentModelPage)
+        assertNull(demo.agentAppearanceSection)
+        assertNull(demo.agentReminderSection)
     }
 
     @Test

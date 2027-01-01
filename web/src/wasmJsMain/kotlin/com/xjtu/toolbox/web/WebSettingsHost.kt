@@ -28,6 +28,7 @@ import com.xjtu.toolbox.shell.ShellPidaiReminderSection
 import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.remote.WebDavBackupPreference
 import io.ktor.client.HttpClient
+import com.xjtu.toolbox.settings.AgentSettingsSections
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.DataPrivacySections
 import com.xjtu.toolbox.settings.ScheduleSourceOption
@@ -52,10 +53,11 @@ internal class WebSettingsHost(
 
     /** Web 端支持的设置项。 */
     override val supportsAgentToggle: Boolean get() = serveMode
-    private val agentAppearance: @Composable () -> Unit = { PidaiAppearancePanel(persona = false) }
-    private val agentReminders: @Composable () -> Unit = { ShellPidaiReminderSection() }
-    override val agentAppearanceSection = agentAppearance.takeIf { serveMode && !demo }
-    override val agentReminderSection = agentReminders.takeIf { serveMode && !demo }
+    override val agentSections = AgentSettingsSections(
+        appearance = { PidaiAppearancePanel(persona = false) },
+        reminders = { ShellPidaiReminderSection() },
+        showPreferences = serveMode && !demo,
+    )
 
     override val honoredRows: Set<SettingsRow> = buildSet {
         add(SettingsRow.DARK_MODE)

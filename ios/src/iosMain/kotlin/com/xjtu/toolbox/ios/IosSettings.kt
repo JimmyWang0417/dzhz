@@ -21,6 +21,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.readBundledText
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.ScheduleSource
+import com.xjtu.toolbox.settings.AgentSettingsSections
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.ChangelogSource
 import com.xjtu.toolbox.settings.ScheduleSourceOption
@@ -88,13 +89,12 @@ private class IosSettingsHost(
     override val dataPrivacySection: (@Composable () -> Unit)? = {
         IosDataPrivacySection(workspace, workspace.refreshAppearance)
     }
-    override val agentModelPage: @Composable (String, () -> Unit) -> Unit = { title, back ->
-        AgentSettingsStandalone(workspace.agent, title, back)
-    }
-    private val agentAppearance: @Composable () -> Unit = { PidaiAppearancePanel() }
-    private val agentReminders: @Composable () -> Unit = { ShellPidaiReminderSection() }
-    override val agentAppearanceSection = agentAppearance.takeIf { workspace.demo == null }
-    override val agentReminderSection = agentReminders.takeIf { workspace.demo == null }
+    override val agentSections = AgentSettingsSections(
+        modelPage = { title, back -> AgentSettingsStandalone(workspace.agent, title, back) },
+        appearance = { PidaiAppearancePanel() },
+        reminders = { ShellPidaiReminderSection() },
+        showPreferences = workspace.demo == null,
+    )
 
     /** iOS 不允许应用自己更新自己。 */
     override val updateSection: (@Composable () -> Unit)? = {

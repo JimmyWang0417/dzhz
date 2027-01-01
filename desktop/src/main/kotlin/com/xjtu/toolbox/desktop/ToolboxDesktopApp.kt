@@ -5,6 +5,7 @@ import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.glass.glassBarSupported
 import com.xjtu.toolbox.ui.show
+import com.xjtu.toolbox.settings.AgentSettingsSections
 import com.xjtu.toolbox.settings.SettingsStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -708,14 +709,15 @@ private fun DesktopPage(
         AppRoute.Settings -> SettingsScreen(
             store = desktopSettings,
             host = remember(demo) {
-                val agentAppearance: @Composable () -> Unit = { PidaiAppearancePanel() }
-                val agentReminders: @Composable () -> Unit = { ShellPidaiReminderSection() }
                 DesktopSettingsHost(
                     notifyAppearanceChanged = onAppearanceChanged,
                     notifyNetworkModeChanged = { auth.detectAccessMode() },
-                    agentModelPage = { title, close -> AgentSettingsStandalone(agentHost, title, close) },
-                    agentAppearanceSection = agentAppearance.takeIf { demo == null },
-                    agentReminderSection = agentReminders.takeIf { demo == null },
+                    agentSections = AgentSettingsSections(
+                        modelPage = { title, close -> AgentSettingsStandalone(agentHost, title, close) },
+                        appearance = { PidaiAppearancePanel() },
+                        reminders = { ShellPidaiReminderSection() },
+                        showPreferences = demo == null,
+                    ),
                 ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
             },
             onBack = back,

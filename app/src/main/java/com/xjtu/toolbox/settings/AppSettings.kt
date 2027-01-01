@@ -110,17 +110,15 @@ import com.xjtu.toolbox.ui.l10n.CommonStrings
 fun rememberAppSettingsHost(
     credentialStore: CredentialStore,
     onNetworkModeChanged: suspend () -> Unit,
-    agentModelPage: (@Composable (title: String, onBack: () -> Unit) -> Unit)? = null,
-    agentAppearanceSection: (@Composable () -> Unit)? = null,
-    agentReminderSection: (@Composable () -> Unit)? = null,
+    agentSections: AgentSettingsSections? = null,
 ): SettingsHost {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
-    return remember(credentialStore, context, scope, uriHandler, agentModelPage, agentAppearanceSection, agentReminderSection) {
+    return remember(credentialStore, context, scope, uriHandler, agentSections) {
         AppSettingsHost(
             context, credentialStore, scope, onNetworkModeChanged,
-            agentModelPage, agentAppearanceSection, agentReminderSection,
+            agentSections,
         ) { uriHandler.openUri(it) }
     }
 }
@@ -130,9 +128,7 @@ private class AppSettingsHost(
     private val credentialStore: CredentialStore,
     private val scope: CoroutineScope,
     private val notifyNetworkModeChanged: suspend () -> Unit,
-    override val agentModelPage: (@Composable (title: String, onBack: () -> Unit) -> Unit)?,
-    override val agentAppearanceSection: (@Composable () -> Unit)?,
-    override val agentReminderSection: (@Composable () -> Unit)?,
+    override val agentSections: AgentSettingsSections?,
     private val openUri: (String) -> Unit,
 ) : SettingsHost {
 
