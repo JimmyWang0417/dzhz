@@ -92,6 +92,19 @@ private class KtorCardMemory(
         if (validOwner(account)) onWidgetUpdated()
     }
 
+    private fun updateSpending(transactions: List<Transaction>, from: LocalDate, to: LocalDate) {
+        val account = owner ?: return
+        val today = campusDateTimeOf(Clock.System.now().toEpochMilliseconds()).date
+        if (today !in from..to || !validOwner(account)) return
+        try {
+            val summary = summarizeToday(transactions, today) ?: return
+            BalanceCardStore(account).updateSpending(today, summary) { validOwner(account) }
+        } catch (_: Exception) {
+            return
+        }
+        if (validOwner(account)) onWidgetUpdated()
+    }
+
     // 首页请求发出后，详情页可能已写入更近的数据。
     fun homeStore(): CampusCardStore {
         val before = writeRevision
@@ -162,6 +175,7 @@ private class KtorCardMemory(
             // An unavailable balance must not acquire a new timestamp from a successful ledger request.
             writeRevision++
             cached.value = previous.withTransactions(transactions.toList(), from, to)
+            updateSpending(transactions, from, to)
         }
     }
 
@@ -183,6 +197,7 @@ private class KtorCardMemory(
                 if (today in from..to && newer.cardInfo.account == card.account && newer.cardInfo.studentNo == card.studentNo) {
                     writeRevision++
                     cached.value = newer.withTransactions(transactions.toList(), from, to)
+                    updateSpending(transactions, from, to)
                 }
                 return@withLock
             }

@@ -379,7 +379,7 @@ internal class KtorHomeState(pinned: List<String>?) {
                     }
                     val cardSnapshot = workspace.card.homeSnapshot(workspace.accountId)
                     if (cardSnapshot != null && workspace.isCurrent()) {
-                        saveStat(AppRoute.CampusCard, MobileHomeSummary.cardStat(cardSnapshot))
+                        saveStat(AppRoute.CampusCard, MobileHomeSummary.cardStat(cardSnapshot.cardInfo.balance, cardSnapshot.transactions))
                     }
                 } catch (cancel: CancellationException) {
                     throw cancel
@@ -451,7 +451,9 @@ internal class KtorHomeState(pinned: List<String>?) {
                 try {
                     val (unfinished, finished) = workspace.accounts.judge(workspace.epoch, interactive = false).load()
                     val all = unfinished.size + finished.size
-                    if (all > 0 && workspace.isCurrent()) {
+                    if (all == 0) {
+                        saveStat(AppRoute.Judge, null)
+                    } else if (workspace.isCurrent()) {
                         val s = DataStrings.current
                         val stat = HomeStat(
                             value = if (unfinished.isEmpty()) s.ktorHomeJudgeAllDone else s.ktorHomeJudgePendingCount(unfinished.size, all),
