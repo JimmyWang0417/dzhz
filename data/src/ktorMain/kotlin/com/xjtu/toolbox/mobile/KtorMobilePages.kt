@@ -146,6 +146,7 @@ import com.xjtu.toolbox.game.merge.MergeGameTopBar
 import com.xjtu.toolbox.game.merge.rememberMergeGameFlow
 import com.xjtu.toolbox.game.xiangqi.XiangqiScreen
 import com.xjtu.toolbox.home.MobileHomeSummaries
+import com.xjtu.toolbox.home.mobileCouponSummary
 import com.xjtu.toolbox.iclassface.IclassfaceScreen
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxScreen
@@ -1276,8 +1277,10 @@ private fun KtorCouponPage(context: KtorPageContext) {
             source = remember(workspace) { workspace.accounts.coupons(workspace.epoch, interactive = true) },
             onBack = context.back,
             onSummary = { value, detail, count ->
-                val badge = count ?: MobileHomeSummaries.read(workspace.cache, AppRoute.Coupon.id)?.count
-                MobileHomeSummaries.push(workspace.cache, AppRoute.Coupon, value, detail, count = badge)
+                val summary = mobileCouponSummary(value, detail, count) {
+                    MobileHomeSummaries.read(workspace.cache, AppRoute.Coupon.id)?.count
+                }
+                MobileHomeSummaries.push(workspace.cache, AppRoute.Coupon, summary)
                 KtorSignals.requestHomeRefresh()
             },
         )
