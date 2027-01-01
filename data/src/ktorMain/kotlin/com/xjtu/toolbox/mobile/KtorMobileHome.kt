@@ -64,6 +64,8 @@ import com.xjtu.toolbox.home.PublicHomeCards
 import com.xjtu.toolbox.home.fitnessHomeStat
 import com.xjtu.toolbox.home.homeConnectionStatus
 import com.xjtu.toolbox.home.homeGlances
+import com.xjtu.toolbox.home.mobileQuickRoutes
+import com.xjtu.toolbox.home.withSavedSummaries
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.l10n.L10nFormat
 import com.xjtu.toolbox.l10n.L10nTbdSource
@@ -189,7 +191,6 @@ internal fun KtorHomeScreen(
     }
     LaunchedEffect(workspace, loggedIn, visible, lifecycle, pluginRevision) {
         if (demo != null || !loggedIn) return@LaunchedEffect
-        state.showSaved(readSavedKtorStats(workspace))
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             snapshotFlow { visible.value }.filter { it }.collect { state.requests.request(force = false) }
         }
@@ -339,17 +340,23 @@ internal class KtorHomeState(pinned: List<String>?) {
         loaded = true
     }
 
-    fun showSaved(saved: Map<String, HomeStat>) {
-        if (remote.isEmpty()) remote = saved
-    }
-
     suspend fun refresh(workspace: KtorWorkspace, force: Boolean = false) {
-        if (workspace.isDemo || !workspace.isLoggedIn || inFlight) return
-        if (!force && workspace.platform.isOnline() == false) return
-        val nowMs = Clock.System.now().toEpochMilliseconds()
-        if (!force && lastCompletedAtMs > 0L && (nowMs - lastCompletedAtMs) < SILENT_COOLDOWN_MS) return
+        if (workspace.isDemo || !workspace.isLoggedIn || inFlight || !workspace.isCurrent()) return
         inFlight = true
         try {
+            // 返回首页先展示详情页刚写入或清空的摘要，离线和冷却只限制联网取数。
+            val saved = try {
+                readSavedKtorStats(workspace)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                null
+            }
+            if (!workspace.isCurrent()) return
+            if (saved != null) remote = remote.withSavedSummaries(SAVED_KTOR_STAT_ROUTES, saved)
+            if (!force && workspace.platform.isOnline() == false) return
+            val nowMs = Clock.System.now().toEpochMilliseconds()
+            if (!force && lastCompletedAtMs > 0L && nowMs - lastCompletedAtMs in 0 until SILENT_COOLDOWN_MS) return
             val latest = withContext(Dispatchers.Default) {
                 val out = remote.toMutableMap()
                 fun saveStat(route: AppRoute, stat: HomeStat?) {
@@ -649,9 +656,7 @@ internal class KtorHomeHost(
             val pinned = state.pinnedQuick
             val openable = openableRouteIds
             val keys = pinned ?: usageQuick().filter { agentEnabled || it != AppRoute.Agent.id }
-            val resolved = HomeQuickRoutes.resolve(keys, audience)
-                .filter { it.id in openable }
-                .filter { agentEnabled || it != AppRoute.Agent }
+            val resolved = mobileQuickRoutes(keys, audience, pluginServices(), openable, agentEnabled)
             if (pinned == null) resolved.take(HomeQuickRoutes.MAX) else resolved
         }
 
