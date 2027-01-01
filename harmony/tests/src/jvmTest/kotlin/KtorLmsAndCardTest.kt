@@ -344,6 +344,77 @@ class KtorLmsAndCardTest {
         assertFalse(card.needsHomeLedger(accountId, from, widgetDay, System.currentTimeMillis()))
     }
 
+    @Test fun lateDetailBalanceAndItsCombinedWriteCannotUndoAResumeRefresh() = runBlocking {
+        var updates = 0
+        val card = KtorCampusCard(accounts, login(), accountId, { txs, _ ->
+            TodaySpendSummary(total = -txs.sumOf { it.amount }, breakfast = 0.0, lunch = 0.0, dinner = 0.0)
+        }, onWidgetUpdated = { updates++ })
+        val older = CardInfo(account = "same-card", balance = 35.0)
+        val recent = older.copy(balance = 28.0)
+        val tx = Transaction(time = "$widgetDay 12:00:00", amount = -7.0)
+        val detail = card.forRefresh()
+        val resume = card.homeSource()
+        resume.persistCard(recent, accountId)
+        val fresh = assertNotNull(card.homeSnapshot(accountId))
+        val at = BalanceCardStore(accountId).current(widgetDay).cacheTime
+        detail.persistCard(older, accountId)
+        assertEquals(fresh, card.homeSnapshot(accountId))
+        assertEquals(1, updates)
+
+        // No new ledger yet. The earlier request may fill it without restoring its old balance.
+        detail.persist(older, listOf(tx), widgetDay, widgetDay, accountId)
+        val merged = assertNotNull(card.homeSnapshot(accountId))
+        assertEquals(recent, merged.cardInfo)
+        assertEquals(fresh.savedAt, merged.savedAt)
+        assertEquals(listOf(tx), merged.transactions)
+        val widget = BalanceCardStore(accountId).current(widgetDay)
+        assertEquals(28f, widget.balance)
+        assertEquals(at, widget.cacheTime)
+        assertEquals(7f, widget.todaySpend)
+        assertTrue(card.needsHomeLedger(accountId, widgetDay, widgetDay, System.currentTimeMillis()))
+
+        // An older ledger completion must not revoke the newer refresh's second write.
+        val latest = tx.copy(amount = -10.0)
+        resume.persistTransactions(listOf(latest), widgetDay, widgetDay, accountId)
+        assertEquals(listOf(latest), card.homeSnapshot(accountId)?.transactions)
+        assertEquals(10f, BalanceCardStore(accountId).current(widgetDay).todaySpend)
+    }
+
+    @Test fun lateDetailCannotReplaceEitherHalfOfAnAlreadyCompleteHomeRefresh() = runBlocking {
+        var updates = 0
+        val card = KtorCampusCard(accounts, login(), accountId, { _, _ -> null }, { updates++ })
+        val detail = card.forRefresh()
+        val resume = card.homeSource()
+        val older = CardInfo(balance = 35.0)
+        val tx = Transaction(time = "$widgetDay 12:00:00", amount = -7.0)
+        resume.persistCard(older.copy(balance = 28.0), accountId)
+        resume.persistTransactions(listOf(tx), widgetDay, widgetDay, accountId)
+        val fresh = assertNotNull(card.homeSnapshot(accountId))
+        val afterResume = updates
+        detail.persistCard(older, accountId)
+        detail.persist(older, emptyList(), widgetDay, widgetDay, accountId)
+        assertEquals(fresh, card.homeSnapshot(accountId))
+        assertEquals(afterResume, updates)
+        assertEquals(28f, BalanceCardStore(accountId).current(widgetDay).balance)
+    }
+
+    @Test fun scopedDetailCompletionPreservesTheBalanceWriteAndOrdersOverlappingLedgers() = runBlocking {
+        val card = KtorCampusCard(accounts, login(), accountId, { _, _ -> null })
+        val first = card.forRefresh()
+        val second = card.forRefresh()
+        val sameCard = CardInfo(balance = 30.0)
+        val tx = Transaction(time = "$widgetDay 12:00:00", amount = -5.0)
+        first.persistCard(sameCard, accountId)
+        second.persistCard(sameCard, accountId)
+        val at = assertNotNull(card.homeSnapshot(accountId)).savedAt
+        second.persist(sameCard, listOf(tx), widgetDay, widgetDay, accountId)
+        first.persist(sameCard, emptyList(), widgetDay, widgetDay, accountId)
+        val latest = assertNotNull(card.homeSnapshot(accountId))
+        assertEquals(listOf(tx), latest.transactions)
+        assertEquals(at, latest.savedAt)
+        assertTrue(latest.transactionsComplete)
+    }
+
     @Test fun failedDetailBalanceCannotLetItsLateLedgerOverwriteHomeOrWidget() = runBlocking {
         var updates = 0
         val card = KtorCampusCard(accounts, login(), accountId, { txs, _ ->
