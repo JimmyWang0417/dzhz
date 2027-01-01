@@ -77,6 +77,7 @@
   "search_ask_with_query": "Ask with this query",
   "search_no_matches": "No matching services",
   "search_a11y_ask_agent": "Ask [?Xiaodai?]: {title}",
+  "search_a11y_call": "Call",
   "date_today": "Today",
   "date_tomorrow": "Tomorrow",
   "date_day_after_tomorrow": "In 2 days",

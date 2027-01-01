@@ -83,6 +83,8 @@
   "map_search_hint": "Search buildings, canteens, or rooms",
   "map_search_empty": "No results for \"{query}\"",
   "map_search_item_note": "{kind}, {campus}",
+  "search_places_title": "Places",
+  "search_phones_title": "Phone Numbers",
   "map_zoom_in": "Zoom in",
   "map_zoom_out": "Zoom out",
   "map_my_location": "My location",

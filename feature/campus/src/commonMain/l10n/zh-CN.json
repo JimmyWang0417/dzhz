@@ -83,6 +83,8 @@
   "map_search_hint": "搜索教学楼、食堂或教室号",
   "map_search_empty": "没有找到「{query}」",
   "map_search_item_note": "{kind}，{campus}",
+  "search_places_title": "地点",
+  "search_phones_title": "电话",
   "map_zoom_in": "放大",
   "map_zoom_out": "缩小",
   "map_my_location": "我的位置",

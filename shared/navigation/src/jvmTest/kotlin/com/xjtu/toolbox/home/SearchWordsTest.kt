@@ -42,6 +42,11 @@ class SearchWordsTest {
         assertTrue(AppRoute.CampusCard.id in SearchWords.routesFor("xueshengka", loose = true))
     }
 
+    @Test fun subjectDropsHowItIsAsked() {
+        val asked = mapOf("校医院的电话是多少" to "校医院", "请问东一楼在哪里？" to "东一楼", "去主楼怎么走" to "主楼", "主楼A-403在哪" to "主楼A-403", "电话" to "", "kb" to "", "gpa" to "")
+        for ((query, subject) in asked) assertEquals(subject, SearchWords.subjectOf(query), query)
+    }
+
     @Test fun answersFollowWhatIsAsked() {
         val asked = mapOf(
             Answer.balance to listOf("还剩多少钱", "没钱了", "还有多少米", "饭卡余额", "余额是多少", "没钱了~"),

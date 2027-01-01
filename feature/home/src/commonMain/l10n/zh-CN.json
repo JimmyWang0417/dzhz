@@ -77,6 +77,7 @@
   "search_ask_with_query": "用这句话提问",
   "search_no_matches": "没有匹配的服务",
   "search_a11y_ask_agent": "问小岱：{title}",
+  "search_a11y_call": "拨打电话",
   "date_today": "今天",
   "date_tomorrow": "明天",
   "date_day_after_tomorrow": "后天",

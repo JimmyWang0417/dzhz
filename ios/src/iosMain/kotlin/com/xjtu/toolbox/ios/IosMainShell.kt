@@ -35,6 +35,7 @@ import com.xjtu.toolbox.bus.BusTrips
 import com.xjtu.toolbox.campus.iosBus
 import com.xjtu.toolbox.campus.iosWebVpn
 import com.xjtu.toolbox.main.SiteLoginHost
+import com.xjtu.toolbox.search.campusDirectories
 import com.xjtu.toolbox.main.AgentRoutePage
 import com.xjtu.toolbox.main.AppRouter
 import com.xjtu.toolbox.main.BarTab
@@ -183,6 +184,7 @@ private fun IosMainTabs(
         ),
         searchHost = MobileSearchHost(
             accountType = workspace.accountType,
+            directories = remember(workspace) { campusDirectories(if (demo) null else workspace.cache) },
             openWithWebVpn = if (demo) null else ({ url -> context.openWeb(iosWebVpn.toVpnUrl(url)) }),
         ),
         isLoggedIn = true,
