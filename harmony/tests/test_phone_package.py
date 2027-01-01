@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -18,10 +19,38 @@ from verify import (
     verify_bundled_assets,
     verify_math_fonts,
     verify_phone_libraries,
+    verify_shortcuts,
 )
 
 
 class PhonePackageTest(unittest.TestCase):
+    def test_shortcuts_require_compiled_labels_and_individual_icons(self):
+        with tempfile.TemporaryDirectory() as stage:
+            base = Path(stage)
+            (base / "profile").mkdir()
+            (base / "media").mkdir()
+            profile = "profile/shortcuts_config.json"
+            rows = []
+            for route in ("schedule", "agent"):
+                rows.append({"shortcutId": "route-" + route, "label": "$string:shortcut_" + route,
+                             "icon": "$media:shortcut_" + route})
+                (base / f"media/shortcut_{route}.svg").write_bytes(route.encode())
+            (base / profile).write_text(json.dumps({"shortcuts": rows}))
+            for change in ({}, {"label": "小岱"}, {"label": "$string:0"}, {"icon": "$media:1"},
+                           {"icon": "$media:4"}, {"shortcutId": "route-schedule"}):
+                with self.subTest(change=change), zipfile.ZipFile(io.BytesIO(), "w") as hap:
+                    compiled = [dict(row, label=f"$string:{i+2}", icon=f"$media:{i+4}")
+                                for i, row in enumerate(rows)]
+                    compiled[1].update(change)
+                    hap.writestr("resources/base/" + profile, json.dumps({"shortcuts": compiled}))
+                    for file in (base / "media").iterdir():
+                        hap.writestr("resources/base/media/" + file.name, file.read_bytes())
+                    if change:
+                        with self.assertRaisesRegex(ValueError, "shortcut"):
+                            verify_shortcuts(hap, base, 1)
+                    else:
+                        verify_shortcuts(hap, base, 1)
+
     def check_package(self, extra=None, devices=('phone',)):
         header = b'\x7fELF\x02\x01' + bytes(12) + b'\xb7\x00'
         with zipfile.ZipFile(io.BytesIO(), 'w') as hap:

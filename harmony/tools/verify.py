@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import struct
 import zipfile
 from pathlib import Path
@@ -83,6 +84,28 @@ def verify_artwork(hap, info, check_source, expected_artwork=None):
             source = repo / "shared/designsystem/src/jvmMain/composeResources/drawable/daizong_avatar.webp"
             if hap.read(avatar) != source.read_bytes():
                 raise ValueError("avatar differs from the shared resource")
+
+
+def verify_shortcuts(hap, base, app_icon_id):
+    profile = "profile/shortcuts_config.json"
+    expected = json.loads((base / profile).read_bytes())
+    packaged = json.loads(hap.read("resources/base/" + profile))
+    # restool rewrites named references to numeric IDs. Each shortcut owns both resources.
+    seen = {int(app_icon_id)}
+    for source, actual in zip(expected["shortcuts"], packaged["shortcuts"]):
+        key = "shortcut_" + source["shortcutId"].removeprefix("route-")
+        for field, kind in (("label", "string"), ("icon", "media")):
+            ref = actual.get(field, "")
+            match = re.fullmatch(rf"\${kind}:([1-9][0-9]*)", ref)
+            if source[field] != f"${kind}:{key}" or not match or int(match[1]) in seen:
+                raise ValueError(f"invalid or reused shortcut {field} for {key}")
+            seen.add(int(match[1]))
+            source[field] = ref
+        icon = f"media/{key}.svg"
+        if hap.read("resources/base/" + icon) != (base / icon).read_bytes():
+            raise ValueError(f"wrong shortcut artwork for {key}")
+    if packaged != expected:
+        raise ValueError("launcher shortcuts differ from the shared catalog")
 
 
 def verify_version(app, values):
@@ -171,12 +194,8 @@ def verify(path, abi, native=None, metadata=None):
         verify_math_fonts(hap)
         verify_bundled_assets(hap, native is not None)
         if native is not None:
-            expected = json.loads((Path(__file__).resolve().parents[1] / "tests/build/profiles/shortcuts_config.json").read_text())
-            packaged = json.loads(hap.read("resources/base/profile/shortcuts_config.json"))
-            for item in expected["shortcuts"]:
-                item["icon"] = f'$media:{info["app"]["iconId"]}'
-            if packaged != expected:
-                raise ValueError("launcher shortcuts differ from the shared catalog")
+            base = Path(__file__).resolve().parents[1] / "tests/build/launcher-resources"
+            verify_shortcuts(hap, base, info["app"]["iconId"])
         pages = json.loads(hap.read("resources/base/profile/main_pages.json"))
         if "pages/Index" not in pages["src"]:
             raise ValueError("entry page missing")

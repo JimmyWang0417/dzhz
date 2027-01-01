@@ -217,10 +217,11 @@ tasks.register<JavaExec>("launcherProfile") {
     systemProperty("user.country", "CN")
     val app = file("../host/AppScope/app.json5")
     val module = file("../host/entry/src/main/module.json5")
-    val profile = layout.buildDirectory.file("profiles/shortcuts_config.json").get().asFile
+    val resources = layout.buildDirectory.dir("launcher-resources").get().asFile
     inputs.files(app, module)
-    outputs.file(profile)
+    outputs.dir(resources)
+    doFirst { resources.deleteRecursively() }
     classpath(catalog.output.allOutputs, catalog.runtimeDependencyFiles)
     mainClass.set("com.xjtu.toolbox.harmony.build.LauncherProfileKt")
-    args(app, module, profile)
+    args(app, module, resources)
 }

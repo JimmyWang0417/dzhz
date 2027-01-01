@@ -13,7 +13,9 @@ class LauncherProfileTest {
     private val catalog = shortcutCatalog(AppServices.all)
 
     @Test fun defaultsAreVisibleFirstAndRemainingCatalogIsHiddenWithoutDuplicates() {
-        val rows = launcherProfile(defaults, catalog, app, module).getValue("shortcuts").jsonArray
+        val resources = launcherProfile(defaults, catalog, app, module)
+        val rows = resources.profile.getValue("shortcuts").jsonArray
+        assertEquals(catalog.size, resources.icons.values.distinct().size)
         assertTrue(rows.size > defaults.size, "Expected catalog to emit more than 4 shortcuts")
         assertEquals(catalog.size, rows.size)
 
@@ -35,6 +37,11 @@ class LauncherProfileTest {
             val routeId = uri.removePrefix("xjtu://")
             assertEquals("route-$routeId", obj.getValue("shortcutId").jsonPrimitive.content)
             assertNotNull(appRouteOf(routeId), "Unresolvable routeId $routeId")
+            val key = "shortcut_$routeId"
+            assertEquals("\$string:$key", obj.getValue("label").jsonPrimitive.content)
+            assertEquals(catalog.single { it.route.id == routeId }.title, resources.labels.getValue(key))
+            assertEquals("\$media:$key", obj.getValue("icon").jsonPrimitive.content)
+            assertTrue(resources.icons.getValue(key).contains("<svg"))
         }
 
         assertFalse("route-${AppRoute.SchoolLinks.id}" in ids)
@@ -44,10 +51,12 @@ class LauncherProfileTest {
 
     @Test fun labelsOrderAndDestinationsComeFromCatalogAndManifest() {
         val selection = defaults.reversed().mapIndexed { i, service -> service.copy(title = "测试 $i") }
-        val rows = launcherProfile(selection, selection, app, module).getValue("shortcuts").jsonArray
+        val resources = launcherProfile(selection, selection, app, module)
+        val rows = resources.profile.getValue("shortcuts").jsonArray
         assertEquals(selection.size, rows.size)
         for ((service, row) in selection.zip(rows)) {
-            assertEquals(service.title, row.jsonObject.getValue("label").jsonPrimitive.content)
+            val key = row.jsonObject.getValue("label").jsonPrimitive.content.removePrefix("\$string:")
+            assertEquals(service.title, resources.labels.getValue(key))
             assertTrue(row.jsonObject.getValue("visible").jsonPrimitive.boolean)
             val want = row.jsonObject.getValue("wants").jsonArray.single().jsonObject
             assertEquals("example.app", want.getValue("bundleName").jsonPrimitive.content)

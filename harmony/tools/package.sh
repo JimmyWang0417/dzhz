@@ -87,7 +87,7 @@ if hvigor_mode == "release":
     config["buildOption"]["arkOptions"] = {"obfuscation": {"ruleOptions": {"enable": False}}}
 profile.write_text(json.dumps(config))
 PY
-cp tests/build/profiles/shortcuts_config.json "$entry/src/main/resources/base/profile/"
+cp -R tests/build/launcher-resources/. "$entry/src/main/resources/base/"
 rive_surface=../thirdparty/compose-dzhz-ui/rive/ohos/host/RiveSurface.ets
 if [[ ! -f $rive_surface ]]; then rive_surface=.deps/dzhz-ui/rive/ohos/host/RiveSurface.ets; fi
 cp "$rive_surface" "$entry/src/main/ets/pages/RiveSurface.ets"
