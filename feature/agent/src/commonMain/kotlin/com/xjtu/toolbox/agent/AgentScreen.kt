@@ -365,7 +365,12 @@ fun AgentScreen(
             )
 
             if (showPushPreferences && pushPreferences != null) {
-                RoundSheet(show = true, title = "推送设置", onDismissRequest = { showPushPreferences = false }) {
+                RoundSheet(
+                    show = true,
+                    title = "推送设置",
+                    onDismissRequest = { showPushPreferences = false },
+                    sideMargin = 0.dp,
+                ) {
                     Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { pushPreferences() }
                 }
             }

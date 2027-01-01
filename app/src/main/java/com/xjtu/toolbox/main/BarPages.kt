@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.main
 
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,7 +53,7 @@ internal fun AndroidAgentScreen(
         },
         // 卡片里它的话从站着的那只身上冒出来，这里不再冒一次
         pokeWhisper = { if (!inPanel) com.xjtu.toolbox.agent.PokeWhisper(it) },
-        appearanceSection = if (demo == null) ({ PidaiAppearancePanel { com.xjtu.toolbox.agent.PidaiPushPreferences(inset = 16.dp) } }) else null,
+        appearanceSection = if (demo == null) ({ PidaiAppearancePanel { com.xjtu.toolbox.agent.PidaiPushPreferences() } }) else null,
         pushPreferences = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiPushPreferences() }) else null,
         extraBottomPadding = frame.bottomPadding,
         scrollBehavior = frame.scrollBehavior,
