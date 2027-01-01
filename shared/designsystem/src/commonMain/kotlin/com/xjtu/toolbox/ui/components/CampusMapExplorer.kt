@@ -114,10 +114,13 @@ internal class MapPlane(private val map: CampusMapData) {
     fun latLon(p: Offset): Pair<Double, Double> =
         Pair(map.maxLat - p.y / METERS_PER_DEGREE, map.minLon + p.x / metersPerLon)
 
-    fun line(points: List<Pair<Double, Double>>, close: Boolean = false) = Path().apply {
-        points.forEachIndexed { i, (lat, lon) -> at(lat, lon).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
-        if (close) close()
+    // 取景、绘制和命中测试共用投影后的楼宇轮廓。
+    val outlines = map.places.filter { it.outline.isNotEmpty() }.associateWith { place ->
+        decodePolyline(place.outline).map { (lat, lon) -> at(lat, lon) }
     }
+
+    fun line(points: List<Pair<Double, Double>>, close: Boolean = false) =
+        mapPath(points, close) { (lat, lon) -> at(lat, lon) }
 
     companion object {
         const val METERS_PER_DEGREE = 111_320.0
@@ -153,6 +156,14 @@ internal class MapPlane(private val map: CampusMapData) {
     }
 }
 
+private inline fun <T> mapPath(points: List<T>, closed: Boolean, project: (T) -> Offset) = Path().apply {
+    points.forEachIndexed { i, point ->
+        val p = project(point)
+        if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y)
+    }
+    if (closed) close()
+}
+
 /** 地图看到哪儿、放多大。换校区时另建一份。 */
 @Stable
 class CampusMapState internal constructor(map: CampusMapData) {
@@ -161,30 +172,23 @@ class CampusMapState internal constructor(map: CampusMapData) {
     /** 初始取景框：优先按校区边界内的主要建筑群居中，避免空置飞地把主校区挤偏。 */
     internal val initialFrame: Rect = run {
         val full = Rect(Offset.Zero, plane.size)
-        val inside = map.places.map { plane.at(it) }.filter { it.x in 0f..plane.size.width && it.y in 0f..plane.size.height }
-        if (inside.size < 2) {
-            full
-        } else {
-            val box = Rect(
-                inside.minOf { it.x },
-                inside.minOf { it.y },
-                inside.maxOf { it.x },
-                inside.maxOf { it.y },
-            )
-            if (box.width >= plane.size.width * 0.3f || box.height >= plane.size.height * 0.3f) {
-                val padX = box.width * 0.04f
-                val padY = box.height * 0.04f
-                Rect(box.left - padX, box.top - padY, box.right + padX, box.bottom + padY)
-            } else {
-                full
-            }
+        val inside = map.places.filter { it.lon in map.minLon..map.maxLon && it.lat in map.minLat..map.maxLat }
+        if (inside.size < 2) return@run full
+        val first = plane.at(inside.first())
+        val box = inside.fold(Rect(first, first)) { bounds, place ->
+            // 按标注点筛选校内地点，但要保留楼体跨过边界的部分。
+            plane.outlines[place].orEmpty().fold(bounds.with(plane.at(place))) { rect, corner -> rect.with(corner) }
         }
+        if (box.width < plane.size.width * 0.3f && box.height < plane.size.height * 0.3f) return@run full
+        val padX = box.width * 0.04f
+        val padY = box.height * 0.04f
+        Rect(box.left - padX, box.top - padY, box.right + padX, box.bottom + padY)
     }
 
     /** 画面中心对着平面上的哪一点。 */
     internal var center by mutableStateOf(initialFrame.center)
 
-    /** 相对「整个校区刚好放进未遮挡区域」的倍数。 */
+    /** 缩放倍数。1 倍时 [initialFrame] 刚好放进未遮挡区域。 */
     internal var zoom by mutableFloatStateOf(1f)
 
     /** 画面大小；量好之前是 [Size.Zero]。 */
@@ -670,9 +674,8 @@ private class Ground(val map: CampusMapData, private val plane: MapPlane) {
     private val mainPathSet = map.mainPaths.toHashSet()
     val footRoads = map.paths.filterNot { it in mainPathSet }.map { plane.line(decodePolyline(it)) }
     val unnamedShapes = map.unnamedBuildings.map { plane.line(decodePolyline(it), close = true) }
-    val shapes = map.places.filter { it.outline.isNotEmpty() }.map { place ->
-        val line = decodePolyline(place.outline)
-        Shape(place, plane.line(line, close = true), line.map { (lat, lon) -> plane.at(lat, lon) })
+    val shapes = plane.outlines.map { (place, corners) ->
+        Shape(place, mapPath(corners, closed = true) { it }, corners)
     }
     val shapeAreas: Map<CampusPlace, Float> = shapes.associate { it.place to it.area }
 
