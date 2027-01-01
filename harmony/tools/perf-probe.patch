@@ -131,12 +131,13 @@
  internal actual fun supportsCommunityPicture(url: String): Boolean = communityClient?.supportsPicture(url) != false
 --- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/platform/PublicImageLoads.kt
 +++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/platform/PublicImageLoads.kt
-@@ -18,4 +18,7 @@
-         decode: suspend (ByteArray) -> T?,
-     ): T? = decodes.join("$variant:$url") {
--        downloads.join(url) { load(url) }?.let { decode(it) }
-+        downloads.join(url) { load(url) }?.let {
-+            com.xjtu.toolbox.harmony.perfSample("public_decode")
-+            decode(it)
-+        }
-     }
+@@ -33,5 +33,8 @@
+         return decodes.join(request to variant) {
+             permits.withPermit {
+-                downloads.join(request) { load(url) }?.let { decode(it) }
++                downloads.join(request) { load(url) }?.let {
++                    com.xjtu.toolbox.harmony.perfSample("public_decode")
++                    decode(it)
++                }
+             }
+         }
