@@ -11,7 +11,7 @@ import kotlin.time.Clock
 /** Shared preference store name for bounded, redacted local crash logs. */
 const val LOCAL_CRASH_LOG_STORE = "local_crash_logs"
 
-private val URL_QUERY_RE = Regex("""\?[^\s"'):][^\s"')]*""")
+private val URL_QUERY_RE = Regex("""\?(?![.>])[^\s"'):][^\s"')]*""")
 
 /**
  * Redacts credentials, tokens, PII, and remaining URL query strings before saving or displaying

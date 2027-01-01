@@ -121,12 +121,13 @@ private data class SavedTimer(
     val kind: LibraryCountdownKind,
     val deadline: Long?,
     val observed: Long,
+    val leaveMinutes: Long? = null,
 ) {
-    fun toTimer() = LibraryBookingTimer(seat, area, kind, deadline, observed)
+    fun toTimer() = LibraryBookingTimer(seat, area, kind, deadline, observed, leaveMinutes)
 
     companion object {
         fun of(timer: LibraryBookingTimer) =
-            SavedTimer(timer.seatId, timer.area, timer.kind, timer.deadlineEpochMs, timer.observedAtEpochMs)
+            SavedTimer(timer.seatId, timer.area, timer.kind, timer.deadlineEpochMs, timer.observedAtEpochMs, timer.leaveMinutes)
     }
 }
 
