@@ -153,11 +153,12 @@ class AgentToolRegistry(
         val honored = AgentCapability.ofTool(name)?.let { it in host.honored } ?: true
         if (!honored || (demo != null && name !in DEMO_TOOLS)) return ToolReply.notFound("tool", name)
         return when (name) {
-            "preference" -> memory.handleTool(args)
+            "preference" -> changePreference(args)
             "open_page" -> openPage(args, env::canOpen)
             "read_current_page" -> currentPage(args, host::imageDataUri)
             "set_alarm" -> host.setAlarm(args.argInt("hour"), args.argInt("minute"), args.argStr("message"), args.argStr("days"))
-            "add_schedule_event" -> addScheduleEvent(args)
+            "add_schedule_event" ->
+                addScheduleEvent(args, account.orEmpty(), env.cache, env.customCourses, { campus.loadSchedule(null) }, env::onScheduleEventsChanged)
             "read_zyxf_file" -> readMaterial(args)
             "save_file" -> saveFile(args)
             "get_empty_rooms" -> AgentSeatAction.of(args)?.let { changeSeat(it, args) } ?: answer(queries, name, args)
@@ -281,8 +282,19 @@ class AgentToolRegistry(
         )
     }
 
-    /** 姓名与学院：昵称、校园卡、记下的一网通办身份依次补，还缺且 [allowNetwork] 才联网拉一网通办。 */
-    private suspend fun nameAndCollege(allowNetwork: Boolean): Pair<String?, String?> {
+    /** 本人的学号和真实姓名，只读本机。 */
+    fun ownIdentity(): OwnIdentity {
+        if (demo != null) return OwnIdentity(demo.student.studentId, demo.student.name)
+        val profile = runCatching { env.profile() }.getOrNull()
+        val card = runCatching { env.cardInfo() }.getOrNull()
+        return OwnIdentity.of(
+            account = env.activeUsername.ifBlank { account.orEmpty() },
+            name = profile?.name?.ifBlank { null } ?: savedNameAndCollege().first.orEmpty(),
+            profile?.sno, card?.studentNo,
+        )
+    }
+
+    private fun savedNameAndCollege(): Pair<String?, String?> {
         var name = runCatching { env.nickname() }
             .getOrNull()?.takeIf { it.isNotBlank() }
         var college: String? = null
@@ -298,6 +310,12 @@ class AgentToolRegistry(
                 if (college.isNullOrBlank()) college = id.college.takeIf { it.isNotBlank() }
             }
         }
+        return name to college
+    }
+
+    /** 姓名与学院：昵称、校园卡、记下的一网通办身份依次补，还缺且 [allowNetwork] 才联网拉一网通办。 */
+    private suspend fun nameAndCollege(allowNetwork: Boolean): Pair<String?, String?> {
+        var (name, college) = savedNameAndCollege()
         if (allowNetwork && (name.isNullOrBlank() || college.isNullOrBlank())) {
             campus.site(LoginType.YWTB).session?.let { ywtbSite ->
                 runCatching { env.ywtbIdentity(ywtbSite) }.getOrNull()?.let { (userName, organization) ->
@@ -318,17 +336,10 @@ class AgentToolRegistry(
     // ── 动作 ──
 
     private suspend fun changeSeat(action: AgentSeatAction, args: JsonObject): String {
-        // 工具表里没画这个参数的地方（插件、演示）传过来也不写：那边没有确认弹窗
+        // 工具表里没画这个参数的地方（插件、演示）传过来也不写
         if (AgentCapability.STUDY_SEAT !in host.honored) return ToolReply.failed("study_seat", "not_supported")
-        return rooms.changeSeat(
-            action, args.argStr("room")?.trim(), args.argStr("campus"), account,
-            canRemind = demo == null && StudySeatHooks.canRemind(), current = ::isCurrent,
-        )
+        return changeSeat(rooms, action, args, canRemind = demo == null && StudySeatHooks.canRemind())
     }
-
-    private suspend fun addScheduleEvent(args: JsonObject): String =
-        agentAddScheduleEvent(args, account.orEmpty(), env.cache, env.customCourses, { campus.loadSchedule(null) }, ::isCurrent)
-            .also { if (it.startsWith("ok:")) env.onScheduleEventAdded() }
 
     /** 智慧社区的登录失效只回给模型，不停下整轮。 */
     private suspend fun activity(args: JsonObject): String = try {
@@ -415,6 +426,6 @@ class AgentToolRegistry(
             }
             else -> return ToolReply.badValue("source", "zyxf/lms")
         } ?: return ToolReply.failed("save_file", "download")
-        return "ok: saved; file: $saved; where: 我的 → 下载管理" // l10n-ignore
+        return fileSaved(saved)
     }
 }

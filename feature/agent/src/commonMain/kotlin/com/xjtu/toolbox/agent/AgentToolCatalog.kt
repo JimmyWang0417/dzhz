@@ -74,7 +74,7 @@ fun agentToolDefinitions(
             add("until" to agentStrProp("HH:mm，只要从现在起能一直坐到这个时刻的，仅今天。"))
             add("room" to agentStrProp("教室名，如 主楼A-403：只看这一间今天能坐到几点，正在上课的也给。"))
             if (AgentCapability.STUDY_SEAT in honored) {
-                add("seat" to agentEnumProp("set=记下用户坐在 room 这间（同时只记一间，当天有效，有课前 10 分钟提醒）；clear=取消。用户要求时才用，执行前会弹窗让用户确认。", "set", "clear"))
+                add("seat" to agentEnumProp("set=记下用户坐在 room 这间（同时只记一间，当天有效，有课前 10 分钟提醒）；clear=取消。用户要求时才用。", "set", "clear"))
             }
         }.toTypedArray())))
     arr.add(agentTool("get_attendance",

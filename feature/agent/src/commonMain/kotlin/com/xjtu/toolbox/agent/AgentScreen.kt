@@ -471,11 +471,3 @@ class AgentOverlays {
         content?.invoke()
     }
 }
-
-/** 远程工具参数里疑似的个人信息，只用来在确认框里提醒，不拦截。 */
-internal fun personalDataHints(arguments: String): List<String> = listOfNotNull(
-    "手机号".takeIf { Regex("""(?<!\d)1[3-9]\d{9}(?!\d)""").containsMatchIn(arguments) },
-    "身份证号".takeIf { Regex("""(?<!\d)\d{17}[\dXx](?!\d)""").containsMatchIn(arguments) },
-    // 10 位、以年级开头；秒级时间戳以 17 开头，不会误报
-    "学号".takeIf { Regex("""(?<!\d)[2-4]\d{9}(?!\d)""").containsMatchIn(arguments) },
-)

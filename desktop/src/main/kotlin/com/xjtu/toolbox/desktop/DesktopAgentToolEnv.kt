@@ -65,7 +65,7 @@ internal class DesktopAgentToolEnv(private val auth: DesktopAuth) : AgentToolEnv
 
     override fun canOpen(route: AppRoute): Boolean = route.id in DESKTOP_OPENABLE_ROUTE_IDS
 
-    override fun onScheduleEventAdded() = DesktopHomeSignals.onScheduleSynced()
+    override fun onScheduleEventsChanged() = DesktopHomeSignals.onScheduleSynced()
 }
 
 /** 桌面的文档读法：没有 PDF 解析库，直说读不了；图片缩到 1600px 长边再交给模型。 */

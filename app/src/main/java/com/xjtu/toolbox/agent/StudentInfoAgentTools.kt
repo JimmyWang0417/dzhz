@@ -111,7 +111,7 @@ internal class StudentInfoAgentTools(
                 append("${field.caption}：${field.value}\n")
                 if (field.level == StudentFieldLevel.PERSONAL) {
                     // 明文进会话历史；存档（写盘）时经 StudentInfoMasking 换成遮挡值
-                    StudentInfoMasking.record(field.value, StudentInfoPrivacy.maskValue(field.value))
+                    StudentInfoMasking.record(field.value, StudentInfoPrivacy.maskValue(field.value), field.caption)
                 }
             }
             if (personal.isNotEmpty()) {

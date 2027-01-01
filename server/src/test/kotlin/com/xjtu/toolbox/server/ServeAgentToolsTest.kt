@@ -16,6 +16,7 @@ import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.yellowpage.YellowPageApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -90,8 +91,9 @@ class ServeAgentToolsTest {
             val canteen = tools.execute("search_campus_guide", """{"query":"兴庆食堂"}""")
             assertTrue(canteen.contains("梧桐苑"), "校园指南没查到兴庆食堂：$canteen")
 
-            // 网页对话没有确认这一步，要求确认就等于永远不执行
+            // 网页对话没有确认这一步，平时要求确认就等于永远不执行；读过外部内容以后不写
             assertNull(tools.approvalFor("preference", """{"key":"常在","value":"兴庆"}""", ToolCallContext()))
+            assertNotNull(tools.approvalFor("preference", """{"key":"常在","value":"兴庆"}""", ToolCallContext(tainted = true)))
             // preference：给 value 是记下，不给是删掉（与 :app 同一条判据）
             assertEquals("记住了：常在 = 兴庆\n当前偏好：常在 = 兴庆", tools.execute("preference", """{"key":"常在","value":"兴庆"}"""))
             assertTrue(tools.memoryBlock().contains("- 常在：兴庆"), "偏好没进系统提示：${tools.memoryBlock()}")

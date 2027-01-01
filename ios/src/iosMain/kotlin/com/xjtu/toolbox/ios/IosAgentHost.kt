@@ -182,12 +182,14 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
             primary = IosAgentTools(workspace, session, source, memory, appSettings, interactive),
             extras = listOfNotNull(
                 com.xjtu.toolbox.agent.WeatherAgentTools(refresh = interactive),
-                IosTodoAgentTools,
+                com.xjtu.toolbox.inbox.SelfTodoAgentTools,
                 DegreeAgentTools(session.degreeProgress(workspace.cache, interactive = false), workspace::isCurrent),
                 CampusMapAgentTools(),
                 BusAgentTools(iosBus),
                 venueTools(source),
-                config.webSearchKey.takeIf { it.isNotEmpty() }?.let(::IosAgentWebTools),
+                config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key -> IosAgentWebTools(key) {
+                        com.xjtu.toolbox.agent.OwnIdentity.of(workspace.accountId, workspace.fullName, session.cachedProfile()?.sno)
+                    } },
                 jsPluginTools(),
             ),
         )

@@ -65,6 +65,9 @@ class JsPluginAgentTools(
 
     override fun rateLimitKeyOf(toolName: String): String? = null
 
+    /** 插件多半是替人取外面的内容。 */
+    override fun isExternalSource(toolName: String): Boolean = true
+
     override suspend fun execute(name: String, argsJson: String): String {
         val rt = jsRuntimeOrNull() ?: return "error: js_runtime_unavailable; tool: $name"
         val registered = eligibleTools().firstOrNull { it.name == name }
