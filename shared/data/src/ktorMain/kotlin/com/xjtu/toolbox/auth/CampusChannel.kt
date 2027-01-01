@@ -4,6 +4,7 @@ package com.xjtu.toolbox.auth
 import com.xjtu.toolbox.schedule.SiteSchedules
 import com.xjtu.toolbox.schedule.CLASSROOM_SITE
 import com.xjtu.toolbox.jiaocai1.Jiaocai1Api
+import com.xjtu.toolbox.lms.KtorLmsChannel
 import com.xjtu.toolbox.ss.SsActivityApi
 import com.xjtu.toolbox.webvpn.WebVpnUrl
 import io.ktor.http.HttpHeaders
@@ -20,8 +21,11 @@ import kotlinx.io.IOException
  *
  * [interactive] 为假时不弹验证码、不发短信，也不许改数据。
  */
-internal fun CampusSession.channel(type: LoginType, interactive: Boolean = true): SiteChannel =
-    if (type == LoginType.JIAOCAI) TextbookChannel(this) else CampusChannel(this, type, interactive)
+internal fun CampusSession.channel(type: LoginType, interactive: Boolean = true): SiteChannel = when (type) {
+    LoginType.JIAOCAI -> TextbookChannel(this)
+    LoginType.LMS -> KtorLmsChannel(CampusChannel(this, type, interactive), lmsIdentity)
+    else -> CampusChannel(this, type, interactive)
+}
 
 internal fun CampusSession.classroomChannel(interactive: Boolean): SiteChannel = ClassroomChannel(this, interactive)
 

@@ -762,6 +762,13 @@ class KtorWechatSearch(
 
     override fun runsInParallel(toolName: String): Boolean = toolName == TOOL_NAME
 
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
+        if (toolName != TOOL_NAME || !context.tainted) return null
+        val query = runCatching { AppJson.parseToJsonElement(argsJson).jsonObject["query"].safeStringOrNull() }
+            .getOrNull().orEmpty()
+        return ToolApproval("允许小岱搜索公众号文章？", "搜索：$query", ToolApproval.Kind.OUTBOUND)
+    }
+
     override suspend fun execute(name: String, argsJson: String): String {
         if (name != TOOL_NAME) return ToolReply.notFound("tool", name)
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }

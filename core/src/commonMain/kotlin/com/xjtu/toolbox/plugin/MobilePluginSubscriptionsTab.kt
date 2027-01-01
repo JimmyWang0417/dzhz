@@ -422,8 +422,8 @@ private fun SubscriptionUpdateNotesDialog(
                     style = DzhzTheme.type.small,
                     color = if (notes.isNotBlank()) DzhzTheme.colors.ink else DzhzTheme.colors.muted,
                 )
-                val releaseUrl = sub.releaseUrl.ifBlank { entry?.notesUrl.orEmpty() }
-                if (releaseUrl.isNotBlank()) {
+                val releaseUrl = checkedPluginLink(sub.releaseUrl.ifBlank { entry?.notesUrl.orEmpty() })
+                if (releaseUrl != null) {
                     TextLink(
                         text = strings.pluginSubViewRelease,
                         onClick = { runCatching { uriHandler.openUri(releaseUrl) } },

@@ -13,6 +13,9 @@ import kotlinx.datetime.LocalDate
 /** 校园卡的取数端口：屏与 ViewModel 都在 `:core`，两端各自填同一批字段。 */
 interface CampusCardSource {
 
+    /** 将一次详情刷新中的并发读取和写回绑定到同一代次。无并发缓存的实现可以复用自身。 */
+    fun forRefresh(): CampusCardSource = this
+
     /** 卡面信息（余额、待入账、挂失/冻结、卡类型）。 */
     suspend fun card(): CardInfo
 

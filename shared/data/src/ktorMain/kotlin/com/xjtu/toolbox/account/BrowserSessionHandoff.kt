@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.attendance.AttendanceLogin
 import com.xjtu.toolbox.auth.schoolBrowserCookies
 import com.xjtu.toolbox.auth.venueBrowserCookies
 
@@ -183,7 +184,7 @@ internal class BrowserCookieInstall private constructor(val url: String, val lin
 }
 
 internal enum class BrowserLoginScope(val forceGateway: Boolean = false) {
-    TARGET_ONLY, SCHOOL_LINK, DIRECTORY_TAP, VENUE_ORDER(forceGateway = true)
+    TARGET_ONLY, SCHOOL_LINK, DIRECTORY_TAP, VENUE_ORDER(forceGateway = true), FACE_CHECK_IN
 }
 
 internal suspend fun CampusSession.browserCookieInstalls(
@@ -192,6 +193,8 @@ internal suspend fun CampusSession.browserCookieInstalls(
 ): List<BrowserCookieInstall> {
     val target = validatedBrowserTarget(destination) ?: return emptyList()
     return when {
+        scope == BrowserLoginScope.FACE_CHECK_IN ->
+            if (target.host == AttendanceLogin.UNDERGRAD_HOST) faceCheckInCookieInstalls() else emptyList()
         scope == BrowserLoginScope.SCHOOL_LINK && target.host == WebVpnUrl.INSTITUTION ->
             schoolCookieInstalls(destination)
         scope == BrowserLoginScope.VENUE_ORDER ->
@@ -202,6 +205,19 @@ internal suspend fun CampusSession.browserCookieInstalls(
             standardCookieInstalls(destination, target, scope)
     }
 }
+
+/** 人脸签到 WebView 仅接收认证站自身的 host-only TGC，绝不导出业务站 Cookie 或 PC 业务令牌。 */
+internal suspend fun CampusSession.faceCheckInCookieInstalls(): List<BrowserCookieInstall> =
+    listOf(XJTULogin.CAS_HOST, "cas.xjtu.edu.cn").flatMap { host ->
+        val page = "https://$host/cas/login"
+        officialBrowserCookies(page).mapNotNull { line ->
+            if (!line.startsWith("TGC=") || line.split(';').drop(1).any {
+                    it.trim().substringBefore('=').trim().equals("domain", ignoreCase = true)
+                }
+            ) null
+            else BrowserCookieInstall.forIssuer(page, line)
+        }
+    }
 
 private fun validatedBrowserTarget(destination: String): Url? {
     if (!destination.startsWith("https://")) return null
