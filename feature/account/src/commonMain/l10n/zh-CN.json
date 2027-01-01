@@ -69,7 +69,7 @@
   "avatar_pick_from_album": "从相册选择",
   "avatar_restore_default": "恢复默认",
   "avatar_crop_title": "调整头像",
-  "avatar_decode_failed": "这张图片读不出来，换一张试试",
+  "avatar_decode_failed": "无法读取这张图片，换一张试试",
   "avatar_content_desc": "头像",
   "hero_login_prompt": "登录以使用全部功能",
   "hero_manage_account_hint": "点这里管理账号",

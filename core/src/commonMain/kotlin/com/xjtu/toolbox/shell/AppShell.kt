@@ -37,7 +37,6 @@ import io.github.dzhz.ui.adaptive.isWideLayout
 import io.github.dzhz.ui.glass.GlassSideBarWidth
 import io.github.dzhz.ui.glass.LocalGlassBarBackdrop
 import io.github.dzhz.ui.glass.rememberGlassBarBackdrop
-import io.github.dzhz.ui.nav.RecedingContent
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.page.SideDock
 import io.github.dzhz.ui.page.SinkingDock

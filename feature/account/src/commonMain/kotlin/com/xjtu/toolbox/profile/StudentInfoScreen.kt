@@ -67,6 +67,7 @@ import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.input.copyOnLongPress
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.nav.RecedingBody
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.surface.AppInsetColor
@@ -162,49 +163,57 @@ fun StudentInfoScreen(
                 onBack = onBack,
             )
         },
+        recedeBody = false,
     ) { padding ->
-        Column(
+        Box(
             Modifier
                 .fillMaxSize()
                 .nestedScroll(scroll.nestedScrollConnection)
                 .overScrollVertical()
-                .glassSource(glass)
-                .verticalScroll(rememberReportedScrollState(scroll))
-                .padding(horizontal = 16.dp)
-                .padding(
-                    top = padding.glassTop(glass) + 12.dp,
-                    bottom = padding.calculateBottomPadding() + 24.dp,
-                ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .glassSource(glass),
         ) {
-            if (p != null) {
-                IdentityCard(p, Modifier.enterOnce())
-                if (p.hasMentor()) MentorCard(p, Modifier.enterOnce())
-            }
-            if (sections != null) {
-                if (sections.public.isNotEmpty()) {
-                    InfoCard(strings.profileEnrollmentSection, Modifier.enterOnce()) {
-                        FieldGrid(sections.public, copyable = true)
+            RecedingBody {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberReportedScrollState(scroll))
+                        .padding(horizontal = 16.dp)
+                        .padding(
+                            top = padding.glassTop(glass) + 12.dp,
+                            bottom = padding.calculateBottomPadding() + 24.dp,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (p != null) {
+                        IdentityCard(p, Modifier.enterOnce())
+                        if (p.hasMentor()) MentorCard(p, Modifier.enterOnce())
                     }
-                }
-                if (sections.personal.isNotEmpty()) {
-                    InfoCard(strings.profileContactSection, Modifier.enterOnce()) {
-                        sections.personal.forEach { MaskedLine(it) }
+                    if (sections != null) {
+                        if (sections.public.isNotEmpty()) {
+                            InfoCard(strings.profileEnrollmentSection, Modifier.enterOnce()) {
+                                FieldGrid(sections.public, copyable = true)
+                            }
+                        }
+                        if (sections.personal.isNotEmpty()) {
+                            InfoCard(strings.profileContactSection, Modifier.enterOnce()) {
+                                sections.personal.forEach { MaskedLine(it) }
+                            }
+                        }
                     }
-                }
-            }
-            // 只有公开缓存时，完整档案的加载提示和重试入口仍然可见。
-            when {
-                sections?.hasSensitive == true -> SensitiveCard(
-                    sections = sections,
-                    ss = ss,
-                    onRequestAuth = requestAuth,
-                    onAcquirePrivacy = onAcquirePrivacy,
-                    modifier = Modifier.enterOnce(),
-                )
-                ss.loading -> InfoCard(null) { LoadingState(strings.profileLoadingStudentInfo, compact = true) }
-                ss.error != null -> InfoCard(null) {
-                    ErrorState(ss.error.orEmpty(), onRetry = { ss.load(interactive = true) }, compact = true)
+                    // 只有公开缓存时，完整档案的加载提示和重试入口仍然可见。
+                    when {
+                        sections?.hasSensitive == true -> SensitiveCard(
+                            sections = sections,
+                            ss = ss,
+                            onRequestAuth = requestAuth,
+                            onAcquirePrivacy = onAcquirePrivacy,
+                            modifier = Modifier.enterOnce(),
+                        )
+                        ss.loading -> InfoCard(null) { LoadingState(strings.profileLoadingStudentInfo, compact = true) }
+                        ss.error != null -> InfoCard(null) {
+                            ErrorState(ss.error.orEmpty(), onRetry = { ss.load(interactive = true) }, compact = true)
+                        }
+                    }
                 }
             }
         }
