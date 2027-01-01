@@ -83,6 +83,7 @@ function setup({
   wakeOnSubscribe = true,
   failSubscribe = false,
   fileOperation,
+  cleanShareCache = async () => {},
   calendarReadOperation = async () => '',
   calendarSyncPermission = async () => '',
   startAbility = async () => {},
@@ -185,6 +186,7 @@ function setup({
     MicrophonePermission: class { ensure = microphone },
     DeviceVerification: class { cancel() {} },
     ScheduleNotice: scheduleNotice,
+    cleanShareCache,
     syncLocalReminders,
     BackgroundTransfer: backgroundTransfer,
     LegacyContinuousTaskCoordinator: class { clear() {} },
@@ -338,6 +340,17 @@ if (baseline) {
     t.diagnostic('6 messages enqueued at 0 ms: first at 80 ms, last at 480 ms')
   })
 } else {
+  test('page startup expires old shares and an account reset revokes current copies', async () => {
+    const calls = []
+    const host = setup({ cleanShareCache: async (_context, reset = false) => calls.push(reset) })
+    host.show()
+    await host.flush()
+    assert.deepEqual(calls, [false])
+    host.enqueue({ op: 'reset', id: 0, value: '' })
+    await host.flush()
+    assert.deepEqual(calls, [false, true])
+  })
+
   test('an idle foreground page makes zero timer callbacks and native reads', async t => {
     const host = setup()
     host.show()

@@ -261,7 +261,7 @@ private fun KtorLauncherShortcutPreference(workspace: KtorWorkspace) {
         supported = runCatching { shortcuts.isSupported() }.getOrDefault(false)
     }
     LaunchedEffect(workspace.platform) {
-        formManagerSupported = runCatching { workspace.platform.supportsFormManager() }.getOrDefault(false)
+        formManagerSupported = workspace.platform.supportsFormManager()
     }
 
     ArrowPreference(
@@ -279,7 +279,7 @@ private fun KtorLauncherShortcutPreference(workspace: KtorWorkspace) {
             startAction = { SettingsIcon(Icons.Default.Apps, SettingsColors.Green) },
             onClick = {
                 scope.launch {
-                    if (!runCatching { workspace.platform.openFormManager() }.getOrDefault(false)) {
+                    if (!workspace.platform.openFormManager()) {
                         showBriefMessage(s.ktorSettingsAddCardFailed)
                     }
                 }

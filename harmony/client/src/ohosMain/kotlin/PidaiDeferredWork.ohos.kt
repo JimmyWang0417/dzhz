@@ -219,7 +219,6 @@ internal suspend fun collectPidaiWork(id: Int): String = withContext(Dispatchers
                     if (task !in PidaiTaskStore.all(owner)) continue
                     if (!PidaiTaskBudget.take(owner, today)) break
                     if (!current()) break
-                    PidaiTaskStore.markRun(owner, task.id, nowMs)
 
                     val (title, body) = KtorPidaiBackgroundRunner.runPublicTask(
                         wire = wire,
@@ -229,7 +228,9 @@ internal suspend fun collectPidaiWork(id: Int): String = withContext(Dispatchers
                         tools = tools,
                         current = ::current,
                     ) ?: continue
+                    currentCoroutineContext().ensureActive()
                     if (!current()) break
+                    if (!PidaiTaskStore.markRunIfUnchanged(owner, task, nowMs)) continue
                     recordNotice("task:${task.id}", strings.pidaiBriefLabelTask, title, body, nowMs)
                 }
             }
@@ -255,18 +256,20 @@ private suspend fun runPublicBrief(
     current: () -> Boolean,
 ): Pair<String, String>? {
     if (wire == null || config == null || tools == null) return null
-    // A locked vault or exhausted budget is not an attempt. Reserve the slot just before the call.
+    // Charge each attempt against the daily budget, but only mark a completed brief.
     currentCoroutineContext().ensureActive()
     if (!current() || !PidaiTaskBudget.take(owner, today)) return null
-    if (!current() || !PidaiBriefRules.markOnce(owner, kind, today)) return null
-    return KtorPidaiBackgroundRunner.runPublicTask(
+    if (!current()) return null
+    val result = KtorPidaiBackgroundRunner.runPublicTask(
         wire = wire,
         config = config,
         today = today,
         prompt = prompt,
         tools = tools,
         current = current,
-    )
+    ) ?: return null
+    currentCoroutineContext().ensureActive()
+    return result.takeIf { current() && PidaiBriefRules.markOnce(owner, kind, today) }
 }
 
 private suspend fun buildWeeklyReport(

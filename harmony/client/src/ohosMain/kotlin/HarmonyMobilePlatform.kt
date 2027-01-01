@@ -37,6 +37,7 @@ import com.xjtu.toolbox.card.MealReportExport
 import com.xjtu.toolbox.community.CommunityActivityKind
 import com.xjtu.toolbox.dzpz.TranscriptSaveSink
 import com.xjtu.toolbox.emptyroom.SeatReminderRequest
+import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.feedback.AppFeedbackSource
 import com.xjtu.toolbox.feedback.FeedbackDeviceInfo
 import com.xjtu.toolbox.feedback.FeedbackSource
@@ -767,9 +768,8 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
 
     override fun isOnline(): Boolean? = defaultNetworkOnline()
     override fun notify(message: String) = Host.notify(message)
-    override fun errorMessage(error: Throwable, fallback: String): String =
-        (error as? HostError)?.message ?: fallback
-    override fun isExpiredError(error: Throwable): Boolean = error is Expired
+    override fun errorMessage(error: Throwable, fallback: String): String = phoneErrorMessage(error, fallback)
+    override fun isExpiredError(error: Throwable): Boolean = error is SessionExpiredFailure
     override fun refreshWidgets(target: String) = Host.post("updateForms", target)
     override fun setNetworkChangeListener(listener: (() -> Unit)?): () -> Unit {
         Host.onNetworkChanged = listener
@@ -872,7 +872,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     override suspend fun setExternalStudySceneEnabled(enabled: Boolean): Boolean =
         HarmonyStudyTrigger.setEnabled(enabled)
     override suspend fun supportsFormManager(): Boolean =
-        runCatching { Host.call("canOpenFormManager", "") == "1" }.getOrDefault(false)
+        attemptUnlessCancelled { Host.call("canOpenFormManager", "") == "1" }.getOrDefault(false)
     override suspend fun openFormManager(): Boolean =
-        runCatching { Host.call("openFormManager", "") == "1" }.getOrDefault(false)
+        attemptUnlessCancelled { Host.call("openFormManager", "") == "1" }.getOrDefault(false)
 }

@@ -230,7 +230,8 @@ internal class KtorLibraryHost(
             acceptedAt = askedAt
             LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText, desk)
             OwnInbox.publishLibrary(booking, account)
-            if (desk && booking != null) onDeskBookingConfirmed(account, booking, com.xjtu.toolbox.platform.elapsedRealtimeMs())
+            // Store the same epoch timestamp as the accepted query, even if the UI replays it later.
+            if (desk && booking != null) onDeskBookingConfirmed(account, booking, askedAt)
             val previous = readTimer()
             val timer = LibraryCountdownRules.reconcile(booking, previous, now)
             if (timer != previous) writeTimer(timer)

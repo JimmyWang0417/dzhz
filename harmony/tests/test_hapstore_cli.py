@@ -640,6 +640,18 @@ class HarmonyWorkflowGuardrailsTest(unittest.TestCase):
         stop = re.search(stop_re, rest, re.M)
         return rest[: stop.start()] if stop else rest
 
+    def test_harmony_pr_branches_and_packaging_inputs(self) -> None:
+        text = WORKFLOW.read_text(encoding="utf-8")
+        pr = self._extract_block(text, r"^  pull_request:\n", r"^\w+:")
+        branches = re.search(r"branches: \[([^]]+)\]", pr)
+        self.assertIsNotNone(branches)
+        self.assertTrue({"main", "dev", "feat/harmony-pr*"}.issubset(
+            name.strip(" '\"") for name in branches.group(1).split(",")
+        ))
+        for dependency in ("app/src/main/assets/**", "core/**", "harmony/**"):
+            self.assertIn(dependency, pr)
+        self.assertNotIn("app/src/main/java/com/xjtu/toolbox/auth/MfaDialogHost.kt", pr)
+
     def test_workflow_opt_in_defaults_and_isolation(self) -> None:
         text = WORKFLOW.read_text(encoding="utf-8")
         dispatch_block = self._extract_block(text, r"^  workflow_dispatch:\n", r"^  \w+:")
@@ -655,6 +667,8 @@ class HarmonyWorkflowGuardrailsTest(unittest.TestCase):
 
         self.assertIn("needs: hap", publish_job)
         self.assertIn("github.event_name != 'pull_request'", publish_job)
+        self.assertIn("(github.event_name == 'workflow_dispatch' || github.event_name == 'push')", publish_job)
+        self.assertNotIn("github.event_name == 'workflow_call'", publish_job)
         self.assertIn("inputs.publish_hapstore == true", publish_job)
         self.assertIn("inputs.hapstore_dry_run == false", publish_job)
         self.assertIn("github.repository == 'xjtu-dzhz/dzhz'", publish_job)

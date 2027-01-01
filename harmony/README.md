@@ -2,13 +2,13 @@
 
 鸿蒙手机端直接编译 Android 使用的 Kotlin / Compose Multiplatform 页面源码。ArkTS Stage 宿主加载 Kotlin/Native 动态库，提供 ArkWeb、系统安全存储、文件、日历和窗口能力。客户端直接访问学校及公开数据源，运行时无需电脑、Android 容器或自建服务。
 
-**[查看详细迁移进度与 58 条路由清单](MIGRATION_STATUS.md)** · [功能矩阵](FEATURES.md) · [插件兼容性](PLUGIN_COMPATIBILITY.md)
+**[查看迁移记录与阶段路由清单](MIGRATION_STATUS.md)** · [功能矩阵](FEATURES.md) · [插件兼容性](PLUGIN_COMPATIBILITY.md)
 
-当前 56 种路由已有处理路径，2 种依赖 Android DEX。部分页面仍由鸿蒙单独装配，功能和设备验收尚未完成。「我的」与首页搜索等非路由入口另列。
+[共享页面注册表](../data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobilePages.kt)登记了 57 个页面入口，`Plugin` 与 `PluginTools` 两项仅显示不支持提示。主页与付款码浮层由[移动端外壳](../data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobileShell.kt)单独处理。部分页面仍由鸿蒙单独装配，功能和设备验收尚未完成。
 
 ## 从 GitHub Actions 取包
 
-仓库的 **Actions → HarmonyOS Packaging → Run workflow** 只构建 ARM64 手机 HAP。GitHub 托管的 Ubuntu runner 从对应提交检出源码，自行获取并校验 DevEco 命令行工具、CPF 和 MIUIX，不依赖开发机。打开成功的运行记录，下载名称含 `arm64-v8a` 的 unsigned artifact。解压后的 `source.txt` 记录源提交、运行链接、尝试次数、架构和签名状态。下载有效期为 14 天。
+仓库的 **Actions → HarmonyOS Packaging → Run workflow** 构建 ARM64 手机 HAP，并将校验后的 HAP 封装为未签名的 AppGallery App Pack。GitHub 托管的 Ubuntu runner 从对应提交检出源码，自行获取并校验 DevEco 命令行工具、CPF 和 MIUIX，不依赖开发机。打开成功的运行记录，下载名称含 `arm64-v8a` 的 unsigned artifact。解压后的 `source.txt` 记录源提交、运行链接、尝试次数、架构和签名状态。下载有效期为 14 天。
 
 也可在仓库根目录使用已登录的 GitHub CLI、Python 3、Bash、GNU coreutils 和 cmp，替换下例中的运行编号与仓库名。无需安装鸿蒙 SDK。脚本对照 Actions 返回的提交、运行编号以及包内原生库标识，检查所选架构的 SHA-256，验证成功后写入 `harmony/build/actions/<运行编号>/`。
 
@@ -20,7 +20,7 @@ harmony/tools/download.sh "$RUN_ID" JimmyWang0417/dzhz
 
 下载脚本只取 ARM64 手机包。每次下载会校验所选的全部产物，并拒绝覆盖已存在的运行目录。
 
-这些产物用于开发测试。上架需要单独准备 Release App Pack、发布签名和 AppGallery Connect 配置，当前工作流不会读取这些凭据或提交上架。
+普通 PR 和默认手动构建提供未签名包。主仓 `main` 的[统一发版流程](../.github/workflows/build.yml)另设 `harmony-appgallery` 环境，满足发布条件后签名并向华为提交审核。HAP Store 发布单独控制，默认关闭。
 
 ## 图标与授权
 
@@ -55,7 +55,7 @@ harmony/tools/build.sh --skip-tests arm64-v8a
 | JVM HTML 报告 | `harmony/tests/build/reports/tests/jvmTest/index.html` |
 | 构建摘要 | `harmony/build/logs/` |
 
-默认 ARM64 产物为 **未签名 Release-Lite**。ARM64 包还需要与 `com.xjtu.toolbox.hm` 和设备匹配的合法签名，未签名包不能作为正式版直接分发。签名材料不进入仓库、普通 PR 和工作流。
+默认 ARM64 产物为 **未签名 Release-Lite**。ARM64 包还需要与 `com.xjtu.toolbox.hm` 和设备匹配的合法签名，未签名包不能作为正式版直接分发。签名材料不入库，普通 PR 不使用发布凭据。
 
 ```bash
 abi=arm64-v8a
@@ -63,7 +63,7 @@ abi=arm64-v8a
 python3 harmony/tools/verify.py "harmony/build/artifacts/$abi/dzhz-$abi-unsigned.hap" "$abi"
 ```
 
-[打包脚本](tools/package.sh)每次调用 Gradle 的链接任务，清空对应架构的旧输出，创建干净的 Hvigor 工程，复制 Compose 资源和许可证。通过 [HAP 校验](tools/verify.py) 后再发布到产物目录。校验包括入口、Ark 字节码、资源、四个 ELF 库的架构，以及包内 `libkn.so` 和当次链接文件的代码段、常量段与构建标记。Hvigor 会剥离调试信息，因此不能只比整个动态库的哈希。
+[打包脚本](tools/package.sh)每次调用 Gradle 的链接任务，清空对应架构的旧输出，创建干净的 Hvigor 工程，复制 Compose 资源和许可证。通过 [HAP 校验](tools/verify.py) 后再发布到产物目录。校验包括入口、Ark 字节码、资源、原生库架构（ARM64 还要求 `libohos_rive.so`），以及包内 `libkn.so` 和当次链接文件的代码段、常量段与构建标记。Hvigor 会剥离调试信息，因此不能只比整个动态库的哈希。
 
 ### Release HAP 无损压缩
 
@@ -121,16 +121,16 @@ python3 harmony/tools/smoke.py --extended
 
 ### 共享页面与平台边界
 
-- [HarmonyMobilePlatform.kt](client/src/ohosMain/kotlin/HarmonyMobilePlatform.kt) 提供平台能力，[KtorMobileSession.kt](../data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobileSession.kt) 装配会话和数据源。[MobileApplication](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileApplication.kt) 和 [MobilePageCatalog](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobilePageCatalog.kt) 连接共享页面与导航。[MobileCampusPage.kt](../data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt) 组装校园页面，[KtorPublicFeeds.kt](../data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorPublicFeeds.kt) 提供公开数据源和教师照片缓存。分层与排错示例见[鸿蒙适配](../docs/skills/dzhz-harmonyos/SKILL.md)。
-- [底栏定义](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/BottomTab.kt)、[手机顶栏](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileTopBars.kt)、[独立页容器](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileStandalonePage.kt) 和 [登录提示](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/SiteLoginGate.kt) 位于 `core/commonMain`。两端使用已访问标签保留模式。两端共用手机窗口边距计算。鸿蒙仍自行管理路由栈和页面生命周期，系统返回通过平台适配传入，未接预测式返回进度。
+- [HarmonyMobilePlatform.kt](client/src/ohosMain/kotlin/HarmonyMobilePlatform.kt) 提供平台能力。[KtorMobileApp.kt](../data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobileApp.kt) 管理账号工作区和会话，[KtorMobileShell.kt](../data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobileShell.kt) 连接 [MobileMainScreen](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileMainScreen.kt) 与路由栈。[KtorMobilePages.kt](../data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobilePages.kt) 注册页面，[KtorPublicFeeds.kt](../data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorPublicFeeds.kt) 提供公开数据源和教师照片缓存。分层与排错示例见[鸿蒙适配](../docs/skills/dzhz-harmonyos/SKILL.md)。
+- [底栏定义](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/BottomTab.kt)、[手机顶栏](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileTopBars.kt)、[独立页容器](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/StandalonePages.kt) 和 [登录提示](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/LoginGate.kt) 位于 `core/commonMain`。两端使用已访问标签保留模式。两端共用手机窗口边距计算。鸿蒙通过共享的 [AppRouter](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/AppRouter.kt) 处理导航，系统返回通过平台适配传入。
 - 首页速览和校园卡摘要由 [MobileHomeSummary](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/MobileHomeSummary.kt) 生成。周次、考试与课程数量复用 [HomeScheduleStats](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeScheduleStats.kt)。列表只展示当前账号已缓存的内容。
-- 首页共用 [MobileHomeHost](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeHost.kt)、[搜索结果](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/ServiceSearchContent.kt) 与[搜索目录](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/GlobalSearchIndex.kt)。搜索按[原文、全拼、首字母](../shared/model/src/commonMain/kotlin/com/xjtu/toolbox/util/SearchRank.kt)排序。铃铛由 [PhoneInbox](client/src/ohosMain/kotlin/PhoneInbox.kt) 接入共享收纳页，学校通知公告保留独立入口。应用公告另用共享[首页条幅](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/BulletinUi.kt)和[公告详情](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt)，[共享公告逻辑](../data/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/MobileBulletins.kt)按版本和有效期筛选，连接收纳、投票和平台更新入口。底栏候选只允许实际能渲染的页面，首页与搜索可另列网页。
-- [我的](../feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/ProfileTabContent.kt) 和[账号管理](../feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt) 共用页面结构。两端使用同一份账号事务、统一身份认证和短信验证代码。鸿蒙使用 Ktor Curl 连接学校，由系统 Asset Store 保管凭据。账号切换后不复用先前的网络会话，窗口重建不触发退出。学校真实响应、设备安全库和个人档案尚需实测。
-- [学辅](../data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfBrowseScreen.kt) 共用底栏页、独立页和搜索排序结构，平台提供输入控件及存储。[日历面板](../feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SystemCalendarPanel.kt) 共用 ICS 导入流程。Android 注入系统日程叠加偏好，鸿蒙通过 [PhoneCalendar](client/src/ohosMain/kotlin/PhoneCalendar.kt) 选择 ICS 文件，由系统分享面板交付导出的文件。当前不直接写入或删除系统日程。
-- [导航项](../shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/NavigationItems.kt) 共用选中动画、拖动和无障碍语义。小岱通过共享壳的附件槽位加载 [MobilePidaiNavButton](../feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/PidaiNavButton.kt)，鸿蒙暂不支持按住说话。Android 使用 COUI 材质，鸿蒙通过 [Skiko 与 Backdrop](../shared/designsystem/src/skikoMain/kotlin/com/xjtu/toolbox/ui/glass/CouiGlassBarSeam.skiko.kt) 采样和模糊，底栏另做折射。字体、阴影、触感和系统手势需实测。
+- 首页共用 [HomeHost](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeHost.kt)、[搜索结果](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/ServiceSearchContent.kt) 与[搜索目录](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/GlobalSearchIndex.kt)。搜索按[原文、全拼、首字母](../shared/model/src/commonMain/kotlin/com/xjtu/toolbox/util/SearchRank.kt)排序。铃铛由 [PhoneInbox](client/src/ohosMain/kotlin/PhoneInbox.kt) 接入共享收纳页，学校通知公告保留独立入口。应用公告另用共享[首页条幅](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/BulletinUi.kt)和[公告详情](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt)，[公告逻辑](../data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobileApp.kt)按版本和有效期筛选，连接收纳、投票和平台更新入口。底栏候选只允许实际能渲染的页面，首页与搜索可另列网页。
+- [我的](../feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/ProfileScreen.kt) 和[账号管理](../feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt) 共用页面结构。两端使用同一份账号事务、统一身份认证和短信验证代码。鸿蒙使用 Ktor Curl 连接学校，由系统 Asset Store 保管凭据。账号切换后不复用先前的网络会话，窗口重建不触发退出。学校真实响应、设备安全库和个人档案尚需实测。
+- [学辅](../data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfBrowseScreen.kt) 共用底栏页、独立页和搜索排序结构，平台提供输入控件及存储。[日历面板](../feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SystemCalendarPanel.kt) 共用 ICS 导入流程。鸿蒙通过 [PhoneCalendar 与 PhoneCalendarWriter](client/src/ohosMain/kotlin/PhoneCalendar.kt) 接入系统日历读取和授权后的同步写入。
+- [共享组件库](../thirdparty/compose-dzhz-ui) 的 `ui` 模块提供底栏导航项与玻璃效果。鸿蒙编译其 `commonMain`、`skikoMain` 和 `ohosMain` 源码。小岱使用 [PidaiNavButton](../feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/PidaiNavButton.kt)，语音输入通过 [KtorMobileShell](../data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobileShell.kt) 接入平台录音和转写能力。字体、阴影、触感和系统手势需实测。
 
 ### 工具链与分支
 
 - `feat/harmonyos` 是 CPF 版本适配期间的开发分支。按[项目规范](../CONTRIBUTING.md)先面向 `dev` 集成，再随项目进入 `main`。[独立 Gradle 工程](client/build.gradle.kts) 使用 CPF 工具链，不改根工程的 Kotlin、Compose、Ktor 或 AGP 版本。底栏已移入共享源码，无需从 Android 应用目录复制。空教室、学辅与[思源解析](../shared/data/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsParsers.kt)使用原始共享 Kotlin 源码，构建脚本不再替换业务判断或截取函数。
-- [HarmonyOS Packaging 工作流](../.github/workflows/harmonyos.yml)接收功能分支推送、面向 `dev` 的相关 PR 和手动触发。[统一构建](../.github/workflows/build.yml)通过 `workflow_call` 调用同一工作流。主流程透传同次 APK 的完整版本名（含 dev 或 beta 序号）和版本号。独立运行从 [Android 应用配置](../app/build.gradle.kts) 读取基础版本。客户端、包清单和下载校验使用同一份版本记录。推送、PR、统一构建及手动触发均只打 ARM64。产物仍为未签名调试包，不会自动签名或发布鸿蒙正式版。
+- [HarmonyOS Packaging 工作流](../.github/workflows/harmonyos.yml)接收功能分支推送、面向 `main`、`dev` 或 `feat/harmony-pr*` 的相关 PR 和手动触发。[统一构建](../.github/workflows/build.yml)通过 `workflow_call` 调用同一工作流。主流程透传同次 APK 的完整版本名（含 dev 或 beta 序号）和版本号。独立运行从 [Android 应用配置](../app/build.gradle.kts) 读取基础版本。客户端、包清单和下载校验使用同一份版本记录。推送、PR、统一构建及手动触发均只打 ARM64。HAP Store 真实发布仅允许主仓 `main` 显式开启发布并关闭试运行，使用 `harmony-hapstore` 环境。
 - [测试工程](tests/build.gradle.kts)编译生产解析代码，日历测试运行实际 ArkTS 逻辑并替换系统接口。模拟测试不能代替真机授权、同步、撤权和多账号验证。主工程回归另由 [PR Gate](../.github/workflows/pr-gate.yml) 负责。

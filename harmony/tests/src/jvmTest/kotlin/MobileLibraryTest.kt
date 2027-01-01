@@ -2,6 +2,7 @@ package com.xjtu.toolbox.library
 
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.inbox.refreshInboxBooking
+import com.xjtu.toolbox.notification.AutoQuietPolicy
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.CancellationException
@@ -11,6 +12,18 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 class MobileLibraryTest {
+    @Test fun deskConfirmationAndBookingUseTheSameEpoch() {
+        val minute = 60_000L
+        val askedAt = 20_000L * 24 * 60 * minute // 08:00 in the campus time zone
+        val observedAt = askedAt + 500L
+        val seat = LibrarySeatFact("A1", "A", "已预约", emptyList(), observedAt)
+        assertTrue(LibraryBookingOrder.accepts(askedAt, 0L, 0L, observedAt))
+        fun until(at: Long, confirmed: Long) = AutoQuietPolicy.bulletinUntil(true, false, at, null, seat, confirmed)
+        assertEquals(askedAt + 90 * minute, until(observedAt, askedAt))
+        assertNull(until(observedAt, 12 * minute)) // Device uptime is not a confirmation.
+        assertNull(until(askedAt + 90 * minute, askedAt))
+    }
+
     @Test fun supersededVerificationReportsUnverifiedWithoutResubmittingOrCancelling() = runBlocking<Unit> {
         val base = LibraryPages.BASE_URL
         val empty = "<html><body><p>" + "占位".repeat(30) + "</p>您暂无座位预约</body></html>"

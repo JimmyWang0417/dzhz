@@ -1,0 +1,8 @@
+{
+  "string": [
+    {
+      "name": "scan_camera",
+      "value": "Scan QR codes to sign in, identify library seats, pair or join a room. With your confirmation, the university attendance page also uses the camera for face check-in."
+    }
+  ]
+}

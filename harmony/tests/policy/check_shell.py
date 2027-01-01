@@ -405,6 +405,21 @@ FORM_TEMPLATES = {
 }
 
 
+# URLs and MIME globs in string literals are policy inputs, not source comments.
+_SOURCE_TOKEN = re.compile(
+    r'""".*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|'
+    r'\x60(?:\\.|[^\x60\\])*\x60|//[^\n]*|/\*.*?\*/', re.S)
+
+
+def without_comments(text):
+    def strip(match):
+        token = match.group()
+        if token.startswith('/'):
+            return ' ' + '\n' * token.count('\n')
+        return token
+    return _SOURCE_TOKEN.sub(strip, text)
+
+
 def findings(path, text):
     if path in FORM_TEMPLATES and hashlib.sha256(text.encode()).hexdigest() == FORM_TEMPLATES[path]:
         name = Path(path).stem
@@ -429,7 +444,7 @@ def findings(path, text):
         elif REWRITE.search(text):
             yield 'build-time source transformation'
         return
-    text = re.sub(r'/\*.*?\*/|^\s*//[^\n]*', '', text, flags=re.S | re.M)
+    text = without_comments(text)
     report_checked = without_synthetic_origins(without_approved_report_slots(path, text))
     ui_text = without_generic_texture_interop_slots(path, without_approved_video_slots(path, report_checked))
     if path.endswith('.kt'):
@@ -515,6 +530,19 @@ def history_limit(repo, path, base):
     return limit
 
 
+def ensure_push_base(repo, event):
+    # Unshallowing HEAD can miss the previous tip after a force push.
+    base = event_base(event)
+    if 'pull_request' in event or not base or base == '0' * 40:
+        return
+    if not re.fullmatch('[0-9a-f]{40}', base):
+        raise ValueError('Invalid base commit')
+    if subprocess.run(['git', 'cat-file', '-e', base + '^{commit}'], cwd=repo,
+                      stderr=subprocess.DEVNULL, check=False).returncode:
+        subprocess.run(['git', 'fetch', '--no-tags', '--no-recurse-submodules', 'origin', base],
+                       cwd=repo, check=True)
+
+
 def event_base(event):
     if 'pull_request' in event:
         return event['pull_request']['base']['sha']
@@ -525,7 +553,11 @@ if __name__ == '__main__':
     allowed = allowances(EXCEPTIONS.read_text())
     if len(sys.argv) > 1:
         if sys.argv[1] in ('--history', '--event'):
-            base = event_base(json.loads(Path(sys.argv[2]).read_text())) if sys.argv[1] == '--event' else sys.argv[2]
+            base = sys.argv[2]
+            if sys.argv[1] == '--event':
+                event = json.loads(Path(base).read_text())
+                ensure_push_base(ROOT.parent, event)
+                base = event_base(event)
             baseline = history_limit(ROOT.parent, EXCEPTIONS.relative_to(ROOT.parent).as_posix(), base)
         else:
             baseline = allowances(Path(sys.argv[1]).read_text())

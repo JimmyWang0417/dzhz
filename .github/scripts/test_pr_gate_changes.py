@@ -43,6 +43,24 @@ class PlanTest(unittest.TestCase):
         self.assertPlan(plan("ios/src/A.kt"), ios=True)
         self.assertPlan(plan("guard/src/test/A.kt"))
 
+    def test_harmony_build_is_independent_but_sources_still_run_guard(self):
+        workflow = ".github/workflows/harmonyos.yml"
+        self.assertPlan(plan(workflow, "harmony/README.md"), guard=False)
+        for path in ("harmony/client/src/ohosMain/kotlin/Host.kt", "harmony/client/src/commonMain/resources/guide.md",
+                     "harmony/host/entry/src/main/ets/pages/Index.ets", "harmony/tests/build.gradle.kts"):
+            with self.subTest(path):
+                self.assertPlan(plan(workflow, path))
+        self.assertFull(make_plan(["harmony/client/build.gradle.kts"], MODULES, full=True))
+
+    def test_harmony_does_not_mask_other_platforms_or_shared_dependencies(self):
+        host = "harmony/client/src/ohosMain/kotlin/Host.kt"
+        self.assertPlan(plan(host, "app/src/A.kt"), app=True)
+        self.assertPlan(plan(host, "core/src/A.kt"), app=True, wasm=True, ios=True, jvm=[":core:jvmTest"])
+        self.assertFull(plan(host, "thirdparty/compose-dzhz-ui"))
+        self.assertFull(plan("harmony-tools/build.sh"))
+        modules = MODULES | {":reader": Module("reader", jvm_test=":reader:test", reads=frozenset({"harmony/client/src"}))}
+        self.assertPlan(make_plan([host], modules), jvm=[":reader:test"])
+
     def test_documents_and_bots_run_nothing(self):
         for path in ("README.md", "core/README.md", "docs/a.png", "crowdin.yml", "iosApp/project.yml", ".github/scripts/r2_publish.py",
                      ".github/ISSUE_TEMPLATE/bug.yml", ".github/workflows/codeql.yml", ".github/workflows/ios.yml"):

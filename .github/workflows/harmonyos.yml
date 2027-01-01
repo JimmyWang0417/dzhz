@@ -35,7 +35,7 @@ on:
   push:
     branches: [feat/harmony, 'feat/harmony/**', feat/harmonyos, 'feat/harmonyos/**']
   pull_request:
-    branches: [dev, 'feat/harmony-pr*']
+    branches: [main, dev, 'feat/harmony-pr*']
     paths:
       - 'harmony/**'
       - 'shared/**'
@@ -43,7 +43,7 @@ on:
       - 'core/**'
       - 'data/**'
       - 'app/build.gradle.kts'
-      - 'app/src/main/java/com/xjtu/toolbox/auth/MfaDialogHost.kt'
+      - 'app/src/main/assets/**'
       - 'LICENSE'
       - 'THIRD_PARTY_NOTICES.md'
       - 'web/src/wasmJsMain/resources/icons/icon-512.png'
@@ -238,7 +238,7 @@ jobs:
     needs: hap
     if: >-
       github.event_name != 'pull_request' &&
-      (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call') &&
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'push') &&
       github.repository == 'xjtu-dzhz/dzhz' && github.ref == 'refs/heads/main' &&
       inputs.publish_hapstore == true && inputs.hapstore_dry_run == false
     environment: harmony-hapstore

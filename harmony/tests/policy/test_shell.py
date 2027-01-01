@@ -3,7 +3,7 @@ import subprocess
 import tempfile
 import re
 import unittest
-from check_shell import ROOT, REPORT_ARKTS, REPORT_KOTLIN, VIDEO_KOTLIN, VIDEO_ARKTS, findings, allowances, event_base, history_limit
+from check_shell import ROOT, REPORT_ARKTS, REPORT_KOTLIN, VIDEO_KOTLIN, VIDEO_ARKTS, findings, allowances, ensure_push_base, event_base, history_limit
 
 
 _SUBMODULE_UI_SRC = ROOT.parent / "thirdparty/compose-dzhz-ui/ui/src"
@@ -180,6 +180,29 @@ class ShellChecks(unittest.TestCase):
         self.assertTrue(allowances("1 x ArkUI Button") - old)
         with self.assertRaises(ValueError):
             allowances("1 x ArkUI Button\n1 x ArkUI Button")
+
+    def test_comments_cannot_hide_routes_between_mime_patterns(self):
+        for path, source in (
+            ('Phone.kt', 'val mime = "image/*"; val url = "https://a.example"; val end = "*/"'),
+            ('Host.ets', "const x = '/*'; const url = 'https://a.example'; const y = '*/'"),
+        ):
+            self.assertIn('URL https://a.example', list(findings(path, source)))
+            self.assertFalse(list(findings(path, 'val x = 1 // https://ignored.test\n/* Web() */')))
+
+    def test_force_push_fetches_only_the_missing_baseline(self):
+        with tempfile.TemporaryDirectory() as checkout, tempfile.TemporaryDirectory() as origin:
+            for folder in (checkout, origin):
+                subprocess.run(['git', 'init', '-q'], cwd=folder, check=True)
+            subprocess.run(['git', '-c', 'user.email=ci@example.test', '-c', 'user.name=CI',
+                            '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'old'],
+                           cwd=origin, check=True)
+            old = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=origin, text=True).strip()
+            subprocess.run(['git', 'remote', 'add', 'origin', origin], cwd=checkout, check=True)
+            ensure_push_base(checkout, {'before': old})
+            subprocess.run(['git', 'remote', 'remove', 'origin'], cwd=checkout, check=True)
+            ensure_push_base(checkout, {'before': old})
+            with self.assertRaises(ValueError):
+                ensure_push_base(checkout, {'before': '--all'})
 
     def test_event_base_for_pr_push_and_manual_build(self):
         self.assertEqual(event_base({'pull_request': {'base': {'sha': 'b' * 40}}, 'before': 'a' * 40}), 'b' * 40)

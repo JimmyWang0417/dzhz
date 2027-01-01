@@ -140,6 +140,7 @@ function setup({ readSession = () => '', configCookieSync, onRunJavaScript, getU
     MicrophonePermission: class {},
     DeviceVerification: class { cancel() {} },
     ScheduleNotice: class { reset() {} },
+    cleanShareCache: async () => {},
     BackgroundTransfer: class { active = false; clear() {} },
     LegacyContinuousTaskCoordinator: class { clear() {} },
     WebLocationLease: class { watch() {} close() {} invalidate() {} async retry() {} },

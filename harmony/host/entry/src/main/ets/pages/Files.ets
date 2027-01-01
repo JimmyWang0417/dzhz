@@ -42,22 +42,81 @@ async function writeBytesAndClose(file: fs.File, bytes: Uint8Array): Promise<voi
   }
 }
 
+// ShareController.show() does not mean that the receiver has finished reading the URI.
+const shareLifetimeSeconds = 60 * 60
+const activeShareDirs = new Set<string>()
+let shareSession = 0
+let shareCleanup: Promise<void> = Promise.resolve()
+
+async function removeExpiredShare(dir: string, suffix: string, cutoff: number): Promise<void> {
+  if (activeShareDirs.has(dir)) return
+  const folder = await fs.lstat(dir)
+  if (!folder.isDirectory() || folder.isSymbolicLink() || !(folder.mtime <= cutoff)) return
+  const entries = await fs.listFile(dir)
+  if (entries.length > 1) return
+  if (entries.length === 1) {
+    const name = entries[0]
+    if (documentName(name) !== name || !name.toLowerCase().endsWith(suffix)) return
+    const path = dir + '/' + name
+    const file = await fs.lstat(path)
+    if (!file.isFile() || file.isSymbolicLink() || !(file.mtime <= cutoff)) return
+    if ((await fs.lstat(dir)).ino !== folder.ino) return
+    await fs.unlink(path)
+  }
+  if ((await fs.lstat(dir)).ino !== folder.ino || (await fs.listFile(dir)).length !== 0) return
+  await fs.rmdir(dir)
+}
+
+// Serialize reset with subsequent staging so a delayed sweep cannot revoke the new user's URI.
+export function cleanShareCache(context: common.UIAbilityContext, reset: boolean = false): Promise<void> {
+  if (reset) shareSession++
+  shareCleanup = shareCleanup.then(async () => {
+    const root = context.cacheDir
+    if (!root.startsWith('/') || root.length < 2 || root.split('/').some(part => part === '.' || part === '..')) return
+    const cache = await fs.lstat(root)
+    if (!cache.isDirectory() || cache.isSymbolicLink()) return
+    const cutoff = reset ? Number.MAX_SAFE_INTEGER : Date.now() / 1000 - shareLifetimeSeconds
+    for (const name of await fs.listFile(root)) {
+      if (!/^share-(ics|png)-[a-zA-Z0-9]{6}$/.test(name)) continue
+      try {
+        await removeExpiredShare(root + '/' + name, name.startsWith('share-ics-') ? '.ics' : '.png', cutoff)
+      } catch (_) {
+        // A busy or missing entry must not block cleanup of unrelated shares.
+      }
+    }
+  }).catch(() => {})
+  return shareCleanup
+}
+
+async function releaseShare(dir: string, path: string, keep: boolean): Promise<void> {
+  activeShareDirs.delete(dir)
+  if (keep || !dir) return
+  if (path) {
+    try { await fs.unlink(path) } catch (_) {}
+  }
+  try { await fs.rmdir(dir) } catch (_) {}
+}
+
 async function shareIcs(context: common.UIAbilityContext, text: string, name: string,
   active: () => boolean, ready: () => Promise<boolean>): Promise<string> {
   if (!active()) return ''
   if (documentName(name) !== name) throw new Error('文件名无效')
+  const session = shareSession
+  await cleanShareCache(context)
+  if (!active() || session !== shareSession) return ''
   let dir = ''
   let path = ''
   let presented = false
   try {
     dir = await fs.mkdtemp(context.cacheDir + '/share-ics-XXXXXX')
-    if (!active()) return ''
+    activeShareDirs.add(dir)
+    if (!active() || session !== shareSession) return ''
     path = dir + '/' + name
     const bytes = util.TextEncoder.create().encodeInto(text)
     const file = await fs.open(path, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE)
     await writeBytesAndClose(file, bytes)
     // Drain pending cancellations and account resets before showing a private timetable.
-    if (!active() || !await ready() || !active()) return ''
+    if (!active() || !await ready() || !active() || session !== shareSession) return ''
     const data = new systemShare.SharedData({ utd: 'general.ics', uri: fileUri.getUriFromPath(path) })
     await new systemShare.ShareController(data).show(context, {})
     presented = true
@@ -65,13 +124,7 @@ async function shareIcs(context: common.UIAbilityContext, text: string, name: st
   } catch (_) {
     throw new Error('文件分享失败')
   } finally {
-    // The receiver may still read the URI after a successful handoff.
-    if (!presented && dir) {
-      if (path) {
-        try { await fs.unlink(path) } catch (_) {}
-      }
-      try { await fs.rmdir(dir) } catch (_) {}
-    }
+    await releaseShare(dir, path, presented && session === shareSession)
   }
 }
 
@@ -90,6 +143,7 @@ async function presentPng(context: common.UIAbilityContext, token: string, body:
     throw new Error('图片文件名无效')
   }
   if (!active()) return ''
+  const session = shareSession
   const source = context.filesDir + '/export-' + token + '.part'
   const file = await fs.open(source, fs.OpenMode.READ_ONLY)
   let size: number
@@ -105,13 +159,17 @@ async function presentPng(context: common.UIAbilityContext, token: string, body:
     await fs.close(file)
   }
   if (!active()) return ''
+  await cleanShareCache(context)
+  if (!active() || session !== shareSession) return ''
   const dir = await fs.mkdtemp(context.cacheDir + '/share-png-XXXXXX')
+  activeShareDirs.add(dir)
   const path = dir + '/' + input.name
   let presented = false
   try {
+    if (!active() || session !== shareSession) return ''
     await fs.copyFile(source, path)
     if ((await fs.stat(path)).size !== size) throw new Error('图片写入不完整')
-    if (!active()) return ''
+    if (!active() || session !== shareSession) return ''
     if (album) {
       const targets = await choosePngTargets(context, [path], [input.name])
       if (!active() || targets.length === 0) return ''
@@ -136,11 +194,7 @@ async function presentPng(context: common.UIAbilityContext, token: string, body:
     presented = true
     return ''
   } finally {
-    // Once presented, the receiver may need the cache URI after the sheet closes.
-    if (!presented) {
-      try { await fs.unlink(path) } catch (_) {}
-      try { await fs.rmdir(dir) } catch (_) {}
-    }
+    await releaseShare(dir, path, presented && session === shareSession)
   }
 }
 

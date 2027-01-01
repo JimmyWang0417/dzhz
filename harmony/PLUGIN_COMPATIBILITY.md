@@ -4,17 +4,19 @@
 
 ## 鸿蒙接入范围
 
+[鸿蒙插件宿主](client/src/ohosMain/kotlin/PluginHost.ohos.kt)只声明 `web` 与 `web-ui`，未开放 v3 宿主能力，`jsEnabledByChannel = false`。安装时会拒绝要求其他运行时或未提供能力的包。仓库内的 [JSVM 引擎基础代码](client/src/ohosMain/kotlin/HarmonyJsvmEngine.ohos.kt)尚未接入市场插件执行流程。网页扩展在指定页面运行签名脚本与执行独立的 `js-v1` 插件是两条不同路径。
+
 | 入口 | 已接入代码 | 待验证或受限 |
 | --- | --- | --- |
 | Plugins、PluginDetail | 复用原移动端列表、市场、详情和安装确认。市场与手选 ZIP 共用签名和文件校验。已支持 `web`、`web-ui`（同目标互斥）与 `webCasSites` 网页包管理（`PluginArchiveStore` 的 `setEnabled`/`setToolsEnabled`/`setToolEnabled`），升级、停用或卸载时通过 `onSitesInvalidated` 清理对应隔离会话 | 在设备上检查选择器取消、覆盖升级、重启、卸载及签名验证；DEX 执行器仍未启用（`supportedApi = 0`） |
 | PluginWeb | 打开前重新检查已安装包，沿用网页地址与 WebVPN 选择，浏览器主框架按声明的来源限制跳转。Stage 5 已接 `PluginCasSiteOrigins` / `PluginWebVpnOrigins` 与 `PluginCasSessions`（`preparePluginWebSession` 使用 `LandingCasLogin(requireHttpsCredentials = true)`，`pluginWebBrowserCookies` 经 `BrowserCookieInstall.forPluginSite` / `forIssuer` 安装并严格排除 `login.xjtu.edu.cn`、`cas.xjtu.edu.cn` 与 `TGC`），补齐访客 WebVPN 拦截、`incognitoMode: true` 与 `Index.ets` `bindSession`/`isValidSchoolCookie` | 真实校方统一认证、WebVPN 网关免登与设备验收仍待完成 |
-| Plugin、PluginTools | 两条仍未实现 DEX 执行（保持 `supportedApi = 0`），仅保留路由和限制提示。已提前落位零硬编码插件 ID 的纯 KMP 契约（`PluginRuntimeContract.kt` 的 `CanonicalJsonNumber`/`KmpRegisteredPluginTool`/`KmpPluginUserProfile`/`PluginReaderHandoff` 与 `PluginRuntimeSeam.kt` 的 `PluginUiNode`/`PluginRuntimeProvider`/`PluginReaderExtensionSeam`）及 fail-closed `web-ui` 脚本校验注入（`PluginWebUiScript.kt`/`readVerifiedWebUi`/`Index.ets` `webPageScript`） | 未加载 DEX、未运行市场代码，动态工具与代码插件页面仍待跨端运行时方案 |
+| Plugin、PluginTools | [移动端页面注册表](../data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobilePages.kt)将这两条路由标为不支持，保留限制提示 | 未开放代码插件的独立页面或动态工具。`web-ui` 的校验和脚本注入限于声明的网页目标 |
 
 ZIP 只读取单磁盘 ZIP32 中未加密的存储和 Deflate 条目。读取使用 CPF 的系统 zlib。包内路径不会成为本机路径。写入新版本后再替换注册表，注册表写入失败保留旧版本。重启时只清理注册表未引用的版本包。已有注册表必须明确包含 `plugins` 数组。字段缺失、为 null 或类型错误时停止清理和安装，保留原包。设备断电、存储空间不足与真实系统回执仍待验证。
 
 ## 插件与通用平台接口
 
-目标是让同一份插件业务代码调用共享接口，由宿主映射各端系统能力。现有 [Android PluginContext](../plugin/api/src/main/java/com/xjtu/toolbox/plugin/api/PluginApi.kt) 仍包含 Android Context。[PluginHostBindings.kt](../core/src/commonMain/kotlin/com/xjtu/toolbox/plugin/PluginHostBindings.kt) 保留通用宿主接口。当前没有具体代码插件注册或执行器，这些内部接口也未向网页或第三方插件开放。
+目标是让同一份插件业务代码调用共享接口，由宿主映射各端系统能力。现有 [Android PluginContext](../plugin/api/src/main/java/com/xjtu/toolbox/plugin/api/PluginApi.kt) 仍包含 Android Context。[PluginHostBindings.kt](../core/src/commonMain/kotlin/com/xjtu/toolbox/plugin/PluginHostBindings.kt) 保留通用宿主接口。鸿蒙当前未向网页或第三方插件开放这些内部接口。
 
 | 能力 | 共享层负责 | 鸿蒙负责 | 目前边界 |
 | --- | --- | --- | --- |
@@ -51,11 +53,13 @@ ZIP 只读取单磁盘 ZIP32 中未加密的存储和 Deflate 条目。读取使
 
 1. 现有 `web` 协议能保留独立更新，维护成本最低。只运行作者明确发布的网页入口；Stage 5 已为 `web-ui` 接入 fail-closed 验签脚本注入（仅限声明目标且按目标互斥，不可拿来承载普通插件页面），并补齐 `webCasSites` 隔离会话与 WebVPN 预热。
 2. 若上游愿意改模板，可把纯 Kotlin 节点、事件与业务放进 KMP 模块，Android 保留原 DEX 入口，鸿蒙在构建期编入审核过的模块。维护成本中等，插件代码升级需要重发 HAP。Stage 5 已提前落位纯 KMP 契约（`PluginRuntimeContract.kt` 与 `PluginRuntimeSeam.kt`），尚未接入具体第三方代码插件或 DEX 执行器（`supportedApi = 0`）。
-3. 若必须独立热更新，需由上游定义受限、可签名的声明式节点和动作，维护版本与权限边界。成本较高。[当前协议](../docs/plugins.md)明确拒绝 declarative，不能直接启用。动态 DEX 执行协议与代码插件工具仍留待单独评审。
+3. [共享插件协议](../docs/plugins.md)已定义 `declarative` 声明式扩展和 `js-v1` 代码插件。鸿蒙宿主当前未将这两种类型列入支持范围。
 
 共享目录和包规则已通过八份真实清单的 JVM 离线解析。该结果不代表鸿蒙设备已验签或运行插件，五个插件路由仍需逐项验收。
 
 ## 2026-12-25 鸿蒙适配评估表与 JS + DEX 跨端插件体系提案
+
+> 以下各节保留 2026-12-25 的方案讨论。文中的能力表、阶段计划、示例文件名和性能目标均为当时的提案。当前可用范围见[鸿蒙接入范围](#鸿蒙接入范围)，协议定义见[共享插件文档](../docs/plugins.md)。
 
 结合[市场目录](https://github.com/xjtu-dzhz/dzhz-server/blob/HEAD/services/web/public/plugin-market.json)（2026-12-24 快照）与[多端插件提案 #1069](https://github.com/xjtu-dzhz/dzhz/discussions/1069) 中「Android 保留 DEX + 鸿蒙 / iOS 独立运行 JS 逻辑、由宿主原生组件绘制界面」的方向，对全部 8 个市场插件做逐项评估，并提出可落地的 **v3 跨端能力插件体系**。
 

@@ -11,23 +11,46 @@ const files = source('Files').replace(/^import .*\n/gm, '').replace(/^export /gm
 const index = source('Index')
 const handle = index.slice(index.indexOf('  private async handle('), index.indexOf('\n  build()'))
 const bridge = stripTypeScriptTypes(files + '\nnew class {\n' + handle +
-  "\n  context() { return { cacheDir: '/private/cache' } }\n}()")
+  "\n  context() { return { cacheDir: '/private/cache' } }\n  sweep(reset) { return cleanShareCache(this.context(), reset) }\n}()")
 
-function setup({ failShow = false } = {}) {
+function setup({ failShow = false, onShow = async () => {} } = {}) {
   const replies = []
   const records = []
   const directories = new Set()
   const opened = new Map()
   const stored = new Map()
+  const root = '/private/cache'
+  const links = new Set()
+  const listed = []
+  const modified = new Map()
+  let time = 1_800_000_000
+  let sequence = 0
   const page = runInNewContext(bridge, {
+    Date: { now: () => time * 1000 },
     native: { receive: (...reply) => replies.push(reply) },
     util: { TextEncoder: { create: () => ({ encodeInto: text => new TextEncoder().encode(text) }) } },
     fs: {
       OpenMode: { WRITE_ONLY: 1, CREATE: 64 },
+      async lstat(path) {
+        if (path !== root && !directories.has(path) && !stored.has(path)) throw new Error('missing')
+        return {
+          ino: path, mtime: modified.get(path) ?? 1,
+          isDirectory: () => path === root || directories.has(path),
+          isFile: () => stored.has(path),
+          isSymbolicLink: () => links.has(path),
+        }
+      },
+      async listFile(dir) {
+        listed.push(dir)
+        return [...directories, ...stored.keys()]
+          .filter(path => path.slice(0, path.lastIndexOf('/')) === dir)
+          .map(path => path.slice(dir.length + 1))
+      },
       async mkdtemp(prefix) {
         assert.equal(prefix, '/private/cache/share-ics-XXXXXX')
-        const path = prefix.replace('XXXXXX', String(directories.size))
+        const path = prefix.replace('XXXXXX', String(++sequence).padStart(6, '0'))
         directories.add(path)
+        modified.set(path, time)
         return path
       },
       async open(path, flags) {
@@ -37,6 +60,7 @@ function setup({ failShow = false } = {}) {
         const file = { fd: path }
         opened.set(path, file)
         stored.set(path, [])
+        modified.set(path, time)
         return file
       },
       async write(fd, buffer) {
@@ -67,6 +91,7 @@ function setup({ failShow = false } = {}) {
           assert.ok(stored.has(path))
           assert.ok(!opened.has(path))
           records.push({ ...this.record })
+          await onShow()
           if (failShow) throw new Error('internal file URI: ' + this.record.uri)
         }
       },
@@ -75,12 +100,75 @@ function setup({ failShow = false } = {}) {
   page.exports = new Set()
   page.pageVisible = true
   page.waitForForeground = async id => page.exports.has(id)
-  return { page, replies, records, stored, directories }
+  return { page, replies, records, stored, directories, links, listed, modified, advance: seconds => { time += seconds } }
 }
 
 const body = '课表.ics'
 const value = 'BEGIN:VCALENDAR\r\nX-WR-CALNAME:课表\r\nEND:VCALENDAR\r\n'
 const command = (id, name = body) => ({ op: 'shareIcs', id, value, body: name })
+
+test('a later share expires old calendar and image copies, but preserves recent receivers', async () => {
+  const { page, stored, directories, modified, advance } = setup()
+  await page.handle(command(1))
+  const [calendar] = stored.keys()
+  advance(3599)
+  await page.sweep(false)
+  assert.equal(Buffer.from(stored.get(calendar)).toString('utf8'), value)
+  const image = '/private/cache/share-png-abC123'
+  const recent = '/private/cache/share-png-def456'
+  for (const dir of [image, recent]) {
+    directories.add(dir)
+    stored.set(dir + '/report.png', [1])
+  }
+  modified.set(recent + '/report.png', 1_800_003_599)
+  advance(1)
+  await page.handle(command(2))
+  assert.ok(!stored.has(calendar))
+  assert.ok(!directories.has(image))
+  assert.ok(stored.has(recent + '/report.png'))
+  assert.equal(stored.size, 2)
+  const reset = page.sweep(true)
+  await Promise.all([reset, page.handle(command(3))])
+  assert.equal(stored.size, 1)
+  assert.ok([...stored.keys()][0].endsWith('share-ics-000003/' + body))
+})
+
+test('sweeps do not follow links, descend into nested trees or erase mixed or unrelated directories', async () => {
+  const { page, stored, directories, links, listed } = setup()
+  const root = '/private/cache/'
+  const alias = root + 'share-ics-link01'
+  const fileAlias = root + 'share-png-link02'
+  const mixed = root + 'share-ics-mixed0'
+  const nested = root + 'share-ics-branch'
+  const wrong = root + 'share-png-wrong0'
+  const other = root + 'share-ics-abcdef0'
+  for (const dir of [alias, fileAlias, mixed, nested, nested + '/tree', wrong, other]) directories.add(dir)
+  for (const path of [alias + '/a.ics', fileAlias + '/b.png', mixed + '/c.ics', mixed + '/keep.txt',
+    nested + '/tree/secret.ics', wrong + '/d.ics', other + '/e.ics']) stored.set(path, [1])
+  links.add(alias)
+  links.add(fileAlias + '/b.png')
+  const before = [...stored.keys()]
+  await page.sweep(true)
+  assert.deepEqual([...stored.keys()], before)
+  assert.equal(directories.size, 7)
+  assert.ok(!listed.includes(alias) && !listed.includes(nested + '/tree') && !listed.includes(other))
+})
+
+test('account reset during the share panel revokes the old URI when the pending operation settles', async () => {
+  const started = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  const { page, stored, directories } = setup({ onShow: async () => {
+    started.resolve()
+    await finish.promise
+  } })
+  const pending = page.handle(command(1))
+  await started.promise
+  await page.sweep(true)
+  finish.resolve()
+  await pending
+  assert.equal(stored.size, 0)
+  assert.equal(directories.size, 0)
+})
 
 test('shareIcs hands off complete private files with the original name and distinct URIs', async () => {
   const { page, replies, records, stored } = setup()

@@ -38,7 +38,7 @@ import { MicrophonePermission } from './MicrophonePermission'
 import { DeviceVerification } from './DeviceVerification'
 import { RingerModeWatcher, deviceOperation, publishSystemLanguage } from './Device'
 import { hasPendingLaunch, observeLaunch, deliverLaunch } from '../entryability/Launch'
-import { fileOperation } from './Files'
+import { cleanShareCache, fileOperation } from './Files'
 import { AgentPdfSessions, pdfOperation, pdfUnavailableMessage } from './PdfFiles'
 
 interface Command {
@@ -1202,6 +1202,7 @@ struct Index {
       native.receive(0, 51, '0')
       this.publishLanguage()
       const context = this.context()
+      cleanShareCache(context)
       let windowId = -1
       try { windowId = context.windowStage.getMainWindowSync().getWindowProperties().id } catch (_) {}
       native.receive(0, 57, String(windowId))
@@ -1400,6 +1401,7 @@ struct Index {
     this.resumeForegroundWaiters(false)
     for (const id of this.exports) native.receive(id, 1, '')
     this.exports.clear()
+    cleanShareCache(this.context(), true)
     this.agentPdfs?.clear()
     this.closeWeb(false, true)
     // Keep the barrier raised across failures, including resets with no mounted Web.

@@ -5,7 +5,8 @@
 模块、依赖和读了哪些文件都从 Gradle 构建脚本里取，这里不维护名单：新增模块、改依赖都不用动这个脚本。
 
 - 对不上模块的路径（根构建脚本、build-logic、版本目录、组件库子模块、多数工作流等）按全量跑。
-- 文档、模板、机器人工作流和只归 iOS Build 管的文件不触发任何 job。
+- 文档、模板、机器人工作流、iOS 工程和独立平台打包工作流不触发构建或 guard。
+- harmony/ 由独立的 HarmonyOS Packaging 构建，仍参加全仓库 guard 检查。
 - 其余改动都跑 guard：那里的检查扫的是整个仓库，与改了哪个模块无关。
 - 推送 dev、手动触发或带 ci/full 标签时全量。
 """
@@ -31,7 +32,7 @@ IRRELEVANT = re.compile(
     r"|^crowdin\.yml$"
     r"|^iosApp/"
     r"|^\.github/(ISSUE_TEMPLATE|DISCUSSION_TEMPLATE|scripts)/"
-    r"|^\.github/workflows/(announce|discussion-commands|vote-tally|beta-sync|main-guard|issue-lifecycle|codeql|pr-preview|ios)\.yml$"
+    r"|^\.github/workflows/(announce|discussion-commands|vote-tally|beta-sync|main-guard|issue-lifecycle|codeql|pr-preview|ios|harmonyos)\.yml$"
 )
 
 INCLUDE = re.compile(r"\binclude\(([^)]*)\)")
@@ -153,12 +154,13 @@ def make_plan(changed_files: Iterable[str], modules: Mapping[str, Module], *, fu
     if not relevant:
         return Plan("只改了文档或与构建无关的配置，全部跳过")
 
-    owners = {path: owner_of(path, modules) for path in relevant if not path.startswith("guard/")}
+    # 这两个独立构建不在根工程内。它们的代码仍需跑 guard，且不能漏掉直接读取这些文件的模块。
+    owners = {path: owner_of(path, modules) for path in relevant if not path.startswith(("guard/", "harmony/"))}
     unowned = [path for path, owner in owners.items() if owner is None]
     if unowned:
         return plan_for(modules, modules, f"{unowned[0]} 等 {len(unowned)} 个文件不属于单个模块，全量")
 
-    changed = set(owners.values()).union(*(readers_of(path, modules) for path in owners))
+    changed = set(owners.values()).union(*(readers_of(path, modules) for path in relevant))
     affected = with_dependents(changed, modules)
     return plan_for(affected, modules, f"改动涉及 {' '.join(sorted(changed)) or 'guard'}，受影响的模块共 {len(affected)} 个")
 

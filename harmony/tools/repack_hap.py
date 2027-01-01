@@ -111,7 +111,9 @@ def repack(path, compressor="auto", rawfiles=False):
             for item in source.infolist():
                 if item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
                     raise ValueError(f"unsupported ZIP method for {item.filename}")
-                write_entry(output, copy.copy(item), source.read(item), lib, rawfiles)
+                entry = copy.copy(item)
+                entry.date_time = (1980, 1, 1, 0, 0, 0)
+                write_entry(output, entry, source.read(item), lib, rawfiles)
         with zipfile.ZipFile(tmp) as archive:
             bad = archive.testzip()
             if bad is not None:

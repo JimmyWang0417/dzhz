@@ -81,6 +81,13 @@ object PidaiTaskStore {
         update(accountId) { tasks -> tasks.map { if (it.id == id) it.copy(lastRun = at) else it } }
     }
 
+    /** 请求返回后，只确认发起时的任务。被替换、被取消或已有结果的任务都不再投递。 */
+    fun markRunIfUnchanged(accountId: String, expected: PidaiTask, at: Long): Boolean =
+        update(accountId) { tasks ->
+            if (expected !in tasks) null
+            else tasks.map { if (it == expected) it.copy(lastRun = at) else it }
+        }
+
     /** 后台约一小时看一次：跨过零点的那一次，前一天深夜该跑的还补得上。 */
     private const val CATCH_UP_HOURS = 3
 

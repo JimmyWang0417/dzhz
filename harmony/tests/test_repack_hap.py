@@ -14,6 +14,16 @@ RAW = "resources/rawfile/"
 
 
 class RepackHapTest(unittest.TestCase):
+    def test_repacking_normalizes_entry_times(self):
+        outputs = []
+        for year in (2020, 2026):
+            with zipfile.ZipFile(self.path, "w") as archive:
+                info = zipfile.ZipInfo("module.json", (year, 3, 4, 5, 6, 8))
+                archive.writestr(info, b"{}")
+            repack_hap.repack(self.path, compressor="zlib")
+            outputs.append(self.path.read_bytes())
+        self.assertEqual(*outputs)
+
     def setUp(self):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)

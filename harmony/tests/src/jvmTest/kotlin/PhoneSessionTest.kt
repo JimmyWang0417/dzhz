@@ -1,6 +1,12 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.lms.KtorLmsBusyException
+import com.xjtu.toolbox.lms.KtorLmsExpired
+import com.xjtu.toolbox.lms.KtorLmsIdentity
+import kotlinx.coroutines.CancellationException
 import kotlin.test.*
 
 class PhoneSessionTest {
@@ -49,19 +55,32 @@ class PhoneSessionTest {
     }
 
     @Test fun webChangesRequireTheSameLmsIdentityAndRejectOldResponses() = kotlinx.coroutines.test.runTest {
-        val identity = LmsIdentity()
+        val identity = KtorLmsIdentity()
         val version = identity.verify { 17 }
         assertEquals(version, identity.verify { error("already verified") })
         assertEquals(17, identity.checkProfile(version, 17))
-        assertFailsWith<Expired> { identity.checkProfile(version, 42) }
-        assertFailsWith<Expired> { identity.checkProfile(version, null) }
+        assertFailsWith<KtorLmsExpired> { identity.checkProfile(version, 42) }
+        assertFailsWith<KtorLmsExpired> { identity.checkProfile(version, null) }
         identity.beginWeb()
-        assertFailsWith<HostError> { identity.checkVersion(version) }
-        assertFailsWith<HostError> { identity.checkProfile(version, 17) }
-        assertFailsWith<HostError> { identity.verify { 17 } }
+        assertFailsWith<KtorLmsBusyException> { identity.checkVersion(version) }
+        assertFailsWith<KtorLmsBusyException> { identity.checkProfile(version, 17) }
+        val busy = assertFailsWith<KtorLmsBusyException> { identity.verify { 17 } }
+        assertEquals(busy.message, phoneErrorMessage(busy, "fallback"))
         identity.endWeb()
-        assertFailsWith<Expired> { identity.verify { 42 } }
-        assertFailsWith<Expired> { identity.verify { null } }
+        assertFailsWith<KtorLmsExpired> { identity.verify { 42 } }
+        assertFailsWith<KtorLmsExpired> { identity.verify { null } }
         assertNotEquals(version, identity.verify { 17 })
+    }
+
+    @Test fun sessionErrorsAreLocalizedAndUntrustedMessagesStayHidden() {
+        val otherExpired = object : Exception("private details"), SessionExpiredFailure {}
+        for (error in listOf(Expired(), KtorLmsExpired(), otherExpired)) {
+            assertEquals(FriendlyError.of(Expired()), phoneErrorMessage(error, "fallback"))
+        }
+        assertEquals("retry", phoneErrorMessage(HostError("retry"), "fallback"))
+        assertEquals("fallback", phoneErrorMessage(KtorLmsBusyException(""), "fallback"))
+        assertEquals("fallback", phoneErrorMessage(Exception("private details"), "fallback"))
+        val cancelled = CancellationException("closed")
+        assertSame(cancelled, assertFailsWith<CancellationException> { phoneErrorMessage(cancelled, "fallback") })
     }
 }

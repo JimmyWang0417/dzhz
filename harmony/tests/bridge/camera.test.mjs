@@ -8,6 +8,20 @@ const source = readFileSync(new URL('../../host/entry/src/main/ets/pages/CameraP
 const code = stripTypeScriptTypes(source.replace(/^import .*$/gm, '').replace(/^export /gm, '')) + '\nCameraPreview'
 const context = { applicationInfo: { accessTokenId: 91 } }
 const flush = () => new Promise(resolve => setImmediate(resolve))
+
+test('the in-use camera permission covers QR scanning and face check-in in both languages', () => {
+  const read = path => JSON.parse(readFileSync(new URL('../../host/entry/src/main/' + path, import.meta.url), 'utf8'))
+  const camera = read('module.json5').module.requestPermissions.find(p => p.name === 'ohos.permission.CAMERA')
+  assert.equal(camera.usedScene.when, 'inuse')
+  assert.equal(camera.reason, '$string:scan_camera')
+  for (const [locale, qr, face] of [['base', /扫码/, /人脸签到/], ['en', /QR code/i, /face check-in/i]]) {
+    const strings = read('resources/' + locale + '/element/string.json').string
+    const text = strings.find(entry => entry.name === 'scan_camera').value
+    assert.match(text, qr)
+    assert.match(text, face)
+  }
+})
+
 function fixture() {
   const log = [], frames = []
   const env = { allowed: true, log, frames }

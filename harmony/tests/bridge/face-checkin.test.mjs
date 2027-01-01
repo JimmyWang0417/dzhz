@@ -147,6 +147,7 @@ function setup({ cameraGranted = true, sessionPayload = '' } = {}) {
     LegacyContinuousTaskCoordinator: class { clear() {} },
     TransientLease: class { active = false; stop() {} },
     ScheduleNotice: class { reset() {} },
+    cleanShareCache: async () => {},
     VideoSurfaces: class { visibility() {} },
     VideoWindow: class { update() {} },
     RiveSurfaces: class { visibility() {} },
