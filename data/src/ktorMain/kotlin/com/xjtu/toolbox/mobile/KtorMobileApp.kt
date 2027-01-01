@@ -766,7 +766,7 @@ private fun KtorAccountRoot(
         }
         else -> {
             // 与 Android 主壳一致：未登录也直接进入主界面，首启自动打开一次账号管理页
-            val id = if (isLoggedIn) (active?.accountId ?: DEMO_ACCOUNT_ID) else ""
+            val id = if (isLoggedIn) active?.accountId ?: DEMO_ACCOUNT_ID else ""
             val type = active?.accountType ?: AccountType.UNDERGRADUATE
             // 演示不持有任何真实登录代次，不能借此申请站点会话或接收网页凭据。
             val epoch = if (demo != null) Long.MIN_VALUE else state.epoch

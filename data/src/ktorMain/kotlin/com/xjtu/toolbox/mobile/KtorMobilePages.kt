@@ -74,6 +74,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.BrowserLoginScope
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.account.ProfileAvatarState
 import com.xjtu.toolbox.account.ProfileInlineLoginState
 import com.xjtu.toolbox.account.ProfileLogoutDialogState
 import com.xjtu.toolbox.account.ProfileScreen
@@ -446,12 +447,13 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
             val feedbackDiagnostics = remember(context.platform) {
                 { ktorDiagnosticsText(context.platform) }
             }
+            val openCommunity: () -> Unit = { context.open(AppRoute.Community) }
             CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides feedbackDiagnostics) {
                 FeedbackScreen(
                     source = context.platform.profile.feedbackSource,
                     onOpenUrl = { url -> context.workspace.openPublicLink(browserPublicActionUrl(url, context.workspace.vpn)) },
                     onBack = context.back,
-                    onOpenCommunity = if (context.isDemo) null else ({ context.open(AppRoute.Community) }),
+                    onOpenCommunity = if (context.isDemo) null else openCommunity,
                     polls = remember { ktorFeedbackPolls() },
                     store = if (context.isDemo) FeedbackStore.demo else FeedbackStore,
                 )
@@ -628,6 +630,13 @@ internal fun KtorAgentContent(
     val scope = rememberCoroutineScope()
     val voice = rememberKtorMobileAgentVoice(workspace)
     val signedIn = !workspace.isDemo && workspace.isLoggedIn
+    val appearanceSection: @Composable () -> Unit = {
+        Column {
+            KtorPidaiPushSection(workspace)
+            KtorExternalStudySceneSection(workspace.platform)
+        }
+    }
+    val pushPreferences: @Composable () -> Unit = { KtorPidaiPushSection(workspace, persona = false) }
     AgentScreen(
         host = handle.host,
         imagePicker = { room, onPicked ->
@@ -645,8 +654,8 @@ internal fun KtorAgentContent(
             if (inPanel) agentWelcomePlainHero(heading, facts, now) else PidaiHero(heading, facts, now)
         },
         pokeWhisper = { if (!inPanel) PokeWhisper(it) },
-        appearanceSection = if (!signedIn) null else ({ Column { KtorPidaiPushSection(workspace); KtorExternalStudySceneSection(workspace.platform) } }),
-        pushPreferences = if (!signedIn) null else ({ KtorPidaiPushSection(workspace, persona = false) }),
+        appearanceSection = if (signedIn) appearanceSection else null,
+        pushPreferences = if (signedIn) pushPreferences else null,
         contentTopPadding = frame.topPadding,
     )
 }
@@ -761,6 +770,114 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
     val demo = workspace.demo?.student
     val loggedIn = workspace.isLoggedIn
     val state by workspace.accounts.state.collectAsState()
+    val dataStrings = DataStrings.current
+    val accountStrings = AccountStrings.current
+    val accountId = if (loggedIn) demo?.studentId ?: workspace.accountId else ""
+    val inlineLogin = rememberKtorInlineLogin(workspace, loggedIn)
+    val identity = rememberKtorProfileIdentity(workspace, loggedIn, accountId)
+    val effectiveProfile = identity.profile
+    val avatarState = identity.avatar
+    val downloadSummary = rememberKtorProfileDownloads(workspace, loggedIn, accountId)
+
+    val displayName = if (loggedIn) {
+        demo?.name ?: effectiveProfile?.name?.takeIf { it.isNotBlank() } ?: state.active?.takeIf { it.accountId == accountId }?.nickname?.takeIf { it.isNotBlank() } ?: accountId
+    } else {
+        accountStrings.appName
+    }
+    val heroSubtitle = if (loggedIn) {
+        listOfNotNull(
+            accountId,
+            (demo?.major ?: effectiveProfile?.professionName)?.takeIf { it.isNotBlank() },
+        ).joinToString("\n")
+    } else {
+        accountStrings.heroLoginPrompt
+    }
+    val heroTags = if (loggedIn) {
+        listOfNotNull(
+            (demo?.academy ?: effectiveProfile?.academyName)?.takeIf { it.isNotBlank() },
+            (demo?.className ?: effectiveProfile?.className)?.takeIf { it.isNotBlank() },
+        )
+    } else {
+        emptyList()
+    }
+    val accountCount = state.accounts.size + if (demo != null || workspace.options.added) 1 else 0
+
+    ReportToPidai(
+        title = accountStrings.appName,
+        screenshotAllowed = { loggedIn && demo == null },
+    ) {
+        if (!loggedIn) return@ReportToPidai "未登录统一身份认证，页面上有账号密码输入框。" // l10n-ignore
+        pidaiSnapshot {
+            note("已登录：$displayName（$accountId，${workspace.accountType.displayName}）") // l10n-ignore
+            effectiveProfile?.let { p ->
+                val parts = listOfNotNull(
+                    p.departmentName.takeIf { it.isNotBlank() },
+                    p.academyName.takeIf { it.isNotBlank() },
+                    p.professionName.takeIf { it.isNotBlank() },
+                    p.className.takeIf { it.isNotBlank() },
+                    p.campusName.takeIf { it.isNotBlank() },
+                )
+                if (parts.isNotEmpty()) note("学籍：" + parts.joinToString("｜")) // l10n-ignore
+            }
+            downloadSummary?.let { note("下载：$it") } // l10n-ignore
+            if (accountCount > 0) note("已保存账号：$accountCount 个") // l10n-ignore
+        }
+    }
+
+    val scroll = rememberReportedScrollState(frame.scrollBehavior)
+    ProfileScreen(
+        isLoggedIn = loggedIn,
+        name = displayName,
+        subtitle = heroSubtitle,
+        tags = heroTags,
+        avatar = avatarState?.image,
+        avatarVersion = avatarState?.version ?: 0,
+        onAvatarClick = when {
+            !loggedIn -> null
+            demo != null -> { { showBriefMessage(DEMO_UNAVAILABLE) } }
+            else -> avatarState?.edit
+        },
+        onHeroClick = { context.open(AppRoute.Accounts) },
+        onNavigate = context.open,
+        accountCount = accountCount,
+        downloadSummary = downloadSummary,
+        showStudentInfo = true,
+        studentInfoSubtitle = dataStrings.ktorProfileStudentInfoSubtitle,
+        showDownloads = true,
+        showPlugins = true,
+        pluginsTitle = dataStrings.ktorPluginsTitle,
+        pluginsSubtitle = dataStrings.ktorProfilePluginsSubtitle,
+        showSponsor = demo == null,
+        inlineLogin = inlineLogin,
+        logoutLabel = if (demo != null) dataStrings.ktorExitDemoMode else dataStrings.ktorLogoutTitle,
+        logoutDialog = ProfileLogoutDialogState(
+            title = if (demo != null) dataStrings.ktorExitDemoMode else dataStrings.ktorLogoutTitle,
+            summary = if (demo != null) dataStrings.ktorLogoutDemoSummary else dataStrings.ktorLogoutSummary,
+            confirmLabel = if (demo != null) dataStrings.ktorConfirm else dataStrings.ktorLogoutTitle,
+            cancelLabel = dataStrings.ktorCancel,
+            danger = true,
+        ),
+        onLogoutClick = {
+            workspace.scope.launch {
+                try {
+                    if (demo != null) workspace.options.leave()
+                    else workspace.accounts.logout()
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (e: Exception) {
+                    showFailure(workspace.platform.errorMessage(e, dataStrings.ktorLogoutFailed))
+                }
+            }
+        },
+        scrollState = scroll,
+        scrollConnection = frame.scrollBehavior.nestedScrollConnection,
+        topPadding = frame.topPadding,
+        bottomPadding = frame.bottomPadding,
+    )
+}
+
+@Composable
+private fun rememberKtorInlineLogin(workspace: KtorWorkspace, loggedIn: Boolean): ProfileInlineLoginState? {
     val scope = rememberCoroutineScope()
     val dataStrings = DataStrings.current
     val accountStrings = AccountStrings.current
@@ -768,9 +885,58 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
     var password by remember { mutableStateOf("") }
     var loggingIn by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf<String?>(null) }
+    if (loggedIn) return null
 
+    fun submitLogin() {
+        val user = username.trim()
+        if (user.isBlank() || password.isBlank()) {
+            loginError = accountStrings.errorMissingCredentials
+            return
+        }
+        loggingIn = true
+        loginError = null
+        scope.launch {
+            try {
+                workspace.accounts.loginFromProfile(user, password, AccountType.UNDERGRADUATE)
+                password = ""
+                loginError = null
+                // 新账号页面的 LaunchedEffect 用已提交的会话刷新资料。
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (e: Exception) {
+                loginError = FriendlyError.of(e, accountStrings.actionLogin)
+            } finally {
+                loggingIn = false
+            }
+        }
+    }
+
+    return ProfileInlineLoginState(
+        username = username,
+        onUsernameChange = { username = it; loginError = null },
+        password = password,
+        onPasswordChange = { password = it; loginError = null },
+        isBusy = loggingIn,
+        error = loginError,
+        busyText = accountStrings.loginBusy,
+        title = dataStrings.ktorProfileLoginTitle,
+        subtitle = dataStrings.ktorProfileLoginSubtitle,
+        buttonLabel = accountStrings.loginButton,
+        localHint = dataStrings.ktorProfilePasswordLocalHint,
+        onSubmit = ::submitLogin,
+    )
+}
+
+private class KtorProfileIdentity(val profile: HelloProfile?, val avatar: ProfileAvatarState?)
+
+@Composable
+private fun rememberKtorProfileIdentity(
+    workspace: KtorWorkspace,
+    loggedIn: Boolean,
+    accountId: String,
+): KtorProfileIdentity {
+    val demo = workspace.demo?.student
     val pageVisible = LocalPageVisible.current
-    val accountId = if (loggedIn) (demo?.studentId ?: workspace.accountId) else ""
     val avatarStorage = remember(workspace, demo, loggedIn, accountId) {
         if (!loggedIn || demo != null || accountId.isEmpty()) null
         else workspace.platform.profile.createAvatarStorage(workspace.epoch, accountId)
@@ -837,7 +1003,17 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
             )
         }
     } else null
+    return KtorProfileIdentity(effectiveProfile, avatarState)
+}
 
+@Composable
+private fun rememberKtorProfileDownloads(
+    workspace: KtorWorkspace,
+    loggedIn: Boolean,
+    accountId: String,
+): String? {
+    val demo = workspace.demo?.student
+    val dataStrings = DataStrings.current
     val downloadSummary by produceState<String?>(null, workspace, demo, loggedIn, accountId) {
         if (!loggedIn || demo != null || accountId.isEmpty()) {
             value = null
@@ -848,141 +1024,7 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
         }
         value = if (count > 0) dataStrings.ktorProfileDownloadsCount(count) else dataStrings.ktorProfileDownloadsNone
     }
-
-    val displayName = if (loggedIn) {
-        demo?.name ?: effectiveProfile?.name?.takeIf { it.isNotBlank() } ?: state.active?.takeIf { it.accountId == accountId }?.nickname?.takeIf { it.isNotBlank() } ?: accountId
-    } else {
-        accountStrings.appName
-    }
-    val heroSubtitle = if (loggedIn) {
-        listOfNotNull(
-            accountId,
-            (demo?.major ?: effectiveProfile?.professionName)?.takeIf { it.isNotBlank() },
-        ).joinToString("\n")
-    } else {
-        accountStrings.heroLoginPrompt
-    }
-    val heroTags = if (loggedIn) {
-        listOfNotNull(
-            (demo?.academy ?: effectiveProfile?.academyName)?.takeIf { it.isNotBlank() },
-            (demo?.className ?: effectiveProfile?.className)?.takeIf { it.isNotBlank() },
-        )
-    } else {
-        emptyList()
-    }
-    val accountCount = state.accounts.size + if (demo != null || workspace.options.added) 1 else 0
-
-    ReportToPidai(
-        title = accountStrings.appName,
-        screenshotAllowed = { loggedIn && demo == null },
-    ) {
-        if (!loggedIn) return@ReportToPidai "未登录统一身份认证，页面上有账号密码输入框。" // l10n-ignore
-        pidaiSnapshot {
-            note("已登录：$displayName（$accountId，${workspace.accountType.displayName}）") // l10n-ignore
-            effectiveProfile?.let { p ->
-                val parts = listOfNotNull(
-                    p.departmentName.takeIf { it.isNotBlank() },
-                    p.academyName.takeIf { it.isNotBlank() },
-                    p.professionName.takeIf { it.isNotBlank() },
-                    p.className.takeIf { it.isNotBlank() },
-                    p.campusName.takeIf { it.isNotBlank() },
-                )
-                if (parts.isNotEmpty()) note("学籍：" + parts.joinToString("｜")) // l10n-ignore
-            }
-            downloadSummary?.let { note("下载：$it") } // l10n-ignore
-            if (accountCount > 0) note("已保存账号：$accountCount 个") // l10n-ignore
-        }
-    }
-
-    fun submitLogin() {
-        val user = username.trim()
-        if (user.isBlank() || password.isBlank()) {
-            loginError = accountStrings.errorMissingCredentials
-            return
-        }
-        loggingIn = true
-        loginError = null
-        scope.launch {
-            try {
-                workspace.accounts.loginFromProfile(user, password, AccountType.UNDERGRADUATE)
-                password = ""
-                loginError = null
-                // 新账号页面的 LaunchedEffect 用已提交的会话刷新资料。
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (e: Exception) {
-                loginError = FriendlyError.of(e, accountStrings.actionLogin)
-            } finally {
-                loggingIn = false
-            }
-        }
-    }
-
-    val scroll = rememberReportedScrollState(frame.scrollBehavior)
-    ProfileScreen(
-        isLoggedIn = loggedIn,
-        name = displayName,
-        subtitle = heroSubtitle,
-        tags = heroTags,
-        avatar = avatarState?.image,
-        avatarVersion = avatarState?.version ?: 0,
-        onAvatarClick = when {
-            !loggedIn -> null
-            demo != null -> { { showBriefMessage(DEMO_UNAVAILABLE) } }
-            else -> avatarState?.edit
-        },
-        onHeroClick = { context.open(AppRoute.Accounts) },
-        onNavigate = context.open,
-        accountCount = accountCount,
-        downloadSummary = downloadSummary,
-        showStudentInfo = true,
-        studentInfoSubtitle = dataStrings.ktorProfileStudentInfoSubtitle,
-        showDownloads = true,
-        showPlugins = true,
-        pluginsTitle = dataStrings.ktorPluginsTitle,
-        pluginsSubtitle = dataStrings.ktorProfilePluginsSubtitle,
-        showSponsor = demo == null,
-        inlineLogin = if (!loggedIn) {
-            ProfileInlineLoginState(
-                username = username,
-                onUsernameChange = { username = it; loginError = null },
-                password = password,
-                onPasswordChange = { password = it; loginError = null },
-                isBusy = loggingIn,
-                error = loginError,
-                busyText = accountStrings.loginBusy,
-                title = dataStrings.ktorProfileLoginTitle,
-                subtitle = dataStrings.ktorProfileLoginSubtitle,
-                buttonLabel = accountStrings.loginButton,
-                localHint = dataStrings.ktorProfilePasswordLocalHint,
-                onSubmit = ::submitLogin,
-            )
-        } else null,
-        logoutLabel = if (demo != null) dataStrings.ktorExitDemoMode else dataStrings.ktorLogoutTitle,
-        logoutDialog = ProfileLogoutDialogState(
-            title = if (demo != null) dataStrings.ktorExitDemoMode else dataStrings.ktorLogoutTitle,
-            summary = if (demo != null) dataStrings.ktorLogoutDemoSummary else dataStrings.ktorLogoutSummary,
-            confirmLabel = if (demo != null) dataStrings.ktorConfirm else dataStrings.ktorLogoutTitle,
-            cancelLabel = dataStrings.ktorCancel,
-            danger = true,
-        ),
-        onLogoutClick = {
-            workspace.scope.launch {
-                try {
-                    if (demo != null) workspace.options.leave()
-                    else workspace.accounts.logout()
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (e: Exception) {
-                    showFailure(workspace.platform.errorMessage(e, dataStrings.ktorLogoutFailed))
-                }
-            }
-        },
-        scrollState = scroll,
-        scrollConnection = frame.scrollBehavior.nestedScrollConnection,
-        topPadding = frame.topPadding,
-        bottomPadding = frame.bottomPadding,
-    )
+    return downloadSummary
 }
 
 // ── 教务页 ──
@@ -1849,6 +1891,12 @@ internal fun KtorEmbeddedBrowserView(
             }
         }
     }
+    val useWebVpn: () -> Unit = {
+        val target = workspace.vpn.toVpnUrl(page.url)
+        if (target.isNotBlank() && target != page.url) {
+            page.load(target)
+        }
+    }
     if (classroom) PidaiHideOrb()
     val visible = LocalPageVisible.current
     val ready = visible.value && !page.bounds.isEmpty
@@ -1881,12 +1929,7 @@ internal fun KtorEmbeddedBrowserView(
                     else shareLink(page.shareTitle(target), target)
                 },
                 onAskAgent = askAgentAction,
-                onUseWebVpn = if (!workspace.isDemo && page.canUseVpn && !isWebVpn) ({
-                    val target = workspace.vpn.toVpnUrl(page.url)
-                    if (target.isNotBlank() && target != page.url) {
-                        page.load(target)
-                    }
-                }) else null,
+                onUseWebVpn = if (!workspace.isDemo && page.canUseVpn && !isWebVpn) useWebVpn else null,
                 onExternal = openOriginal,
                 onMenuExpandedChange = { page.menuOpen = it },
             )

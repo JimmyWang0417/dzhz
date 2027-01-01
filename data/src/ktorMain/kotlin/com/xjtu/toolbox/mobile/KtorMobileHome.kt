@@ -365,268 +365,7 @@ internal class KtorHomeState(pinned: List<String>?) {
             val nowMs = Clock.System.now().toEpochMilliseconds()
             val coolingDown = !force && lastCompletedAtMs > 0L && nowMs - lastCompletedAtMs in 0 until SILENT_COOLDOWN_MS
             val latest = withContext(Dispatchers.Default) {
-                val out = remote.toMutableMap()
-                fun saveStat(route: AppRoute, stat: HomeStat?) {
-                    if (!workspace.isCurrent()) return
-                    if (stat == null) {
-                        out.remove(route.id)
-                        workspace.cache.dropJson(MobileHomeSummaries.summaryKey(route.id))
-                    } else {
-                        out[route.id] = stat
-                        MobileHomeSummaries.push(workspace.cache, route, stat)
-                    }
-                }
-                val sources = KtorHomeSources(
-                    accounts = workspace.accounts,
-                    epoch = workspace.epoch,
-                    cache = workspace.cache,
-                )
-                if (library != null && (!coolingDown || library.needsHomeRefresh())) {
-                    try {
-                        library.readForHome { booking ->
-                            saveStat(AppRoute.Library, sources.libraryStat(booking))
-                        }
-                    } catch (cancel: CancellationException) {
-                        throw cancel
-                    } catch (_: Exception) {
-                        // Other home data can still be refreshed.
-                    }
-                }
-                try {
-                    // Rebuild the account's in-memory ledger on cold start. Do not persist raw
-                    // transactions in an exportable preferences partition or a reusable session.
-                    val cachedCard = workspace.card.homeSnapshot(workspace.accountId)
-                    val today = todayOnCampus()
-                    val from = today.minus(29, DateTimeUnit.DAY)
-                    val due = force || workspace.card.needsHomeLedger(workspace.accountId, from, today, nowMs)
-                    // A payment can change the balance during the general home cooldown.
-                    if (coolingDown && (!due || cachedCard == null)) return@withContext out
-                    if (due && workspace.isCurrent() &&
-                        workspace.accounts.canRefreshSilently(workspace.epoch, workspace.accountId)
-                    ) {
-                        val source = workspace.card.homeSource()
-                        if (force || cachedCard == null) {
-                            val info = source.card()
-                            if (workspace.isCurrent()) source.persistCard(info, workspace.accountId)
-                        }
-                        if (workspace.isCurrent()) {
-                            try {
-                                val txs = source.allTransactions(from, today, maxPages = 10)
-                                if (workspace.isCurrent()) source.persistTransactions(txs, from, today, workspace.accountId)
-                            } catch (cancel: CancellationException) {
-                                throw cancel
-                            } catch (_: Exception) {
-                                // Keep a valid balance and any previous complete ledger.
-                            }
-                        }
-                    }
-                    val cardSnapshot = workspace.card.homeSnapshot(workspace.accountId)
-                    if (cardSnapshot != null && workspace.isCurrent()) {
-                        saveStat(AppRoute.CampusCard, MobileHomeSummary.cardStat(cardSnapshot.cardInfo.balance, cardSnapshot.transactions))
-                    }
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                }
-                if (coolingDown) return@withContext out
-                try {
-                    val stat = sources.attendanceStat()
-                    if (stat != null && workspace.isCurrent()) saveStat(AppRoute.Attendance, stat)
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                }
-                try {
-                    saveStat(AppRoute.JwappScore, sources.scores())
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                }
-                try {
-                    saveStat(AppRoute.DegreeProgress, sources.degree())
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                }
-                try {
-                    val fitness = ktorFitnessSource(workspace.accounts, workspace.epoch, interactive = false)
-                    val years = orderedFitnessYears(fitness.years())
-                    for (year in years.take(3)) {
-                        val score = try {
-                            fitness.score(year.yearNum)
-                        } catch (cancel: CancellationException) {
-                            throw cancel
-                        } catch (_: Exception) {
-                            continue
-                        }
-                        if (score.hasResults() && workspace.isCurrent()) {
-                            saveStat(AppRoute.Fitness, fitnessHomeStat(year.name, score))
-                            break
-                        }
-                    }
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                }
-                try {
-                    val lms = workspace.lms
-                    if (lms != null) {
-                        val stat = loadLmsHome(
-                            courses = lms::myCourses,
-                            activities = lms::courseActivities,
-                            isCurrent = workspace::isCurrent,
-                            collectDeadlines = {
-                                if (workspace.accounts.canRefreshSilently(workspace.epoch, workspace.accountId)) {
-                                    LmsDueCollector.collect(
-                                        account = workspace.accountId,
-                                        todos = { workspace.accounts.withAccount(workspace.epoch) { it.reminderLmsTodos() } },
-                                        publish = workspace::publishIfCurrent,
-                                        isCurrent = workspace::isCurrent,
-                                    )
-                                }
-                            },
-                        )
-                        saveStat(AppRoute.Lms(), stat)
-                    }
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                }
-                try {
-                    val (unfinished, finished) = workspace.accounts.judge(workspace.epoch, interactive = false).load()
-                    val all = unfinished.size + finished.size
-                    if (all == 0) {
-                        saveStat(AppRoute.Judge, null)
-                    } else if (workspace.isCurrent()) {
-                        val s = DataStrings.current
-                        val stat = HomeStat(
-                            value = if (unfinished.isEmpty()) s.ktorHomeJudgeAllDone else s.ktorHomeJudgePendingCount(unfinished.size, all),
-                            detail = if (unfinished.isEmpty()) s.ktorHomeJudgeTermDone else s.ktorHomeJudgeTotalCount(all),
-                        )
-                        saveStat(AppRoute.Judge, stat)
-                    }
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                }
-                if (workspace.accountType == AccountType.UNDERGRADUATE) {
-                    try {
-                        val records = workspace.accounts.checkins(workspace.epoch, interactive = false).fetchRecords(todayOnCampus())
-                        if (workspace.isCurrent()) {
-                            val s = DataStrings.current
-                            val stat = records.firstOrNull()?.let { r ->
-                                HomeStat(r.time, r.location.ifBlank { null })
-                            } ?: HomeStat(s.ktorHomeIclassNoneToday, s.ktorHomeIclassNoRecord)
-                            saveStat(AppRoute.Iclassface, stat)
-                        }
-                    } catch (cancel: CancellationException) {
-                        throw cancel
-                    } catch (_: Exception) {
-                    }
-                }
-                try {
-                    val couponSource = workspace.accounts.coupons(workspace.epoch, interactive = false)
-                    val available = couponSource.queryCoupons(CouponFilter.AVAILABLE, pageSize = 20)
-                    val usable = couponSource.queryCoupons(CouponFilter.USABLE, pageSize = 20)
-                    if (workspace.isCurrent()) {
-                        val pending = available.total
-                        val usableCount = usable.total
-                        val strings = CampusStrings.current
-                        val parts = buildList {
-                            if (pending > 0) add(strings.couponSummaryPending(pending))
-                            if (usableCount > 0) add(strings.couponSummaryUsable(usableCount))
-                        }
-                        val stat = HomeStat(
-                            value = parts.firstOrNull() ?: strings.couponSummaryNone,
-                            detail = parts.drop(1).firstOrNull(),
-                            count = pending + usableCount,
-                        )
-                        saveStat(AppRoute.Coupon, stat)
-                    }
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                }
-                val feeds = workspace.ktorSchedule?.publicFeeds
-                if (feeds != null) {
-                    val cards = PublicHomeCards()
-                    try {
-                        val stat = feeds.notices(cards)
-                        if (stat != null && workspace.isCurrent()) saveStat(AppRoute.Notification, stat)
-                    } catch (cancel: CancellationException) {
-                        throw cancel
-                    } catch (_: Exception) {
-                    }
-                    try {
-                        val stat = cards.emptyRoom(feeds.rooms)
-                        saveStat(AppRoute.EmptyRoom, stat)
-                    } catch (cancel: CancellationException) {
-                        throw cancel
-                    } catch (_: Exception) {
-                    }
-                    try {
-                        val stat = cards.calendar(feeds.calendar)
-                        saveStat(AppRoute.SchoolCalendar, stat)
-                    } catch (cancel: CancellationException) {
-                        throw cancel
-                    } catch (_: Exception) {
-                    }
-                }
-                try {
-                    val session = SecureGithubSession.available()
-                    if (session?.login?.value != null) {
-                        val page = session.repository.list(
-                            CommunityRepo.OWNER,
-                            CommunityRepo.NAME,
-                            null,
-                            DiscussionQuery(sort = DiscussionSort.CREATED),
-                        ).getOrThrow()
-                        val posts = page.items.sortedByDescending { it.createdAt }.take(PublicHomeCards.TILE_LINES)
-                        val first = posts.firstOrNull()
-                        if (first != null && workspace.isCurrent()) {
-                            val s = DataStrings.current
-                            val stat = HomeStat(
-                                first.title,
-                                s.ktorHomeCommunityLatest,
-                                posts.map {
-                                    HomeLine(
-                                        it.title,
-                                        "app:${AppRoute.CommunityPost(it.number).id}",
-                                        listOfNotNull(it.author, s.ktorHomeCommunityReplies(it.comments)).joinToString(" · "),
-                                        badge = "${it.comments}",
-                                    )
-                                },
-                            )
-                            saveStat(AppRoute.Community, stat)
-                        }
-                    }
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                }
-                try {
-                    workspace.reportArchives.homeStat()?.let { stat ->
-                        out[AppRoute.TermReport.id] = stat
-                    }
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                }
-                try {
-                    val inbox = workspace.accounts.schoolInbox(
-                        workspace.epoch,
-                        workspace.accountId,
-                        silent = true,
-                        online = { workspace.platform.isOnline() != false },
-                    )
-                    if (workspace.isCurrent() && (force || inbox.isDue(workspace.accountId, nowMs))) {
-                        inbox.refresh(workspace.accountId)
-                    }
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                }
-                out
+                KtorHomeRefresh(workspace, remote, force, coolingDown, nowMs).load()
             }
             if (workspace.isCurrent()) {
                 remote = if (library?.needsHomeRefresh() == true) latest - AppRoute.Library.id else latest
@@ -639,6 +378,284 @@ internal class KtorHomeState(pinned: List<String>?) {
 
     private companion object {
         const val SILENT_COOLDOWN_MS = 60_000L
+    }
+}
+
+/** A single refresh keeps its own summary map and preserves cached entries on request failures. */
+private class KtorHomeRefresh(
+    private val workspace: KtorWorkspace,
+    previous: Map<String, HomeStat>,
+    private val force: Boolean,
+    private val coolingDown: Boolean,
+    private val nowMs: Long,
+) {
+    private val out = previous.toMutableMap()
+    private val sources = KtorHomeSources(
+        accounts = workspace.accounts,
+        epoch = workspace.epoch,
+        cache = workspace.cache,
+    )
+
+    suspend fun load(): Map<String, HomeStat> {
+        refreshLibrary()
+        refreshCard()
+        if (coolingDown) return out
+        refreshGradesAndAttendance()
+        refreshFitness()
+        refreshLms()
+        refreshEvaluations()
+        refreshCheckIns()
+        refreshCoupons()
+        refreshPublicFeeds()
+        refreshCommunity()
+        refreshReportsAndInbox()
+        return out
+    }
+
+    private fun saveStat(route: AppRoute, stat: HomeStat?) {
+        if (!workspace.isCurrent()) return
+        if (stat == null) {
+            out.remove(route.id)
+            workspace.cache.dropJson(MobileHomeSummaries.summaryKey(route.id))
+        } else {
+            out[route.id] = stat
+            MobileHomeSummaries.push(workspace.cache, route, stat)
+        }
+    }
+
+    private inline fun tryRefresh(read: () -> Unit) {
+        try {
+            read()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            // A failed source must not prevent the other tiles from updating.
+        }
+    }
+
+    private suspend fun refreshLibrary() {
+        val library = workspace.library
+        if (library != null && (!coolingDown || library.needsHomeRefresh())) {
+            tryRefresh {
+                library.readForHome { booking ->
+                    saveStat(AppRoute.Library, sources.libraryStat(booking))
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshCard() {
+        tryRefresh {
+            // Rebuild the account's in-memory ledger on cold start. Do not persist raw
+            // transactions in an exportable preferences partition or a reusable session.
+            val cachedCard = workspace.card.homeSnapshot(workspace.accountId)
+            val today = todayOnCampus()
+            val from = today.minus(29, DateTimeUnit.DAY)
+            val due = force || workspace.card.needsHomeLedger(workspace.accountId, from, today, nowMs)
+            // A payment can change the balance during the general home cooldown.
+            if (coolingDown && (!due || cachedCard == null)) return
+            if (due && workspace.isCurrent() &&
+                workspace.accounts.canRefreshSilently(workspace.epoch, workspace.accountId)
+            ) {
+                val source = workspace.card.homeSource()
+                if (force || cachedCard == null) {
+                    val info = source.card()
+                    if (workspace.isCurrent()) source.persistCard(info, workspace.accountId)
+                }
+                if (workspace.isCurrent()) {
+                    tryRefresh {
+                        val txs = source.allTransactions(from, today, maxPages = 10)
+                        if (workspace.isCurrent()) source.persistTransactions(txs, from, today, workspace.accountId)
+                    }
+                }
+            }
+            val cardSnapshot = workspace.card.homeSnapshot(workspace.accountId)
+            if (cardSnapshot != null && workspace.isCurrent()) {
+                saveStat(AppRoute.CampusCard, MobileHomeSummary.cardStat(cardSnapshot.cardInfo.balance, cardSnapshot.transactions))
+            }
+        }
+    }
+
+    private suspend fun refreshGradesAndAttendance() {
+        tryRefresh {
+            val stat = sources.attendanceStat()
+            if (stat != null && workspace.isCurrent()) saveStat(AppRoute.Attendance, stat)
+        }
+        tryRefresh {
+            saveStat(AppRoute.JwappScore, sources.scores())
+        }
+        tryRefresh {
+            saveStat(AppRoute.DegreeProgress, sources.degree())
+        }
+    }
+
+    private suspend fun refreshFitness() {
+        tryRefresh {
+            val fitness = ktorFitnessSource(workspace.accounts, workspace.epoch, interactive = false)
+            val years = orderedFitnessYears(fitness.years())
+            for (year in years.take(3)) {
+                val score = try {
+                    fitness.score(year.yearNum)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    continue
+                }
+                if (score.hasResults() && workspace.isCurrent()) {
+                    saveStat(AppRoute.Fitness, fitnessHomeStat(year.name, score))
+                    break
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshLms() {
+        tryRefresh {
+            val lms = workspace.lms
+            if (lms != null) {
+                val stat = loadLmsHome(
+                    courses = lms::myCourses,
+                    activities = lms::courseActivities,
+                    isCurrent = workspace::isCurrent,
+                    collectDeadlines = {
+                        if (workspace.accounts.canRefreshSilently(workspace.epoch, workspace.accountId)) {
+                            LmsDueCollector.collect(
+                                account = workspace.accountId,
+                                todos = { workspace.accounts.withAccount(workspace.epoch) { it.reminderLmsTodos() } },
+                                publish = workspace::publishIfCurrent,
+                                isCurrent = workspace::isCurrent,
+                            )
+                        }
+                    },
+                )
+                saveStat(AppRoute.Lms(), stat)
+            }
+        }
+    }
+
+    private suspend fun refreshEvaluations() {
+        tryRefresh {
+            val (unfinished, finished) = workspace.accounts.judge(workspace.epoch, interactive = false).load()
+            val all = unfinished.size + finished.size
+            if (all == 0) {
+                saveStat(AppRoute.Judge, null)
+            } else if (workspace.isCurrent()) {
+                val s = DataStrings.current
+                val stat = HomeStat(
+                    value = if (unfinished.isEmpty()) s.ktorHomeJudgeAllDone else s.ktorHomeJudgePendingCount(unfinished.size, all),
+                    detail = if (unfinished.isEmpty()) s.ktorHomeJudgeTermDone else s.ktorHomeJudgeTotalCount(all),
+                )
+                saveStat(AppRoute.Judge, stat)
+            }
+        }
+    }
+
+    private suspend fun refreshCheckIns() {
+        if (workspace.accountType == AccountType.UNDERGRADUATE) {
+            tryRefresh {
+                val records = workspace.accounts.checkins(workspace.epoch, interactive = false).fetchRecords(todayOnCampus())
+                if (workspace.isCurrent()) {
+                    val s = DataStrings.current
+                    val stat = records.firstOrNull()?.let { r ->
+                        HomeStat(r.time, r.location.ifBlank { null })
+                    } ?: HomeStat(s.ktorHomeIclassNoneToday, s.ktorHomeIclassNoRecord)
+                    saveStat(AppRoute.Iclassface, stat)
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshCoupons() {
+        tryRefresh {
+            val couponSource = workspace.accounts.coupons(workspace.epoch, interactive = false)
+            val available = couponSource.queryCoupons(CouponFilter.AVAILABLE, pageSize = 20)
+            val usable = couponSource.queryCoupons(CouponFilter.USABLE, pageSize = 20)
+            if (workspace.isCurrent()) {
+                val pending = available.total
+                val usableCount = usable.total
+                val strings = CampusStrings.current
+                val parts = buildList {
+                    if (pending > 0) add(strings.couponSummaryPending(pending))
+                    if (usableCount > 0) add(strings.couponSummaryUsable(usableCount))
+                }
+                val stat = HomeStat(
+                    value = parts.firstOrNull() ?: strings.couponSummaryNone,
+                    detail = parts.drop(1).firstOrNull(),
+                    count = pending + usableCount,
+                )
+                saveStat(AppRoute.Coupon, stat)
+            }
+        }
+    }
+
+    private suspend fun refreshPublicFeeds() {
+        val feeds = workspace.ktorSchedule?.publicFeeds
+        if (feeds != null) {
+            val cards = PublicHomeCards()
+            tryRefresh {
+                val stat = feeds.notices(cards)
+                if (stat != null && workspace.isCurrent()) saveStat(AppRoute.Notification, stat)
+            }
+            tryRefresh {
+                val stat = cards.emptyRoom(feeds.rooms)
+                saveStat(AppRoute.EmptyRoom, stat)
+            }
+            tryRefresh {
+                val stat = cards.calendar(feeds.calendar)
+                saveStat(AppRoute.SchoolCalendar, stat)
+            }
+        }
+    }
+
+    private suspend fun refreshCommunity() {
+        tryRefresh {
+            val session = SecureGithubSession.available()
+            if (session?.login?.value != null) {
+                val page = session.repository.list(
+                    CommunityRepo.OWNER,
+                    CommunityRepo.NAME,
+                    null,
+                    DiscussionQuery(sort = DiscussionSort.CREATED),
+                ).getOrThrow()
+                val posts = page.items.sortedByDescending { it.createdAt }.take(PublicHomeCards.TILE_LINES)
+                val first = posts.firstOrNull()
+                if (first != null && workspace.isCurrent()) {
+                    val s = DataStrings.current
+                    val stat = HomeStat(
+                        first.title,
+                        s.ktorHomeCommunityLatest,
+                        posts.map {
+                            HomeLine(
+                                it.title,
+                                "app:${AppRoute.CommunityPost(it.number).id}",
+                                listOfNotNull(it.author, s.ktorHomeCommunityReplies(it.comments)).joinToString(" · "),
+                                badge = "${it.comments}",
+                            )
+                        },
+                    )
+                    saveStat(AppRoute.Community, stat)
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshReportsAndInbox() {
+        tryRefresh {
+            workspace.reportArchives.homeStat()?.let { stat ->
+                out[AppRoute.TermReport.id] = stat
+            }
+        }
+        tryRefresh {
+            val inbox = workspace.accounts.schoolInbox(
+                workspace.epoch,
+                workspace.accountId,
+                silent = true,
+                online = { workspace.platform.isOnline() != false },
+            )
+            if (workspace.isCurrent() && (force || inbox.isDue(workspace.accountId, nowMs))) {
+                inbox.refresh(workspace.accountId)
+            }
+        }
     }
 }
 
