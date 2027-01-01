@@ -95,13 +95,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 
-internal class KtorLaunchIntent(
-    val shared: Boolean,
-    val text: String,
-    val generation: Long,
-    val images: List<ByteArray> = emptyList(),
-)
-
 internal data class KtorAgentDocResult(
     val text: String,
     val images: List<String>,

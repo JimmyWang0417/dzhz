@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.agent.AgentSettingsStandalone
+import com.xjtu.toolbox.agent.PidaiAppearancePanel
 import com.xjtu.toolbox.archive.ArchiveImportDialog
 import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.ArchiveImportPrompt
@@ -58,6 +59,7 @@ import com.xjtu.toolbox.platform.readBundledText
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.ScheduleSource
+import com.xjtu.toolbox.settings.AgentSettingsSections
 import com.xjtu.toolbox.settings.BulletinQuietPreference
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.ChangelogSource
@@ -177,7 +179,15 @@ private class KtorSettingsHost(
     override val dataPrivacySection: (@Composable () -> Unit)? = {
         KtorDataPrivacySection(workspace, workspace.refreshAppearance)
     }
-    override val agentPage: (@Composable (onBack: () -> Unit) -> Unit)? = { back -> KtorAgentSettings(workspace, back) }
+    override val agentSections = AgentSettingsSections(
+        modelPage = { title, back -> AgentSettingsStandalone(workspace.agent.host, title, back) },
+        appearance = { PidaiAppearancePanel() },
+        reminders = {
+            SettingsCard { KtorPidaiReminderContent(workspace) }
+            KtorExternalStudySceneSection(workspace.platform)
+        },
+        showPreferences = !workspace.isDemo,
+    )
     override val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit)? = if (workspace.isDemo) null else ({ onBack ->
         val pluginContext = remember(context, onBack) {
             KtorPageContext(context.workspace, onBack, context.open, context.navigator, context.tabs, context.tabId)
@@ -749,18 +759,4 @@ private suspend fun visitKtorClearableCache(workspace: KtorWorkspace?, platform:
         }.getOrDefault(0L)
     }
     return total
-}
-
-@Composable
-internal fun KtorAgentSettings(workspace: KtorWorkspace, onBack: () -> Unit) {
-    AgentSettingsStandalone(
-        host = workspace.agent.host,
-        onBack = onBack,
-        appearanceSection = if (workspace.isDemo) null else ({
-            Column {
-                KtorPidaiPushSection(workspace)
-                KtorExternalStudySceneSection(workspace.platform)
-            }
-        }),
-    )
 }

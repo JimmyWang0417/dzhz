@@ -33,7 +33,6 @@ import androidx.compose.runtime.snapshotFlow
 import com.xjtu.toolbox.agent.AgentInsightEngine
 import com.xjtu.toolbox.agent.AgentInsightHub
 import com.xjtu.toolbox.agent.AgentInsights
-import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.ChatterFactsLoader
 import com.xjtu.toolbox.agent.MobileAgentVoice
 import com.xjtu.toolbox.agent.PidaiStage
@@ -290,8 +289,7 @@ internal fun KtorMainShell(
     if (!demo && loggedIn && agentEnabled) {
         DisposableEffect(workspace, router) {
             AgentInsightHub.insights = AgentInsightEngine(workspace.agent.host) { prompt, snap ->
-                AgentPendingPrompt.set(prompt, snap)
-                router.open(AppRoute.Agent)
+                workspace.openAgentPrompt(prompt, snap) { router.open(AppRoute.Agent) }
             }
             onDispose { AgentInsightHub.insights = AgentInsights.None }
         }
@@ -495,38 +493,36 @@ private fun KtorLaunchIntentEffect(
     router: AppRouter,
     closePidai: () -> Unit,
 ) {
-    LaunchedEffect(workspace) {
+    DisposableEffect(workspace, router, closePidai) {
         workspace.platform.markLaunchRestored(workspace.epoch)
-        while (workspace.isCurrent()) {
-            val intent = workspace.platform.nextLaunchIntent()
+        val unbind = workspace.launches.bind(workspace::isCurrent) { intent, valid ->
+            fun open(route: AppRoute) {
+                if (!valid()) return
+                closePidai()
+                router.open(route)
+            }
             if (intent.shared) {
-                if (workspace.agent.receiveShared(intent.text, intent.images)) {
-                    closePidai()
-                    router.open(AppRoute.Agent)
-                }
-            } else {
-                val handled = workspace.noticeDelivery.handleIntent(
-                    text = intent.text,
-                    open = { route ->
-                        closePidai()
-                        router.open(route)
-                    },
-                    forwardToAgent = { forward ->
-                        AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
-                        closePidai()
-                        router.open(AppRoute.Agent)
-                    },
-                )
-                if (!handled) {
-                    val link = XjtuDeepLink.parse(intent.text)
-                    if (link != null) {
-                        link.prompt?.let { AgentPendingPrompt.set(it, draftOnly = true) }
-                        closePidai()
-                        router.open(link.route)
-                    }
+                if (workspace.agent.receiveShared(intent.text, intent.images)) open(AppRoute.Agent)
+                return@bind
+            }
+            val handled = workspace.noticeDelivery.handleIntent(
+                text = intent.text,
+                open = ::open,
+                forwardToAgent = { forward ->
+                    if (valid()) workspace.openAgentPrompt(
+                        forward.text, forward.snapshot, draftOnly = true, label = forward.label,
+                    ) { open(AppRoute.Agent) }
+                },
+            )
+            if (!handled && valid()) {
+                XjtuDeepLink.parse(intent.text)?.let { link ->
+                    val prompt = link.prompt
+                    if (prompt == null) open(link.route)
+                    else workspace.openAgentPrompt(prompt, draftOnly = true) { open(link.route) }
                 }
             }
         }
+        onDispose(unbind)
     }
 }
 

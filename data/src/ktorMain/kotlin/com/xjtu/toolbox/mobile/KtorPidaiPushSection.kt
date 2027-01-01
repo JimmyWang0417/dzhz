@@ -35,6 +35,11 @@ import kotlinx.coroutines.launch
  */
 @Composable
 internal fun KtorPidaiPushSection(workspace: KtorWorkspace, persona: Boolean = true) {
+    PidaiAppearancePanel(persona = persona) { KtorPidaiReminderContent(workspace) }
+}
+
+@Composable
+internal fun KtorPidaiReminderContent(workspace: KtorWorkspace) {
     val coreStrings = CoreStrings.current
     val dataStrings = DataStrings.current
     val scope = rememberCoroutineScope()
@@ -47,53 +52,51 @@ internal fun KtorPidaiPushSection(workspace: KtorWorkspace, persona: Boolean = t
         }
     }
 
-    PidaiAppearancePanel(persona = persona) {
-        Column(
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            ProactiveLevelPicker(
-                summary = {
-                    when (it) {
-                        ProactiveLevel.OFF -> coreStrings.proactiveOffSummary
-                        ProactiveLevel.LOW -> coreStrings.proactiveLowSummary
-                        ProactiveLevel.STANDARD -> coreStrings.proactiveStandardSummary
-                    }
-                },
-                onPicked = ::syncSchedule,
-            )
-            val proactiveEnabled = ProactiveRules.proactiveLevel != ProactiveLevel.OFF
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(if (proactiveEnabled) 1f else 0.45f)
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(dataStrings.pidaiWeeklyReportToggle, style = DzhzTheme.type.small)
-                    Text(
-                        dataStrings.pidaiWeeklyReportDesc,
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted,
-                    )
+    Column(
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        ProactiveLevelPicker(
+            summary = {
+                when (it) {
+                    ProactiveLevel.OFF -> coreStrings.proactiveOffSummary
+                    ProactiveLevel.LOW -> coreStrings.proactiveLowSummary
+                    ProactiveLevel.STANDARD -> coreStrings.proactiveStandardSummary
                 }
-                Spacer(Modifier.width(12.dp))
-                Switch(
-                    checked = weeklyOn,
-                    enabled = proactiveEnabled,
-                    onCheckedChange = { enabled ->
-                        weeklyOn = enabled
-                        WeeklyReportPreferences.setEnabled(enabled, accountId)
-                        syncSchedule()
-                    },
+            },
+            onPicked = ::syncSchedule,
+        )
+        val proactiveEnabled = ProactiveRules.proactiveLevel != ProactiveLevel.OFF
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (proactiveEnabled) 1f else 0.45f)
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(dataStrings.pidaiWeeklyReportToggle, style = DzhzTheme.type.small)
+                Text(
+                    dataStrings.pidaiWeeklyReportDesc,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
-            Text(
-                dataStrings.pidaiProactiveBudgetNote(PidaiBriefRules.DAILY_BUDGET),
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted,
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = weeklyOn,
+                enabled = proactiveEnabled,
+                onCheckedChange = { enabled ->
+                    weeklyOn = enabled
+                    WeeklyReportPreferences.setEnabled(enabled, accountId)
+                    syncSchedule()
+                },
             )
         }
+        Text(
+            dataStrings.pidaiProactiveBudgetNote(PidaiBriefRules.DAILY_BUDGET),
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
+        )
     }
 }
