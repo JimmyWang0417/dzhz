@@ -32,6 +32,18 @@ fun android.content.SharedPreferences.Editor.putTodaySummary(s: TodaySpendSummar
 /** 「今日」那组值算的是哪一天（北京时间 yyyy-MM-dd）。 */
 private const val TODAY_DATE_KEY = "card_today_date"
 
+private const val MEAL_LOG_KEY = "card_meal_log"
+
+private fun SharedPreferences.mealLog(): MealLog =
+    getString(MEAL_LOG_KEY, null)?.let { runCatching { AppJson.decodeFromString<MealLog>(it) }.getOrNull() } ?: MealLog()
+
+/** 查过一次余额就记一次，首页据此说关心的话。[transactions] 是一起取到的流水，没取到是 null。 */
+internal fun SharedPreferences.Editor.putMealLog(prefs: SharedPreferences, balance: Double, transactions: List<Transaction>?): SharedPreferences.Editor =
+    putString(MEAL_LOG_KEY, AppJson.encodeToString(prefs.mealLog().noted(balance, transactions, System.currentTimeMillis())))
+
+/** [saved] 是校园卡页存下的流水，补上后台没取到的早些日子。 */
+internal fun savedMealFacts(prefs: SharedPreferences, saved: List<Transaction>, today: LocalDate): MealFacts? = prefs.mealLog().facts(saved, today)
+
 /**
  * 读「今日」那组值（今日消费、早中晚三餐）；算它的那天不是今天就返回 -1（显示成「--」）。
  * 小组件、智能卡片、小岱欢迎语都直接读缓存，过了零点没联网前不能把昨天的花费说成「今日」（#1027）。
@@ -46,11 +58,12 @@ fun android.content.SharedPreferences.todayCardFloat(key: String): Float {
 }
 
 
-internal data class CardAmounts(val balance: Float? = null, val dailyRate: Float = -1f)
+internal data class CardAmounts(val balance: Float? = null, val dailyRate: Float = -1f, /** 流水最近一次确认是新的时刻。 */ val mealsAt: Long = 0L)
 
 private fun SharedPreferences.amounts() = CardAmounts(
     getFloat("card_balance_cache", Float.NaN).takeIf { it.isFinite() },
     getFloat("card_daily_rate_cache", -1f),
+    mealLog().checkedAt,
 )
 
 /** 首页和仍在栈内的校园卡页都直接观察当前账号的余额，不必等整段流水取完。 */
@@ -62,7 +75,7 @@ internal fun rememberCardAmounts(accountId: String): CardAmounts {
     var amounts by remember(prefs) { mutableStateOf(prefs.amounts()) }
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == null || key == "card_balance_cache" || key == "card_daily_rate_cache") {
+            if (key == null || key == "card_balance_cache" || key == "card_daily_rate_cache" || key == MEAL_LOG_KEY) {
                 amounts = prefs.amounts()
             }
         }

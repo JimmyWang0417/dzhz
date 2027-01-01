@@ -314,6 +314,7 @@ private fun IosAccountEffects(workspace: IosWorkspace) {
         }
     }
     if (workspace.demo == null) {
+        com.xjtu.toolbox.home.NoteLateNight(workspace.accountId)
         io.github.dzhz.ui.page.VisiblePageEffect {
             com.xjtu.toolbox.weather.CampusWeatherStore.refresh()
         }

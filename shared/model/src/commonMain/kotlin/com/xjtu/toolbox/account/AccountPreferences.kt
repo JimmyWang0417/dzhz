@@ -15,7 +15,7 @@ object AccountPreferences {
         "pidai_tasks", "pidai_budget", "agent_insight", "agent_usage", "agent_plan_added", "agent_post_published", "agent_activity_confirm",
         "notice_picks", "notification_sources", "widget_balance",
         // 自习座位、转专业记录、图书馆与作业记录
-        "study_seat", "timed_reminders", "bus_trips", "personal", "major_history", "library_log", "lms_due", "lms_submit_log",
+        "study_seat", "timed_reminders", "bus_trips", "personal", "home_care", "major_history", "library_log", "lms_due", "lms_submit_log",
         // 手账要用的计数：小游戏时长、打开次数、资料下载、空教室查询
         "game_playtime", "app_usage", "zyxf_usage", "room_queries",
     )

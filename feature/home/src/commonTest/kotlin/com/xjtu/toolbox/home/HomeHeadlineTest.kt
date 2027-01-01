@@ -44,11 +44,19 @@ class HomeHeadlineTest {
         tip: Boolean = true,
         seat: StudySeat? = null,
         ask: HeadItem.AskName? = null,
-    ) = HomeHeadlines.of(scheduled, todos, exam, notices, hint, tip, now, seat, ask)
+        care: CareKind? = null,
+    ) = HomeHeadlines.of(scheduled, todos, exam, notices, hint, tip, now, seat, ask, care)
 
     /** 今天标的教室，[until] 是下一节有课的时刻。 */
     private fun seat(until: Int?, date: String = "2026-10-12", known: Boolean = true) =
         StudySeat("主楼A-101", date, scheduleKnown = known, untilMinute = until)
+
+    @Test
+    fun `关心的话让着要紧的事，排在饭点推荐前面`() {
+        assertEquals(CareKind.DINNER, (of(hint = "午饭去哪", care = CareKind.DINNER).line as? HeadItem.Hint)?.care)
+        assertIs<HeadItem.Todo>(of(todos = listOf(todo("今晚交", LocalDateTime(2026, 10, 12, 23, 59))), care = CareKind.DINNER).line)
+        assertIs<HeadItem.Notice>(of(notices = listOf(notice("停电", BulletinLevel.CRITICAL)), care = CareKind.DINNER).line)
+    }
 
     @Test
     fun `大卡给最先到的那一件`() {

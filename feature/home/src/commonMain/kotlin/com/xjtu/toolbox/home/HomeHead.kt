@@ -2,6 +2,9 @@
 // 头图、大卡怎么画在组件库里；显示什么由 HomeHeadline.kt 的规则定，这里把两边接起来。
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.inbox.InboxItem
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import io.github.dzhz.ui.overlay.ElementAnchor
@@ -295,11 +298,42 @@ private fun rememberHeadline(host: HomeHost, holdsNameLine: Boolean): Headline {
     val askName = if (HomeCard.GREETING in honored && (holdsNameLine || CallNames.shouldAsk(account, now.date))) {
         HeadItem.AskName(callNameOf(host.fullName).takeIf { it != host.fullName.trim() })
     } else null
-    val head = remember(scheduled, todos, examWithWeather, notices, hint, tip, now, seat, askName, AppLocale.current) {
-        HomeHeadlines.of(scheduled, todos, examWithWeather, notices, hint, hasTip = tip != null, now = now, seat = seat, askName = askName)
+    val care = rememberCare(host, weather, todos, exam, now)
+    val head = remember(scheduled, todos, examWithWeather, notices, hint, tip, now, seat, askName, care, AppLocale.current) {
+        HomeHeadlines.of(scheduled, todos, examWithWeather, notices, hint, hasTip = tip != null, now = now, seat = seat, askName = askName, care = care)
+    }
+    (head.line as? HeadItem.Hint)?.care?.let { kind ->
+        VisiblePageEffect(Triple(account, now.date, kind)) { HomeCare.said(account, now.date, kind) }
     }
     if (head.line is HeadItem.AskName && !holdsNameLine) VisiblePageEffect(account to now.date) { CallNames.asked(account, now.date) }
     return Headline(head, tip, now)
+}
+
+/** 此刻该说的那句关心的话，没有是 null。 */
+@Composable
+private fun rememberCare(host: HomeHost, weather: CampusWeather?, todos: List<InboxItem>, exam: HomeExam?, now: LocalDateTime): CareKind? {
+    val account = host.studySeatAccount
+    if (account == DEMO_ACCOUNT_ID) return null
+    val on = SettingsStore().homeCare
+    LaunchedEffect(account, on, now.date, now.hour) { if (on) HomeCare.sweep(account, now) else HomeCare.forget(account) }
+    if (!on) return null
+    val meals = host.meals
+    val late = remember(HomeCare.revision, account, now) { HomeCare.lateNight(account, now) }
+    // 只有吃饭、熬夜那几句要看课表；网页端取课表要多问一次账号，用不上就不取
+    val day = if (meals != null || late != null) host.weatherDay()?.takeIf { it.date == now.date } else null
+    return remember(HomeCare.revision, account, day, meals, late, weather, todos, exam, now) {
+        HomeCareRules.pick(
+            CareFacts(
+                now = now,
+                meals = meals,
+                busy = day?.busy,
+                due = todos.mapNotNull { it.deadline() } + listOfNotNull(exam?.startAt),
+                drop = weather?.morningDrop(now.date),
+                lateNight = late,
+            ),
+            HomeCare.shown(account),
+        )
+    }
 }
 
 /** 常用校区此刻可用的天气；刚换校区、新的还没取到时是 null。 */
