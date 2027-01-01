@@ -88,8 +88,8 @@ fun StudentInfoScreen(
         cachedDoc = {
             if (demo == null) StudentInfoSource.cachedPublic(appCtx, accountId) else null
         },
-        fetchDoc = {
-            if (demo == null) StudentInfoSource.load(loginState) else StudentInfoSource.demo(demo)
+        fetchDoc = { interactive ->
+            if (demo == null) StudentInfoSource.load(loginState, interactive) else StudentInfoSource.demo(demo)
         },
         savePublicDoc = { doc ->
             if (demo == null) StudentInfoSource.savePublic(appCtx, accountId, doc)
