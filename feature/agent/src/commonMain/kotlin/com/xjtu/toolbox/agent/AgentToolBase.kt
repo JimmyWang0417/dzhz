@@ -37,12 +37,17 @@ abstract class AgentToolBase(
 
     /** 加日程、存文件执行前要不要也问一句。 */
     protected open val confirmsLocalWrites: Boolean get() = false
+    protected open val appSettings: AgentAppSettings? get() = null
 
     final override suspend fun execute(name: String, argsJson: String): String = withContext(dispatcher) {
         checkAgentTurn(::isCurrent)
         val args = parse(argsJson) ?: return@withContext ToolReply.badFormat("args", "json_object")
         val text = try {
-            run(name, args)
+            if (name == "app_setting") {
+                appSettings?.takeIf { interactive }?.query(args) ?: ToolReply.notFound("tool", name)
+            } else {
+                run(name, args)
+            }
         } catch (e: Exception) {
             if (e is AccountSwitchedFailure) throw StaleSessionOperation()
             e.rethrowIfTurnEnds()
@@ -94,7 +99,7 @@ abstract class AgentToolBase(
         val args = parse(argsJson) ?: return null
         return when (toolName) {
             "preference" -> preferenceApproval(args)
-            "app_setting" -> AgentAppSettings.approval(args)
+            "app_setting" -> if (interactive) appSettings?.approval(args, context) else null
             "get_empty_rooms" -> seatApproval(args)
             "add_schedule_event" -> if (confirmsLocalWrites) eventApproval(args) else null
             "save_file" -> if (confirmsLocalWrites) fileApproval(args) else null

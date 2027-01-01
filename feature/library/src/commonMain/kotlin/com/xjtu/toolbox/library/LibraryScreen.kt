@@ -149,6 +149,10 @@ fun LibraryScreen(
     }
 
     val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current.value
+    val showRecommendations = pageVisible && !s.favoritesOpen
+    LaunchedEffect(s, vm.campus, vm.campusSwitching, vm.myBookingKnown, vm.myBooking, showRecommendations) {
+        if (showRecommendations) s.lastSeatRecommendation = vm.readLastSeatRecommendation()
+    }
     val favoritesLevel = rememberPageLevel(s.favoritesOpen)
     FavoriteCampusDialog(
         seat = s.favoriteToSwitch.takeIf { pageVisible },
@@ -216,6 +220,7 @@ private class LibraryPageState(
     /** 「我的图书馆」弹窗。 */
     var habitsOpen by mutableStateOf(false)
     var favoritesOpen by mutableStateOf(false)
+    var lastSeatRecommendation by mutableStateOf<SeatSuggestion?>(null)
     var favoriteToSwitch by mutableStateOf<FavoriteSeat?>(null)
 
     fun openFavorite(seat: FavoriteSeat) {
@@ -882,6 +887,16 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
         }
     }
     val area = s.selectedArea.takeIf { it.isNotBlank() }
+    val recommendations = if (selected == null && !vm.campusSwitching && !vm.isLoading && vm.errorMessage == null) {
+        seatRecommendations(
+            areaCode = vm.selectedAreaCode,
+            plan = plan,
+            list = vm.currentListSeats,
+            mySeatId = s.mySeatId,
+            last = s.lastSeatRecommendation.takeUnless { s.hasActiveBooking },
+            campus = s.campus,
+        )
+    } else emptyList()
     LibraryDock(
         booking = booking,
         bookingActive = s.hasActiveBooking,
@@ -895,6 +910,8 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
         selected = selected,
         onClearSelected = { s.selectedSeat = null },
         onToggleFavorite = vm::toggleFavorite,
+        recommendations = recommendations,
+        onRecommendPick = { vm.pickSeat(it.areaCode, it.seatId) },
         action = LibraryDockRules.action(
             selectedFree = selected?.takeIf { it.available }?.seatId,
             booking = booking,

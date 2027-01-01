@@ -77,6 +77,8 @@ class AgentToolRegistry(
 
     override fun isCurrent(): Boolean = demo != null || AccountContext.activeAccountId == account
     override val seatAccount: String? get() = account
+    override val appSettings: AgentAppSettings?
+        get() = host.appSettings?.takeIf { interactive && demo == null && AgentCapability.APP_SETTINGS in host.honored }
 
     private val campus = CampusQueries(
         env.sessionManager, env.cache, env.customCourses, SchoolCalendarApi(), allowInteractiveLogin, ::isCurrent,
@@ -140,7 +142,7 @@ class AgentToolRegistry(
     )
 
     // 工具表本身在 `:feature:agent` 的 `AgentToolCatalog`，这里只把端上声明的能力递过去：没列进 `honored` 的档一个字都不画
-    override val toolDefinitions: String = agentToolDefinitions(host.honored, host.appSettingKeys).let { definitions ->
+    override val toolDefinitions: String = agentToolDefinitions(host.honored, appSettings).let { definitions ->
         if (demo == null) definitions
         else JsonArray(AppJson.parseToJsonElement(definitions).jsonArray.filter { AgentToolDeck.nameOf(it.jsonObject) in DEMO_TOOLS }).toString()
     }
@@ -154,7 +156,6 @@ class AgentToolRegistry(
             "open_page" -> openPage(args, env::canOpen)
             "read_current_page" -> currentPage(args, host::imageDataUri)
             "set_alarm" -> host.setAlarm(args.argInt("hour"), args.argInt("minute"), args.argStr("message"), args.argStr("days"))
-            "app_setting" -> AgentAppSettings.dispatch(args, host::readAppSettings, host::writeAppSetting)
             "add_schedule_event" -> addScheduleEvent(args)
             "read_zyxf_file" -> readMaterial(args)
             "save_file" -> saveFile(args)

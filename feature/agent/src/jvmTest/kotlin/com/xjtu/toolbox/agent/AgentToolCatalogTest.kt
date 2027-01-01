@@ -14,8 +14,8 @@ import kotlinx.serialization.json.jsonPrimitive
 class AgentToolCatalogTest {
 
     /** 工具清单里画出来的工具名，按画出来的顺序。 */
-    private fun tools(honored: Set<AgentCapability>): List<String> =
-        (AppJson.parseToJsonElement(agentToolDefinitions(honored)) as JsonArray)
+    private fun tools(honored: Set<AgentCapability>, settings: AgentAppSettings? = null): List<String> =
+        (AppJson.parseToJsonElement(agentToolDefinitions(honored, settings)) as JsonArray)
             .map { it.jsonObject["function"]!!.jsonObject["name"]!!.jsonPrimitive.content }
 
     /** 所有端都画的那 24 档（纯逻辑 + 取数）。 */
@@ -32,7 +32,12 @@ class AgentToolCatalogTest {
 
     @Test
     fun `全 honored 的端画全 31 档`() {
-        val drawn = tools(AgentCapability.entries.toSet())
+        val settings = AgentAppSettings(
+            com.xjtu.toolbox.settings.SettingsStore(AgentMemoryTest.FakeStore()),
+            com.xjtu.toolbox.auth.AccountType.UNDERGRADUATE,
+        )
+        assertTrue("app_setting" !in tools(AgentCapability.entries.toSet()))
+        val drawn = tools(AgentCapability.entries.toSet(), settings)
         assertEquals(31, drawn.size)
         assertEquals((alwaysDrawn + gated).sorted(), drawn.sorted())
         assertEquals(drawn.size, drawn.distinct().size, "工具名不能重复")
@@ -161,21 +166,14 @@ class AgentToolCatalogTest {
     }
 
     @Test
-    fun `什么都没接的宿主 三档一律 not_found`() {
+    fun `什么都没接的宿主没有闹钟和设置能力`() {
         val host = AgentHost.None
         assertEquals(emptySet(), host.honored)
         assertEquals(
             ToolReply.notFound("tool", AgentCapability.ALARM.tool ?: ""),
             host.setAlarm(9, 0, null, null),
         )
-        assertEquals(
-            ToolReply.notFound("tool", AgentCapability.APP_SETTINGS.tool ?: ""),
-            host.readAppSettings(),
-        )
-        assertEquals(
-            ToolReply.notFound("tool", AgentCapability.APP_SETTINGS.tool ?: ""),
-            host.writeAppSetting("dark_mode", "dark"),
-        )
+        assertNull(host.appSettings)
     }
 
     @Test

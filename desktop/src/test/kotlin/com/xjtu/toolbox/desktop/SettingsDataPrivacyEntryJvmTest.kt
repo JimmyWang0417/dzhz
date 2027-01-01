@@ -25,6 +25,7 @@ import com.xjtu.toolbox.platform.wipeSecureStore
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.DataPrivacySections
 import com.xjtu.toolbox.settings.ScheduleSourceOption
+import com.xjtu.toolbox.settings.SettingsDestination
 import com.xjtu.toolbox.settings.SettingsHost
 import com.xjtu.toolbox.settings.SettingsRow
 import com.xjtu.toolbox.settings.SettingsScreen
@@ -96,7 +97,8 @@ class SettingsDataPrivacyEntryJvmTest {
 
     private fun click(scene: ImageComposeScene, label: String): Boolean {
         val target = scene.semanticsOwners.flatMap { flatten(it.rootSemanticsNode) }.firstOrNull {
-            it.config.getOrNull(SemanticsActions.OnClick) != null && label in it.texts()
+            it.config.getOrNull(SemanticsActions.OnClick) != null &&
+                (label in it.texts() || label in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty())
         } ?: return false
         return target.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() ?: false
     }
@@ -163,6 +165,61 @@ class SettingsDataPrivacyEntryJvmTest {
                     privacy = { Text("考场") },
                 )
             }
+        }
+    }
+
+    @Test
+    fun `关闭小岱后仍可从设置重新启用并进入模型与工具`() = withTempStore { store ->
+        val host = object : SettingsHost by fakeHost() {
+            override val supportsAgentToggle = true
+            override val agentModelPage: @Composable (String, () -> Unit) -> Unit = { title, _ ->
+                Text("$title 详情")
+            }
+        }
+        for (width in listOf(420, 850)) {
+            store.agentEnabled = false
+            runScene(width = width, wide = width > 600, frames = 24, onFrame = { frame, scene ->
+                when (frame) {
+                    2 -> assertTrue(click(scene, "通用"))
+                    6 -> assertFalse(hasText(scene, "启用小岱"))
+                    7 -> if (width == 420) assertTrue(click(scene, "返回"))
+                    11 -> assertTrue(click(scene, "小岱"))
+                    15 -> {
+                        assertTrue(hasText(scene, "随时可以在这里重新启用"))
+                        assertFalse(click(scene, "模型与工具"))
+                        assertTrue(click(scene, "启用小岱"))
+                    }
+                    17 -> {
+                        assertTrue(store.agentEnabled)
+                        assertTrue(click(scene, "模型与工具"))
+                    }
+                    22 -> assertTrue(hasText(scene, "模型与工具 详情"))
+                }
+            }) {
+                SettingsScreen(store = store, host = host, onBack = {})
+            }
+        }
+    }
+
+
+    @Test
+    fun `模型密钥入口打开模型设置页`() = withTempStore { store ->
+        val host = object : SettingsHost by fakeHost() {
+            override val supportsAgentToggle = true
+            override val agentModelPage: @Composable (String, () -> Unit) -> Unit = { title, _ ->
+                Text("$title 详情")
+            }
+        }
+        try {
+            runScene(frames = 10, onFrame = { frame, scene ->
+                if (frame == 2) SettingsDestination.pending.value = SettingsDestination.AGENT_MODEL
+                if (frame == 9) {
+                    assertTrue(hasText(scene, "模型与工具 详情"))
+                    assertNull(SettingsDestination.pending.value)
+                }
+            }) { SettingsScreen(store = store, host = host, onBack = {}) }
+        } finally {
+            SettingsDestination.pending.value = null
         }
     }
 

@@ -581,6 +581,7 @@ class SeatPlanUiState {
 class PlanDockContext(
     /** 座位状态是不是实时的：缓存里的旧状态不能用来预约。 */
     val fresh: Boolean,
+    val seats: List<PlanSeat>,
     val selected: PlanSeat?,
     val hasSocket: (PlanSeat) -> Boolean,
     val comfort: Map<String, SeatComfort.Comfort>,
@@ -677,6 +678,7 @@ fun SeatPlanPanel(
 
     val dockContext = PlanDockContext(
         fresh = statusFresh,
+        seats = seats,
         selected = selectedSeat,
         hasSocket = { seat -> scene?.hasSocket(seat) == true },
         comfort = comfort,
@@ -744,8 +746,7 @@ fun SeatPlanPanel(
                 // 原图 / 重绘在顶栏 ⋯ 里，复位视野是点左上角缩略图：地图角上放找插座、热力和刷新
                 val upToDate = rememberUpToDate(statusChanges)
                 val socketSeat = scene?.takeIf { statusFresh }?.let { redrawn ->
-                    seats.asSequence().filter { it.available && it.seatId != mySeatId && redrawn.hasSocket(it) }
-                        .maxByOrNull { comfort[it.seatId]?.score ?: 0f }
+                    bestSocketSeat(seats.filter { it.available && it.seatId != mySeatId }, comfort, redrawn::hasSocket)
                 }
                 FloatingTools(
                     listOfNotNull(
