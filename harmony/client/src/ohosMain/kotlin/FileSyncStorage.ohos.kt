@@ -21,6 +21,8 @@ import com.xjtu.toolbox.archive.ImportResult
 import com.xjtu.toolbox.archive.PhoneArchiveFiles
 import com.xjtu.toolbox.archive.PhoneArchiveImportTarget
 import com.xjtu.toolbox.archive.PhoneArchiveStores
+import com.xjtu.toolbox.archive.phoneSyncAcceptsFile
+import com.xjtu.toolbox.archive.phoneSyncAcceptsStore
 import com.xjtu.toolbox.archive.SharedArchiveImport
 import com.xjtu.toolbox.archive.StoreArchive
 import com.xjtu.toolbox.archive.StoreSnapshot
@@ -375,6 +377,9 @@ private fun harmonySyncSnapshotProvider(
     override val appVersion: String = PHONE_VERSION
 
     override fun accounts(): List<ArchiveAccount> = toArchiveAccounts(accountListProvider())
+
+    override fun acceptsStore(base: String, suffix: String) = phoneSyncAcceptsStore(base, suffix)
+    override fun acceptsFile(suffix: String, relPath: String) = phoneSyncAcceptsFile(suffix, relPath)
 
     override fun readStores(): List<StoreSnapshot> {
         val epoch = AccountContext.switchEpoch

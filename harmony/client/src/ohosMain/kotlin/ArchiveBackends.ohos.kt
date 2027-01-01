@@ -202,6 +202,43 @@ private fun uniqueArchiveOwners(accounts: List<ArchiveAccount>): Map<String, Str
     return accounts.associate { it.suffix to it.accountId }
 }
 
+// A remote entry outside this projection must survive sync even when absent locally.
+private val phoneStoreEntries by lazy {
+    ArchiveRegistry.allEntries().filter { (base, entry) ->
+        base != ArchiveScoreReport.KEY && entry.carrier == Carrier.PLAIN_KV &&
+            !entry.credential && !entry.excluded && !ArchiveRegistry.isCredential(base) &&
+            !ArchiveRegistry.isExcluded(base) && !isInternalRowNamespace(base)
+    }
+}
+
+internal fun phoneSyncAcceptsStore(base: String, suffix: String): Boolean {
+    val entry = phoneStoreEntries[base] ?: return false
+    return (entry.scope == ArchiveRegistry.Scope.GLOBAL) == suffix.isEmpty()
+}
+
+private const val AGENT_SESSIONS_PREFIX = "agent_sessions/"
+private const val SCHEDULE_PREFIX = "schedule/"
+
+private fun scheduleKeyOf(relPath: String): String? {
+    if (ArchiveScoreReport.isFamily(relPath)) return null
+    val key = relPath.removePrefix(SCHEDULE_PREFIX)
+        .takeIf { it != relPath && it.endsWith(".json") }
+        ?.removeSuffix(".json")
+        ?: return null
+    if (key == "custom_courses" || "/" in key) return null
+    return key.takeIf { ScheduleCache.isTimetableKey(it) || StoreLmsCache.isSnapshotKey(it) }
+}
+
+internal fun phoneSyncAcceptsFile(suffix: String, relPath: String): Boolean = when {
+    suffix.isEmpty() -> relPath == ArchiveRowFamilies.CUSTOM_COURSES_REL ||
+        relPath == ArchiveRowFamilies.JIAOCAI_SHELF_REL
+    // Only "default" is written back for the guest. A legacy "_" file belongs to another projection.
+    suffix == "_" -> false
+    relPath == ArchiveBinaryPaths.CUSTOM_AVATAR_REL || relPath == ArchiveScoreReport.CANONICAL_REL -> suffix != "default"
+    relPath.startsWith(AGENT_SESSIONS_PREFIX) -> isAgentSessionFileName(relPath.removePrefix(AGENT_SESSIONS_PREFIX))
+    else -> scheduleKeyOf(relPath) != null
+}
+
 /** Project only the existing appearance and navigation preferences. */
 internal class PhoneArchiveStores(
     accounts: List<ArchiveAccount>,
@@ -213,11 +250,7 @@ internal class PhoneArchiveStores(
 
     init {
         uniqueArchiveOwners(accounts)
-        val entries = ArchiveRegistry.allEntries().filter { (base, entry) ->
-            // score_report exports solely as canonical accounts/<suffix>/files/schedule/score_report.json.
-            base != ArchiveScoreReport.KEY &&
-                entry.carrier == Carrier.PLAIN_KV && !entry.credential && !entry.excluded
-        }
+        val entries = phoneStoreEntries
         entries.forEach { (base, entry) ->
             if (entry.scope == ArchiveRegistry.Scope.GLOBAL) {
                 addIfPresent(base, base)
@@ -617,16 +650,6 @@ internal class PhoneArchiveImportTarget(
 
     private fun scoreReportStoreName(suffix: String): String? =
         (ArchiveScoreReport.KEY + suffix).takeIf { ArchivePaths.isSafeSuffix(suffix) && ArchivePaths.isSafeSegment(it) }
-
-    private fun scheduleKeyOf(relPath: String): String? {
-        if (ArchiveScoreReport.isFamily(relPath)) return null
-        val key = relPath.removePrefix(SCHEDULE_PREFIX)
-            .takeIf { it != relPath && it.endsWith(".json") }
-            ?.removeSuffix(".json")
-            ?: return null
-        if (key == "custom_courses" || "/" in key) return null
-        return key.takeIf { ScheduleCache.isTimetableKey(it) || StoreLmsCache.isSnapshotKey(it) }
-    }
 
     override fun fileRelPath(suffix: String, accountId: String?, relPath: String): String? {
         if (relPath == ArchiveRowFamilies.DOWNLOAD_TASKS_REL) return null
@@ -1137,8 +1160,6 @@ internal class PhoneArchiveImportTarget(
     }
 
     private companion object {
-        const val AGENT_SESSIONS_PREFIX = "agent_sessions/"
-        const val SCHEDULE_PREFIX = "schedule/"
         const val CUSTOM_COURSES_KEY = "custom_courses"
         const val JIAOCAI_SHELF_STORE = "jiaocai1_shelf"
         const val SHELF_ROWS_KEY = "rows"
