@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -69,7 +70,7 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.util.TermYears
 import io.github.dzhz.ui.controls.AppChipTabRow
-import io.github.dzhz.ui.controls.ChoiceTile
+import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.PillButton
@@ -100,6 +101,7 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.DzhzTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 
@@ -223,13 +225,14 @@ private data class CampusSportsNavFrame(
 }
 
 internal class CampusSportsController(
-    private val host: CampusSportsHost,
+    private val currentHost: () -> CampusSportsHost,
     private val writeStore: CampusSportsWriteStore,
     private val scope: CoroutineScope,
 ) {
+    private val host: CampusSportsHost get() = currentHost()
     private val pages = mutableStateMapOf<CampusSportsDest, CampusSportsPageState>()
     private var dataEpoch = 0
-    private var pendingWrite: PendingCampusSportsWrite? = writeStore.read()
+    private var pendingWrite by mutableStateOf(writeStore.read())
     private var reviewedDestination by mutableStateOf<CampusSportsDest?>(null)
 
     val unknownWrite: Boolean get() = pendingWrite?.kind == "unknown"
@@ -394,7 +397,14 @@ internal class CampusSportsController(
         previous: CampusSportsPageData?,
         s: com.xjtu.toolbox.campus.l10n.CampusStringsTable,
     ): CampusSportsPageData.Run {
-        val enrollYear = runCatching { host.loadEnrollYear() }.getOrNull()
+        val enrollYear = try {
+            host.loadEnrollYear()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            if (e is SessionExpiredFailure) throw e
+            null
+        }
         val terms = TermYears.sinceEnroll(host.sports.runTerms(target.records), enrollYear) { it.name.ifBlank { it.id } }
         val term = target.term.ifBlank { (terms.firstOrNull { it.current } ?: terms.firstOrNull())?.id.orEmpty() }
         if (term.isBlank()) return CampusSportsPageData.Run(terms, "", null, null)
@@ -558,7 +568,10 @@ internal class CampusSportsController(
             var acknowledged = false
             var write: PendingCampusSportsWrite? = null
             try {
+                if (!host.isCurrent()) return@launch
                 val pendingValue = pendingFor(selected)
+                ensureActive()
+                if (!host.isCurrent()) return@launch
                 write = pendingValue
                 val existing = writeStore.begin(pendingValue)
                 if (existing != null) {
@@ -577,13 +590,13 @@ internal class CampusSportsController(
                 }
                 host.sports.courseAction(selected.detail, selected.action, passCode)
                 acknowledged = true
-                writeStore.finish(pendingValue, clear = true)
+                val cleared = writeStore.finish(pendingValue, clear = true)
                 pendingWrite = writeStore.read()
                 writeUncertain = pendingWrite != null
                 confirmation = null
                 dataEpoch++
                 pages.clear()
-                showBriefMessage(s.campusSportsActionSuccess)
+                showBriefMessage(if (cleared) s.campusSportsActionSuccess else s.campusSportsReleaseConflictMsg)
             } catch (cancel: CancellationException) {
                 writeUncertain = pendingWrite != null
                 throw cancel
@@ -594,9 +607,10 @@ internal class CampusSportsController(
                     confirmation = null
                 } else if (started) {
                     try {
-                        write?.let { writeStore.finish(it, clear = true) }
+                        val cleared = write?.let { writeStore.finish(it, clear = true) } == true
                         pendingWrite = writeStore.read()
                         writeUncertain = pendingWrite != null
+                        if (!cleared || writeUncertain) confirmation = null
                     } catch (_: Exception) {
                         writeUncertain = true
                         confirmation = null
@@ -630,14 +644,19 @@ internal class CampusSportsController(
     }
 }
 
-/** 共享校园体育聚合页：Android 与 HarmonyOS 共用目录、体测标准、乐跑仪表盘/记录与课程办理逻辑。 */
+/** 共享校园体育聚合页。账号或数据源改变时，旧页面的请求与控制器一起退出。 */
 @Composable
 fun SharedCampusSportsScreen(host: CampusSportsHost) {
+    key(host.accountKey, host.sports) { CampusSportsContent(host) }
+}
+
+@Composable
+private fun CampusSportsContent(host: CampusSportsHost) {
     val authExpiry = LocalAuthExpiry.current
     val scope = rememberCoroutineScope()
-    val writeStore = remember(host.accountKey) { CampusSportsWriteStore.forAccount(host.accountKey) }
-    val controller = remember(host.accountKey, host.sports, writeStore) {
-        CampusSportsController(host, writeStore, scope)
+    val latestHost by rememberUpdatedState(host)
+    val controller = remember {
+        CampusSportsController({ latestHost }, CampusSportsWriteStore.forAccount(host.accountKey), scope)
     }
 
     LaunchedEffect(controller.authExpired) {
@@ -919,18 +938,8 @@ private fun CampusSportsPageScaffold(
             ) {
                 Text(if (controller.unknownWrite) s.campusSportsReleaseUnknownBody else s.campusSportsReleaseKnownBody)
                 Text(s.campusSportsReleaseRiskNote, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
-                ChoiceTile(
-                    text = s.campusSportsReleaseCheckVerified,
-                    selected = schoolRecordsChecked,
-                    multiple = true,
-                    onClick = { schoolRecordsChecked = !schoolRecordsChecked },
-                )
-                ChoiceTile(
-                    text = s.campusSportsReleaseCheckRisk,
-                    selected = releaseRiskAccepted,
-                    multiple = true,
-                    onClick = { releaseRiskAccepted = !releaseRiskAccepted },
-                )
+                AppCheckbox(schoolRecordsChecked, { schoolRecordsChecked = it }, s.campusSportsReleaseCheckVerified)
+                AppCheckbox(releaseRiskAccepted, { releaseRiskAccepted = it }, s.campusSportsReleaseCheckRisk)
                 DialogButtons(
                     confirm = s.campusSportsReleaseConfirm,
                     onConfirm = {

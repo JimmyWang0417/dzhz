@@ -189,9 +189,19 @@ class AcademicQueries(
     val disclosure: String get() = "可用工具有" + (available.values.map { it.title } + featureLabels).joinToString("、") + "。每次发送工具结果前请确认。"
 }
 
-internal interface ToolResultReview {
-    suspend fun beforeSend(history: List<JsonElement>)
-}
+// Background insights have no confirmation UI. Only public lookups can be exposed there.
+private val publicAcademicReads = setOf(
+    "get_calendar", "get_notifications", "get_empty_rooms", "search_yellow_page",
+    "search_school_courses", "find_faculty", "search_campus_guide", "calculate",
+)
+
+// Only built-in queries with read-only dispatch are eligible. New tools must opt in here.
+private val reviewedAcademicReads = publicAcademicReads + setOf(
+    "get_schedule", "get_exam_schedule", "get_grades", "get_textbooks",
+    "get_attendance", "get_fitness_score", "get_coupons", "get_library", "get_card_info",
+    "list_zyxf", "read_zyxf_file", "advisor_contact", PublicStudentInfoQuery.NAME,
+    "todo", "activity", "get_lms", "get_lms_activity", "app_guide",
+)
 
 private class AcademicToolSet(
     private val queries: AcademicQueries,
@@ -251,10 +261,13 @@ internal class ReviewedAcademicTools private constructor(
     private val academic: AcademicToolSet,
     queries: AcademicQueries,
     private val current: () -> Boolean,
-    private val approve: suspend (String) -> Boolean,
-    private val delegate: AgentTools = CompositeAgentTools(academic, queries.modules),
+    private val approve: (suspend (String) -> Boolean)?,
+    private val readOnly: Boolean = false,
+    private val delegate: AgentTools = if (readOnly) academic else CompositeAgentTools(academic, queries.modules),
 ) : AgentTools by delegate, ToolResultReview {
     private val boundQueries = queries.available.keys
+    private val switchesCampus = queries.switchLibraryCampus
+    private val allowedReads = if (approve == null) publicAcademicReads else reviewedAcademicReads
 
     constructor(
         queries: AcademicQueries,
@@ -263,10 +276,16 @@ internal class ReviewedAcademicTools private constructor(
         approve: suspend (String) -> Boolean,
     ) : this(AcademicToolSet(queries, navigate, current), queries, current, approve)
 
+    companion object {
+        fun readOnly(queries: AcademicQueries, current: () -> Boolean, approve: (suspend (String) -> Boolean)?) =
+            ReviewedAcademicTools(AcademicToolSet(queries, null, current), queries, current, approve, readOnly = true)
+    }
+
     override val toolDefinitions by lazy {
         JsonArray(Json.parseToJsonElement(delegate.toolDefinitions).jsonArray.filterNot {
             val name = AgentToolDeck.nameOf(it.jsonObject)
-            name in restrictedNames && name !in boundQueries
+            (name in restrictedNames && name !in boundQueries) ||
+                (readOnly && (name !in allowedReads || name == "get_library" && switchesCampus))
         }).toString()
     }
 
@@ -303,23 +322,25 @@ internal class ReviewedAcademicTools private constructor(
         if (results.isEmpty()) return
         academic.checkResults()
         checkOwner()
-        if (!approve(results.joinToString("\n\n"))) throw CancellationException("已取消发送查询结果")
+        val review = approve ?: return // The public-only catalog still runs ownership guards above.
+        if (!review(results.joinToString("\n\n"))) throw CancellationException("已取消发送查询结果")
         checkOwner()
         academic.checkResults()
         checkOwner()
     }
 }
 
-/** Public read-only view of [ReviewedAcademicTools] for non-interactive hosts such as insight cards. */
+/** Background insights can only use public lookups. Personal queries require a review for every send. */
 fun readOnlyAcademicTools(
     queries: AcademicQueries,
     current: () -> Boolean,
-): AgentTools = ReviewedAcademicTools(
-    queries = queries,
-    current = current,
-    navigate = null,
-    approve = { false },
-)
+): AgentTools = ReviewedAcademicTools.readOnly(queries, current, null)
+
+fun readOnlyAcademicTools(
+    queries: AcademicQueries,
+    current: () -> Boolean,
+    approve: suspend (String) -> Boolean,
+): AgentTools = ReviewedAcademicTools.readOnly(queries, current, approve)
 
 /** Direct card-button action entry point shared across hosts; model calls still go through [ReviewedAcademicTools]. */
 fun cardActionTools(

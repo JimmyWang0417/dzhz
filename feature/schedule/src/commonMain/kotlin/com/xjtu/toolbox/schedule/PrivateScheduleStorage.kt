@@ -25,7 +25,9 @@ class PrivateScheduleStorage(
         override fun <T> editRows(key: String, block: CollectionRows.Editor.() -> T): T =
             synchronizedBlock(lock) {
                 if (!isCurrent()) throw CancellationException(ScheduleStrings.current.errAccountSwitched)
-                (file as CollectionRows.Store).editRows(key) {
+                val rows = (file as? CollectionRows.Store)?.takeIf { it.supportsRows(key) }
+                    ?: throw UnsupportedOperationException()
+                rows.editRows(key) {
                     block().also { if (!isCurrent()) throw CancellationException(ScheduleStrings.current.errAccountSwitched) }
                 }
             }
@@ -40,8 +42,8 @@ class PrivateScheduleStorage(
         override fun putStringSet(key: String, value: Set<String>) = mutateFile { putStringSet(key, value) }
         override fun remove(key: String) = write(key, null)
         override fun contains(key: String) = read(key) != null
-        override fun keys() = withFile { keys() }.orEmpty()
-        override fun clear() = mutateFile { clear() }
+        override fun keys() = withFile { keys().filterTo(mutableSetOf(), ::isCourseKey) }.orEmpty()
+        override fun clear() = clearKeys(::isCourseKey)
     }, ownerAccountId = accountId.orEmpty())
 
     /** Refresh the process-local view before a launcher reads a different process's edits. */
@@ -49,16 +51,32 @@ class PrivateScheduleStorage(
         if (isCurrent()) file.withFreshSnapshot { Unit }
     }
 
+    internal fun requireCurrent() {
+        if (!isCurrent()) throw CancellationException(ScheduleStrings.current.errAccountSwitched)
+    }
+
+    private fun clearKeys(allowed: (String) -> Boolean) = mutateFile {
+        withFreshSnapshot {
+            keysForEviction().filter(allowed).forEach {
+                requireCurrent()
+                evictCachedValue(it)
+            }
+        }
+    }
+
     /** Only server snapshots, never the custom courses in this same partition. */
     internal fun visitCachedEntries(clear: Boolean): Long = synchronizedBlock(lock) {
-        if (!isCurrent()) throw CancellationException(ScheduleStrings.current.errAccountSwitched)
+        requireCurrent()
         file.withFreshSnapshot {
-            val bytes = file.keysForEviction().filter { storesCacheKey(it) && !it.startsWith("dismissed_") }.sumOf { key ->
+            val bytes = file.keysForEviction().filter(::isEvictableKey).sumOf { key ->
                 val size = file.getString(key)?.encodeToByteArray()?.size?.toLong() ?: 0L
-                if (clear) file.evictCachedValue(key)
+                if (clear) {
+                    requireCurrent()
+                    file.evictCachedValue(key)
+                }
                 size
             }
-            if (!isCurrent()) throw CancellationException(ScheduleStrings.current.errAccountSwitched)
+            requireCurrent()
             bytes
         }
     }
@@ -108,8 +126,8 @@ class PrivateScheduleStorage(
         override fun putStringSet(key: String, value: Set<String>) = mutateFile { putStringSet(key, value) }
         override fun remove(key: String) = write(key, null)
         override fun contains(key: String): Boolean = read(key) != null
-        override fun keys(): Set<String> = withFile { keys() }.orEmpty()
-        override fun clear() = mutateFile { clear() }
+        override fun keys(): Set<String> = withFile { keys().filterNotTo(mutableSetOf(), ::isCourseKey) }.orEmpty()
+        override fun clear() = clearKeys(::isEvictableKey)
     }
 
     companion object {
@@ -121,6 +139,12 @@ class PrivateScheduleStorage(
         private const val PAGE_PREFIX = "page_"
 
         private fun isTimetableKey(key: String): Boolean = ScheduleCache.isTimetableKey(key)
+
+        private fun isCourseKey(key: String) =
+            key == KeyValueCustomCourseStore.KEY || key == KeyValueCustomCourseStore.BROKEN_KEY
+
+        private fun isEvictableKey(key: String): Boolean =
+            !key.startsWith("dismissed_") && storesCacheKey(key.removeSuffix(KeyValueScheduleCacheStore.AGE_SUFFIX))
 
         internal fun storesCacheKey(key: String): Boolean =
             isTimetableKey(key) ||
@@ -139,7 +163,7 @@ class PrivateScheduleStorage(
         fun clearAccount(accountId: String) {
             require(accountId.isNotEmpty())
             synchronizedBlock(lock) {
-                keyValueStore(namespace(accountId), retainCorruptCopy = false).clear()
+                keyValueStore(namespace(accountId), retainCorruptCopy = false).erasePartition()
             }
         }
     }

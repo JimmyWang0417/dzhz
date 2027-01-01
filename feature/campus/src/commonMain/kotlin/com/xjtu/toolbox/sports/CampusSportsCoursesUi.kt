@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -133,17 +134,27 @@ internal fun LazyListScope.sportsCourseDetail(
 
 @Composable
 internal fun CampusSportsConfirmationDialog(controller: CampusSportsController) {
-    val selected = controller.confirmation ?: return
+    val current = controller.confirmation
+    var closing by remember(controller) { mutableStateOf<CampusSportsConfirmation?>(null) }
+    if (current != null) SideEffect { closing = current }
+    val selected = current ?: closing
     val s = CampusStrings.current
     val common = CommonStrings.current
-    val favorite = selected.action == SportsCourseAction.FAVORITE
-    val title = if (favorite) {
-        if (selected.detail.favorite) s.campusSportsUnfavorite else s.campusSportsFavoriteCourse
-    } else {
-        selected.detail.buttonName
+    val favorite = selected?.action == SportsCourseAction.FAVORITE
+    val title = when {
+        selected == null -> null
+        favorite -> if (selected.detail.favorite) s.campusSportsUnfavorite else s.campusSportsFavoriteCourse
+        else -> selected.detail.buttonName
     }
-    var passCode by remember(selected) { mutableStateOf("") }
-    RoundDialog(show = true, title = title, onDismissRequest = controller::dismissConfirmation) {
+    var passCode by remember(current) { mutableStateOf("") }
+    RoundDialog(
+        show = current != null,
+        title = title,
+        onDismissRequest = controller::dismissConfirmation,
+        allowDismiss = !controller.busy,
+        onClosed = { closing = null },
+    ) {
+        if (selected == null) return@RoundDialog
         Column(Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(
                 Modifier.weight(1f, fill = false).heightIn(max = 310.dp).verticalScroll(rememberScrollState()),
@@ -172,7 +183,7 @@ internal fun CampusSportsConfirmationDialog(controller: CampusSportsController) 
                 PillButton(
                     text = if (controller.busy) s.campusSportsSubmitting else common.confirm,
                     onClick = { controller.submit(passCode) },
-                    enabled = !controller.busy && !controller.writeUncertain,
+                    enabled = current != null && !controller.busy && !controller.writeUncertain,
                     modifier = Modifier.weight(1f),
                     primary = true,
                 )

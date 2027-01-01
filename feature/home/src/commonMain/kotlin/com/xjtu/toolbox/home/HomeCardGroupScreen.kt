@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
@@ -35,7 +36,6 @@ import io.github.dzhz.ui.board.rememberBoardLook
 import io.github.dzhz.ui.glass.rememberGlassPageBackdrop
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import io.github.dzhz.ui.glass.wallpaperGlassHasDetail
-import io.github.dzhz.ui.nav.RecedingContent
 import com.xjtu.toolbox.platform.showBriefMessage
 
 /**
@@ -139,7 +139,7 @@ fun HomeCardGroupScreen(
         },
         // 编辑态的顶栏不需要宿主给按钮：没有 topActions 的端也要画，否则进了编辑态就出不来
         bar = {
-            if (collapsible || board.editShown) RecedingContent(Modifier.padding(sideInsets)) {
+            if (collapsible || board.editShown) Box(Modifier.padding(sideInsets)) {
                 HomeBar(
                     host, refresh, head, scrollState, page, contentTopPadding, topActions, topBarSearch, searching,
                     editing = board.editShown, onSaveEdit = board::saveAndQuitEdit,

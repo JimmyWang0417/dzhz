@@ -100,7 +100,7 @@ fun YellowPageScreen(
             all.searchRanked(query) { listOf(it.name, it.phone) }
         } else {
             all.filter { it.categoryId == selectedCategory }
-                .sortedBy { departmentInitial(it.name).let { key -> if (key == "#") "ZZZ" else key } + it.name }
+                .sortedWith(departmentOrder)
         }
     }
     val initials = remember(shown, query) {
@@ -155,7 +155,7 @@ fun YellowPageScreen(
                 io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
                     modifier = Modifier.fillMaxSize(),
                     state = gridState,
-                    contentPadding = PaddingValues(top = page.top, bottom = 24.dp),
+                    contentPadding = PaddingValues(top = page.top, bottom = 24.dp, end = if (showLetterIndex) 18.dp else 0.dp),
                     spacing = 10.dp,
                     horizontalSpacing = 0.dp,
                 ) {
@@ -204,8 +204,7 @@ fun YellowPageScreen(
                                 // 换分类：留下的挪位，新出现的淡入
                                 modifier = Modifier
                                     .animateItem()
-                                    .enterOnce()
-                                    .then(if (showLetterIndex) Modifier.padding(end = 18.dp) else Modifier),
+                                    .enterOnce(),
                                 department = department,
                                 onDial = { number -> dial(number) }
                             )
@@ -230,6 +229,10 @@ fun YellowPageScreen(
         }
     }
 }
+
+internal val departmentOrder = compareBy<YellowPageDepartment>(
+    { departmentInitial(it.name) == "#" }, { departmentInitial(it.name) }, { it.name },
+)
 
 internal fun departmentInitial(name: String): String {
     val first = name.trim().firstOrNull() ?: return "#"

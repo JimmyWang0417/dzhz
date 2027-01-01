@@ -4,6 +4,31 @@ import com.xjtu.toolbox.platform.KeyValueStore
 import kotlin.test.*
 
 class AgentShareStoreTest {
+    @Test fun unreadableIndexDoesNotCrashTheSheetOrDeleteUnknownAttachments() {
+        val prefs = MemoryPrefs()
+        val store = AgentShareStore(prefs, deleteImages = { fail("untrusted attachment") })
+        for (raw in listOf("[{", """[{"images":["private/image.jpg"]}]""")) {
+            prefs.putString("materials", raw)
+            assertTrue(store.all().isEmpty())
+            assertEquals(raw, prefs.getString("materials"))
+        }
+        val fresh = store.add("new")
+        assertEquals(fresh, store.all().single())
+    }
+
+    @Test fun addedItemFollowsRecentEditsAndOnlyUnusedImagesAreReleased() {
+        val dropped = mutableListOf<String>()
+        val store = AgentShareStore(MemoryPrefs(), deleteImages = { dropped += it }, now = { 1000L })
+        val first = assertNotNull(store.add("one", listOf("kept.jpg")))
+        repeat(3) { store.touch(first.id, "edited $it") }
+        val photos = List(AgentVision.MAX_IMAGES_PER_MESSAGE) { "$it.jpg" }
+        val added = assertNotNull(store.add("two", photos + "extra.jpg" + "kept.jpg"))
+        assertEquals(1004L, added.updatedAt)
+        assertEquals(added, store.all().first())
+        assertEquals(photos, added.images)
+        assertEquals(listOf("extra.jpg"), dropped)
+    }
+
     @Test fun reloadKeepsMaterialsAndTouchMovesToFront() {
         val prefs = MemoryPrefs()
         val store = AgentShareStore(prefs, now = { 1000L })

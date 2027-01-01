@@ -142,11 +142,15 @@ fun parseInsightJson(reply: String): JsonObject? {
  * 只把 [allow] 里的工具交给模型；卡片画不了数据卡，runner 收下的控件不用。
  * 每次调用和结果记进 [log]（每条、总长都截断），给「接着问小岱」用。
  */
-private class FilteredAgentTools(
+internal class FilteredAgentTools(
     private val inner: AgentTools,
     private val allow: Set<String>,
     private val log: StringBuilder,
-) : AgentTools {
+) : AgentTools, ToolResultReview {
+    override suspend fun beforeSend(history: List<JsonElement>) {
+        (inner as? ToolResultReview)?.beforeSend(history)
+    }
+
     override val toolDefinitions: String = runCatching {
         JsonArray(
             (AppJson.parseToJsonElement(inner.toolDefinitions) as JsonArray).filter { el ->

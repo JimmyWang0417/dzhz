@@ -98,7 +98,7 @@ internal fun LazyListScope.sportsRunContent(
     if (!target.records) {
         sportsRunOverview(page, target, controller, overviewExtras)
     } else {
-        sportsRunRecords(page, controller, kind, onKind, month, onMonth)
+        sportsRunRecords(page, target, controller, kind, onKind, month, onMonth)
     }
 }
 
@@ -120,7 +120,7 @@ private fun LazyListScope.sportsRunOverview(
                 page = page,
                 onRecords = { controller.open(target.copy(term = page.term, records = true), replace = true) },
                 onLoadMore = if (page.records?.hasMore == true) controller::moreRecords else null,
-                loading = controller.state.loading,
+                loading = controller.stateFor(target).loading,
             )
         }
         if (score.fields.isNotEmpty()) {
@@ -457,6 +457,7 @@ private fun RunRecordCheck(
 
 private fun LazyListScope.sportsRunRecords(
     page: CampusSportsPageData.Run,
+    target: CampusSportsDest.Run,
     controller: CampusSportsController,
     kind: SportsRunKind?,
     onKind: (SportsRunKind?) -> Unit,
@@ -533,10 +534,11 @@ private fun LazyListScope.sportsRunRecords(
         }
         if (records.hasMore) {
             item("run-record-more") {
+                val state = controller.stateFor(target)
                 TextLink(
-                    text = if (controller.state.loadingMore) s.campusSportsRunLoadingMore else s.campusSportsRunLoadMore,
+                    text = if (state.loadingMore) s.campusSportsRunLoadingMore else s.campusSportsRunLoadMore,
                     onClick = controller::moreRecords,
-                    enabled = !controller.state.loading,
+                    enabled = controller.destination == target && !state.loading,
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = TextLinkDefaults.TouchPadding,
                 )

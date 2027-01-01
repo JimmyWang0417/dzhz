@@ -29,11 +29,13 @@ data class BulletinQuietPreference(
     val openSceneSettings: (() -> Unit)? = null,
 )
 
-enum class ScheduleTiming(val summary: String) {
-    EXACT(SettingsStrings.current.settingsDynExactOn),
-    APPROXIMATE(SettingsStrings.current.settingsDynExactOff),
-    FOREGROUND(SettingsStrings.current.dynamicSchedulePreferenceContentUpdatesClassTimesForegroundSystem),
-    PROXY(SettingsStrings.current.dynamicSchedulePreferenceContentLiveUpdatesForegroundBackgroundSystem),
+enum class ScheduleTiming(private val description: () -> String) {
+    EXACT({ SettingsStrings.current.settingsDynExactOn }),
+    APPROXIMATE({ SettingsStrings.current.settingsDynExactOff }),
+    FOREGROUND({ SettingsStrings.current.dynamicSchedulePreferenceContentUpdatesClassTimesForegroundSystem }),
+    PROXY({ SettingsStrings.current.dynamicSchedulePreferenceContentLiveUpdatesForegroundBackgroundSystem });
+
+    val summary: String get() = description()
 }
 
 @Composable

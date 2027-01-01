@@ -68,6 +68,9 @@ class KeyValueCustomCourseStore(
     private val store: KeyValueStore,
     private val ownerAccountId: String? = null,
 ) : CustomCourseStore {
+    private fun checkOwner(accountId: String) {
+        require(ownerAccountId == null || accountId == ownerAccountId)
+    }
 
     override fun observeByTerm(accountId: String, termCode: String): Flow<List<CustomCourse>> =
         version.map { byTerm(accountId, termCode) }.distinctUntilChanged()
@@ -81,7 +84,7 @@ class KeyValueCustomCourseStore(
         dayOfWeek: Int,
         startSection: Int,
         endSection: Int,
-    ): List<CustomCourse> = all()
+    ): List<CustomCourse> = allFor(accountId)
         .filter {
             it.accountId == accountId && it.termCode == termCode && it.dayOfWeek == dayOfWeek &&
                 !(it.endSection < startSection || it.startSection > endSection)
@@ -96,6 +99,7 @@ class KeyValueCustomCourseStore(
     }
 
     override suspend fun insert(course: CustomCourse): Long = lock.withLock {
+        checkOwner(course.accountId)
         val rows = all()
         val id = rows.checkedLastId(1) + 1
         write(rows + course.copy(id = id))
@@ -109,6 +113,7 @@ class KeyValueCustomCourseStore(
     }
 
     suspend fun snapshotForAppend(accountId: String): List<CustomCourse> = lock.withLock {
+        checkOwner(accountId)
         strictSnapshot().second.filter { it.accountId == accountId }
     }
 
@@ -118,6 +123,7 @@ class KeyValueCustomCourseStore(
         expected: List<CustomCourse>,
         current: () -> Boolean,
     ) = lock.withLock {
+        checkOwner(accountId)
         require(accountId.isNotBlank() && expected.isNotEmpty())
         val (raw, rows) = strictSnapshot()
         check(rows.filter { it.accountId.isEmpty() } == expected) { "待归属的日程已变化" }
@@ -154,6 +160,7 @@ class KeyValueCustomCourseStore(
         replacements: List<CustomCourse>,
         current: () -> Boolean,
     ) = lock.withLock {
+        checkOwner(accountId)
         require(additions.isNotEmpty() || replacements.isNotEmpty())
         require(additions.all { it.accountId == accountId && it.id == 0L })
         require(replacements.all { it.accountId == accountId && it.id > 0L })
@@ -185,8 +192,9 @@ class KeyValueCustomCourseStore(
         replacing: List<CustomCourse>,
         conflictsToReview: (List<CustomCourse>) -> List<CustomCourse>?,
     ): List<CustomCourse>? = lock.withLock {
-        val rows = all()
         val first = courses.first()
+        checkOwner(first.accountId)
+        val rows = all()
         fun sameTerm(row: CustomCourse) = row.accountId == first.accountId && row.termCode == first.termCode
         require(courses.all(::sameTerm) && replacing.all(::sameTerm))
         val termRows = rows.filter(::sameTerm)
@@ -206,6 +214,7 @@ class KeyValueCustomCourseStore(
     }
 
     override suspend fun update(course: CustomCourse) = lock.withLock {
+        checkOwner(course.accountId)
         val rows = all().toMutableList()
         val index = rows.indexOfFirst { it.id == course.id && it.accountId == course.accountId }
         if (index < 0) return@withLock
@@ -214,17 +223,19 @@ class KeyValueCustomCourseStore(
     }
 
     override suspend fun delete(course: CustomCourse) = lock.withLock {
+        checkOwner(course.accountId)
         val rows = all()
         val remaining = rows.filterNot { it.id == course.id && it.accountId == course.accountId }
         if (remaining.size != rows.size) write(remaining)
     }
 
     override suspend fun getAll(accountId: String): List<CustomCourse> =
-        all().filter { it.accountId == accountId }
+        allFor(accountId)
             .sortedWith(compareByDescending<CustomCourse> { it.termCode }.thenBy { it.dayOfWeek }
                 .thenBy { it.startSection }.thenBy { it.startMinuteOfDay })
 
     override suspend fun deleteByAccount(accountId: String) = lock.withLock {
+        checkOwner(accountId)
         write(all().filterNot { it.accountId == accountId })
         // 另存的那份读不全的原文里，认得出是这个账号的也删掉
         val broken = store.getString(BROKEN_KEY) ?: return@withLock
@@ -236,10 +247,18 @@ class KeyValueCustomCourseStore(
     /** 同 [getByTerm]，只是手上没有账号原文、只能判断是不是（网页端只记了归属的摘要）。 */
     suspend fun getByTerm(termCode: String, owned: (accountId: String) -> Boolean): List<CustomCourse> = byTerm(termCode, owned)
 
-    private fun byTerm(accountId: String, termCode: String): List<CustomCourse> = byTerm(termCode) { it == accountId }
+    private fun allFor(accountId: String): List<CustomCourse> {
+        checkOwner(accountId)
+        return all().filter { it.accountId == accountId }
+    }
+
+    private fun byTerm(accountId: String, termCode: String): List<CustomCourse> {
+        checkOwner(accountId)
+        return byTerm(termCode) { it == accountId }
+    }
 
     private fun byTerm(termCode: String, owned: (String) -> Boolean): List<CustomCourse> =
-        all().filter { it.termCode == termCode && owned(it.accountId) }
+        all().filter { it.termCode == termCode && (ownerAccountId == null || it.accountId == ownerAccountId) && owned(it.accountId) }
             .sortedWith(compareBy<CustomCourse> { it.dayOfWeek }.thenBy { it.startSection }
                 .thenBy { it.startMinuteOfDay })
 

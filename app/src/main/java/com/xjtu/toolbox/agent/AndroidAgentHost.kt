@@ -95,7 +95,7 @@ internal class AndroidAgentHost(
                 com.xjtu.toolbox.inbox.SelfTodoAgentTools,
                 com.xjtu.toolbox.campusmap.CampusMapAgentTools(locate = { AgentLocation.current(context) }),
                 PidaiTaskAgentTools,
-                CommunityPostAgentTools,
+                CommunityPostAgentTools(captureSession()),
                 com.xjtu.toolbox.bus.BusAgentTools(com.xjtu.toolbox.bus.appBusApi),
                 loginState.sessionManager?.let { com.xjtu.toolbox.degree.DegreeAgentTools(com.xjtu.toolbox.degree.appDegreeSource(context, it)) },
                 loginState.sessionManager?.let { com.xjtu.toolbox.venue.venueAgentTools(it, interactiveLogin) },

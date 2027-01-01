@@ -9,6 +9,8 @@ interface ArchiveSource {
     fun readStore(name: String): String?
     fun filePaths(): List<String>
     fun readFile(rel: String): String?
+    /** 文本投影不包含二进制清单，未列出的资源不能据此判为已删除。 */
+    val includesBinaryFiles: Boolean get() = false
     fun isBinaryFile(rel: String): Boolean = false
     fun readBinaryFile(rel: String): ByteArray? = null
 }
@@ -41,6 +43,7 @@ private class InMemoryBytesArchiveSource(private val entries: Map<String, ByteAr
     private val storeNames = entries.keys.filter { ArchivePaths.parseStorePath(it) != null }.sorted()
     private val filePaths = entries.keys.filter { ArchivePaths.parseFilePath(it) != null }.sorted()
 
+    override fun readOptional(path: String): String? = entries[path]?.decodeToString()
     override fun readManifest(): String? = entries["manifest.json"]?.decodeToString()
 
     override fun storeNames(): List<String> = storeNames
@@ -52,6 +55,7 @@ private class InMemoryBytesArchiveSource(private val entries: Map<String, ByteAr
     override fun readFile(rel: String): String? =
         if (isBinaryFile(rel)) null else entries[rel]?.decodeToString()
 
+    override val includesBinaryFiles: Boolean get() = true
     override fun isBinaryFile(rel: String): Boolean = ArchiveBinaryPaths.isBinaryRelPath(rel)
 
     override fun readBinaryFile(rel: String): ByteArray? = entries[rel]

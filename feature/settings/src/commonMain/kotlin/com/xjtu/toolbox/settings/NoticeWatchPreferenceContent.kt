@@ -4,7 +4,8 @@ import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.DzhzTheme
-import androidx.compose.foundation.clickable
+import io.github.dzhz.ui.controls.TextLink
+import com.xjtu.toolbox.platform.showFailure
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -44,7 +45,7 @@ fun NoticeWatchPreferenceContent(
         try {
             if (state.enabled != enabled) state.enabled = enabled
         } catch (_: Exception) {
-            showBriefMessage(SettingsStrings.current.noticeWatchPreferenceContentCouldNotSaveNotificationSettings)
+            showFailure(SettingsStrings.current.noticeWatchPreferenceContentCouldNotSaveNotificationSettings)
             return
         }
         noticeWatchEnabled = enabled
@@ -104,8 +105,7 @@ private fun NoticeSourceSheet(
         try {
             state.configure(selected, keywords, aiTags)
         } catch (_: Exception) {
-            showBriefMessage(SettingsStrings.current.noticeWatchPreferenceContentCouldNotSaveNotificationSettings)
-            return
+            showFailure(SettingsStrings.current.noticeWatchPreferenceContentCouldNotSaveNotificationSettings)
         }
         onDismiss()
     }
@@ -139,11 +139,9 @@ private fun NoticeSourceSheet(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(
+                    TextLink(
                         if (all) SettingsStrings.current.settingsClearAll else SettingsStrings.current.settingsSelectAll,
-                        style = DzhzTheme.type.small,
-                        color = DzhzTheme.colors.accent,
-                        modifier = Modifier.clickable { selected = if (all) selected - sources.toSet() else selected + sources },
+                        onClick = { selected = if (all) selected - sources.toSet() else selected + sources },
                     )
                 }
                 FlowRow(
@@ -180,18 +178,19 @@ private fun NoticeSourceSheet(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
-            SwitchPreference(
-                title = SettingsStrings.current.settingsAiTagTitle,
-                summary = when {
-                    !agentConfigured -> SettingsStrings.current.settingsAiTagOffDesc
-                    labelsUseIdentity -> SettingsStrings.current.noticeWatchPreferenceContentUseAiRateNoticeImportance
-                    else -> SettingsStrings.current.noticeWatchPreferenceContentSendOnlyTitlesSourcesCategories
-                },
-                checked = aiTags && agentConfigured,
-                onCheckedChange = { aiTags = it },
-                enabled = agentConfigured,
-                modifier = Modifier.padding(top = 12.dp),
-            )
+            SettingsCard(Modifier.padding(top = 12.dp)) {
+                SwitchPreference(
+                    title = SettingsStrings.current.settingsAiTagTitle,
+                    summary = when {
+                        !agentConfigured -> SettingsStrings.current.settingsAiTagOffDesc
+                        labelsUseIdentity -> SettingsStrings.current.noticeWatchPreferenceContentUseAiRateNoticeImportance
+                        else -> SettingsStrings.current.noticeWatchPreferenceContentSendOnlyTitlesSourcesCategories
+                    },
+                    checked = aiTags && agentConfigured,
+                    onCheckedChange = { aiTags = it },
+                    enabled = agentConfigured,
+                )
+            }
             Spacer(Modifier.height(16.dp))
         }
     }

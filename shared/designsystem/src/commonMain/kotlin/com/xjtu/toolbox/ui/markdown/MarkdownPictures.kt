@@ -66,9 +66,8 @@ internal class ByteMarkdownPictures(
             currentCoroutineContext().ensureActive()
             if (key != null) cache[key] = image
             image
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
+        } catch (failure: Throwable) {
+            if (failure is CancellationException || failure is Error) throw failure
             null
         }
     }

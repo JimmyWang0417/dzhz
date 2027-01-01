@@ -39,6 +39,7 @@ class RecordCodecTest {
         val marks = roundTrip("library_log_007", "marks", """[{"at":1},{"at":1},{"at":4}]""")
         assertEquals(listOf(1L, 1L, 4L), marks.map { it.timestamp })
         roundTrip("friend_timetables", "listdefault", "[]")
+        roundTrip("friend_timetables", "listv2_YWxpY2UtMQ==", "[]")
         roundTrip("feedback", "reply_cache", "{}")
         roundTrip("feedback", "reply_cache", """{"#0:a":1,"a":2}""")
         roundTrip("feedback", "tickets", """[{"id":"a"},{"id":"a"},{"id":"#1:a"}]""")

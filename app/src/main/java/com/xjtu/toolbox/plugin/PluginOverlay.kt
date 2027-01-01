@@ -56,6 +56,7 @@ import io.github.dzhz.ui.glass.reportScrollToTopBar
 import io.github.dzhz.ui.glass.tabContentPadding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import io.github.dzhz.ui.nav.RecedingBody
 import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.app.l10n.AppStrings
@@ -298,6 +299,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
                     },
                 )
             },
+            recedeBody = false,
         ) { padding ->
             // 只在「加载 → 内容」「内容 → 错误」这种状态切换时淡入淡出。
             // 插件 invalidate 只是树变了、状态没变，直接更新，不会整页闪一下。
@@ -307,7 +309,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
                 else -> "content"
             }
             // 滚动容器放在 Crossfade 外面：里面被无界约束量过就滚不动了
-            Column(
+            Box(Modifier.fillMaxSize().glassSource(glass)) { RecedingBody { Column(
                 modifier = Modifier
                     .fillMaxSize()
                     // 高度变化（加载态 → 长页面）平滑过渡
@@ -317,8 +319,6 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
                     .verticalScroll(scroll)
                     .overScrollVertical()
                     .padding(tabContentPadding(padding))
-                    // 顶栏毛玻璃采样正文
-                    .glassSource(glass)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -334,7 +334,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
                         else -> tree?.let { PluginUiTree(it, onAction, Modifier.fillMaxWidth(), renderRevision = tick) }
                     }
                 }
-            }
+            } } }
         }
 
         PluginNavSheet(

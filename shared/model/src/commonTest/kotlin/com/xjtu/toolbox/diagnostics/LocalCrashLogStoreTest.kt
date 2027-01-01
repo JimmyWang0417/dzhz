@@ -170,6 +170,27 @@ class LocalCrashLogStoreTest {
     }
 
     @Test
+    fun rejectsOverflowingLengthsAndPreservesTheValidPrefix() {
+        val store = MemoryStore()
+        store.putString("entries", "5:2:ok9:2147483647:x")
+        val logs = LocalCrashLogStore(store, DiagnosticsPreferences(MemoryStore()))
+        assertEquals(listOf(CrashLogEntry(5, "ok")), logs.entries())
+    }
+
+    @Test
+    fun trimsOnCharacterBoundariesAndKeepsNullableTypes() {
+        val prefs = DiagnosticsPreferences(MemoryStore())
+        assertTrue(prefs.setLocalCrashLogEnabled(true))
+        val raw = "a🎓b"
+        fun clipped(chars: Int, bytes: Int) =
+            LocalCrashLogStore(MemoryStore(), prefs, maxEntryChars = chars, maxTotalBytes = bytes).record(raw)?.content
+        assertEquals("a", clipped(2, 20))
+        assertEquals("a", clipped(4, 4))
+        assertEquals("a🎓", clipped(4, 5))
+        assertEquals("String? ?: https://site/a?…", redactCrashText("String? ?: https://site/a?x=1"))
+    }
+
+    @Test
     fun handlesColonsAndNewlinesLosslessly() {
         val prefs = DiagnosticsPreferences(MemoryStore())
         val logs = LocalCrashLogStore(MemoryStore(), prefs)

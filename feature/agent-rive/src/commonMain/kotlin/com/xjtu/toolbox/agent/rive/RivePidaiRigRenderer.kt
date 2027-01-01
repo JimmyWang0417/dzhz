@@ -53,10 +53,9 @@ class LazyStill(private val load: suspend () -> ImageBitmap?) {
                 if (cached != null) return@withLock
                 try {
                     cached = load()
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                    // A later mount can retry a failed fetch or decode.
+                } catch (failure: Throwable) {
+                    // Wasm's JsException is not necessarily an Exception. Keep cancellation and fatal errors visible.
+                    if (failure is CancellationException || failure is Error) throw failure
                 }
             }
         }
@@ -89,6 +88,7 @@ class RivePidaiRigRenderer(
     ) {
         val ready by rememberUpdatedState(onReady)
         val fail by rememberUpdatedState(onFailed)
+        val currentInputs by rememberUpdatedState(inputs)
         var session by remember(source) { mutableStateOf<RiveSession?>(null) }
         val activeSession = session
         val driver = remember(activeSession) {
@@ -111,7 +111,7 @@ class RivePidaiRigRenderer(
                 val now = TimeSource.Monotonic.markNow()
                 val dt = ((now - last).inWholeMicroseconds / 1e6f).coerceAtMost(0.1f)
                 last = now
-                val active = current.step(dt, inputs)
+                val active = current.step(dt, currentInputs)
                 if (active) withFrameNanos { } else delay(33)
             }
         }

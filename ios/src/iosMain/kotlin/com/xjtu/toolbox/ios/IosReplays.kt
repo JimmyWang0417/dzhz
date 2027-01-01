@@ -176,6 +176,8 @@ private class IosReplayFiles(private val workspace: IosWorkspace) : DownloadFile
     private val accountRoot = iosDownloadsRoot(workspace.accountId)
     override val downloadRoot = "$accountRoot/$REPLAY_FOLDER"
 
+    override fun ownsPrivateDownload(path: String): Boolean = ownsVideo(path)
+
     fun ownsVideo(path: String): Boolean {
         if (!workspace.isCurrent() || !path.startsWith("$downloadRoot/") || !path.endsWith(".mp4")) return false
         val parts = path.removePrefix("$downloadRoot/").split('/')

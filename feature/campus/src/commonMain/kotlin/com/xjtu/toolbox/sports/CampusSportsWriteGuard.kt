@@ -7,6 +7,7 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.Sha256
 import kotlin.random.Random
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -38,28 +39,26 @@ internal class CampusSportsWriteStore(
     }
 
     fun begin(value: PendingCampusSportsWrite): PendingCampusSportsWrite? = synchronizedBlock(lock) {
-        store.withFreshSnapshot {
+        val existing = store.withFreshSnapshot {
             require(value.attempt.isNotBlank())
             val current = readUnlocked()
             if (current != null) return@withFreshSnapshot current
             store.putStringDurably(PENDING_KEY, AppJson.encodeToString(value))
-            executing[storeKey] = value
             null
         }
+        // A snapshot backend can still fail to publish after the callback returns.
+        if (existing == null) executing[storeKey] = value
+        existing
     }
 
     fun isExecuting(value: PendingCampusSportsWrite): Boolean = synchronizedBlock(lock) {
         executing[storeKey] == value
     }
 
-    fun finish(value: PendingCampusSportsWrite, clear: Boolean = false) = synchronizedBlock(lock) {
-        if (executing[storeKey] != value) return@synchronizedBlock
-        val removed = executing.remove(storeKey)
-        if (clear && removed != null) {
-            store.withFreshSnapshot {
-                if (clearUnlocked(value)) Unit
-            }
-        }
+    fun finish(value: PendingCampusSportsWrite, clear: Boolean = false): Boolean = synchronizedBlock(lock) {
+        if (executing[storeKey] != value) return@synchronizedBlock false
+        executing.remove(storeKey)
+        clear && store.withFreshSnapshot { clearUnlocked(value) }
     }
 
     fun clear(expected: PendingCampusSportsWrite): Boolean = synchronizedBlock(lock) {
@@ -87,7 +86,7 @@ internal class CampusSportsWriteStore(
                 }
                 null
             } else {
-                val fingerprint = fnv1aHex("$storeKey\u0000$text")
+                val fingerprint = Sha256.hex("$storeKey\u0000$text")
                 PendingCampusSportsWrite("unknown", attempt = "corrupt:$fingerprint")
             }
         }
@@ -104,15 +103,6 @@ internal class CampusSportsWriteStore(
             return CampusSportsWriteStore(name, keyValueStore(name))
         }
     }
-}
-
-private fun fnv1aHex(input: String): String {
-    var hash = 0xcbf29ce484222325uL
-    for (byte in input.encodeToByteArray()) {
-        hash = hash xor byte.toUByte().toULong()
-        hash *= 0x100000001b3uL
-    }
-    return hash.toString(16).padStart(16, '0')
 }
 
 internal fun randomCampusSportsAttemptId(): String =

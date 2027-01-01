@@ -88,14 +88,15 @@ class LazyStillTest {
             when (++attempts) {
                 1 -> error("load failed")
                 2 -> null
+                3 -> throw Throwable("failed JS fetch")
                 else -> ImageBitmap(2, 2)
             }
         }
         var mount by mutableStateOf(0)
         val scene = scene { key(mount) { preview(Modifier) } }
         try {
-            repeat(4) { mount = it; scene.advance() }
-            assertEquals(3, attempts)
+            repeat(5) { mount = it; scene.advance() }
+            assertEquals(4, attempts)
         } finally {
             scene.close()
         }

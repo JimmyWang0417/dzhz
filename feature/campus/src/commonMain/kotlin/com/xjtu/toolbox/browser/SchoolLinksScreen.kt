@@ -82,7 +82,7 @@ fun SchoolLinksScreen(
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     var input by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var summary by remember(readSummary) { mutableStateOf(readSummary?.invoke()) }
+    var summary by remember(readSummary != null) { mutableStateOf(readSummary?.invoke()) }
     if (readSummary != null) {
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
             summary = readSummary()

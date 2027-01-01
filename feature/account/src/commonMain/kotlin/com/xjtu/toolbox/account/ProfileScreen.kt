@@ -144,7 +144,7 @@ fun ProfileScreen(
 ) {
     val strings = AccountStrings.current
     val commonStrings = CommonStrings.current
-    var showLogoutDialog by remember { mutableStateOf(false) }
+    var showLogoutDialog by remember(isLoggedIn, name) { mutableStateOf(false) }
 
     Column(
         modifier
@@ -329,10 +329,10 @@ fun ProfileScreen(
         Spacer(Modifier.height(PROFILE_GAP + bottomPadding))
     }
 
-    if (isLoggedIn && showLogoutDialog && logoutDialog != null && onLogoutClick != null) {
-        BackHandler { showLogoutDialog = false }
+    if (isLoggedIn && logoutDialog != null && onLogoutClick != null) {
+        if (showLogoutDialog) BackHandler { showLogoutDialog = false }
         RoundDialog(
-            show = true,
+            show = showLogoutDialog,
             title = logoutDialog.title,
             summary = logoutDialog.summary,
             onDismissRequest = { showLogoutDialog = false },

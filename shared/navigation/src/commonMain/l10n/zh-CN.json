@@ -258,7 +258,7 @@
   "tip_data_archive_title": "换手机前导出数据",
   "tip_data_archive_body": "「我的 → 设置 → 关于」里可以导出数据存档，到新手机上导入。",
   "tip_paycode_recording_title": "录屏时付款码是空白的？",
-  "tip_paycode_recording_body": "故意的：Android 15 及以上，录屏、投屏和共享屏幕时系统会遮住付款码，自己截图不受影响。",
+  "tip_paycode_recording_body": "这是系统的保护：Android 15 及以上，录屏、投屏和共享屏幕时系统会遮住付款码，自己截图不受影响。",
   "tip_paycode_brightness_title": "一打开付款码，屏幕突然变亮？",
   "tip_paycode_brightness_body": "为了让收银机扫得出来，付款码页面会把亮度调到最高，关掉就恢复。",
   "tip_network_mode_title": "校外打不开教务、思源？",

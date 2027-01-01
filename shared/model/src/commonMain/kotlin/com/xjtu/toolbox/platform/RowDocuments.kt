@@ -2,7 +2,7 @@ package com.xjtu.toolbox.platform
 
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.platform.CollectionRows.Format
-import kotlinx.serialization.json.Json
+import com.xjtu.toolbox.util.AppJson
 
 /** One RDB per namespace. Only selected document keys use rows. Other keys stay in the
  * original store. A committed empty document marker prevents resurrecting legacy data. */
@@ -96,10 +96,8 @@ class RowDocuments(
                 }
                 throw e
             } finally {
-                val legacyMutated = consumeLegacyPending()
-                if (notify && committed && (txMutated || legacyMutated)) {
-                    shouldNotify = true
-                }
+                // A non-row writer may already be waiting for this lock to drain its notification.
+                if (notify && committed) shouldNotify = consumeLegacyPending() || txMutated
                 txMutated = false
                 changes = null
                 inside = false
@@ -153,7 +151,9 @@ class RowDocuments(
         changes?.stamps?.set(key, marker)
     }
 
-    private fun write(key: String, value: String?, type: Format) {
+    private class Document(val stamp: String, val entries: Map<String, String>)
+
+    private fun prepare(value: String?, type: Format): Document {
         val prefix = when {
             value == null -> "-"
             type == Format.TIMED -> value.substringBefore('\n').also { require(it.toLongOrNull() != null && '\n' in value) }
@@ -164,13 +164,20 @@ class RowDocuments(
             type == Format.STRING -> mapOf("" to value)
             else -> CollectionRows.split(if (type == Format.TIMED) value.substringAfter('\n') else value)
         }
-        val old = rows(key)
-        for (p in old.keys - next.keys) { setEntry(key, p, null); txMutated = true }
-        for ((p, v) in next) if (old[p] != v) { setEntry(key, p, v); txMutated = true }
-        if (stamp(key) != prefix) { setStamp(key, prefix); txMutated = true }
+        return Document(prefix, next)
     }
 
-    private fun migrate(key: String, type: Format): String? {
+    private fun write(key: String, value: String?, type: Format) = write(key, prepare(value, type))
+
+    private fun write(key: String, document: Document) {
+        val old = rows(key)
+        val next = document.entries
+        for (p in old.keys - next.keys) { setEntry(key, p, null); txMutated = true }
+        for ((p, v) in next) if (old[p] != v) { setEntry(key, p, v); txMutated = true }
+        if (stamp(key) != document.stamp) { setStamp(key, document.stamp); txMutated = true }
+    }
+
+    private fun migrate(key: String, type: Format, onMalformed: ((String) -> Unit)? = null): String? {
         val existing = stamp(key)
         if (existing == "-") return existing
         val sanitize = isActivitySnapshot(key, type)
@@ -179,12 +186,20 @@ class RowDocuments(
             ) { it.long(0) }.singleOrNull() == ACTIVITY_SANITIZATION_VERSION)
         ) return existing
         var legacyReadable = true
+        var document: Document? = null
         val safe = legacy.withFreshSnapshot {
             val original = legacy.getString(key) ?: return@withFreshSnapshot null
             val clean = try {
-                cleanSnapshot(key, type, original)
+                cleanSnapshot(key, type, original).also {
+                    if (existing == null) document = prepare(it, type)
+                }
             } catch (invalid: IllegalArgumentException) {
-                if (existing == null) throw invalid
+                if (existing == null) {
+                    // Reads let the owning codec recover. A partial row edit must not
+                    // silently replace a damaged document with an empty collection.
+                    if (onMalformed == null) throw invalid
+                    onMalformed(original)
+                }
                 // A malformed fallback must not replace the committed snapshot.
                 legacyReadable = false
                 return@withFreshSnapshot null
@@ -199,7 +214,7 @@ class RowDocuments(
         }
         if (safe == null) return null
         val prevMutated = txMutated
-        write(key, safe, type)
+        write(key, checkNotNull(document))
         // Pure legacy-to-RDB format migration on read is not a logical data change.
         txMutated = prevMutated
         // A separate reader sees the committed base plus the successful write plan.
@@ -207,8 +222,8 @@ class RowDocuments(
         val marker = checkNotNull(stamp(key))
         val migrated = read(key, type, marker)
         if (type == Format.STRING) check(safe == migrated)
-        else check(Json.parseToJsonElement(safe.substringAfterPrefix(type)) ==
-            Json.parseToJsonElement(migrated.substringAfterPrefix(type)))
+        else check(AppJson.parseToJsonElement(safe.substringAfterPrefix(type)) ==
+            AppJson.parseToJsonElement(migrated.substringAfterPrefix(type)))
         if (sanitize) markActivitySanitized(key)
         return marker
     }
@@ -228,7 +243,7 @@ class RowDocuments(
         if (!isActivitySnapshot(key, type)) return value
         val separator = value.indexOf('\n')
         require(separator >= 0)
-        val payload = Json.parseToJsonElement(value.substring(separator + 1))
+        val payload = AppJson.parseToJsonElement(value.substring(separator + 1))
         val clean = StoreLmsCache.withoutTemporaryMedia(key, payload)
         return if (clean == payload) value else value.substring(0, separator + 1) + clean
     }
@@ -299,7 +314,12 @@ class RowDocuments(
     override fun getString(key: String): String? {
         val type = format(key) ?: return legacy.getString(key)
         return transaction {
-            migrate(key, type)?.takeUnless { it == "-" }?.let { read(key, type, it) }
+            var fallback: String? = null
+            val marker = migrate(key, type) { raw ->
+                // Never expose playback URLs from an activity snapshot we couldn't sanitize.
+                if (!isActivitySnapshot(key, type)) fallback = raw
+            }
+            marker?.takeUnless { it == "-" }?.let { read(key, type, it) } ?: fallback
         }
     }
 
@@ -347,7 +367,10 @@ class RowDocuments(
     override fun remove(key: String) = putString(key, null)
     override fun contains(key: String): Boolean {
         val type = format(key) ?: return legacy.contains(key)
-        return transaction { migrate(key, type)?.let { it != "-" } ?: false }
+        return transaction {
+            var malformed = false
+            migrate(key, type) { malformed = true }?.let { it != "-" } ?: malformed
+        }
     }
     override fun keys(): Set<String> = withFreshSnapshot {
         val keys = legacy.keys().toMutableSet()
@@ -360,6 +383,11 @@ class RowDocuments(
         changes?.stamps?.forEach { (k,v) -> applyMarker(k, v) }
         keys
     }
+    // Publishing a legacy file and committing the RDB are two separate durable operations.
+    // Report the standard unsupported result before touching either copy.
+    override fun replaceAllDurably(entries: Map<String, String>) =
+        super<ProcessSnapshotStore>.replaceAllDurably(entries)
+
     // Delegating to the old file alone would leave migrated rows behind, and
     // calling clear() would neither unlink legacy files nor survive a corrupt file.
     override fun erasePartition() {
@@ -382,7 +410,7 @@ class RowDocuments(
                 hasAny
             }
             legacy.erasePartition()
-            shouldNotify = hadRows || consumeLegacyPending()
+            shouldNotify = consumeLegacyPending() || hadRows
         }
         if (shouldNotify) onWrite?.invoke()
     }
@@ -393,9 +421,11 @@ class RowDocuments(
         if (hasRows) txMutated = true
         db.execute("DELETE FROM entries")
         db.execute("UPDATE documents SET stamp='-'")
+        db.execute("DELETE FROM activity_sanitization")
         changes?.apply {
             cleared = true
             paths.clear()
+            sanitized.clear()
             for (key in stamps.keys.toList()) stamps[key] = "-"
         }
         legacy.clear()

@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.nav.RecedingBody
 import io.github.dzhz.ui.glass.PageGlass
 import com.xjtu.toolbox.agent.AgentOverlays
 import com.xjtu.toolbox.agent.LocalAgentPanel
@@ -85,6 +86,7 @@ fun AgentRoutePage(
     val panel = LocalAgentPanel.current
     Box(Modifier.fillMaxSize()) {
         StandalonePage(
+            recedes = false,
             // 小岱卡片自己让开了系统栏；只剩输入栏时不要顶栏
             insets = if (panel != null) WindowInsets(0) else null,
             topBar = { glass ->
@@ -173,6 +175,8 @@ private fun StandalonePage(
     topBar: @Composable (glass: PageGlass?) -> Unit,
     /** 非空 = 画在别的容器里：系统栏按它让，底色也由容器给。 */
     insets: WindowInsets? = null,
+    /** 打开下一页时正文整块往后退；页面自己分了（小岱的输入栏留在原处）就给 false。 */
+    recedes: Boolean = true,
     content: @Composable (topPadding: Dp) -> Unit,
 ) {
     val glass = rememberPageGlass()
@@ -180,6 +184,7 @@ private fun StandalonePage(
         topBar = { topBar(glass) },
         containerColor = if (insets != null) Color.Transparent else pageBackgroundColor,
         contentWindowInsets = insets ?: WindowInsets.systemBars.union(WindowInsets.displayCutout),
+        recedeBody = false,
     ) { padding ->
         val glassTop = padding.glassTop(glass)
         Box(
@@ -191,7 +196,7 @@ private fun StandalonePage(
                 .then(if (LocalAgentPanel.current?.collapsed == true) Modifier else Modifier.glassSource(glass)),
         ) {
             CompositionLocalProvider(LocalTabBottomPadding provides 0.dp) {
-                content(glassTop)
+                if (recedes) RecedingBody { content(glassTop) } else content(glassTop)
             }
         }
     }
