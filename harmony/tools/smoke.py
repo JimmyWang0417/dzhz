@@ -11,22 +11,30 @@ import subprocess
 import sys
 import time
 from uuid import uuid4
-from xml.etree import ElementTree
+from xml.parsers import expat
 
 ROOT = Path(__file__).resolve().parents[1]
 ANDROID_PACKAGE = 'com.xjtu.toolbox'
 HARMONY_BUNDLE = 'com.xjtu.toolbox.hm'
 
 
-class _UiTreeBuilder(ElementTree.TreeBuilder):
-    def doctype(self, name, pubid, system):
-        raise ElementTree.ParseError('Unexpected doctype in device layout')
-
-
 def android_nodes(raw):
-    parser = ElementTree.XMLParser(target=_UiTreeBuilder())
-    parser.feed(raw)
-    return (node.attrib for node in parser.close().iter('node'))
+    # UiAutomator emits only a hierarchy and node attributes. Reject DTDs before
+    # processing any declarations and keep only the attributes needed for taps.
+    nodes = []
+
+    def start(name, attrs):
+        if name == 'node':
+            nodes.append(attrs)
+
+    def reject_doctype(*_):
+        raise expat.ExpatError('Unexpected doctype in device layout')
+
+    parser = expat.ParserCreate()
+    parser.StartDoctypeDeclHandler = reject_doctype
+    parser.StartElementHandler = start
+    parser.Parse(raw, True)
+    return nodes
 
 
 def harmony_nodes(root):
@@ -105,7 +113,7 @@ class Emulator:
             if self.android:
                 return visible_controls(android_nodes(raw))
             return visible_controls(harmony_nodes(json.loads(raw)))
-        except (ElementTree.ParseError, json.JSONDecodeError):
+        except (expat.ExpatError, json.JSONDecodeError):
             raise RuntimeError(f'{self.platform}: invalid UI hierarchy') from None
 
     def locate(self, label):

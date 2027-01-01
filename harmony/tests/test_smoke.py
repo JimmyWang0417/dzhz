@@ -9,6 +9,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import Mock, patch
 from xml.etree import ElementTree
+from xml.parsers import expat
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import smoke
@@ -152,9 +153,10 @@ class VerifiedInstallTest(unittest.TestCase):
 
 class GuestSmokeTest(unittest.TestCase):
     def test_android_layout_accepts_nodes_but_rejects_document_types(self):
-        self.assertEqual(list(smoke.android_nodes('<hierarchy><node text="demo"/></hierarchy>')), [{'text': 'demo'}])
-        with self.assertRaises(ElementTree.ParseError):
-            list(smoke.android_nodes('<!DOCTYPE hierarchy><hierarchy/>'))
+        self.assertEqual(smoke.android_nodes('<hierarchy><node text="demo"/></hierarchy>'), [{'text': 'demo'}])
+        for raw in ('<!DOCTYPE hierarchy><hierarchy/>', '<hierarchy><node/>'):
+            with self.subTest(raw=raw), self.assertRaises(expat.ExpatError):
+                smoke.android_nodes(raw)
 
     @patch.object(smoke.time, 'sleep')
     def test_guest_links_preserve_screen_and_distinguish_unobserved_toast(self, _):
