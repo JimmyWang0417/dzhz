@@ -128,11 +128,7 @@ internal suspend fun collectPidaiWork(id: Int): String = withContext(Dispatchers
 
     // Fail-closed: if the secure vault cannot be unlocked or read in background, skip LLM calls silently.
     // The Sunday weekly report still publishes its local-cache stats with the fallback comment.
-    val config = try {
-        SecureAgentConfig().load(owner)
-    } catch (_: Exception) {
-        null
-    }?.takeIf { it.isConfigured }
+    val config = attemptUnlessCancelled { SecureAgentConfig().load(owner) }.getOrNull()?.takeIf { it.isConfigured }
     if (!current()) return@withContext ""
 
     val receipt = currentCoroutineContext()[DeferredReceipt]
@@ -181,11 +177,13 @@ internal suspend fun collectPidaiWork(id: Int): String = withContext(Dispatchers
             for (kind in dueBriefs) {
                 currentCoroutineContext().ensureActive()
                 if (!current()) break
-                if (!PidaiBriefRules.markOnce(owner, kind, today)) continue
+                if (kind != PidaiBriefRules.Kind.WEEKLY && (config == null || wire == null || tools == null)) continue
+                if (PidaiBriefRules.hasRunToday(owner, kind, today)) continue
                 val nowMs = Clock.System.now().toEpochMilliseconds()
                 when (kind) {
                     PidaiBriefRules.Kind.MORNING -> {
                         val result = runPublicBrief(
+                            kind = kind,
                             wire = wire, config = config, tools = tools, owner = owner, today = today,
                             prompt = "${PidaiBriefRules.MORNING_BRIEF_INSTRUCTION}\n\n${buildLocalSnapshot(owner, now, tomorrow = false)}",
                             current = ::current,
@@ -195,6 +193,7 @@ internal suspend fun collectPidaiWork(id: Int): String = withContext(Dispatchers
                     }
                     PidaiBriefRules.Kind.EVENING -> {
                         val result = runPublicBrief(
+                            kind = kind,
                             wire = wire, config = config, tools = tools, owner = owner, today = today,
                             prompt = "${PidaiBriefRules.EVENING_BRIEF_INSTRUCTION}\n\n${buildLocalSnapshot(owner, now, tomorrow = true)}",
                             current = ::current,
@@ -206,6 +205,7 @@ internal suspend fun collectPidaiWork(id: Int): String = withContext(Dispatchers
                         val weekly = buildWeeklyReport(owner, now, nowMs, strings, wire, config, today, ::current)
                             ?: continue
                         if (!current()) break
+                        if (!PidaiBriefRules.markOnce(owner, kind, today)) continue
                         recordNotice(kind.key, strings.pidaiBriefLabelWeekly, strings.pidaiBriefWeeklyTitle, weekly, nowMs)
                     }
                 }
@@ -216,8 +216,10 @@ internal suspend fun collectPidaiWork(id: Int): String = withContext(Dispatchers
                     currentCoroutineContext().ensureActive()
                     if (!current()) break
                     val nowMs = Clock.System.now().toEpochMilliseconds()
-                    PidaiTaskStore.markRun(owner, task.id, nowMs)
+                    if (task !in PidaiTaskStore.all(owner)) continue
                     if (!PidaiTaskBudget.take(owner, today)) break
+                    if (!current()) break
+                    PidaiTaskStore.markRun(owner, task.id, nowMs)
 
                     val (title, body) = KtorPidaiBackgroundRunner.runPublicTask(
                         wire = wire,
@@ -243,6 +245,7 @@ internal suspend fun collectPidaiWork(id: Int): String = withContext(Dispatchers
 }
 
 private suspend fun runPublicBrief(
+    kind: PidaiBriefRules.Kind,
     wire: KtorAgentWire?,
     config: AgentConfig?,
     tools: CompositeAgentTools?,
@@ -252,7 +255,10 @@ private suspend fun runPublicBrief(
     current: () -> Boolean,
 ): Pair<String, String>? {
     if (wire == null || config == null || tools == null) return null
-    if (!PidaiTaskBudget.take(owner, today)) return null
+    // A locked vault or exhausted budget is not an attempt. Reserve the slot just before the call.
+    currentCoroutineContext().ensureActive()
+    if (!current() || !PidaiTaskBudget.take(owner, today)) return null
+    if (!current() || !PidaiBriefRules.markOnce(owner, kind, today)) return null
     return KtorPidaiBackgroundRunner.runPublicTask(
         wire = wire,
         config = config,
@@ -324,7 +330,7 @@ private suspend fun buildWeeklyReport(
 
 private fun buildLocalSnapshot(owner: String, now: LocalDateTime, tomorrow: Boolean): String {
     val targetDate = if (tomorrow) now.date.plus(1, DateTimeUnit.DAY) else now.date
-    val agenda = runCatching { launcherAgenda(owner).first }.getOrNull()
+    val agenda = attemptUnlessCancelled { launcherAgenda(owner).first }.getOrNull()
     val courses = agenda?.takeIf { it.start != null }?.coursesOn(targetDate).orEmpty()
     val summer = XjtuTime.isSummerTime(targetDate.month.number)
     val sorted = courses.map { it to it.clockMinutes(summer) }.sortedBy { it.second.first }
@@ -337,14 +343,14 @@ private fun buildLocalSnapshot(owner: String, now: LocalDateTime, tomorrow: Bool
                 append("\n- ${minuteOfDayText(clock.first)}–${minuteOfDayText(clock.second)} ${course.courseName}｜${course.location}")
             }
         }
-        val todos = runCatching { SelfTodoStore.open(owner).take(8) }.getOrDefault(emptyList())
+        val todos = attemptUnlessCancelled { SelfTodoStore.open(owner).take(8) }.getOrDefault(emptyList())
         if (todos.isNotEmpty()) {
             append("\n待办：")
             todos.forEach { t ->
                 append("\n- ${t.title}${SelfTodoRules.dueText(t)?.let { "（截止 $it）" }.orEmpty()}")
             }
         }
-        val balance = runCatching { BalanceCardStore(owner).current(now.date).balance }.getOrNull()
+        val balance = attemptUnlessCancelled { BalanceCardStore(owner).current(now.date).balance }.getOrNull()
         if (balance != null && balance >= 0f) {
             append("\n校园卡余额：${WeeklyReportFacts.moneyText(balance.toDouble())} 元")
         }
@@ -362,7 +368,7 @@ private fun appendPidaiPushLog(
     current: () -> Boolean,
 ) {
     if (!current()) return
-    runCatching {
+    attemptUnlessCancelled {
         val hh = now.hour.toString().padStart(2, '0')
         val mm = now.minute.toString().padStart(2, '0')
         val header = "**$title**\n\n_${now.month.number}月${now.day}日 ${weekdayZh(now.dayOfWeek.ordinal + 1)} $hh:$mm · ${label}_"

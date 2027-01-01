@@ -134,9 +134,11 @@ async function publish(ids: string[], data: formBindingData.FormBindingData): Pr
 export function updateForms(directory: string, changed: string = '', context?: common.Context,
   updatedInstance?: string): Promise<void> {
   pending = pending.then(async () => {
+    const refreshComposites = changed === 'TodoCard' || changed === 'BalanceCard'
     const forms = (await instances(directory)).filter(item =>
       ['NoticeCard', 'TodoCard', 'BalanceCard', 'ScheduleCard', 'TwoDayCard', 'SmartCard', 'StackCard'].includes(item.formName) &&
-      (updatedInstance !== undefined ? item.formName === changed && item.formId !== updatedInstance :
+      (updatedInstance !== undefined ? item.formId !== updatedInstance &&
+        (item.formName === changed || (refreshComposites && (item.formName === 'StackCard' || item.formName === 'SmartCard'))) :
         !changed || item.formName === changed ||
         item.formName === 'SmartCard' ||
         (changed !== 'NoticeCard' && item.formName === 'StackCard') ||

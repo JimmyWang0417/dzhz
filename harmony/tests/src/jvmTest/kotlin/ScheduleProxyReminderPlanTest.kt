@@ -137,8 +137,22 @@ class ScheduleProxyReminderPlanTest {
             digest = ::hexDigest,
         )
         val planned = ScheduleProxyReminderPlan.planProxyReminders(events, now)
-        assertEquals(listOf("上课提醒 · 高等数学", "日程提醒 · 小组讨论", "考试提醒 · 线性代数"), planned.map { it.title })
+        assertEquals(listOf("上课提醒 · 高等数学", "日程提醒 · 小组讨论"), planned.take(2).map { it.title })
         assertTrue(planned.all { it.key.matches(Regex("^[a-f0-9]{64}$")) })
-        assertTrue(planned[2].text.contains("12号"))
+        val examAlerts = planned.drop(2)
+        val date = LocalDate(2026, 9, 9)
+        assertEquals(listOf(
+            campusEpochMsOf(LocalDateTime(LocalDate(2026, 9, 8), LocalTime(20, 0))),
+            campusEpochMsOf(LocalDateTime(date, LocalTime(13, 0))),
+        ), examAlerts.map { it.deadlineMs })
+        assertTrue(examAlerts.all { it.title.contains("线性代数") && it.text.contains("12") })
+        val early = campusEpochMsOf(LocalDateTime(LocalDate(2026, 9, 6), LocalTime(8, 0)))
+        val rings = ScheduleProxyReminderPlan.eventsFromSchedule(emptyList(), null, exams.take(1), emptySet(), early, ::hexDigest)
+        // At 08:00 three days out, the one-hour alert is still 77 hours away.
+        val firstAlert = early + 3_600_000L
+        assertEquals(listOf(firstAlert, examAlerts.first().deadlineMs), rings.map { it.triggerAtMs })
+        assertTrue(rings.all { it.triggerAtMs <= early + ScheduleProxyReminderPlan.HORIZON_MS })
+        val acrossRefreshes = (rings.map { it.triggerAtMs } + examAlerts.map { it.deadlineMs }).distinct()
+        assertEquals(listOf(firstAlert) + examAlerts.map { it.deadlineMs }, acrossRefreshes)
     }
 }

@@ -83,6 +83,45 @@ test('a failed privacy check cannot acquire pixels, even after a late mask chang
   assert.equal(f.state.taken, 0)
 })
 
+test('a rejected begin or failed privacy check releases the export and permits retry', async () => {
+  const f = reportFixture()
+  const doc = f.documents.get(5)
+  const original = doc.controller.runJavaScript
+  doc.controller.runJavaScript = async () => { throw new Error('web view unavailable') }
+  assert.equal(await f.frame('begin:true'), '')
+  assert.equal(doc.exporting, false)
+  assert.equal(doc.images, undefined)
+  doc.controller.runJavaScript = original
+  assert.equal(await f.frame('begin:false'), 'false')
+  assert.equal(await f.frame('begin:true'), 'true')
+  assert.equal(await f.out('reportCapture', 'true'), 'true')
+})
+
+test('a failed page-count query preserves the last completed export', async () => {
+  const f = reportFixture()
+  await f.frame('begin:true')
+  assert.equal(await f.out('reportCapture', 'true'), 'true')
+  await f.frame('end')
+  f.documents.get(5).controller.runJavaScript = async () => { throw new Error('lost page') }
+  assert.equal(await f.frame('count'), '')
+  assert.equal(await f.out('reportShareOne', 'title'), 'ok')
+})
+
+test('a late failure cannot cancel a subsequent export', async () => {
+  const f = reportFixture()
+  const doc = f.documents.get(5)
+  const original = doc.controller.runJavaScript
+  let fail
+  doc.controller.runJavaScript = () => new Promise((_, reject) => { fail = reject })
+  const old = f.frame('begin:true')
+  await f.reportCommand(5, 'reportRelease', '')
+  doc.controller.runJavaScript = original
+  assert.equal(await f.frame('begin:true'), 'true')
+  fail(new Error('old frame'))
+  assert.equal(await old, '')
+  assert.equal(await f.out('reportCapture', 'true'), 'true')
+})
+
 test('only a mounted foreground document can capture and only after restoration can it share', async () => {
   const f = reportFixture()
   assert.equal(await f.out('reportCapture', 'true'), '')

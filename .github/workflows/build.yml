@@ -724,7 +724,7 @@ jobs:
 
   # ── 正式版发布收尾：生成全平台资产的 SHA256SUMS.txt 与 GitHub Artifact Attestations ──
   release-provenance:
-    needs: [build, desktop-linux, desktop-windows, desktop-macos]
+    needs: [build, desktop-linux, desktop-windows, desktop-macos, harmony-release]
     if: always() && !cancelled() && github.ref == 'refs/heads/main' && needs.build.outputs.released == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -745,15 +745,32 @@ jobs:
             exit 1
           fi
 
+      - name: Require HarmonyOS assets for upstream stable releases
+        if: >-
+          github.repository == 'xjtu-dzhz/dzhz' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          !contains(needs.build.outputs.version, '-') &&
+          !contains(needs.build.outputs.version, 'alpha') && !contains(needs.build.outputs.version, 'beta') &&
+          needs.harmony-release.result != 'success'
+        run: |
+          echo "::error::HarmonyOS release did not succeed. Retry the failed jobs before generating attestations."
+          exit 1
+
       - name: Download release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.build.outputs.tag }}
+          HARMONY: ${{ needs.harmony-release.result }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p release-assets
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --clobber
           rm -f release-assets/SHA256SUMS.txt
+          if [[ "$HARMONY" == success ]]; then
+            file="dzhz-$VERSION-arm64-v8a-unsigned.hap"
+            (cd release-assets && test -s "$file" && sha256sum --strict --check "$file.sha256")
+          fi
           shopt -s nullglob
           files=(release-assets/*)
           (( ${#files[@]} > 0 )) || { echo "::error::No release assets found for $TAG"; exit 1; }

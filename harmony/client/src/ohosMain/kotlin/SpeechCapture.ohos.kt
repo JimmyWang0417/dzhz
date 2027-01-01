@@ -97,25 +97,35 @@ private fun makeCapturer(id: Long): CPointer<OH_AudioCapturer>? = memScoped {
     try {
         val callbacks = alloc<OH_AudioCapturer_Callbacks>()
         callbacks.OH_AudioCapturer_OnReadData = staticCFunction { _, token, buffer, size ->
-            SpeechStreams.onStream(token) { stream ->
-                if (buffer != null && size in 2..SpeechPcm.MAX_BYTES && size % 2 == 0) {
-                    stream.read(buffer.reinterpret(), size)
-                } else {
-                    stream.complete.complete(false)
+            atNativeBoundary(-1) {
+                SpeechStreams.onStream(token) { stream ->
+                    try {
+                        if (buffer != null && size in 2..SpeechPcm.MAX_BYTES && size % 2 == 0) {
+                            stream.read(buffer.reinterpret(), size)
+                        } else {
+                            stream.complete.complete(false)
+                        }
+                    } catch (_: Throwable) {
+                        stream.complete.complete(false)
+                    }
                 }
+                0
             }
-            0
         }
         callbacks.OH_AudioCapturer_OnStreamEvent = null
         callbacks.OH_AudioCapturer_OnInterruptEvent = staticCFunction { _, token, _, hint ->
-            if (hint == AUDIOSTREAM_INTERRUPT_HINT_PAUSE || hint == AUDIOSTREAM_INTERRUPT_HINT_STOP) {
-                SpeechStreams.onStream(token) { it.complete.complete(false) }
+            atNativeBoundary(-1) {
+                if (hint == AUDIOSTREAM_INTERRUPT_HINT_PAUSE || hint == AUDIOSTREAM_INTERRUPT_HINT_STOP) {
+                    SpeechStreams.onStream(token) { it.complete.complete(false) }
+                }
+                0
             }
-            0
         }
         callbacks.OH_AudioCapturer_OnError = staticCFunction { _, token, _ ->
-            SpeechStreams.onStream(token) { it.complete.complete(false) }
-            0
+            atNativeBoundary(-1) {
+                SpeechStreams.onStream(token) { it.complete.complete(false) }
+                0
+            }
         }
         val recorder = alloc<CPointerVar<OH_AudioCapturer>>()
         if (OH_AudioStreamBuilder_SetSamplingRate(builder, SpeechPcm.SAMPLE_RATE) != AUDIOSTREAM_SUCCESS ||

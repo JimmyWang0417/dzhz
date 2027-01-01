@@ -38,30 +38,6 @@ check_reports() {
     test -s harmony/tests/build/test-results/bridge.xml
 }
 
-setup_tools() {
-    if [[ ! -d ${HOS_SDK_HOME:-} || ! -d ${DEVECO_HOME:-} ]] ||
-        ! command -v hvigorw >/dev/null || ! command -v ohpm >/dev/null; then
-        source harmony/tools/sdk.sh
-    fi
-    if [[ -z ${CPF_KOTLIN_NATIVE_HOME:-} ]]; then
-        local version=2.4.21-0.1.0
-        local file="kotlin-native-prebuilt-$version-linux-x86_64.tar.gz"
-        local url="https://maven.eazytec-cloud.com/nexus/repository/maven-public/org/jetbrains/kotlin/kotlin-native-prebuilt/$version"
-        local sha=1567a545e421a84aac32104d4c4933f38583f1626350f7b0008ae133451bd716
-        local cache="${XDG_CACHE_HOME:-$HOME/.cache}/dzhz-cpf"
-        mkdir -p "$cache" harmony/.deps
-        if ! printf '%s  %s\n' "$sha" "$cache/$file" | sha256sum -c - >/dev/null 2>&1; then
-            curl --fail --silent --show-error --location --proto '=https' --connect-timeout 30 \
-                --retry 5 --retry-all-errors --retry-max-time 900 -o "$cache/$file.part" "$url/$file"
-            printf '%s  %s\n' "$sha" "$cache/$file.part" | sha256sum -c -
-            mv "$cache/$file.part" "$cache/$file"
-        fi
-        tar -xzf "$cache/$file" -C harmony/.deps
-        export CPF_KOTLIN_NATIVE_HOME="$PWD/harmony/.deps/kotlin-native-prebuilt-linux-x86_64-$version"
-    fi
-    test -x "$CPF_KOTLIN_NATIVE_HOME/bin/konanc"
-}
-
 source harmony/tools/ui-deps.sh
 prepare_ui
 

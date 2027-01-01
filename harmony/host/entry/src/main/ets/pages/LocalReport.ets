@@ -139,14 +139,23 @@ export async function reportCommand(token: number, op: string, value: string): P
   } else {
     return ''
   }
+  const images = document.images
+  const abortFrame = (): void => {
+    if (op !== 'reportFrame' || value === 'count' || !images || images !== document.images) return
+    document.confirmed = false
+    document.exporting = false
+    document.images = undefined
+    images.dispose()
+  }
   try {
-    const images = document.images
     const result = await document.controller.runJavaScript(script)
     if (op === 'reportFrame' && value.startsWith('begin:') && images === document.images && document.exporting) {
       document.confirmed = result === 'true'
+      if (!document.confirmed) abortFrame()
     }
     return documents.get(token) === document ? result : ''
   } catch (_) {
+    abortFrame()
     return ''
   }
 }

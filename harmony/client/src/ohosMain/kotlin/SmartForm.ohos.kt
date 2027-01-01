@@ -276,21 +276,18 @@ internal fun quietForBulletin(owner: String?, important: Boolean): Long? {
             }
         }.orEmpty()
     }.getOrDefault(emptyList())
-    val (seat, desk) = runCatching {
+    val (seat, deskConfirmedAt) = runCatching {
         val prefs = smartPrefs(owner)
         prefs.withFreshSnapshot {
-            val fact = decodeSeat(prefs.getString("seat"))
-            val confirmedAt = AutoQuietPolicy.libraryConfirmedAt(fact, prefs.getString(DESK_CONFIRMED_AT)?.toLongOrNull())
-            val confirmedSeat = if (confirmedAt != null) fact?.copy(at = confirmedAt) else null
-            confirmedSeat to (confirmedSeat?.status == "已预约")
+            decodeSeat(prefs.getString("seat")) to prefs.getString(DESK_CONFIRMED_AT)?.toLongOrNull()
         }
-    }.getOrDefault(null to false)
+    }.getOrDefault(null to null)
     val nowMs = now.toEpochMilliseconds()
     val scheduleUntil = items.asSequence()
         .filter { nowMs >= it.startAt - AutoQuietPolicy.SCHEDULE_MARGIN_MS && nowMs < it.endAt + AutoQuietPolicy.SCHEDULE_MARGIN_MS }
         .maxOfOrNull { it.endAt + AutoQuietPolicy.SCHEDULE_MARGIN_MS }
     return AutoQuietPolicy.bulletinUntil(bulletinQuietEnabled(), important,
-        nowMs, scheduleUntil, seat, desk)
+        nowMs, scheduleUntil, seat, deskConfirmedAt)
 }
 
 internal data class QuietSeatRefresh(val at: Long, val seat: LibrarySeatFact)

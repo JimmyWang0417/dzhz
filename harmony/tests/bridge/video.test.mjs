@@ -15,7 +15,7 @@ const origin = 'https://fixture.invalid/recording.m3u8'
 const privateFiles = '/sandbox/files'
 const replay = privateFiles + '/replays_' + 'a'.repeat(64) + '/学堂/回放.mp4'
 
-function fixture({ waitBeforePrepare = Promise.resolve() } = {}) {
+function fixture({ waitBeforePrepare = Promise.resolve(), stallSource = false } = {}) {
   const players = []
   const replies = []
   const windowChanges = []
@@ -39,8 +39,17 @@ function fixture({ waitBeforePrepare = Promise.resolve() } = {}) {
     volume = 0
     on(name, cb) { this.callbacks.set(name, cb) }
     emit(name, ...values) { this.callbacks.get(name)?.(...values) }
-    async setMediaSource(item) { this.source = item; this.state = 'initialized' }
-    set fdSrc(item) { this.file = item; this.state = 'initialized'; this.emit('stateChange', 'initialized') }
+    async setMediaSource(item) {
+      this.source = item
+      if (stallSource) await new Promise(() => {})
+      this.state = 'initialized'
+    }
+    set fdSrc(item) {
+      this.file = item
+      if (stallSource) return
+      this.state = 'initialized'
+      this.emit('stateChange', 'initialized')
+    }
     async prepare() { await waitBeforePrepare; this.state = 'prepared' }
     async play() { this.state = 'playing'; this.playCalls++ }
     async pause() { this.state = 'paused'; this.pauseCalls++ }
@@ -115,6 +124,56 @@ test('completed replay uses a read-only file descriptor until its decoder is rel
   await nextTurn()
   assert.equal(f.players[0].state, 'released')
   assert.deepEqual(f.fileChanges, [['open', replay, 0], ['close', 12]])
+})
+
+test('detaching a replay during a stalled prepare closes the file and decoder', async () => {
+  const f = fixture({ waitBeforePrepare: new Promise(() => {}) })
+  f.video.visibility(true)
+  f.video.attach(-1, 'surface-1')
+  f.post('videoPrepare', -1, { revision: 1, url: '', localReplay: replay, live: false, hls: false, headers: {} })
+  await nextTurn()
+  const [player] = f.players
+  assert.equal(player.state, 'initialized')
+  player.emit('stateChange', 'initialized')
+  await nextTurn()
+  assert.deepEqual(f.replies, [])
+  f.video.detach(-1, 'surface-1')
+  await nextTurn()
+  assert.equal(player.state, 'released')
+  assert.deepEqual(f.fileChanges, [['open', replay, 0], ['close', 12]])
+  assert.deepEqual(f.replies, [])
+})
+
+test('detaching during remote or local source initialization needs no late callback', async () => {
+  for (const local of [false, true]) {
+    const f = fixture({ stallSource: true })
+    f.video.visibility(true)
+    f.video.attach(-1, 'surface-1')
+    if (local) f.post('videoPrepare', -1, { revision: 1, url: '', localReplay: replay, live: false, hls: false, headers: {} })
+    else f.prepare(-1, 1)
+    await nextTurn()
+    const [player] = f.players
+    assert.equal(player.state, 'idle')
+    f.video.detach(-1, 'surface-1')
+    await nextTurn()
+    assert.equal(player.state, 'released')
+    assert.deepEqual(f.fileChanges, local ? [['open', replay, 0], ['close', 12]] : [])
+    assert.deepEqual(f.replies, [])
+  }
+})
+
+test('video rejects non-HTTPS and malformed sources before starting a decoder', async () => {
+  const f = fixture()
+  f.video.visibility(true)
+  f.video.attach(-1, 'surface-1')
+  const bad = ['file:///tmp/cache.mp4', 'http://fixture.invalid/x', 'data:text/plain,1',
+    'https://', 'https:///file', 'https://user:pass@fixture.invalid/x', 'https://fixture.invalid/\\file']
+  for (const [i, url] of bad.entries()) {
+    f.post('videoPrepare', -1, { revision: i + 1, url, live: false, hls: false, headers: {} })
+  }
+  await nextTurn()
+  assert.equal(f.players.length, 0)
+  assert.deepEqual(f.replies, bad.map((_, i) => [-1, 36, `${i + 1}:`]))
 })
 
 test('replay file scope rejects arbitrary paths, traversal and streaming', async () => {

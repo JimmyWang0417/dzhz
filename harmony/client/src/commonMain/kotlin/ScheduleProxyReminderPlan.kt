@@ -1,16 +1,14 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.schedule.CourseItem
-import com.xjtu.toolbox.schedule.ExamCountdown
+import com.xjtu.toolbox.notification.ExamReminderPlan
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.util.CampusTimeZone
-import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.minuteOfDayText
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.plus
@@ -34,7 +32,6 @@ object ScheduleProxyReminderPlan {
     const val HORIZON_MS = 72L * 3_600_000L
     const val MIN_LEAD_MS = 60_000L
     const val DEFAULT_COURSE_LEAD_MS = 15L * 60_000L
-    const val DEFAULT_EXAM_LEAD_MS = 15L * 60_000L
     const val DEFAULT_CLICK_URI = "xjtu://schedule"
     private const val MAX_TITLE_LEN = 80
     private const val MAX_TEXT_LEN = 160
@@ -105,7 +102,6 @@ object ScheduleProxyReminderPlan {
         nowMs: Long,
         digest: (String) -> String,
         courseLeadMs: Long = DEFAULT_COURSE_LEAD_MS,
-        examLeadMs: Long = DEFAULT_EXAM_LEAD_MS,
     ): List<ScheduleProxyEvent> {
         val minTrigger = nowMs + MIN_LEAD_MS
         val maxTrigger = nowMs + HORIZON_MS
@@ -142,23 +138,12 @@ object ScheduleProxyReminderPlan {
             date = date.plus(1, DateTimeUnit.DAY)
         }
 
-        for (exam in exams) {
-            if (exam.courseName.isBlank()) continue
-            val examDate = ExamCountdown.parseDate(exam.examDate) ?: continue
-            if (examDate < startDate || examDate > endDate) continue
-            val examStart = ExamCountdown.startTimeOf(exam) ?: continue
-            val startAtMs = campusEpochMsOf(LocalDateTime(examDate, examStart))
-            val triggerAtMs = startAtMs - examLeadMs
-            if (triggerAtMs !in minTrigger..maxTrigger) continue
-            val startMin = examStart.hour * 60 + examStart.minute
-            val title = "考试提醒 · ${exam.courseName}".take(MAX_TITLE_LEN)
-            val text = listOfNotNull(
-                "${minuteOfDayText(startMin)} 开考",
-                exam.location.takeIf { it.isNotBlank() },
-                exam.seatNumber.takeIf { it.isNotBlank() }?.let { "${it}号" },
-            ).joinToString(" · ").take(MAX_TEXT_LEN)
-            val key = digest("sched-exam|$examDate|${exam.courseCode}|${exam.courseName}|$startAtMs").lowercase()
-            events.add(ScheduleProxyEvent(triggerAtMs, title, text, key, DEFAULT_CLICK_URI))
+        for (ring in ExamReminderPlan.rings(exams)) {
+            if (ring.at !in minTrigger..maxTrigger) continue
+            val message = ExamReminderPlan.messageOn(exams, ring.date, ring.at) ?: continue
+            val text = message.lines.ifEmpty { listOf(message.text) }.joinToString(" · ")
+            val key = digest("sched-exam|${ring.date}|${ring.at}|${ring.keys.sorted()}|${message.title}|$text").lowercase()
+            events.add(ScheduleProxyEvent(ring.at, message.title, text, key, DEFAULT_CLICK_URI))
         }
 
         return events

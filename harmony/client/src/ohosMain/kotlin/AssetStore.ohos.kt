@@ -22,16 +22,20 @@ private class AccountAssetStore(private val partition: AssetPartition) : KeyValu
     private val namespace = partition.prefix
     private val namespaceBytes = namespace.encodeToByteArray()
 
+    // AssetChunks switches between two slots. Readers and partition-wide erasure must not
+    // interleave with staging, verification or publication, even in the scheduler process.
+    private fun <T> locked(block: () -> T): T = withPrivateFileLock("account_assets", block)
+
     private fun entries(key: String): NativeAssetEntries {
         if (!partition.allows(key)) throw SecureStoreUnavailable("key", ASSET_INVALID_ARGUMENT.toInt())
         return NativeAssetEntries(partition, key)
     }
 
-    override fun getString(key: String): String? = checkData("query") { entries(key).read() }
+    override fun getString(key: String): String? = locked { checkData("query") { entries(key).read() } }
 
     override fun putString(key: String, value: String?) {
         if (value == null) return remove(key)
-        checkData("write") { entries(key).write(value) }
+        locked { checkData("write") { entries(key).write(value) } }
     }
 
     override fun getBoolean(key: String, default: Boolean): Boolean {
@@ -41,8 +45,8 @@ private class AccountAssetStore(private val partition: AssetPartition) : KeyValu
 
     override fun putBoolean(key: String, value: Boolean) = putString(key, value.toString())
     override fun contains(key: String) = getString(key) != null
-    override fun remove(key: String) = entries(key).remove()
-    override fun clear() = removeMatching(ASSET_TAG_DATA_LABEL_CRITICAL_1, namespaceBytes)
+    override fun remove(key: String) = locked { entries(key).remove() }
+    override fun clear() = locked { removeMatching(ASSET_TAG_DATA_LABEL_CRITICAL_1, namespaceBytes) }
 
     override fun getInt(key: String, default: Int): Int = unsupportedType()
     override fun putInt(key: String, value: Int): Unit = unsupportedType()

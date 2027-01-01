@@ -3,6 +3,7 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.plugin.PluginFiles
+import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlinx.cinterop.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,13 +42,13 @@ internal object PrivatePluginFiles : PluginFiles {
     }
 }
 
-// Picker and cache commands are dispatched on the UI thread. Never remove an active handoff.
+// Startup cleanup and the picker can operate on different dispatchers.
+private val importsLock = Any()
 private val liveImports = mutableSetOf<String>()
 private val temporaryImport = Regex("import-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}[.]part")
 
-internal fun activeImportNames(): Set<String> = liveImports.toSet()
+internal fun activeImportNames(): Set<String> = synchronizedBlock(importsLock) { liveImports.toSet() }
 internal fun importStageName(name: String) = temporaryImport.matches(name)
-private fun abandonedImport(name: String) = importStageName(name) && name !in liveImports
 
 internal fun clearAbandonedImports(): Int {
     val dir = opendir(Host.directory) ?: return 0
@@ -55,7 +56,10 @@ internal fun clearAbandonedImports(): Int {
     try {
         while (true) {
             val name = readdir(dir)?.pointed?.d_name?.toKString() ?: break
-            if (abandonedImport(name) && unlink("${Host.directory}/$name") == 0) count++
+            if (!importStageName(name)) continue
+            synchronizedBlock(importsLock) {
+                if (name !in liveImports && unlink("${Host.directory}/$name") == 0) count++
+            }
         }
     } finally { closedir(dir) }
     return count
@@ -65,12 +69,14 @@ internal suspend fun pickArchiveBytes(limit: Int): ByteArray? {
     val token = Uuid.random().toString()
     val name = "import-$token.part"
     val path = "${Host.directory}/$name"
-    liveImports.add(name)
+    synchronizedBlock(importsLock) { check(liveImports.add(name)) }
     return try {
         if (Host.call("pickArchive", token, limit.toString()).isEmpty()) null
         else withContext(Dispatchers.Default) { checkNotNull(readPrivateFile(path, limit)) }
     } finally {
-        unlink(path)
-        liveImports.remove(name)
+        synchronizedBlock(importsLock) {
+            unlink(path)
+            liveImports.remove(name)
+        }
     }
 }

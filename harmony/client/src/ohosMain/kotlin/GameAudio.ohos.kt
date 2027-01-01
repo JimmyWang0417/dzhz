@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.game
 
+import com.xjtu.toolbox.harmony.atNativeBoundary
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import platform.AudioKit.OHAudio.*
@@ -43,7 +44,7 @@ private suspend fun playBuffer(pcm: ByteArray) {
                     OH_AudioStreamBuilder_SetRendererInfo(b, AUDIOSTREAM_USAGE_GAME) != AUDIOSTREAM_SUCCESS) return
                 if (OH_AudioStreamBuilder_SetRendererWriteDataCallback(b, staticCFunction { _, data, buffer, size ->
                         if (data == null || buffer == null || size <= 0) AUDIO_DATA_CALLBACK_RESULT_INVALID
-                        else {
+                        else atNativeBoundary(AUDIO_DATA_CALLBACK_RESULT_INVALID) {
                             data.asStableRef<Playback>().get().fill(buffer, size)
                             AUDIO_DATA_CALLBACK_RESULT_VALID
                         }

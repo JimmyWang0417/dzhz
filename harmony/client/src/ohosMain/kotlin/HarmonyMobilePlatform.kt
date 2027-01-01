@@ -206,7 +206,8 @@ private class HarmonySportsRunController(
     override fun retry() = page.retry()
     override fun dismissLeave() = page.dismissLeave()
     override fun confirmLeave() = page.confirmLeave()
-    override fun leave() = run.leave()
+    // Disposal cancels the owning web request. Back navigation is handled by guardedBack.
+    override fun leave() = page.releaseRun()
 }
 
 private class HarmonyFaceCheckInBrowserHandle(
@@ -296,6 +297,8 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
 
     override val appVersion: String = PHONE_VERSION
     override val appVersionCode: Int = PHONE_CODE
+    @OptIn(kotlin.experimental.ExperimentalNativeApi::class)
+    override val appDebug: Boolean get() = kotlin.native.Platform.isDebugBinary
     override val appPreview: Boolean = PHONE_PREVIEW
     override val marketChannelEnabled: Boolean = APPGALLERY_CHANNEL
     override val accounts: KtorAccounts get() = mobileAccounts
@@ -727,6 +730,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
             snapshot: CampusLiveActivityPolicy.Snapshot,
             nowEpochMs: Long,
         ): String = HarmonyLiveView.sync(snapshot, nowEpochMs)
+        override fun clearCampusLiveActivityOnExit() = HarmonyLiveView.clearNonBlocking()
         override suspend fun clearCampusLiveActivity() {
             HarmonyLiveView.clear()
         }

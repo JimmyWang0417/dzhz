@@ -44,6 +44,8 @@ internal actual fun pluginStreamSha256(feed: ((ByteArray, Int) -> Unit) -> Unit)
         checkCrypto("SHA256 creation", OH_CryptoDigest_Create("SHA256", digest.ptr))
         val handle = checkNotNull(digest.value)
         feed { bytes, count ->
+            require(count in 0..bytes.size)
+            if (count == 0) return@feed
             memScoped {
                 withCryptoInput(bytes) { data ->
                     data.pointed.len = count.toULong()

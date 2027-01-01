@@ -6,6 +6,7 @@
 
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.harmony.atNativeBoundary
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CFunction
 import kotlinx.cinterop.CPointer
@@ -26,7 +27,7 @@ private val rawFileLock = SynchronizedObject()
 private var rawFileReader: CPointer<CFunction<(CPointer<ByteVar>?, CPointer<ByteVar>?, Int) -> Int>>? = null
 
 @CName("DzhzSetRawFileReader")
-fun setRawFileReader(reader: CPointer<CFunction<(CPointer<ByteVar>?, CPointer<ByteVar>?, Int) -> Int>>?) {
+fun setRawFileReader(reader: CPointer<CFunction<(CPointer<ByteVar>?, CPointer<ByteVar>?, Int) -> Int>>?) = atNativeBoundary(Unit) {
     synchronized(rawFileLock) {
         rawFileReader = reader
     }

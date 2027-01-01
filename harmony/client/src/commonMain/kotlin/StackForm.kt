@@ -39,7 +39,7 @@ internal fun stackForm(command: String, snapshot: (String) -> JsonObject): JsonO
                 if (card != null && card in templates) draft = draft?.let { StackWidgetCard.edit(it, action, card) }
             }
         }
-        if (action.isNotEmpty()) {
+        if (action.isNotEmpty() && action != "toggle" && action != "refresh") {
             val value = StackWidgetCard.encode(cards) + "|" + page + (draft?.let { "|" + StackWidgetCard.encode(it) } ?: "")
             prefs.putString(id, value)
         }
@@ -47,7 +47,15 @@ internal fun stackForm(command: String, snapshot: (String) -> JsonObject): JsonO
     } ?: return buildJsonObject {}
     val (cards, page, draft) = state
     val target = cards[page]
-    val fields = if (draft == null) snapshot(templates.getValue(target)) else null
+    // Only the currently visible child may handle an action. Another instance or
+    // an earlier page can send a late event after the stack has changed.
+    val child = when {
+        target == StackWidgetCard.TODO && action == "toggle" && parts.size == 4 &&
+            parts[3].matches(Regex("[0-9a-f]{64}")) -> "TodoCard:toggle:${parts[3]}"
+        target == StackWidgetCard.BALANCE && action == "refresh" && parts.size == 3 -> "BalanceCard:refresh"
+        else -> templates.getValue(target)
+    }
+    val fields = if (draft == null) snapshot(child) else null
     return buildJsonObject {
         fields?.forEach { (key, value) -> put(key, value) }
         put("selected", target.key)

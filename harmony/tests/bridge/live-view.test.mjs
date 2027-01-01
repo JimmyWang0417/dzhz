@@ -26,6 +26,7 @@ test('ScheduleNotice live view helpers handle start, monotonic update, deduplica
       power: { isActive: () => true },
       notificationManager: {},
       wantAgent: {
+        WantAgentFlags: { UPDATE_PRESENT_FLAG: 2 },
         OperationType: { START_ABILITY: 1 },
         getWantAgent: async (info) => ({ info }),
       },
@@ -64,7 +65,7 @@ test('ScheduleNotice live view helpers handle start, monotonic update, deduplica
     },
   )
 
-  const ctx = { abilityInfo: { bundleName: 'com.xjtu.toolbox.hm' } }
+  const ctx = { abilityInfo: { bundleName: 'com.xjtu.toolbox.hm', moduleName: 'entry' } }
   const p1 = JSON.stringify({
     id: 4101,
     event: 'QUEUE',
@@ -123,6 +124,15 @@ test('ScheduleNotice live view helpers handle start, monotonic update, deduplica
   const p3 = JSON.stringify({ ...JSON.parse(p1), id: 4102, event: 'WORKOUT', sequence: 1, clickUri: 'xjtu://sports', paused: true })
   assert.equal(await api.syncCampusLiveView(ctx, p3), 'no_entitlement')
   assert.equal(views[2].liveViewData.capsule.backgroundColor, '#FF6B7280')
+  failStartWith = null
+  const next = JSON.stringify({ ...JSON.parse(p1), sequence: 3 })
+  const started = api.syncCampusLiveView(ctx, next)
+  const stopped = api.stopCampusLiveView('4101')
+  assert.deepEqual(await Promise.all([started, stopped]), ['ok', 'ok'])
+  assert.deepEqual(calls.slice(-2), [['start', 4101, 4, 'QUEUE'], ['stop', 4101, 5, 'QUEUE']])
+  assert.equal(await api.syncCampusLiveView(ctx, next), 'stale')
+  assert.equal(await api.stopCampusLiveView('4103'), 'ok')
+  assert.equal(await api.syncCampusLiveView(ctx, JSON.stringify({ ...JSON.parse(p1), id: 4103 })), 'ok')
 })
 
 test('ScheduleNotice supports PickupLayout, FlightLayout, all 5 clickUris, and automatic fallback on 401', async () => {
@@ -139,6 +149,7 @@ test('ScheduleNotice supports PickupLayout, FlightLayout, all 5 clickUris, and a
       power: { isActive: () => true },
       notificationManager: {},
       wantAgent: {
+        WantAgentFlags: { UPDATE_PRESENT_FLAG: 2 },
         OperationType: { START_ABILITY: 1 },
         getWantAgent: async (info) => {
           wantInfos.push(info)
@@ -182,7 +193,7 @@ test('ScheduleNotice supports PickupLayout, FlightLayout, all 5 clickUris, and a
     },
   )
 
-  const ctx = { abilityInfo: { bundleName: 'com.xjtu.toolbox.hm' } }
+  const ctx = { abilityInfo: { bundleName: 'com.xjtu.toolbox.hm', moduleName: 'entry' } }
 
   // 1. PickupLayout (Library check-in) succeeds directly.
   assert.equal(await api.syncCampusLiveView(ctx, JSON.stringify({
@@ -276,6 +287,8 @@ test('ScheduleNotice supports PickupLayout, FlightLayout, all 5 clickUris, and a
     capsuleText: '45分',
     clickUri: 'xjtu://evil-route',
   })), 'ok')
+  assert.ok(wantInfos.every(info => info.wants[0].action === 'ohos.want.action.viewData' &&
+    info.wants[0].moduleName === 'entry' && info.actionFlags[0] === 2))
   assert.deepEqual(wantInfos.map((w) => w.wants[0].uri), [
     'xjtu://library',
     'xjtu://schedule',
@@ -297,7 +310,7 @@ test('FormManager checks API >= 18 and calls formProvider.openFormManager safely
     },
   )
   assert.equal(low.canOpenLauncherFormManager(), false)
-  assert.equal(low.openLauncherFormManager({ abilityInfo: { bundleName: 'com.xjtu.toolbox.hm' } }), false)
+  assert.equal(low.openLauncherFormManager({ abilityInfo: { bundleName: 'com.xjtu.toolbox.hm', moduleName: 'entry' } }), false)
   assert.equal(opened, null)
 
   const high = loadEts(
@@ -310,7 +323,7 @@ test('FormManager checks API >= 18 and calls formProvider.openFormManager safely
     },
   )
   assert.equal(high.canOpenLauncherFormManager(), true)
-  assert.equal(high.openLauncherFormManager({ abilityInfo: { bundleName: 'com.xjtu.toolbox.hm' } }), true)
+  assert.equal(high.openLauncherFormManager({ abilityInfo: { bundleName: 'com.xjtu.toolbox.hm', moduleName: 'entry' } }), true)
   assert.deepEqual(JSON.parse(JSON.stringify(opened)), {
     bundleName: 'com.xjtu.toolbox.hm',
     abilityName: 'SmartExtension',

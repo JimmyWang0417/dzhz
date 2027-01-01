@@ -20,14 +20,21 @@ import kotlin.time.Instant
 
 private fun archive(bytes: ByteArray) = PluginArchive(bytes, SystemZipCodec, supportedApi = 0)
 
-private fun unsupported(type: String): String? = when (type) {
-    "web" -> null
-    "web-ui" -> null
-    "dex" -> "此版本需要 Android DEX 运行环境"
-    else -> "当前平台不支持该插件类型"
-}
+// 当前仅有网页和网页界面扩展，并没有向二者暴露 v3 的宿主能力桥。
+private val pluginEnvironment = PluginHostEnvironment(
+    platform = "harmonyos",
+    supportedRuntimes = setOf("web", "web-ui"),
+    hostVersionCode = PHONE_CODE,
+    supportedCapabilities = emptySet(),
+    jsEnabledByChannel = false,
+)
 
-private fun unsupportedManifest(manifest: PluginManifest): String? = unsupported(manifest.type)
+private fun unsupportedManifest(manifest: PluginManifest): String? {
+    if (manifest.type == "dex") return "此版本需要 Android DEX 运行环境"
+    if (manifest.type !in pluginEnvironment.supportedRuntimes) return "当前平台不支持该插件类型"
+    val missing = pluginEnvironment.missingCapabilities(manifest.type, manifest.requiredCapabilities)
+    return if (missing.isEmpty()) null else "当前平台不支持插件必需的能力：${missing.joinToString("、")}"
+}
 
 private val store by lazy {
     PluginArchiveStore(PrivatePluginFiles, PHONE_CODE, { archive(it).inspected }, ::unsupportedManifest)
@@ -77,6 +84,8 @@ internal class OhosPluginHost(
     fun reconcileInactive() {
         try {
             PluginQuietRequests.retainOwners(pluginBindings.activeIds)
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (_: Exception) {
             showBriefMessage("无法清理停用插件的静默状态")
         } finally {
@@ -96,27 +105,59 @@ internal class OhosPluginHost(
     override suspend fun load(force: Boolean) = withContext(Dispatchers.Default) {
         market.catalog.load(PluginCatalogSettings.url, force)
     }
-    override fun unsupportedReason(entry: MarketEntry) = unsupported(entry.type)
+    override val hostEnvironment: PluginHostEnvironment get() = pluginEnvironment
     override fun open(route: AppRoute) = navigate(route)
     override fun formatCount(value: Long) = value.toString().reversed().chunked(3).joinToString(",").reversed()
     override fun formatDate(value: Long) = Instant.fromEpochMilliseconds(value)
         .toLocalDateTime(TimeZone.currentSystemDefault()).toString().replace('T', ' ').take(16)
     override fun avatar(record: PluginRecord, path: String) = avatars[record]
     override suspend fun installedSize(record: PluginRecord) = withContext(Dispatchers.Default) {
-        runCatching { store.bytes(record).size.toLong() }.getOrNull()
+        attemptUnlessCancelled { store.bytes(record).size.toLong() }.getOrNull()
     }
 
     // Import staging is deleted in pickArchiveBytes and downloads stay in memory.
     override fun clearTemporaryPackages() = clearAbandonedImports()
     override suspend fun pickPackage() = pickArchiveBytes(MAX_PLUGIN_DOWNLOAD_BYTES.toInt())
     override suspend fun inspectLocal(bytes: ByteArray) = withContext(Dispatchers.Default) { store.prepare(bytes) }
-    override suspend fun inspectMarket(entry: MarketEntry) = withContext(Dispatchers.Default) {
-        store.prepare(market.download(entry), entry)
+    override suspend fun inspectMarket(entry: MarketEntry): PluginInstallReview = inspectMarketForEnv(entry)
+    override suspend fun inspectMarketForEnv(entry: MarketEntry): PluginInstallReview =
+        inspectMarketForEnv(entry, usesPlaceholderId = false)
+
+    override suspend fun inspectMarketForEnv(entry: MarketEntry, usesPlaceholderId: Boolean): PluginInstallReview =
+        withContext(Dispatchers.Default) {
+            val artifact = when (val selection = MarketArtifactSelector.select(entry, pluginEnvironment)) {
+                is ArtifactSelectionResult.Incompatible -> throw IllegalArgumentException(selection.message)
+                is ArtifactSelectionResult.Selected -> selection.artifact
+            }
+            val selected = entry.copy(
+                isWeb = artifact.runtime == "web",
+                isWebUi = artifact.runtime == "web-ui",
+                rawType = artifact.runtime,
+                download = artifact.download,
+                mirrors = artifact.mirrors,
+                sha256 = artifact.sha256,
+                size = artifact.size,
+                minAppVersionCode = artifact.minHostVersionCode,
+                requiredCapabilities = artifact.requiredCapabilities,
+                optionalCapabilities = artifact.optionalCapabilities,
+            )
+            store.prepare(market.download(selected), selected, usesPlaceholderId)
+        }
+
+    override suspend fun commitWithCapabilities(
+        pending: PluginInstallReview,
+        granted: List<String>,
+        denied: List<String>,
+        updateSource: String,
+    ) {
+        require(granted.isEmpty()) { "当前平台无法授予插件宿主能力" }
+        commit(pending)
     }
+
     override suspend fun commit(pending: PluginInstallReview) {
         val review = pending as PluginArchiveStore.Review
         withContext(Dispatchers.Default) { store.commit(review) }
-        runCatching { onSitesInvalidated(review.manifest.id) }
+        attemptUnlessCancelled { onSitesInvalidated(review.manifest.id) }
     }
 
     override fun cancel(pending: PluginInstallReview) {
@@ -150,6 +191,7 @@ internal class OhosPluginHost(
             for (record in list) {
                 if (record.manifest.type == "dex" && unsupportedManifest(record.manifest) != null) {
                     try { pluginBindings.retire(record.id, uninstall = false) }
+                    catch (cancel: CancellationException) { throw cancel }
                     catch (_: Exception) { showBriefMessage("无法清理停用插件的提醒状态") }
                 }
             }
@@ -166,11 +208,16 @@ internal class OhosPluginHost(
     override suspend fun setEnabled(id: String, enabled: Boolean) {
         withContext(Dispatchers.Default) { store.setEnabled(id, enabled) }
         if (!enabled) {
-            runCatching { onSitesInvalidated(id) }
             try {
-                pluginBindings.retire(id, uninstall = false)
-            } catch (_: Exception) {
-                showBriefMessage("无法清理停用插件的提醒状态")
+                attemptUnlessCancelled { onSitesInvalidated(id) }
+            } finally {
+                try {
+                    pluginBindings.retire(id, uninstall = false)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    showBriefMessage("无法清理停用插件的提醒状态")
+                }
             }
         }
         refresh()
@@ -185,10 +232,13 @@ internal class OhosPluginHost(
         withContext(NonCancellable) {
             val previous = store.records.value.firstOrNull { it.id == id }
             withContext(Dispatchers.Default) { store.update(id) { null } }
-            runCatching { onSitesInvalidated(id) }
-            if (previous?.manifest?.type == "dex") {
-                try { pluginBindings.retire(id, uninstall = true) }
-                finally { reconcileInactive() }
+            try {
+                attemptUnlessCancelled { onSitesInvalidated(id) }
+            } finally {
+                if (previous?.manifest?.type == "dex") {
+                    try { pluginBindings.retire(id, uninstall = true) }
+                    finally { reconcileInactive() }
+                }
             }
         }
         refresh()

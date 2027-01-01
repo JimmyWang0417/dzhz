@@ -6,8 +6,12 @@ import kotlinx.cinterop.*
 import platform.zlib.*
 
 internal object SystemZipCodec : BoundedZip.Codec {
-    override fun crc32(previous: UInt, chunk: ByteArray, count: Int): UInt = chunk.usePinned {
-        platform.zlib.crc32(previous.toULong(), it.addressOf(0).reinterpret(), count.toUInt()).toUInt()
+    override fun crc32(previous: UInt, chunk: ByteArray, count: Int): UInt {
+        require(count in 0..chunk.size)
+        if (count == 0) return previous
+        return chunk.usePinned {
+            platform.zlib.crc32(previous.toULong(), it.addressOf(0).reinterpret(), count.toUInt()).toUInt()
+        }
     }
 
     override fun inflateRaw(input: ByteArray, offset: Int, length: Int, emit: (ByteArray, Int) -> Unit) {

@@ -609,6 +609,20 @@ class KtorAccountsTest {
         assertEquals(1, checks)
     }
 
+    @Test fun guestSessionIsValidOnlyUntilLoginAndCannotAccessAuthenticatedWork() = runBlocking {
+        assertFalse(accounts.ownsGuestSession(AccountContext.switchEpoch))
+        accounts.restore()
+        val guest = accounts.state.value.epoch
+        assertTrue(accounts.ownsGuestSession(guest))
+        assertFalse(accounts.ownsSession(guest, ""))
+        loginFirst()
+        assertFalse(accounts.ownsGuestSession(guest))
+        assertFalse(accounts.ownsGuestSession(accounts.state.value.epoch))
+        accounts.logout()
+        assertFalse(accounts.ownsGuestSession(guest))
+        assertTrue(accounts.ownsGuestSession(accounts.state.value.epoch))
+    }
+
     @Test fun inboxCannotUseGuestOrAnotherAccountsSession() = runBlocking {
         accounts.schoolInbox(AccountContext.switchEpoch, null, silent = false, online = { true }).refresh(null)
         assertEquals(0, calls)

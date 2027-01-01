@@ -10,8 +10,23 @@
 #include <vector>
 #include <new>
 #include <string>
+#include "host_command.h"
 
 namespace {
+// Picked photos can contain 16 MiB of binary data before base64 and JSON.
+constexpr size_t maxPayloadBytes = 32 * 1024 * 1024;
+constexpr size_t maxPathBytes = 4096;
+
+template<napi_callback Callback>
+napi_value guarded(napi_env env, napi_callback_info info) noexcept {
+    try {
+        return Callback(env, info);
+    } catch (...) {
+        napi_throw_error(env, nullptr, "Native host operation failed");
+        return nullptr;
+    }
+}
+
 struct Subscription {
     napi_env env;
     uint64_t token;
@@ -46,12 +61,12 @@ void queueWakeupLocked() {
     }
 }
 
-void wakeHost() {
+void wakeHost() noexcept try {
     std::lock_guard lock(wakeupMutex);
     queueWakeupLocked();
-}
+} catch (...) {}
 
-void deliverWakeup(napi_env env, napi_value callback, void* context, void*) {
+void deliverWakeup(napi_env env, napi_value callback, void* context, void*) noexcept try {
     if (!env || !callback) return;
     {
         std::lock_guard lock(wakeupMutex);
@@ -63,16 +78,16 @@ void deliverWakeup(napi_env env, napi_value callback, void* context, void*) {
     if (napi_get_undefined(env, &receiver) == napi_ok) {
         napi_call_function(env, receiver, callback, 0, nullptr, nullptr);
     }
-}
+} catch (...) {}
 
-void finalizeWakeup(napi_env, void* data, void*) {
+void finalizeWakeup(napi_env, void* data, void*) noexcept try {
     auto subscription = static_cast<Subscription*>(data);
     {
         std::lock_guard lock(wakeupMutex);
         if (active == subscription) detachWakeupLocked();
     }
     delete subscription;
-}
+} catch (...) {}
 
 void stopWakeup(napi_env env, double token) {
     std::lock_guard lock(wakeupMutex);
@@ -82,9 +97,9 @@ void stopWakeup(napi_env env, double token) {
     napi_release_threadsafe_function(function, napi_tsfn_abort);
 }
 
-void cleanupWakeup(void* data) {
+void cleanupWakeup(void* data) noexcept try {
     stopWakeup(static_cast<napi_env>(data), 0);
-}
+} catch (...) {}
 
 napi_value subscribe(napi_env env, napi_callback_info info) {
     napi_value callback;
@@ -144,38 +159,53 @@ napi_value unsubscribe(napi_env env, napi_callback_info info) {
     return nullptr;
 }
 
-std::string utf8(napi_env env, napi_value value) {
-    size_t len = 0;
-    napi_get_value_string_utf8(env, value, nullptr, 0, &len);
-    std::string result(len, '\0');
-    napi_get_value_string_utf8(env, value, result.data(), len + 1, &len);
-    return result;
+bool utf8(napi_env env, napi_value value, size_t limit, std::string& result) {
+    size_t length = 0, copied = 0;
+    if (napi_get_value_string_utf8(env, value, nullptr, 0, &length) != napi_ok || length > limit) return false;
+    result.resize(length + 1);
+    if (napi_get_value_string_utf8(env, value, result.data(), result.size(), &copied) != napi_ok ||
+        copied != length) return false;
+    result.resize(length);
+    return result.find('\0') == std::string::npos;
 }
+
+bool directory(napi_env env, napi_value value, std::string& result) {
+    return utf8(env, value, maxPathBytes, result) && !result.empty() && result.front() == '/';
+}
+
+napi_value stringResult(napi_env env, const int8_t* data, size_t capacity, int32_t length) {
+    napi_value result;
+    const size_t size = dzhz::fitsBuffer(length, capacity) ? static_cast<size_t>(length) : 0;
+    return napi_create_string_utf8(env, reinterpret_cast<const char*>(data), size, &result) == napi_ok ? result : nullptr;
+}
+
 napi_value create(napi_env env, napi_callback_info info) {
     napi_value args[2];
     size_t count = 2;
-    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 2) return nullptr;
-    auto path = utf8(env, args[0]);
-    auto database = utf8(env, args[1]);
-    return reinterpret_cast<napi_value>(MainArkUIViewController(env, path.data(), database.data()));
+    std::string path, database;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 2 ||
+        !directory(env, args[0], path) || !directory(env, args[1], database)) {
+        napi_throw_type_error(env, nullptr, "Invalid host directories");
+        return nullptr;
+    }
+    auto controller = reinterpret_cast<napi_value>(MainArkUIViewController(env, path.data(), database.data()));
+    if (!controller) napi_throw_error(env, nullptr, "Unable to create host controller");
+    return controller;
 }
 napi_value back(napi_env env, napi_callback_info) {
     napi_value handled;
-    napi_get_boolean(env, DzhzBack() != 0, &handled);
-    return handled;
+    return napi_get_boolean(env, DzhzBack() != 0, &handled) == napi_ok ? handled : nullptr;
 }
 napi_value webLocation(napi_env env, napi_callback_info info) {
     napi_value args[4], result;
-    size_t count = 4, urlSize = 0, sampleSize = 0;
+    size_t count = 4;
+    std::string url, sample;
     int32_t id = 0;
     bool visible = false, keep = false;
     if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) == napi_ok && count == 4 &&
         napi_get_value_int32(env, args[0], &id) == napi_ok && id > 0 &&
-        napi_get_value_string_utf8(env, args[1], nullptr, 0, &urlSize) == napi_ok && urlSize <= 8192 &&
-        napi_get_value_string_utf8(env, args[2], nullptr, 0, &sampleSize) == napi_ok && sampleSize <= 128 &&
+        utf8(env, args[1], 8192, url) && utf8(env, args[2], 128, sample) &&
         napi_get_value_bool(env, args[3], &visible) == napi_ok) {
-        auto url = utf8(env, args[1]);
-        auto sample = utf8(env, args[2]);
         keep = DzhzWebLocation(id, url.data(), sample.data(), visible ? 1 : 0) == 1;
     }
     return napi_get_boolean(env, keep, &result) == napi_ok ? result : nullptr;
@@ -183,12 +213,11 @@ napi_value webLocation(napi_env env, napi_callback_info info) {
 
 napi_value webAllowsViewport(napi_env env, napi_callback_info info) {
     napi_value arg, result;
-    size_t count = 1, length = 0;
+    size_t count = 1;
+    std::string url;
     bool allowed = false;
     if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) == napi_ok &&
-        count == 1 && napi_get_value_string_utf8(env, arg, nullptr, 0, &length) == napi_ok &&
-        length > 0 && length <= 8192) {
-        auto url = utf8(env, arg);
+        count == 1 && utf8(env, arg, 8192, url) && !url.empty()) {
         allowed = DzhzWebAllowsViewport(url.data()) == 1;
     }
     return napi_get_boolean(env, allowed, &result) == napi_ok ? result : nullptr;
@@ -197,32 +226,28 @@ napi_value webAllowsViewport(napi_env env, napi_callback_info info) {
 napi_value webBackSteps(napi_env env, napi_callback_info info) {
     napi_value arg;
     size_t count = 1;
-    size_t length = 0;
+    std::string json;
     int steps = 0;
     if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) == napi_ok &&
-        count == 1 && napi_get_value_string_utf8(env, arg, nullptr, 0, &length) == napi_ok &&
-        length <= 512 * 1024) {
-        auto json = utf8(env, arg);
+        count == 1 && utf8(env, arg, 512 * 1024, json)) {
         steps = DzhzWebBackSteps(json.data());
     }
     napi_value result;
-    napi_create_int32(env, steps, &result);
-    return result;
+    return napi_create_int32(env, steps, &result) == napi_ok ? result : nullptr;
 }
 napi_value launcherForm(napi_env env, napi_callback_info info) {
     napi_value args[3];
     size_t count = 3;
     std::vector<int8_t> buffer(32 * 1024);
     int32_t length = 0;
-    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) == napi_ok && count >= 2) {
-        auto path = utf8(env, args[0]);
-        auto kind = utf8(env, args[1]);
-        auto database = count == 3 ? utf8(env, args[2]) : std::string();
+    std::string path, kind, database;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) == napi_ok && count >= 2 &&
+        directory(env, args[0], path) && utf8(env, args[1], maxPayloadBytes, kind) &&
+        (count == 2 || (utf8(env, args[2], maxPathBytes, database) &&
+                        (database.empty() || database.front() == '/')))) {
         length = DzhzLauncherForm(path.data(), database.data(), kind.data(), buffer.data(), static_cast<int32_t>(buffer.size()));
     }
-    napi_value result;
-    napi_create_string_utf8(env, reinterpret_cast<const char*>(buffer.data()), length, &result);
-    return result;
+    return stringResult(env, buffer.data(), buffer.size(), length);
 }
 napi_value webCanClose(napi_env env, napi_callback_info info) {
     napi_value arg, result;
@@ -233,47 +258,49 @@ napi_value webCanClose(napi_env env, napi_callback_info info) {
     return napi_get_boolean(env, allowed, &result) == napi_ok ? result : nullptr;
 }
 napi_value webDownload(napi_env env, napi_callback_info info) {
-    napi_value args[5], result;
+    napi_value args[5];
     size_t count = 5;
     int32_t id, length = 0;
     int8_t buffer[1024] = {};
+    std::string url, name, token, mime;
     if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) == napi_ok && count == 5 &&
-        napi_get_value_int32(env, args[0], &id) == napi_ok && id > 0) {
-        auto url = utf8(env, args[1]);
-        auto name = utf8(env, args[2]);
-        auto token = utf8(env, args[3]);
-        auto mime = utf8(env, args[4]);
-        if (mime.size() <= 255 && mime.find('\0') == std::string::npos &&
-            url.size() <= 8192 && name.size() <= 1024 && token.size() <= 36 &&
-            url.find('\0') == std::string::npos && name.find('\0') == std::string::npos &&
-            token.find('\0') == std::string::npos) {
-            length = DzhzWebDownload(id, url.data(), name.data(), token.data(), mime.data(), buffer, sizeof(buffer));
-        }
+        napi_get_value_int32(env, args[0], &id) == napi_ok && id > 0 &&
+        utf8(env, args[1], 8192, url) && utf8(env, args[2], 1024, name) &&
+        utf8(env, args[3], 36, token) && utf8(env, args[4], 255, mime)) {
+        length = DzhzWebDownload(id, url.data(), name.data(), token.data(), mime.data(), buffer, sizeof(buffer));
     }
-    napi_create_string_utf8(env, reinterpret_cast<const char*>(buffer), length, &result);
-    return result;
+    return stringResult(env, buffer, sizeof(buffer), length);
 }
+
+struct SessionBuffer {
+    std::vector<int8_t> bytes = std::vector<int8_t>(32 * 1024);
+    ~SessionBuffer() {
+        volatile int8_t* out = bytes.data();
+        for (size_t i = 0; i < bytes.size(); ++i) out[i] = 0;
+    }
+};
+
 napi_value readSession(napi_env env, napi_callback_info info) {
-    napi_value args[2], result;
+    napi_value args[2];
     size_t count = 2;
     int32_t id, length = 0;
-    std::vector<int8_t> buffer(32 * 1024);
+    SessionBuffer session;
+    auto& buffer = session.bytes;
+    std::string url;
     if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) == napi_ok && count == 2 &&
-        napi_get_value_int32(env, args[0], &id) == napi_ok && id > 0) {
-        auto url = utf8(env, args[1]);
+        napi_get_value_int32(env, args[0], &id) == napi_ok && id > 0 && utf8(env, args[1], 8192, url)) {
         length = DzhzReadSession(id, url.data(), buffer.data(), static_cast<int32_t>(buffer.size()));
     }
-    napi_create_string_utf8(env, reinterpret_cast<const char*>(buffer.data()), length, &result);
-    std::fill(buffer.begin(), buffer.end(), 0);
-    return result;
+    return stringResult(env, buffer.data(), buffer.size(), length);
 }
 napi_value readNext(napi_env env, napi_callback_info) {
-    auto length = DzhzRead(nullptr, 0);
-    std::string result(length, '\0');
-    if (length) DzhzRead(result.data(), length);
+    std::string result;
+    if (!dzhz::readCommand(DzhzRead, result)) {
+        napi_throw_error(env, nullptr, "Unable to read host command");
+        return nullptr;
+    }
     napi_value value;
-    napi_create_string_utf8(env, result.data(), result.size(), &value);
-    return value;
+    return napi_create_string_utf8(env, result.data(), result.size(), &value) == napi_ok ? value : nullptr;
 }
 napi_value launch(napi_env env, napi_callback_info info) {
     napi_value args[3];
@@ -283,7 +310,8 @@ napi_value launch(napi_env env, napi_callback_info info) {
     if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
         napi_get_value_int64(env, args[0], &generation) != napi_ok ||
         napi_get_value_bool(env, args[1], &shared) != napi_ok) return nullptr;
-    auto value = utf8(env, args[2]);
+    std::string value;
+    if (!utf8(env, args[2], maxPayloadBytes, value)) return nullptr;
     DzhzLaunch(generation, shared ? 1 : 0, value.data());
     return nullptr;
 }
@@ -296,11 +324,16 @@ napi_value launchGeneration(napi_env env, napi_callback_info) {
 napi_value receive(napi_env env, napi_callback_info info) {
     napi_value args[3];
     size_t count = 3;
-    napi_get_cb_info(env, info, &count, args, nullptr, nullptr);
     int32_t id, ok;
-    if (count != 3 || napi_get_value_int32(env, args[0], &id) != napi_ok ||
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
+        napi_get_value_int32(env, args[0], &id) != napi_ok ||
         napi_get_value_int32(env, args[1], &ok) != napi_ok) return nullptr;
-    auto value = utf8(env, args[2]);
+    std::string value;
+    if (!utf8(env, args[2], maxPayloadBytes, value)) {
+        // Complete a pending request as failed. Unsolicited events have no waiting caller.
+        if (id > 0 && ok < 10) DzhzReceive(id, 0, nullptr);
+        return nullptr;
+    }
     DzhzReceive(id, ok, value.data());
     return nullptr;
 }
@@ -329,10 +362,11 @@ struct DeferredRun {
     int32_t outcome = 0;
     napi_async_work work = nullptr;
     napi_deferred promise = nullptr;
+    bool failed = false;
     std::string result;
 };
 
-void executeDeferred(napi_env, void* data) {
+void executeDeferred(napi_env, void* data) noexcept try {
     auto& run = *static_cast<DeferredRun*>(data);
     if (run.index >= 0) {
         if (DzhzDeferredResult(run.token, run.index, run.outcome)) run.result = "ok";
@@ -343,73 +377,91 @@ void executeDeferred(napi_env, void* data) {
     if (length > 0 && static_cast<size_t>(length) <= bytes.size()) {
         run.result.assign(reinterpret_cast<const char*>(bytes.data()), length);
     }
+} catch (...) {
+    static_cast<DeferredRun*>(data)->failed = true;
 }
 
-void completeDeferred(napi_env env, napi_status status, void* data) {
+void rejectDeferred(napi_env env, napi_deferred promise) {
+    napi_value reason = nullptr;
+    bool pending = false;
+    if (napi_is_exception_pending(env, &pending) == napi_ok && pending) {
+        napi_get_and_clear_last_exception(env, &reason);
+    }
+    if (!reason && napi_get_undefined(env, &reason) != napi_ok) return;
+    napi_reject_deferred(env, promise, reason);
+}
+
+void completeDeferred(napi_env env, napi_status status, void* data) noexcept {
     std::unique_ptr<DeferredRun> run(static_cast<DeferredRun*>(data));
-    if (!env || status != napi_ok) DzhzCancelDeferred(run->token);
+    if (!env || status != napi_ok || run->failed) DzhzCancelDeferred(run->token);
     if (!env) return;
     napi_value response;
-    if (status != napi_ok) run->result.clear();
-    if (napi_create_string_utf8(env, run->result.data(), run->result.size(), &response) == napi_ok) {
+    if (status == napi_ok && !run->failed &&
+        napi_create_string_utf8(env, run->result.data(), run->result.size(), &response) == napi_ok) {
         napi_resolve_deferred(env, run->promise, response);
+    } else {
+        rejectDeferred(env, run->promise);
     }
     napi_delete_async_work(env, run->work);
 }
 
-napi_value runDeferred(napi_env env, napi_callback_info info) {
-    napi_value args[4], promise, name;
-    int32_t token = 0, id = 0;
-    size_t count = 4, length = 0;
-    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 4 ||
-        napi_get_value_int32(env, args[0], &token) != napi_ok || token <= 0 ||
-        napi_get_value_int32(env, args[1], &id) != napi_ok || id <= 0 ||
-        napi_get_value_string_utf8(env, args[2], nullptr, 0, &length) != napi_ok || !length || length > 4096) {
-        napi_throw_type_error(env, nullptr, "Invalid task arguments");
-        return nullptr;
-    }
-    auto path = utf8(env, args[2]);
-    auto database = utf8(env, args[3]);
-    auto run = std::make_unique<DeferredRun>();
-    run->token = token;
-    if (path.find('\0') != std::string::npos ||
-        napi_create_string_utf8(env, "DeferredWork", NAPI_AUTO_LENGTH, &name) != napi_ok ||
-        napi_create_promise(env, &run->promise, &promise) != napi_ok ||
-        DzhzPrepareDeferred(token, id, path.data(), database.data()) == 0) {
+// Create the promise last, so a setup failure cannot strand a deferred handle.
+napi_value queueDeferred(napi_env env, std::unique_ptr<DeferredRun> run) {
+    napi_value name, promise;
+    const bool prepared = run->index < 0;
+    if (napi_create_string_utf8(env, prepared ? "DeferredWork" : "DeferredResult", NAPI_AUTO_LENGTH, &name) != napi_ok ||
+        napi_create_async_work(env, nullptr, name, executeDeferred, completeDeferred, run.get(), &run->work) != napi_ok ||
+        napi_create_promise(env, &run->promise, &promise) != napi_ok) {
+        if (prepared) DzhzCancelDeferred(run->token);
+        if (run->work) napi_delete_async_work(env, run->work);
         napi_throw_error(env, nullptr, "Unable to prepare task");
         return nullptr;
     }
-    if (napi_create_async_work(env, nullptr, name, executeDeferred, completeDeferred, run.get(), &run->work) != napi_ok ||
-        napi_queue_async_work(env, run->work) != napi_ok) {
-        DzhzCancelDeferred(token);
-        if (run->work) napi_delete_async_work(env, run->work);
-        napi_throw_error(env, nullptr, "Unable to queue task");
-        return nullptr;
+    if (napi_queue_async_work(env, run->work) != napi_ok) {
+        if (prepared) DzhzCancelDeferred(run->token);
+        rejectDeferred(env, run->promise);
+        napi_delete_async_work(env, run->work);
+        return promise;
     }
     run.release();
     return promise;
 }
 
+napi_value runDeferred(napi_env env, napi_callback_info info) {
+    napi_value args[4];
+    int32_t token = 0, id = 0;
+    std::string path, database;
+    size_t count = 4;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 4 ||
+        napi_get_value_int32(env, args[0], &token) != napi_ok || token <= 0 ||
+        napi_get_value_int32(env, args[1], &id) != napi_ok || id <= 0 ||
+        !directory(env, args[2], path) || !directory(env, args[3], database)) {
+        napi_throw_type_error(env, nullptr, "Invalid task arguments");
+        return nullptr;
+    }
+    auto run = std::make_unique<DeferredRun>();
+    run->token = token;
+    if (DzhzPrepareDeferred(token, id, path.data(), database.data()) == 0) {
+        napi_throw_error(env, nullptr, "Unable to prepare task");
+        return nullptr;
+    }
+    return queueDeferred(env, std::move(run));
+}
+
 // Check ownership and commit delivery receipts off the extension UI thread.
 napi_value deferredResult(napi_env env, napi_callback_info info) {
-    napi_value args[3], promise, name;
+    napi_value args[3];
     size_t count = 3;
     auto run = std::make_unique<DeferredRun>();
     if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
         napi_get_value_int32(env, args[0], &run->token) != napi_ok || run->token <= 0 ||
         napi_get_value_int32(env, args[1], &run->index) != napi_ok || run->index < 0 ||
         napi_get_value_int32(env, args[2], &run->outcome) != napi_ok ||
-        run->outcome < -1 || run->outcome > 1 ||
-        napi_create_string_utf8(env, "DeferredResult", NAPI_AUTO_LENGTH, &name) != napi_ok ||
-        napi_create_promise(env, &run->promise, &promise) != napi_ok ||
-        napi_create_async_work(env, nullptr, name, executeDeferred, completeDeferred, run.get(), &run->work) != napi_ok ||
-        napi_queue_async_work(env, run->work) != napi_ok) {
-        if (run->work) napi_delete_async_work(env, run->work);
-        napi_throw_error(env, nullptr, "Unable to check task result");
+        run->outcome < -1 || run->outcome > 1) {
+        napi_throw_type_error(env, nullptr, "Invalid task result");
         return nullptr;
     }
-    run.release();
-    return promise;
+    return queueDeferred(env, std::move(run));
 }
 
 napi_value cancelDeferred(napi_env env, napi_callback_info info) {
@@ -460,10 +512,12 @@ int32_t readRawFileLocked(const char* path, int8_t* out, int32_t capacity) {
     return result;
 }
 
-int32_t readRawFile(const char* path, int8_t* out, int32_t capacity) {
+int32_t readRawFile(const char* path, int8_t* out, int32_t capacity) noexcept try {
     if (!isSafeRawFilePath(path)) return -1;
     std::lock_guard lock(rawFileMutex);
     return readRawFileLocked(path, out, capacity);
+} catch (...) {
+    return -1;
 }
 
 void releaseRawFile(napi_env env) {
@@ -475,9 +529,9 @@ void releaseRawFile(napi_env env) {
     rawFileEnv = nullptr;
 }
 
-void cleanupRawFile(void* data) {
+void cleanupRawFile(void* data) noexcept try {
     releaseRawFile(static_cast<napi_env>(data));
-}
+} catch (...) {}
 
 napi_value initRawFile(napi_env env, napi_callback_info info) {
     napi_value arg;
@@ -504,7 +558,7 @@ napi_value initRawFile(napi_env env, napi_callback_info info) {
     return nullptr;
 }
 
-napi_value init(napi_env env, napi_value exports) {
+napi_value init(napi_env env, napi_value exports) noexcept try {
     if (napi_add_env_cleanup_hook(env, cleanupWakeup, env) != napi_ok) {
         napi_throw_error(env, nullptr, "Unable to register host wakeup cleanup");
         return nullptr;
@@ -515,29 +569,31 @@ napi_value init(napi_env env, napi_value exports) {
     }
     androidx_compose_ui_arkui_init(env, exports);
     napi_property_descriptor methods[] = {
-        {"initRawFile", nullptr, initRawFile, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"launcherForm", nullptr, launcherForm, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"runDeferred", nullptr, runDeferred, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"deferredResult", nullptr, deferredResult, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"cancelDeferred", nullptr, cancelDeferred, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"create", nullptr, create, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"back", nullptr, back, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"webLocation", nullptr, webLocation, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"webAllowsViewport", nullptr, webAllowsViewport, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"webBackSteps", nullptr, webBackSteps, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"webCanClose", nullptr, webCanClose, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"webDownload", nullptr, webDownload, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"readSession", nullptr, readSession, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"read", nullptr, readNext, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"cameraFrame", nullptr, cameraFrame, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"launch", nullptr, launch, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"launchGeneration", nullptr, launchGeneration, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"receive", nullptr, receive, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"subscribe", nullptr, subscribe, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"unsubscribe", nullptr, unsubscribe, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"initRawFile", nullptr, guarded<initRawFile>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"launcherForm", nullptr, guarded<launcherForm>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"runDeferred", nullptr, guarded<runDeferred>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"deferredResult", nullptr, guarded<deferredResult>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"cancelDeferred", nullptr, guarded<cancelDeferred>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"create", nullptr, guarded<create>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"back", nullptr, guarded<back>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"webLocation", nullptr, guarded<webLocation>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"webAllowsViewport", nullptr, guarded<webAllowsViewport>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"webBackSteps", nullptr, guarded<webBackSteps>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"webCanClose", nullptr, guarded<webCanClose>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"webDownload", nullptr, guarded<webDownload>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"readSession", nullptr, guarded<readSession>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"read", nullptr, guarded<readNext>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"cameraFrame", nullptr, guarded<cameraFrame>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"launch", nullptr, guarded<launch>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"launchGeneration", nullptr, guarded<launchGeneration>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"receive", nullptr, guarded<receive>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"subscribe", nullptr, guarded<subscribe>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"unsubscribe", nullptr, guarded<unsubscribe>, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
-    napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods);
-    return exports;
+    return napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods) == napi_ok ? exports : nullptr;
+} catch (...) {
+    napi_throw_error(env, nullptr, "Unable to initialize native host");
+    return nullptr;
 }
 napi_module entry = {1, 0, nullptr, init, "entry", nullptr, {nullptr}};
 }

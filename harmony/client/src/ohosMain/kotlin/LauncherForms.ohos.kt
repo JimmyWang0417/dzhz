@@ -131,6 +131,7 @@ fun launcherForm(directory: CPointer<ByteVar>?, database: CPointer<ByteVar>?, ki
     return try {
         val path = directory.toKString()
         if (!path.startsWith('/')) return 0
+        com.xjtu.toolbox.platform.usesCollectionRows = true
         database?.toKString()?.takeIf { it.startsWith('/') }?.let { Host.databaseDirectory = it }
         Host.directory = path
         val command = kind.toKString()

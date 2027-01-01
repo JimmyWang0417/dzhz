@@ -375,7 +375,15 @@ interface LiveViewPayload {
 }
 
 const activeCampusLiveViewIds = new Set<number>()
+// A stop consumes a system sequence number, but does not consume a Kotlin snapshot.
 const lastCampusLiveViewSeq = new Map<number, number>()
+const lastPublishedSeq = new Map<number, number>()
+let campusLiveViewQueue: Promise<string> = Promise.resolve('ok')
+
+function enqueueCampusLiveView(operation: () => Promise<string>): Promise<string> {
+  campusLiveViewQueue = campusLiveViewQueue.then(operation).catch((): string => 'unavailable')
+  return campusLiveViewQueue
+}
 
 const ALLOWED_LIVE_VIEW_URIS: ReadonlyMap<string, number> = new Map<string, number>([
   ['xjtu://schedule', 4101],
@@ -407,11 +415,14 @@ function buildCampusLiveViewWantAgent(
   return wantAgent.getWantAgent({
     wants: [{
       bundleName: context.abilityInfo.bundleName,
+      moduleName: context.abilityInfo.moduleName,
       abilityName: 'EntryAbility',
+      action: 'ohos.want.action.viewData',
       uri: allowed,
     }],
     actionType: wantAgent.OperationType.START_ABILITY,
     requestCode,
+    actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG],
   }).catch(() => undefined)
 }
 
@@ -600,7 +611,11 @@ async function publishCampusLiveView(view: liveViewManager.LiveView, isActive: b
   }
 }
 
-export async function syncCampusLiveView(
+export function syncCampusLiveView(context: common.UIAbilityContext, payloadJson: string): Promise<string> {
+  return enqueueCampusLiveView(() => publishSnapshot(context, payloadJson))
+}
+
+async function publishSnapshot(
   context: common.UIAbilityContext,
   payloadJson: string,
 ): Promise<string> {
@@ -614,8 +629,9 @@ export async function syncCampusLiveView(
   if (typeof payload.id !== 'number' || typeof payload.sequence !== 'number' || payload.sequence <= 0) {
     return 'invalid'
   }
-  const prev = lastCampusLiveViewSeq.get(payload.id) ?? 0
-  if (payload.sequence <= prev) return 'stale'
+  const inputSeq = payload.sequence
+  if (inputSeq <= (lastCampusLiveViewSeq.get(payload.id) ?? 0)) return 'stale'
+  payload.sequence = Math.max(inputSeq, (lastPublishedSeq.get(payload.id) ?? 0) + 1)
   try {
     const enabled = await liveViewManager.isLiveViewEnabled()
     if (!enabled) return 'disabled'
@@ -637,7 +653,8 @@ export async function syncCampusLiveView(
       await publishCampusLiveView(fallbackView, isActive)
     }
     activeCampusLiveViewIds.add(payload.id)
-    lastCampusLiveViewSeq.set(payload.id, payload.sequence)
+    lastCampusLiveViewSeq.set(payload.id, inputSeq)
+    lastPublishedSeq.set(payload.id, payload.sequence)
     return 'ok'
   } catch (err) {
     const code = liveViewErrorCodeOf(err as Object)
@@ -647,22 +664,26 @@ export async function syncCampusLiveView(
   }
 }
 
-export async function stopCampusLiveView(idText: string): Promise<string> {
+export function stopCampusLiveView(idText: string): Promise<string> {
+  return enqueueCampusLiveView(() => stopSnapshot(idText))
+}
+
+async function stopSnapshot(idText: string): Promise<string> {
   const id = Number.parseInt(idText, 10)
   if (!Number.isFinite(id) || id <= 0) return 'invalid'
   if (!hasLiveViewCapability()) {
     activeCampusLiveViewIds.delete(id)
     return 'unsupported'
   }
-  const seq = (lastCampusLiveViewSeq.get(id) ?? 0) + 1
-  lastCampusLiveViewSeq.set(id, seq)
+  const seq = (lastPublishedSeq.get(id) ?? 0) + 1
+  lastPublishedSeq.set(id, seq)
   try {
     await liveViewManager.stopLiveView({
       id,
       event: id === 4102 ? 'WORKOUT' : 'QUEUE',
       sequence: seq,
       liveViewData: {
-        primary: { title: '', content: [] },
+        primary: { title: '', content: [], keepTime: 0 },
       },
     })
     activeCampusLiveViewIds.delete(id)

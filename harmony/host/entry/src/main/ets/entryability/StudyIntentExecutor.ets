@@ -36,6 +36,29 @@ export function bindStudyContext(context: common.BaseContext): void {
   appBaseContext = context
 }
 
+// Foreground intents and onWindowStageCreate can race during a cold launch.
+// Keep one load per stage, without retaining a destroyed window or redirecting a warm one.
+const windowLoads = new WeakMap<window.WindowStage, Promise<boolean>>()
+
+export async function ensureStudyWindow(stage: window.WindowStage): Promise<boolean> {
+  const existing = windowLoads.get(stage)
+  if (existing) return existing
+  try {
+    if (Number(stage.getMainWindowSync().getUIContext().getRouter().getLength()) > 0) return true
+  } catch (_) {
+    // A new stage may have no UIContext until its first page is loaded.
+  }
+  try {
+    const loading = stage.loadContent('pages/Index').then(() => true).catch(() => false)
+    windowLoads.set(stage, loading)
+    if (await loading) return true
+  } catch (_) {
+    // A disappearing stage may reject loadContent synchronously.
+  }
+  windowLoads.delete(stage)
+  return false
+}
+
 function clearPendingCancel(): void {
   if (cancelTimer !== undefined) {
     clearTimeout(cancelTimer)
@@ -206,15 +229,17 @@ export default class StudyIntentExecutor extends InsightIntentExecutor {
   async onExecuteInUIAbilityForegroundMode(
     name: string,
     _param: Record<string, Object>,
-    _pageLoader: window.WindowStage,
+    pageLoader: window.WindowStage,
   ): Promise<insightIntent.ExecuteResult> {
     if (name !== STUDY_INTENT_NAME) {
       return { code: -1, result: { shown: false, reason: 'unsupported_intent' } }
     }
+    if (!await ensureStudyWindow(pageLoader)) {
+      return { code: -1, result: { shown: false, reason: 'page_unavailable' } }
+    }
     if (!appBaseContext) {
       return { code: 0, result: { shown: false, reason: 'disabled' } }
     }
-    // Never load or redirect UI pages; post a non-intrusive reminder only.
     return triggerStudyNudge(appBaseContext)
   }
 }

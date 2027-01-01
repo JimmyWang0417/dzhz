@@ -48,6 +48,18 @@ actual fun secureRandomInt(bound: Int): Int {
 }
 
 private val storeRegistry = SynchronizedObject()
+
+/** Keep the lock inode separate from files replaced with rename. Never suspend while holding it. */
+internal fun <T> withPrivateFileLock(name: String, block: () -> T): T {
+    val fd = acquire_snapshot_lock("${Host.directory}/$name.lock")
+    check(fd >= 0) { "Cannot lock private storage" }
+    return try {
+        block()
+    } finally {
+        close(fd)
+    }
+}
+
 private val monitors = IdentityMonitors()
 actual fun <T> synchronizedBlock(lock: Any, block: () -> T): T = monitors.withLock(lock, block)
 

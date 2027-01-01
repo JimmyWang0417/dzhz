@@ -396,6 +396,40 @@ test('inbox-only work survives notice changes and never posts to the system', as
   assert.deepEqual([...works.keys()].sort(), [1, 2])
 })
 
+test('stack and standalone actions update sibling cards without replaying the command', async () => {
+  const commands = []
+  const forms = ['StackCard', 'StackCard', 'SmartCard', 'TodoCard', 'BalanceCard', 'ScheduleCard']
+    .map((formName, index) => ({ formName, formId: String(index + 1) }))
+  const bindings = {
+    formBindingData: { createFormBindingData: JSON.parse },
+    formProvider: { getPublishedRunningFormInfos: async () => forms, updateForm: async () => {} },
+    native: { launcherForm(dir, command) { commands.push(command); return '{}' } },
+  }
+  const api = load('../forms/LauncherUpdates', '({registerLauncher,launcherData,updateForms,drain:()=>pending})', bindings)
+  const Extension = load('../forms/LauncherExtension', 'LauncherExtension', {
+    ...api, ...bindings, FormExtensionAbility: class {}
+  })
+  const ext = new Extension()
+  ext.context = { filesDir: '/private', databaseDir: '/db' }
+  const ref = 'a'.repeat(64)
+  const toggle = JSON.stringify({ toggleTodo: ref })
+  const refresh = '{"refresh":"1"}'
+  for (const [id, message, expected] of [
+    ['1', toggle, [`StackCard:1:toggle:${ref}`, 'StackCard:2', 'SmartCard:3:0:0', 'TodoCard']],
+    ['2', refresh, ['StackCard:2:refresh', 'StackCard:1', 'SmartCard:3:0:0', 'BalanceCard']],
+    ['4', toggle, [`TodoCard:toggle:${ref}`, 'StackCard:1', 'StackCard:2', 'SmartCard:3:0:0']],
+    ['5', refresh, ['BalanceCard:refresh', 'StackCard:1', 'StackCard:2', 'SmartCard:3:0:0']],
+    ['1', '{"step":"next"}', ['StackCard:1:next']],
+    ['1', '{"toggleTodo":"bad"}', []],
+    ['5', toggle, []],
+  ]) {
+    ext.formName = forms[Number(id) - 1].formName
+    ext.onFormEvent(id, message)
+    await api.drain()
+    assert.deepEqual(commands.splice(0), expected)
+  }
+})
+
 test('a schedule step moves once and redraws only other instances sharing the selection', async () => {
   const sent = [], reads = []
   let day = 3

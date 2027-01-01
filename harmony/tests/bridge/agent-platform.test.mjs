@@ -451,6 +451,8 @@ test('Launch.ets emits v2 payload for images, caps at 4, rotates EXIF, cleans ha
     data: {
       getRecords: () => [
         { utd: 'general.plain-text', content: '看图' },
+        { utd: 'general.image', uri: '/data/storage/private.jpg' },
+        { utd: 'general.image', uri: 'file://com.xjtu.toolbox.hm/private.jpg' },
         { utd: 'general.image', uri: 'file://media/1.jpg' },
         { utd: 'general.image', uri: 'file://media/1.jpg' }, // duplicate
         { utd: 'general.png', uri: 'file://media/bad.jpg' },

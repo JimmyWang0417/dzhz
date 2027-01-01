@@ -11,5 +11,7 @@ export DZHZ_SIMULATOR_PACKAGE=true
 cd ..
 source harmony/tools/ui-deps.sh
 prepare_ui
+harmony/tools/sources.sh
+setup_tools
 prepare_colors
 harmony/tools/package.sh x86_64

@@ -1,16 +1,16 @@
 import { ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit'
 import { acceptLaunch } from './Launch'
-import { bindStudyContext } from './StudyIntentExecutor'
+import { bindStudyContext, ensureStudyWindow } from './StudyIntentExecutor'
 import { window } from '@kit.ArkUI'
 
 export default class EntryAbility extends UIAbility {
   onCreate(want: Want): void {
     bindStudyContext(this.context)
-    acceptLaunch(want)
+    acceptLaunch(want).catch(() => {})
   }
   onNewWant(want: Want): void {
     bindStudyContext(this.context)
-    acceptLaunch(want)
+    acceptLaunch(want).catch(() => {})
   }
 
   async onWindowStageCreate(stage: window.WindowStage): Promise<void> {
@@ -20,6 +20,6 @@ export default class EntryAbility extends UIAbility {
     } catch (_) {
       // Keep default window framing on devices that reject layout full-screen.
     }
-    await stage.loadContent('pages/Index')
+    await ensureStudyWindow(stage)
   }
 }

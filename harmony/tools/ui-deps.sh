@@ -1,24 +1,62 @@
 # Sourced from the repository root.
-# Use the OHOS port of the upstream UI submodule, including its window privacy fixes.
+# Dependency caches may be left at an earlier revision or have no HEAD after an interrupted fetch.
 pinned_checkout() {
     local name=$1 rev=$2 path=$3
-    if [[ ! -d "$path/.git" ]]; then
-        git init -q "$path"
-        git -C "$path" fetch --depth=1 --no-tags "https://github.com/xjtu-dzhz/$name.git" "$rev"
+    if [[ ! -e "$path/.git" ]]; then git init -q "$path"; fi
+    if git -C "$path" rev-parse --verify HEAD >/dev/null 2>&1; then
+        git -C "$path" diff --quiet HEAD || { echo "Modified dependency checkout: $path" >&2; return 1; }
+    fi
+    if [[ "$(git -C "$path" rev-parse --verify HEAD 2>/dev/null || true)" != "$rev" ]]; then
+        if ! git -C "$path" cat-file -e "$rev^{commit}" 2>/dev/null; then
+            git -C "$path" fetch --depth=1 --no-tags "https://github.com/xjtu-dzhz/$name.git" "$rev"
+        fi
         git -C "$path" checkout -q --detach "$rev"
     fi
     test "$(git -C "$path" rev-parse HEAD)" = "$rev"
-    git -C "$path" diff --exit-code HEAD
+    git -C "$path" diff --quiet HEAD
 }
 prepare_ui() {
-    local rev=c152a011c3e01a987bfbf4762cd06b206f947bf9
-    local sub=thirdparty/compose-dzhz-ui
-    if [[ -d "$sub/ui/src/commonMain/kotlin" ]] &&
-        [[ "$(git -C "$sub" rev-parse HEAD 2>/dev/null)" == "$rev" ]] &&
-        git -C "$sub" diff --exit-code HEAD >/dev/null 2>&1; then
-        return 0
+    local sub=thirdparty/compose-dzhz-ui rev root
+    rev=$(git rev-parse --verify "HEAD:$sub")
+    [[ $rev =~ ^[0-9a-f]{40}$ ]]
+    # Gradle and the packager both prefer an initialized submodule. Do not silently
+    # build its working tree when a different revision is in the dependency cache.
+    if [[ -d "$sub/ui/src/commonMain/kotlin" ]]; then
+        if [[ "$(git -C "$sub" rev-parse HEAD)" != "$rev" ]] || ! git -C "$sub" diff --quiet HEAD; then
+            echo "Expected a clean $sub checkout at $rev" >&2
+            return 1
+        fi
+        root=$sub
+    else
+        root=harmony/.deps/dzhz-ui
+        pinned_checkout compose-dzhz-ui "$rev" "$root"
     fi
-    pinned_checkout compose-dzhz-ui "$rev" harmony/.deps/dzhz-ui
+    [[ -d "$root/ui/src/ohosMain/kotlin" && -d "$root/markdown/src/ohosMain/kotlin" &&
+        -d "$root/rive/src/ohosMain/kotlin" && -f "$root/rive/ohos/host/RiveSurface.ets" ]]
+}
+
+setup_tools() {
+    if [[ ! -d ${HOS_SDK_HOME:-} || ! -d ${DEVECO_HOME:-} ]] ||
+        ! command -v hvigorw >/dev/null || ! command -v ohpm >/dev/null; then
+        source harmony/tools/sdk.sh
+    fi
+    if [[ -z ${CPF_KOTLIN_NATIVE_HOME:-} ]]; then
+        local version=2.4.21-0.1.0
+        local file="kotlin-native-prebuilt-$version-linux-x86_64.tar.gz"
+        local url="https://maven.eazytec-cloud.com/nexus/repository/maven-public/org/jetbrains/kotlin/kotlin-native-prebuilt/$version"
+        local sha=1567a545e421a84aac32104d4c4933f38583f1626350f7b0008ae133451bd716
+        local cache="${XDG_CACHE_HOME:-$HOME/.cache}/dzhz-cpf"
+        mkdir -p "$cache" harmony/.deps
+        if ! printf '%s  %s\n' "$sha" "$cache/$file" | sha256sum -c - >/dev/null 2>&1; then
+            curl --fail --silent --show-error --location --proto '=https' --connect-timeout 30 \
+                --retry 5 --retry-all-errors --retry-max-time 900 -o "$cache/$file.part" "$url/$file"
+            printf '%s  %s\n' "$sha" "$cache/$file.part" | sha256sum -c -
+            mv "$cache/$file.part" "$cache/$file"
+        fi
+        tar -xzf "$cache/$file" -C harmony/.deps
+        export CPF_KOTLIN_NATIVE_HOME="$PWD/harmony/.deps/kotlin-native-prebuilt-linux-x86_64-$version"
+    fi
+    test -x "$CPF_KOTLIN_NATIVE_HOME/bin/konanc"
 }
 
 run_gradle_with_retry() {

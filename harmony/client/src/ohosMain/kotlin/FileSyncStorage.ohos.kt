@@ -3,6 +3,7 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.account.AccountCleanup
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.archive.ArchiveAccount
@@ -49,6 +50,7 @@ import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.SystemZipCodec
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.platform.withPrivateFileLock
 import com.xjtu.toolbox.util.AppJson
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
@@ -58,10 +60,13 @@ import kotlinx.coroutines.internal.SynchronizedObject
 import kotlinx.coroutines.internal.synchronized
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 private const val MAX_SYNC_METADATA_BYTES = 16 * 1024 * 1024
 private const val SYNC_BASELINE_FILE = "sync_baseline.json"
 private const val SYNC_ROLLBACK_FILE = "sync_rollback_patches.json"
+private const val SYNC_HISTORY = "sync_history"
 private const val WEBDAV_WORK_TIMEOUT_MS = 85_000L
 
 private val syncEngineLock = SynchronizedObject()
@@ -147,53 +152,82 @@ internal object HarmonySyncZipCodec : SyncZipCodec {
     }
 }
 
+private fun syncGeneration(): String? {
+    val path = "${Host.directory}/$SYNC_HISTORY.generation"
+    if (!privateFileExists(path)) return null
+    return checkNotNull(readPrivateFile(path, 64)).decodeToString(throwOnInvalidSequence = true)
+}
+
+/** A running job in another process must not recreate the old journal after account cleanup. */
+@OptIn(ExperimentalUuidApi::class)
+internal fun forgetHarmonySyncHistory() = synchronized(syncEngineLock) {
+    cachedSyncEngine = null
+    withPrivateFileLock(SYNC_HISTORY) {
+        val cleanup = AccountCleanup()
+        cleanup.step {
+            replacePrivateFile("${Host.directory}/$SYNC_HISTORY.generation", Uuid.random().toString().encodeToByteArray())
+        }
+        for (file in listOf(SYNC_BASELINE_FILE, SYNC_ROLLBACK_FILE)) {
+            cleanup.step { check(removePrivateFile("${Host.directory}/$file")) }
+        }
+        cleanup.finish()
+    }
+}
+
+internal class HarmonySyncHistory {
+    private val generation = withPrivateFileLock(SYNC_HISTORY) { syncGeneration() }
+
+    fun <T> locked(block: () -> T): T = withPrivateFileLock(SYNC_HISTORY) {
+        if (generation != syncGeneration()) throw CancellationException("Sync history expired")
+        block()
+    }
+}
+
 internal class HarmonyFileSyncBaselineStorage(
     private val path: String,
+    private val history: HarmonySyncHistory,
     private val canWrite: () -> Boolean = { true },
 ) : SyncBaselineStorage {
-    private val lock = SynchronizedObject()
-
-    override fun load(destinationKey: String): SyncBaseline? = synchronized(lock) {
+    override fun load(destinationKey: String): SyncBaseline? = history.locked {
         readAll()[destinationKey]
     }
 
-    override fun save(destinationKey: String, baseline: SyncBaseline) = synchronized(lock) {
-        if (!canWrite()) return@synchronized
+    override fun save(destinationKey: String, baseline: SyncBaseline) = history.locked {
+        if (!canWrite()) throw CancellationException("Sync owner changed")
         val next = readAll().toMutableMap().apply { put(destinationKey, baseline) }
         val bytes = AppJson.encodeToString(next).encodeToByteArray()
         require(bytes.size <= MAX_SYNC_METADATA_BYTES)
         replacePrivateFile(path, bytes)
     }
 
-    override fun clear(destinationKey: String) = synchronized(lock) {
-        if (!canWrite()) return@synchronized
+    override fun clear(destinationKey: String) = history.locked {
+        if (!canWrite()) throw CancellationException("Sync owner changed")
         val current = readAll()
-        if (destinationKey !in current) return@synchronized
+        if (destinationKey !in current) return@locked
         val bytes = AppJson.encodeToString(current - destinationKey).encodeToByteArray()
         require(bytes.size <= MAX_SYNC_METADATA_BYTES)
         replacePrivateFile(path, bytes)
     }
 
-    private fun readAll(): Map<String, SyncBaseline> = runCatching {
-        val raw = readPrivateFile(path, MAX_SYNC_METADATA_BYTES) ?: return emptyMap()
-        AppJson.decodeFromString<Map<String, SyncBaseline>>(raw.decodeToString(throwOnInvalidSequence = true))
-    }.getOrDefault(emptyMap())
+    private fun readAll(): Map<String, SyncBaseline> {
+        if (!privateFileExists(path)) return emptyMap()
+        val raw = checkNotNull(readPrivateFile(path, MAX_SYNC_METADATA_BYTES))
+        return AppJson.decodeFromString(raw.decodeToString(throwOnInvalidSequence = true))
+    }
 }
 
 internal class HarmonyFileSyncRollbackStorage(
     private val path: String,
+    private val history: HarmonySyncHistory,
     private val canWrite: () -> Boolean = { true },
 ) : SyncRollbackStorage {
-    private val lock = SynchronizedObject()
-
-    override fun loadAll(): String? = synchronized(lock) {
-        runCatching {
-            readPrivateFile(path, MAX_SYNC_METADATA_BYTES)?.decodeToString(throwOnInvalidSequence = true)
-        }.getOrNull()
+    override fun loadAll(): String? = history.locked {
+        if (!privateFileExists(path)) return@locked null
+        checkNotNull(readPrivateFile(path, MAX_SYNC_METADATA_BYTES)).decodeToString(throwOnInvalidSequence = true)
     }
 
-    override fun saveAll(json: String) = synchronized(lock) {
-        if (!canWrite()) return@synchronized
+    override fun saveAll(json: String) = history.locked {
+        if (!canWrite()) throw CancellationException("Sync owner changed")
         val bytes = json.encodeToByteArray()
         require(bytes.size <= MAX_SYNC_METADATA_BYTES)
         replacePrivateFile(path, bytes)
@@ -219,17 +253,14 @@ internal fun createHarmonySyncEngine(
     canWrite: () -> Boolean = { true },
     checkEpoch: Boolean = true,
     failClosedOnLockedCredentials: Boolean = false,
+    history: HarmonySyncHistory = HarmonySyncHistory(),
 ): UnifiedSyncEngine = UnifiedSyncEngine(
     formFactor = DeviceFormFactor.MOBILE_COMPACT,
     deviceId = AnonymousId.get(),
     transport = WebDavSyncTransport(WebDavClient()),
     loadConfig = {
         if (failClosedOnLockedCredentials) {
-            try {
-                syncStore.toWebDavConfig()
-            } catch (_: Exception) {
-                WebDavConfig(serverUrl = "")
-            }
+            attemptUnlessCancelled { syncStore.toWebDavConfig() }.getOrElse { WebDavConfig(serverUrl = "") }
         } else {
             syncStore.toWebDavConfig()
         }
@@ -242,8 +273,8 @@ internal fun createHarmonySyncEngine(
         checkEpoch = checkEpoch,
     ),
     zipCodec = HarmonySyncZipCodec,
-    baselineStorage = HarmonyFileSyncBaselineStorage("${Host.directory}/$SYNC_BASELINE_FILE", canWrite),
-    rollbackStorage = HarmonyFileSyncRollbackStorage("${Host.directory}/$SYNC_ROLLBACK_FILE", canWrite),
+    baselineStorage = HarmonyFileSyncBaselineStorage("${Host.directory}/$SYNC_BASELINE_FILE", history, canWrite),
+    rollbackStorage = HarmonyFileSyncRollbackStorage("${Host.directory}/$SYNC_ROLLBACK_FILE", history, canWrite),
 )
 
 internal fun createHarmonyRemoteBackupHost(
@@ -252,17 +283,16 @@ internal fun createHarmonyRemoteBackupHost(
 ): RemoteBackupHost {
     val syncStore = createHarmonyWebDavSyncStore()
     val backupChannel = WebDavBackupChannel(syncStore)
-    val engine = sharedHarmonySyncEngine(syncStore)
     return object : RemoteBackupHost {
         private val previewLock = SynchronizedObject()
-        private var lastManifestAccounts: List<ArchiveAccount> = emptyList()
+        private val previews = SyncRestorePreviews<ArchiveImportPlan, PhoneArchiveImportTarget>()
 
         override val store: WebDavSyncStore = syncStore
         override val channel: RemoteBackupChannel = backupChannel
         override val platformNotice: String =
             "HarmonyOS 默认要求公网地址使用 HTTPS；凭据仅保存在系统 Asset 密钥库中，不会随存档导出。"
         override val persistCredentialsSupported: Boolean = true
-        override val syncEngine: UnifiedSyncEngine = engine
+        override val syncEngine: UnifiedSyncEngine get() = sharedHarmonySyncEngine(syncStore)
         override val formFactor: DeviceFormFactor = DeviceFormFactor.MOBILE_COMPACT
         override val supportsWifiOnlyConstraint: Boolean = false
 
@@ -278,18 +308,18 @@ internal fun createHarmonyRemoteBackupHost(
             }
         }
 
-        override suspend fun planRemoteZip(zipBytes: ByteArray, mode: ArchiveImportMode): ArchivePlanOutcome =
-            withContext(Dispatchers.IO) {
+        override suspend fun planRemoteZip(zipBytes: ByteArray, mode: ArchiveImportMode): ArchivePlanOutcome {
+            val epoch = AccountContext.switchEpoch
+            val started = synchronized(previewLock) { previews.begin(zipBytes, epoch) }
+            return withContext(Dispatchers.IO) {
                 try {
                     val entries = HarmonySyncZipCodec.decode(zipBytes)
                     val source = archiveSourceOfBytes(entries)
                     val validated = StoreArchive.inspect(source)
                     if (validated is ArchiveInspection.Failed) {
-                        synchronized(previewLock) { lastManifestAccounts = emptyList() }
                         return@withContext ArchivePlanOutcome.Failed(validated.reason)
                     }
                     val manifest = (validated as ArchiveInspection.Ok).manifest
-                    val epoch = AccountContext.switchEpoch
                     val localAccounts = toArchiveAccounts(mobileAccounts.accountList())
                     val mergedAccounts = (manifest.accounts + localAccounts).distinctBy(ArchiveAccount::accountId)
                     val target = PhoneArchiveImportTarget(
@@ -298,34 +328,26 @@ internal fun createHarmonyRemoteBackupHost(
                         isCurrent = { AccountContext.switchEpoch == epoch },
                     )
                     val outcome = StoreArchive.plan(source, target, mode, allowCredentials = allowCredentials)
-                    synchronized(previewLock) {
-                        lastManifestAccounts = if (outcome is ArchivePlanOutcome.Ok) manifest.accounts else emptyList()
+                    if (outcome is ArchivePlanOutcome.Ok) synchronized(previewLock) {
+                        previews.remember(mode.name, started, AccountContext.switchEpoch, outcome.plan, target)
                     }
                     outcome
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
-                    synchronized(previewLock) { lastManifestAccounts = emptyList() }
                     ArchivePlanOutcome.Failed(e.message?.takeIf { it.isNotBlank() } ?: "压缩包读取失败")
                 }
             }
+        }
 
         override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult =
             withContext(Dispatchers.IO) {
-                val manifestAccounts = synchronized(previewLock) { lastManifestAccounts }
-                val epoch = AccountContext.switchEpoch
-                val localAccounts = toArchiveAccounts(mobileAccounts.accountList())
-                val mergedAccounts = (manifestAccounts + localAccounts).distinctBy(ArchiveAccount::accountId)
-                val target = PhoneArchiveImportTarget(
-                    accounts = mergedAccounts,
-                    epoch = epoch,
-                    isCurrent = { AccountContext.switchEpoch == epoch },
-                )
+                val target = synchronized(previewLock) { previews.take(plan, AccountContext.switchEpoch) }
                 StoreArchive.apply(plan, target)
             }
 
         override fun discardRemotePreview() {
-            synchronized(previewLock) { lastManifestAccounts = emptyList() }
+            synchronized(previewLock) { previews.clear() }
         }
 
         override fun onAutoSyncConfigChanged(options: SyncOptions) {
@@ -418,7 +440,7 @@ internal suspend fun syncWebDavDeferredSchedule(accountId: String?, isCurrent: (
         } else {
             val store = createHarmonyWebDavSyncStore()
             val autoState = store.loadAutoSyncState()
-            val record = runCatching { store.load() }.getOrNull()
+            val record = attemptUnlessCancelled { store.load() }.getOrNull()
             WebDavAutoSyncWork.deferredTask(
                 activeAccountId = accountId,
                 configured = record?.serverUrl?.isNotBlank() == true,
@@ -457,21 +479,9 @@ internal suspend fun collectWebDavSyncWork(id: Int): String = withContext(Dispat
     val accounts = AccountStore()
     val owner = accounts.activeAccountId()?.takeIf(WebDavAutoSyncWork::isEligibleAccount) ?: return@withContext ""
     fun current() = accounts.activeAccountId() == owner
-    val syncStore = try {
-        createHarmonyWebDavSyncStore()
-    } catch (_: Exception) {
-        return@withContext ""
-    }
-    val autoState = try {
-        syncStore.loadAutoSyncState()
-    } catch (_: Exception) {
-        return@withContext ""
-    }
-    val record = try {
-        syncStore.load()
-    } catch (_: Exception) {
-        return@withContext ""
-    }
+    val syncStore = attemptUnlessCancelled { createHarmonyWebDavSyncStore() }.getOrNull() ?: return@withContext ""
+    val autoState = attemptUnlessCancelled { syncStore.loadAutoSyncState() }.getOrNull() ?: return@withContext ""
+    val record = attemptUnlessCancelled { syncStore.load() }.getOrNull() ?: return@withContext ""
     val allowed = WebDavAutoSyncWork.shouldRun(
         activeAccountId = owner,
         configured = record.serverUrl.isNotBlank(),

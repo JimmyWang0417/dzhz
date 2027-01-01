@@ -37,7 +37,7 @@ harmony/tools/build.sh test
 harmony/tools/build.sh --skip-tests arm64-v8a
 ```
 
-测试和打包使用 `tools/ui-deps.sh` 固定的 compose-dzhz-ui 鸿蒙版源码。打包时另用 CPF Kotlin/Native 构建 material-color-utilities-ohos，产物放在 `harmony/.deps/team-maven`。模拟器打包前请将 `CPF_KOTLIN_NATIVE_HOME` 指向本机 CPF 工具链。
+测试和打包使用当前提交记录的 compose-dzhz-ui 子模块版本。未初始化子模块时，脚本会将同一版本检出到 `harmony/.deps/dzhz-ui`。手机与模拟器打包共用 SDK 和 CPF Kotlin/Native 初始化流程，可用 `CPF_KOTLIN_NATIVE_HOME` 指定已安装的工具链。material-color-utilities-ohos 的本地构建产物放在 `harmony/.deps/team-maven`。
 
 直接运行 `harmony/tools/build.sh` 会执行测试并只构建手机包。Manjaro 本机已有独立环境时，在仓库根目录使用 `harmony run harmony/tools/build.sh`。请在构建完成后再修改输入文件。
 

@@ -2,6 +2,7 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.liveview.CampusLiveActivityPolicy
 import com.xjtu.toolbox.platform.synchronizedBlock
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -13,16 +14,25 @@ internal object HarmonyLiveView {
     private val lock = Any()
     private val sequencer = CampusLiveActivityPolicy.Sequencer()
 
+    private suspend fun call(operation: String, value: String, body: String? = null): String =
+        try {
+            Host.call(operation, value, body)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            "unavailable"
+        }
+
     suspend fun sync(snapshot: CampusLiveActivityPolicy.Snapshot, nowEpochMs: Long = 0L): String {
         val update = synchronizedBlock(lock) { sequencer.next(snapshot, nowEpochMs) }
         return when (update) {
             CampusLiveActivityPolicy.Sequencer.Update.NoChange -> "noop"
             is CampusLiveActivityPolicy.Sequencer.Update.Stop -> {
-                runCatching { Host.call("liveViewStop", update.id.toString()) }.getOrDefault("unavailable")
+                call("liveViewStop", update.id.toString())
             }
             is CampusLiveActivityPolicy.Sequencer.Update.Publish -> {
                 update.stopId?.let { oldId ->
-                    runCatching { Host.call("liveViewStop", oldId.toString()) }
+                    call("liveViewStop", oldId.toString())
                 }
                 val payload = update.payload
                 val json = buildJsonObject {
@@ -48,7 +58,7 @@ internal object HarmonyLiveView {
                     payload.badgeText?.let { put("badgeText", it) }
                     payload.aliveSeconds?.let { put("aliveSeconds", it) }
                 }.toString()
-                runCatching { Host.call("liveViewSync", "", json) }.getOrDefault("unavailable")
+                call("liveViewSync", "", json)
             }
         }
     }
@@ -56,7 +66,7 @@ internal object HarmonyLiveView {
     suspend fun clear() {
         synchronizedBlock(lock) { sequencer.reset() }
         for (id in CampusLiveActivityPolicy.ALL_LIVE_VIEW_IDS) {
-            runCatching { Host.call("liveViewStop", id.toString()) }
+            call("liveViewStop", id.toString())
         }
     }
 

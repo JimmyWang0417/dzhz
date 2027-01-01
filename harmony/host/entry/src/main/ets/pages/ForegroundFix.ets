@@ -4,7 +4,7 @@ import { geoLocationManager } from '@kit.LocationKit'
 const COARSE: Permissions = 'ohos.permission.APPROXIMATELY_LOCATION'
 const PRECISE: Permissions = 'ohos.permission.LOCATION'
 
-// Unregister this exact callback on the first fix, cancellation, timeout or page hide.
+// Unregister this exact callback on the first usable fix, cancellation, timeout or page hide.
 // getCurrentLocation lacks a cancellation handle on the target SDK.
 export class ForegroundFix {
   private pending: number = 0
@@ -71,12 +71,15 @@ export class ForegroundFix {
             const lon = point.longitude
             const age = Date.now() - point.timeStamp
             if (this.pending !== id || !granted(COARSE) || (precise && !granted(PRECISE)) ||
-              point.isFromMock || !(age >= 0 && age <= 10000) ||
+              point.isFromMock || !Number.isFinite(age) || age < 0 ||
               !(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) ||
-              !(point.accuracy > 0 && point.accuracy <= limit)) {
+              !Number.isFinite(point.accuracy) || point.accuracy <= 0) {
               finish('')
               return
             }
+            // LocationKit may emit a cached or coarse fix before the requested one.
+            // Keep the original timeout, permission checks and accuracy threshold.
+            if (age > 10000 || point.accuracy > limit) return
             finish(lat.toString() + ',' + lon.toString())
           } catch (_) {
             finish('')

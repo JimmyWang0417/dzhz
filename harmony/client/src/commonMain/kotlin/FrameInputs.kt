@@ -25,7 +25,12 @@ internal class FrameSlot {
     fun offer(copyAndSend: () -> Boolean) {
         if (queued) return
         queued = true
-        if (!copyAndSend()) queued = false
+        var sent = false
+        try {
+            sent = copyAndSend()
+        } finally {
+            if (!sent) queued = false
+        }
     }
 
     fun consumed() { queued = false }

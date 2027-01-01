@@ -138,6 +138,7 @@ internal inline fun <T> MemScope.withCryptoInput(
 
 internal inline fun MemScope.cryptoOutput(
     operation: String,
+    allowEmpty: Boolean = false,
     block: (CPointer<Crypto_DataBlob>) -> OH_Crypto_ErrCode,
 ): ByteArray {
     val output = alloc<Crypto_DataBlob> {
@@ -146,6 +147,7 @@ internal inline fun MemScope.cryptoOutput(
     }
     try {
         checkCrypto(operation, block(output.ptr))
+        if (allowEmpty && output.len == 0uL) return ByteArray(0)
         check(output.len in 1uL..Int.MAX_VALUE.toULong()) { "$operation returned an invalid output length" }
         return checkNotNull(output.data) { "$operation returned no data" }.readBytes(output.len.toInt())
     } finally {
@@ -185,7 +187,9 @@ private fun aes128(algorithm: String, key: ByteArray, iv: ByteArray, input: Byte
             val mode = if (decrypt) CRYPTO_DECRYPT_MODE else CRYPTO_ENCRYPT_MODE
             checkCrypto("AES initialization", OH_CryptoSymCipher_Init(cipher.value, mode, secret.value, params.value))
             withCryptoInput(input) { data ->
-                cryptoOutput(algorithm) { out -> OH_CryptoSymCipher_Final(cipher.value, data, out) }
+                // An entire PKCS7 block may be padding. Other operations still require nonempty output.
+                val emptyPlaintext = decrypt && input.size == 16 && algorithm == "AES128|CBC|PKCS7"
+                cryptoOutput(algorithm, allowEmpty = emptyPlaintext) { out -> OH_CryptoSymCipher_Final(cipher.value, data, out) }
             }
         }
     } finally {

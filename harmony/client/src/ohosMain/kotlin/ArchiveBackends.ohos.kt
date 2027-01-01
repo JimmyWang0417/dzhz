@@ -5,6 +5,9 @@ import com.xjtu.toolbox.account.AccountPreferences
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.harmony.Host
 import com.xjtu.toolbox.harmony.PHONE_VERSION
+import com.xjtu.toolbox.harmony.attemptUnlessCancelled
+import com.xjtu.toolbox.harmony.syncScalar
+import com.xjtu.toolbox.harmony.syncSnapshot
 import com.xjtu.toolbox.harmony.isAgentSessionFileName
 import com.xjtu.toolbox.harmony.lastModifiedMillis
 import com.xjtu.toolbox.harmony.mobileAccounts
@@ -26,6 +29,8 @@ import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.archive.ArchiveRegistry.Carrier
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.WrittenAtKeyValueStore
+import com.xjtu.toolbox.platform.isWrittenAtExcludedStore
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -170,6 +175,33 @@ internal fun scheduleFileOf(
     return ArchiveFile(suffix, ArchiveScoreReport.CANONICAL_REL, canonical)
 }
 
+private fun accountStoreCandidates(base: String, accountId: String, forExport: Boolean = false): List<String> {
+    val lossless = base + AccountContext.scheduleSuffix(accountId)
+    // The previous lossy suffix may name an entirely different account.
+    if (base == "inbox" || base == "lms_due") return listOf(lossless)
+    return buildList {
+        if (base in AccountPreferences.names) {
+            val current = AccountPreferences.stores(base, accountId)
+            if (forExport) addAll(current) else current.firstOrNull()?.let(::add)
+        }
+        add(lossless)
+        add(base + AccountContext.suffixFor(accountId))
+    }.distinct()
+}
+
+private fun storeHasKeys(name: String): Boolean {
+    val store = keyValueStore(name)
+    return store.withFreshSnapshot { store.keys().isNotEmpty() }
+}
+
+private fun uniqueArchiveOwners(accounts: List<ArchiveAccount>): Map<String, String> {
+    // Local and downloaded account lists may be valid independently but collide after merging.
+    require(ArchiveNames.detectCollision(accounts).isEmpty() && accounts.distinctBy { it.suffix }.size == accounts.size) {
+        "账号存档后缀冲突，请先解决账号列表"
+    }
+    return accounts.associate { it.suffix to it.accountId }
+}
+
 /** Project only the existing appearance and navigation preferences. */
 internal class PhoneArchiveStores(
     accounts: List<ArchiveAccount>,
@@ -180,6 +212,7 @@ internal class PhoneArchiveStores(
     private val actualByArchiveName = linkedMapOf<String, String>()
 
     init {
+        uniqueArchiveOwners(accounts)
         val entries = ArchiveRegistry.allEntries().filter { (base, entry) ->
             // score_report exports solely as canonical accounts/<suffix>/files/schedule/score_report.json.
             base != ArchiveScoreReport.KEY &&
@@ -191,12 +224,8 @@ internal class PhoneArchiveStores(
             } else {
                 accounts.forEach { account ->
                     val archiveName = ArchivePaths.rawStoreName(base, account.suffix)
-                    val actualCandidates = buildList {
-                        if (base in AccountPreferences.names) addAll(AccountPreferences.stores(base, account.accountId))
-                        add(base + AccountContext.scheduleSuffix(account.accountId))
-                        if (base != "inbox" && base != "lms_due") add(base + AccountContext.suffixFor(account.accountId))
-                    }.distinct()
-                    actualCandidates.firstOrNull(::exists)?.let { actualByArchiveName[archiveName] = it }
+                    accountStoreCandidates(base, account.accountId, forExport = true).firstOrNull(::storeHasKeys)
+                        ?.let { actualByArchiveName[archiveName] = it }
                 }
             }
         }
@@ -206,10 +235,8 @@ internal class PhoneArchiveStores(
         }
     }
 
-    private fun exists(rawName: String): Boolean = runCatching { keyValueStore(rawName).keys().isNotEmpty() }.getOrDefault(false)
-
     private fun addIfPresent(archiveName: String, actualName: String) {
-        if (exists(actualName) && !actualByArchiveName.containsKey(archiveName)) {
+        if (storeHasKeys(actualName) && !actualByArchiveName.containsKey(archiveName)) {
             actualByArchiveName[archiveName] = actualName
         }
     }
@@ -237,25 +264,41 @@ private fun isInternalRowNamespace(actualName: String): Boolean =
         actualName.startsWith("download_history_")
 
 private fun keyValueSnapshot(name: String, base: String): Map<String, StoreValue>? {
-    val store = runCatching { keyValueStore(name) }.getOrNull() ?: return null
-    val keys = runCatching { store.keys() }.getOrNull().orEmpty()
-    if (keys.isEmpty()) return null
-    val values = linkedMapOf<String, StoreValue>()
-    for (key in keys) {
-        val raw = store.getString(key) ?: continue
-        val value = when {
-            ArchiveRegistry.isStringSet(base, key) ->
-                runCatching { store.getStringSet(key) }.getOrNull()?.let { StoreValue.SetValue(it.toList()) }
-                    ?: StoreValue.S(raw)
-            raw.toBooleanStrictOrNull() != null -> StoreValue.B(raw.toBooleanStrict())
-            raw.toIntOrNull() != null -> StoreValue.I(raw.toInt())
-            raw.toLongOrNull() != null -> StoreValue.L(raw.toLong())
-            raw.toFloatOrNull() != null -> StoreValue.F(raw.toFloat())
+    val store = keyValueStore(name)
+    return store.syncSnapshot<StoreValue> { key, raw ->
+        if (ArchiveRegistry.isStringSet(base, key)) {
+            attemptUnlessCancelled { store.getStringSet(key) }.getOrNull()?.let { StoreValue.SetValue(it.toList()) }
+                ?: StoreValue.S(raw)
+        } else when (val value = syncScalar(raw)) {
+            is Boolean -> StoreValue.B(value)
+            is Int -> StoreValue.I(value)
+            is Long -> StoreValue.L(value)
+            is Float -> StoreValue.F(value)
             else -> StoreValue.S(raw)
         }
-        values[key] = value
+    }.takeIf { it.isNotEmpty() }
+}
+
+private fun KeyValueStore.putArchiveValue(name: String, key: String, value: StoreValue?, at: Long?) {
+    require(!key.endsWith(ArchiveCodec.WRITTEN_AT_SUFFIX))
+    val raw = when (value) {
+        null -> null
+        is StoreValue.S -> value.v
+        is StoreValue.B -> value.v.toString()
+        is StoreValue.I -> value.v.toString()
+        is StoreValue.L -> value.v.toString()
+        is StoreValue.F -> value.v.also { require(it.isFinite()) }.toString()
+        is StoreValue.SetValue -> Json.encodeToString(value.v.toSet())
     }
-    return values.takeIf { it.isNotEmpty() }
+    if (this is WrittenAtKeyValueStore) {
+        putWithWrittenAt(key, raw, at)
+    } else {
+        // RowDocuments projects non-row keys into the backing FileStore in the same snapshot.
+        putStringDurably(key, raw)
+        if (!isWrittenAtExcludedStore(name)) {
+            putStringDurably(key + ArchiveCodec.WRITTEN_AT_SUFFIX, at?.takeIf { raw != null }?.toString())
+        }
+    }
 }
 
 /** Expose the public current-term code as a global archive entry, without an account identifier. */
@@ -266,7 +309,7 @@ internal class PhoneArchiveFiles(
     private val accountListProvider: () -> List<Account> = { mobileAccounts.accountList() },
     private val currentCheck: () -> Boolean = { AccountContext.switchEpoch == epoch },
 ) : ArchiveFileBackend {
-    private val accountBySuffix = accounts.associate { it.suffix to it.accountId }
+    private val accountBySuffix = uniqueArchiveOwners(accounts)
     private val validIds = accountBySuffix.values.toSet()
 
     override fun list(suffix: String, prefix: String): List<String> {
@@ -319,7 +362,7 @@ internal class PhoneArchiveFiles(
             .takeIf { ArchivePaths.isSafeSuffix(suffix) && ArchivePaths.isSafeSegment(it) }
             ?: return null
         val key = ArchiveScoreReport.desktopKey(accountId)
-        val scopedRaw = runCatching {
+        val scopedRaw = attemptUnlessCancelled {
             val store = keyValueStore(storeName)
             store.withFreshSnapshot { store.getString(key) }
         }.getOrNull()
@@ -329,7 +372,7 @@ internal class PhoneArchiveFiles(
             raw = scopedRaw
             sourceStore = storeName
         } else {
-            raw = runCatching {
+            raw = attemptUnlessCancelled {
                 val store = keyValueStore(ArchiveScoreReport.KEY)
                 store.withFreshSnapshot { store.getString(key) }
             }.getOrNull() ?: return null
@@ -345,18 +388,18 @@ internal class PhoneArchiveFiles(
         if (!current() || suffix !in accountBySuffix && suffix !in setOf("default", "_")) return emptyMap()
         val namespace = if (accountId.isNullOrEmpty()) "mobile_schedule_guest"
             else "mobile_schedule_account_" + base64UrlEncode(accountId.encodeToByteArray())
-        val store = runCatching { keyValueStore(namespace) }.getOrNull() ?: return emptyMap()
-        return runCatching {
+        val store = attemptUnlessCancelled { keyValueStore(namespace) }.getOrNull() ?: return emptyMap()
+        return attemptUnlessCancelled {
             store.withFreshSnapshot {
                 store.keys().mapNotNull { key ->
                     if (key == "custom_courses" || !(ScheduleCache.isTimetableKey(key) || StoreLmsCache.isSnapshotKey(key))) return@mapNotNull null
-                    val value = runCatching { store.getString(key) }.getOrNull() ?: return@mapNotNull null
+                    val value = attemptUnlessCancelled { store.getString(key) }.getOrNull() ?: return@mapNotNull null
                     val separator = value.indexOf('\n')
                     if (separator <= 0) return@mapNotNull null
                     val writtenAt = value.substring(0, separator).toLongOrNull()?.takeIf { it >= 0 } ?: return@mapNotNull null
                     val content = value.substring(separator + 1)
                     val clean = if (StoreLmsCache.isActivitySnapshotKey(key)) {
-                        val payload = runCatching { Json.parseToJsonElement(content) }.getOrNull() ?: return@mapNotNull null
+                        val payload = attemptUnlessCancelled { Json.parseToJsonElement(content) }.getOrNull() ?: return@mapNotNull null
                         StoreLmsCache.withoutTemporaryMedia(key, payload).toString()
                     } else content
                     key to (writtenAt to clean)
@@ -431,7 +474,7 @@ internal fun readCustomAvatars(
 private fun readPrivateSnapshot(namespace: String): Map<String, String>? {
     val name = base64UrlEncode(namespace.encodeToByteArray())
     val bytes = readPrivateFile("${Host.directory}/$name", 16 * 1024 * 1024) ?: return null
-    return runCatching { Json.decodeFromString<Map<String, String>>(bytes.decodeToString(throwOnInvalidSequence = true)) }
+    return attemptUnlessCancelled { Json.decodeFromString<Map<String, String>>(bytes.decodeToString(throwOnInvalidSequence = true)) }
         .getOrNull()
 }
 
@@ -486,7 +529,7 @@ internal class PhoneArchiveImportTarget(
     private val checkEpoch: Boolean = true,
 ) : ArchiveImportTarget {
 
-    private val accountBySuffix = accounts.associate { it.suffix to it.accountId }
+    private val accountBySuffix = uniqueArchiveOwners(accounts)
     private val suffixes = (accounts.map(ArchiveAccount::suffix) + listOf("default", "_")).distinct()
     private val allowedOwners = (listOf("") + accounts.map(ArchiveAccount::accountId)).distinct().toSet()
 
@@ -523,13 +566,7 @@ internal class PhoneArchiveImportTarget(
         } else {
             val accountId = accountBySuffix[suffix]
             if (accountId != null) {
-                val candidates = buildList {
-                    if (base in AccountPreferences.names) {
-                        AccountPreferences.stores(base, accountId).firstOrNull()?.let(::add)
-                    }
-                    add(base + AccountContext.scheduleSuffix(accountId))
-                    if (base != "inbox" && base != "lms_due") add(base + AccountContext.suffixFor(accountId))
-                }.distinct()
+                val candidates = accountStoreCandidates(base, accountId)
                 candidates.firstOrNull(::storeHasKeys) ?: candidates.first()
             } else if (suffix == "default" || suffix == "_") {
                 base + suffix
@@ -540,9 +577,6 @@ internal class PhoneArchiveImportTarget(
         if (!ArchivePaths.isSafeSegment(actualName)) return null
         return base to actualName
     }
-
-    private fun storeHasKeys(name: String): Boolean =
-        runCatching { keyValueStore(name).keys().isNotEmpty() }.getOrDefault(false)
 
     override fun readStore(rawName: String): StoreSnapshot? {
         checkCurrent()
@@ -560,14 +594,7 @@ internal class PhoneArchiveImportTarget(
         val store = keyValueStore(actualName)
         store.withFreshSnapshot {
             checkCurrent()
-            when (value) {
-                is StoreValue.S -> store.putStringDurably(key, value.v)
-                is StoreValue.B -> store.putBoolean(key, value.v)
-                is StoreValue.I -> store.putInt(key, value.v)
-                is StoreValue.L -> store.putLong(key, value.v)
-                is StoreValue.F -> store.putFloat(key, value.v)
-                is StoreValue.SetValue -> store.putStringSet(key, value.v.toSet())
-            }
+            store.putArchiveValue(actualName, key, value, at)
         }
     }
 
@@ -575,11 +602,11 @@ internal class PhoneArchiveImportTarget(
         checkCurrent()
         val (base, actualName) = resolveStore(rawName) ?: return false
         if (ArchiveRedLines.isProtected(base) || isBlockedStore(base, actualName)) return false
-        return runCatching {
+        return attemptUnlessCancelled {
             val store = keyValueStore(actualName)
             store.withFreshSnapshot {
                 checkCurrent()
-                if (store.contains(key)) store.remove(key)
+                store.putArchiveValue(actualName, key, null, null)
             }
             true
         }.getOrDefault(false)
@@ -633,7 +660,7 @@ internal class PhoneArchiveImportTarget(
         }
         val scheduleKey = scheduleKeyOf(relPath)
         if (scheduleKey != null && StoreLmsCache.isSnapshotKey(scheduleKey)) {
-            val payload = runCatching { Json.parseToJsonElement(content) }.getOrNull() ?: return null
+            val payload = attemptUnlessCancelled { Json.parseToJsonElement(content) }.getOrNull() ?: return null
             return if (StoreLmsCache.isActivitySnapshotKey(scheduleKey)) {
                 StoreLmsCache.withoutTemporaryMedia(scheduleKey, payload).toString()
             } else {
@@ -738,13 +765,13 @@ internal class PhoneArchiveImportTarget(
     override fun applyRowFile(suffix: String, relPath: String, content: String): Boolean {
         checkCurrent()
         if (suffix.isNotEmpty() || !supportsRowFamily(relPath)) return false
-        return runCatching {
-            val rows = Json.parseToJsonElement(content) as? JsonArray ?: return@runCatching false
+        return attemptUnlessCancelled {
+            val rows = Json.parseToJsonElement(content) as? JsonArray ?: return@attemptUnlessCancelled false
             val objects = rows.filterIsInstance<JsonObject>()
             when (relPath) {
                 ArchiveRowFamilies.CUSTOM_COURSES_REL -> replaceCustomCourseRows(objects)
                 ArchiveRowFamilies.JIAOCAI_SHELF_REL -> replaceJiaocaiShelfRows(objects)
-                else -> return@runCatching false
+                else -> return@attemptUnlessCancelled false
             }
             true
         }.getOrDefault(false)
@@ -753,11 +780,11 @@ internal class PhoneArchiveImportTarget(
     override fun deleteRowFile(suffix: String, relPath: String): Boolean {
         checkCurrent()
         if (suffix.isNotEmpty() || !supportsRowFamily(relPath)) return false
-        return runCatching {
+        return attemptUnlessCancelled {
             when (relPath) {
                 ArchiveRowFamilies.CUSTOM_COURSES_REL -> replaceCustomCourseRows(emptyList())
                 ArchiveRowFamilies.JIAOCAI_SHELF_REL -> replaceJiaocaiShelfRows(emptyList())
-                else -> return@runCatching false
+                else -> return@attemptUnlessCancelled false
             }
             true
         }.getOrDefault(false)
@@ -796,7 +823,7 @@ internal class PhoneArchiveImportTarget(
         checkCurrent()
         if (relPath == ArchiveBinaryPaths.CUSTOM_AVATAR_REL) {
             val path = customAvatarPath(suffix) ?: return false
-            return runCatching {
+            return attemptUnlessCancelled {
                 mobileAccounts.withIdentityLock {
                     checkCurrent()
                     removePrivateFile(path)
@@ -804,23 +831,23 @@ internal class PhoneArchiveImportTarget(
             }.getOrDefault(false)
         }
         val accountId = ownerAccountForSuffix(suffix) ?: return false
-        return runCatching {
+        return attemptUnlessCancelled {
             when {
                 relPath.startsWith(AGENT_SESSIONS_PREFIX) -> {
                     val name = relPath.removePrefix(AGENT_SESSIONS_PREFIX)
-                    if (!isAgentSessionFileName(name)) return@runCatching false
+                    if (!isAgentSessionFileName(name)) return@attemptUnlessCancelled false
                     val agentFiles = PhoneAgentFiles(accountId, ::isAlive)
                     if (name == "index.json") agentFiles.removeIndexEntry() else agentFiles.remove(name)
                     true
                 }
                 ArchiveScoreReport.isFamily(relPath) -> {
-                    val studentId = ArchiveScoreReport.legacyStudentId(relPath) ?: return@runCatching false
-                    val storeName = scoreReportStoreName(suffix) ?: return@runCatching false
+                    val studentId = ArchiveScoreReport.legacyStudentId(relPath) ?: return@attemptUnlessCancelled false
+                    val storeName = scoreReportStoreName(suffix) ?: return@attemptUnlessCancelled false
                     keyValueStore(storeName).putStringDurably(ArchiveScoreReport.desktopKey(studentId), null)
                     true
                 }
                 relPath.startsWith(SCHEDULE_PREFIX) -> {
-                    val key = scheduleKeyOf(relPath) ?: return@runCatching false
+                    val key = scheduleKeyOf(relPath) ?: return@attemptUnlessCancelled false
                     keyValueStore(scheduleNamespace(accountId)).putStringDurably(key, null)
                     true
                 }
@@ -1001,7 +1028,7 @@ internal class PhoneArchiveImportTarget(
         val batch = undo as? PhoneCustomCoursesUndo ?: return false
         var ok = true
         batch.entries.asReversed().forEach { entry ->
-            val restored = runCatching {
+            val restored = attemptUnlessCancelled {
                 val store = keyValueStore(scheduleNamespace(entry.owner))
                 when (entry) {
                     is OwnerCoursesUndo.Rows -> {
@@ -1077,7 +1104,7 @@ internal class PhoneArchiveImportTarget(
         }
     }
 
-    private fun undoJiaocaiShelfRows(undo: RowsUndo): Boolean = runCatching {
+    private fun undoJiaocaiShelfRows(undo: RowsUndo): Boolean = attemptUnlessCancelled {
         val store = keyValueStore(JIAOCAI_SHELF_STORE)
         when (undo) {
             is PhoneShelfUndo -> {
@@ -1106,7 +1133,7 @@ internal class PhoneArchiveImportTarget(
     }.getOrDefault(false)
 
     private fun numericShelfId(ssno: String): String? = ssno.takeIf(JSON_NUMBER::matches)?.let {
-        runCatching { CollectionRows.id(Json.parseToJsonElement(it) as JsonPrimitive) }.getOrNull()
+        attemptUnlessCancelled { CollectionRows.id(Json.parseToJsonElement(it) as JsonPrimitive) }.getOrNull()
     }
 
     private companion object {
@@ -1150,5 +1177,5 @@ private fun JsonObject.isLocalShelfRow(): Boolean = ssno()?.let(::isLocalPdfSsno
 
 private fun parseJsonArray(raw: String?): List<JsonElement> {
     if (raw.isNullOrBlank()) return emptyList()
-    return runCatching { Json.parseToJsonElement(raw) as? JsonArray }.getOrNull().orEmpty()
+    return attemptUnlessCancelled { Json.parseToJsonElement(raw) as? JsonArray }.getOrNull().orEmpty()
 }

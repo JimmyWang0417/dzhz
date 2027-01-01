@@ -284,7 +284,7 @@ internal class PhoneBrowser(
         progress = 0f
         failure = null
         faceCommitted = false
-        val lmsOwner = if (target == null && runWindow == null && !faceCheckIn) requireNotNull(lms) else null
+        val lmsOwner = if (runWindow == null && !faceCheckIn) requireNotNull(lms) else null
         lmsOwner?.beginWeb()
         return try {
             if (handoff != null && !mountedOnce && (faceCheckIn || (!staticLink && target == null) || (plugin != null && pluginCookieHosts != null))) {
@@ -501,6 +501,12 @@ internal class PhoneBrowser(
     private var checkingExit = false
     var pendingLeave by mutableStateOf<(() -> Unit)?>(null)
         private set
+
+    fun releaseRun() {
+        if (runWindow == null) return
+        dismissLeave()
+        exportScope?.coroutineContext?.get(kotlinx.coroutines.Job)?.cancel()
+    }
 
     fun dismissLeave() { pendingLeave = null }
 

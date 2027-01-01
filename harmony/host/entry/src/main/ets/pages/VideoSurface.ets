@@ -65,7 +65,7 @@ class Lane {
   private source?: Source
   private player?: media.AVPlayer
   private file?: fs.File
-  private fileInitialized?: (ready: boolean) => void
+  private initialization?: (ready: boolean) => void
   private loaded?: Source
   private surface?: string
   private appliedSurface?: string
@@ -87,7 +87,7 @@ class Lane {
   }
 
   load(source: Source): void {
-    this.finishFileInitialization(false)
+    this.finishInitialization(false)
     this.interrupted = false
     this.source = source
     this.seek = source.position
@@ -127,11 +127,12 @@ class Lane {
   detach(surface: string): void {
     if (this.surface !== surface) return
     this.surface = undefined
+    if (!this.source?.audioOnly) this.finishInitialization(false)
     this.schedule()
   }
 
   close(): void {
-    this.finishFileInitialization(false)
+    this.finishInitialization(false)
     this.source = undefined
     this.surface = undefined
     this.schedule()
@@ -149,15 +150,28 @@ class Lane {
   private fail(source: Source, code: number): void {
     if (this.source !== source || this.failed === source) return
     this.failed = source
-    this.finishFileInitialization(false)
+    this.finishInitialization(false)
     this.emit(source, playbackError(code))
     this.schedule()
   }
 
-  private finishFileInitialization(ready: boolean): void {
-    const resume = this.fileInitialized
-    this.fileInitialized = undefined
+  private finishInitialization(ready: boolean): void {
+    const resume = this.initialization
+    this.initialization = undefined
     if (resume) resume(ready)
+  }
+
+  // A disappearing surface may never produce the completion callback. The drain
+  // remains the sole owner of teardown and ignores late completions.
+  private async waitForPlayer(operation: Promise<void>): Promise<boolean> {
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        this.initialization = resolve
+        operation.then(() => resolve(true), reject)
+      })
+    } finally {
+      this.finishInitialization(false)
+    }
   }
 
   private schedule(): void {
@@ -207,8 +221,9 @@ class Lane {
     player.on('error', (error: BusinessError) => {
       if (this.player === player) this.fail(source, error.code)
     })
+    let waitingForFile = false
     player.on('stateChange', (state: media.AVPlayerState) => {
-      if (this.player === player && state === 'initialized') this.finishFileInitialization(true)
+      if (this.player === player && waitingForFile && state === 'initialized') this.finishInitialization(true)
       if (this.player !== player || this.loaded !== source) return
       if (state === 'completed') {
         this.clock(player, source)
@@ -244,17 +259,19 @@ class Lane {
       if (source !== this.source || (!source.audioOnly && !this.surface) || this.failed === source) return
       try {
         const ready = await new Promise<boolean>((resolve) => {
-          this.fileInitialized = resolve
+          this.initialization = resolve
+          waitingForFile = true
           player.fdSrc = { fd: file.fd, offset: 0, length: info.size }
         })
         if (!ready) return
       } finally {
-        this.finishFileInitialization(false)
+        waitingForFile = false
+        this.finishInitialization(false)
       }
     } else {
       const mediaSource = media.createMediaSourceWithUrl(source.url, source.headers)
       if (source.hls) mediaSource.setMimeType(media.AVMimeTypes.APPLICATION_M3U8)
-      await player.setMediaSource(mediaSource)
+      if (!await this.waitForPlayer(player.setMediaSource(mediaSource))) return
     }
     if (source !== this.source || (!source.audioOnly && !this.surface) || this.failed === source) return
     if (!source.audioOnly && this.surface) {
@@ -263,8 +280,8 @@ class Lane {
     }
     const usage = source.audioOnly ? audio.StreamUsage.STREAM_USAGE_MUSIC : audio.StreamUsage.STREAM_USAGE_MOVIE
     player.audioRendererInfo = { usage: usage, rendererFlags: 0 }
-    await player.prepare()
-    if (source !== this.source || this.failed === source) return
+    if (!await this.waitForPlayer(player.prepare())) return
+    if (source !== this.source || this.failed === source || (!source.audioOnly && !this.surface)) return
     if (source.audioOnly) player.loop = source.loop === true
     else player.videoScaleType = media.VideoScaleType.VIDEO_SCALE_TYPE_FIT
     // Players in the same app share the interrupt unit. Only the designated lane reports interruption.
@@ -286,7 +303,11 @@ class Lane {
     if (this.loaded !== source) {
       await this.releasePlayer()
       if (this.source !== source || (!source.audioOnly && !this.surface) || !this.visible) return
-      await this.prepare(source)
+      try {
+        await this.prepare(source)
+      } finally {
+        if (this.loaded !== source) await this.releasePlayer()
+      }
     }
     const player = this.player
     if (!player || this.source !== source || this.loaded !== source || this.failed === source) return
@@ -355,8 +376,13 @@ export class VideoSurfaces {
     switch (name) {
       case 'videoPrepare':
         const source = JSON.parse(payload) as Source
+        if (!source.localReplay && (typeof source.url !== 'string' ||
+          !/^https:\/\/[^/?#@\\\s]+([/?#]|$)/i.test(source.url) || /[\\\x00-\x20\x7f]/.test(source.url))) {
+          native.receive(token, 36, source.revision.toString() + ':')
+          return
+        }
         if (source.audioOnly && (source.localReplay || source.live || source.hls ||
-          !source.url.startsWith('https://') || Object.keys(source.headers).length !== 0)) {
+          Object.keys(source.headers).length !== 0)) {
           native.receive(token, 36, source.revision.toString() + ':')
           return
         }

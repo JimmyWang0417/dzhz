@@ -271,7 +271,9 @@ class KtorLmsAndCardTest {
         card.persistCard(unchanged.cardInfo.copy(), accountId)
         val afterEqual = widgetUpdates
         older.persistCard(fetched.copy(balance = 1.0), accountId)
-        assertEquals(unchanged, card.homeSnapshot(accountId))
+        val sameBalance = assertNotNull(card.homeSnapshot(accountId))
+        assertTrue(sameBalance.savedAt >= unchanged.savedAt)
+        assertEquals(unchanged.copy(savedAt = sameBalance.savedAt), sameBalance)
         assertEquals(62.5f, BalanceCardStore(accountId).current(widgetDay).balance)
         assertEquals(beforeLedger + 2, afterEqual)
         assertEquals(afterEqual, widgetUpdates)
@@ -281,6 +283,36 @@ class KtorLmsAndCardTest {
         assertNull(card.homeSnapshot(accountId))
         card.persistCard(fetched.copy(balance = 0.1), accountId)
         assertEquals(afterEqual, widgetUpdates)
+    }
+
+    @Test fun homeMayPublishItsOwnLedgerButLosesTheRightAfterAnotherWriter() = runBlocking {
+        val card = KtorCampusCard(accounts, login(), accountId, { _, _ -> null })
+        val home = card.homeSource()
+        val first = Transaction(time = "$widgetDay 10:00:00", amount = -5.0)
+        home.persistCard(CardInfo(balance = 41.0), accountId)
+        val balanceAt = assertNotNull(card.homeSnapshot(accountId)).savedAt
+        home.persistTransactions(listOf(first), widgetDay, widgetDay, accountId)
+        assertEquals(listOf(first), card.homeSnapshot(accountId)?.transactions)
+        assertEquals(balanceAt, card.homeSnapshot(accountId)?.savedAt)
+        card.persistCard(CardInfo(balance = 25.0), accountId)
+        home.persistTransactions(emptyList(), widgetDay, widgetDay, accountId)
+        assertEquals(listOf(first), card.homeSnapshot(accountId)?.transactions)
+        assertEquals(25.0, card.homeSnapshot(accountId)?.cardInfo?.balance)
+    }
+
+    @Test fun lateDetailResultsCannotRestoreAnOlderBalanceOrLedger() = runBlocking {
+        val card = KtorCampusCard(accounts, login(), accountId, { _, _ -> null })
+        val older = CardInfo(balance = 35.0)
+        val newer = older.copy(balance = 28.0)
+        val item = Transaction(time = "$widgetDay 12:00:00", amount = -7.0)
+        card.persistCard(older, accountId)
+        card.persistCard(newer, accountId)
+        card.persist(newer, listOf(item), widgetDay, widgetDay, accountId)
+        val latest = assertNotNull(card.homeSnapshot(accountId))
+        assertEquals(listOf(item), latest.transactions)
+        card.persist(older, emptyList(), widgetDay, widgetDay, accountId)
+        assertEquals(latest, card.homeSnapshot(accountId))
+        assertEquals(28f, BalanceCardStore(accountId).current(widgetDay).balance)
     }
 
     private companion object {

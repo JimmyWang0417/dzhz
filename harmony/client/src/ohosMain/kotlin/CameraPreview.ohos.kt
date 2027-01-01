@@ -24,10 +24,10 @@ private var nextCameraToken = 0
 private var cameraOwner: PreviewOwner? = null
 
 @CName("DzhzCameraFrame")
-fun cameraFrame(token: Int, width: Int, height: Int, pixels: CPointer<ByteVar>?) {
-    val owner = cameraOwner ?: return
+fun cameraFrame(token: Int, width: Int, height: Int, pixels: CPointer<ByteVar>?) = atNativeBoundary(Unit) {
+    val owner = cameraOwner ?: return@atNativeBoundary
     if (owner.token != token || pixels == null || width <= 0 || height <= 0 ||
-        width.toLong() * height > 1920 * 1080) return
+        width.toLong() * height > 1920 * 1080) return@atNativeBoundary
     owner.slot.offer {
         owner.frames.trySend(PreviewFrame(width, height, pixels.readBytes(width * height * 4))).isSuccess
     }

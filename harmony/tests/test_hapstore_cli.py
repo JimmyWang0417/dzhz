@@ -292,6 +292,52 @@ class HapStorePublishTest(unittest.TestCase):
             "summary_out": root / "out" / "summary.md",
         }
 
+    def test_ci_source_must_match_the_requested_build(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = self._create_fixture(tmp)
+            sha = "b" * 40
+            metadata = (f"source=sample/project@{sha}\nabi=arm64-v8a\nsigning=unsigned\n"
+                        "versionName=6.7.0\nversionCode=120\n")
+            options = dict(
+                mode="dry-run", operation="update", package=fx["pkg"], checksums=fx["checksums"],
+                verified_marker=fx["marker"], version_properties=fx["source"], commit=sha,
+                expected_repository="sample/project",
+            )
+            fx["source"].write_text(metadata, encoding="utf-8")
+            self.assertFalse(hapstore_publish.run_publish(**options)["network_called"])
+            for invalid in (
+                metadata.replace("sample/project", "other/project"),
+                metadata.replace(sha, "a" * 40),
+                metadata.replace("arm64-v8a", "x86_64"),
+                metadata.replace("unsigned", "signed"),
+                metadata.replace("versionCode=120", ""),
+                metadata + "source=other/project\n",
+            ):
+                fx["source"].write_text(invalid, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    hapstore_publish.run_publish(**options)
+
+    def test_summary_includes_only_plain_hapstore_links_and_scalar_metadata(self) -> None:
+        url = "https://www.sydxky.cn/edit/456"
+        report = {"response": {"id": 456, "edit_url": url, "submission_status": 0}}
+        self.assertIn(url, hapstore_publish.format_step_summary(report))
+        for invalid in ("http://www.sydxky.cn/edit", "https://example.org/", url + "\n# extra", url + "](extra)"):
+            report["response"] = {"edit_url": invalid, "id": "extra", "submission_status": ["extra"]}
+            summary = hapstore_publish.format_step_summary(report)
+            self.assertNotIn("编辑地址", summary)
+            self.assertNotIn("extra", summary)
+
+    def test_harmony_notes_exclude_other_platforms(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            history = Path(tmp) / "history.json"
+            history.write_text(json.dumps([{"version": "1.0", "items": [["+", "Android"], ["+", "共享课表"]],
+                                            "issues": ["桌面端", "鸿蒙桌面卡片"]}]), encoding="utf-8")
+            notes = hapstore_publish.render_harmony_notes("1.0", history)
+            self.assertIn("共享课表", notes)
+            self.assertIn("鸿蒙桌面卡片", notes)
+            self.assertNotIn("Android", notes)
+            self.assertNotIn("桌面端", notes)
+
     def test_render_harmony_notes(self) -> None:
         notes_670 = hapstore_publish.render_harmony_notes(
             "6.7.0", CHANGELOG, version_code="120", commit="a7caa725deadbeef"
@@ -610,6 +656,16 @@ class HarmonyWorkflowGuardrailsTest(unittest.TestCase):
         self.assertIn("needs: hap", publish_job)
         self.assertIn("github.event_name != 'pull_request'", publish_job)
         self.assertIn("inputs.publish_hapstore == true", publish_job)
+        self.assertIn("inputs.hapstore_dry_run == false", publish_job)
+        self.assertIn("github.repository == 'xjtu-dzhz/dzhz'", publish_job)
+        self.assertIn("github.ref == 'refs/heads/main'", publish_job)
+        self.assertIn("environment: harmony-hapstore", publish_job)
+        self.assertIn("cancel-in-progress: false", publish_job)
+        self.assertIn("!inputs.app_version && !inputs.publish_hapstore", text)
+        self.assertIn("hapstore_ci.sh dry-run", hap_job)
+        self.assertIn("hapstore_ci.sh publish", publish_job)
+        self.assertIn('--expected-repository "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA"',
+                      (TOOLS / "hapstore_ci.sh").read_text(encoding="utf-8"))
 
         self.assertNotIn("HAPSTORE_API_KEY", test_job)
         self.assertNotIn("HAPSTORE_API_KEY", hap_job)
@@ -627,6 +683,13 @@ class HarmonyWorkflowGuardrailsTest(unittest.TestCase):
         self.assertTrue(uses_lines)
         for action in uses_lines:
             self.assertRegex(action, r"@[0-9a-f]{40}$", f"Unpinned action: {action}")
+
+    def test_release_provenance_waits_for_harmony_assets(self) -> None:
+        text = (WORKFLOW.parent / "build.yml").read_text(encoding="utf-8")
+        job = self._extract_block(text, r"^  release-provenance:\n", r"^  [\w-]+:\n")
+        self.assertRegex(job, r"needs: \[[^\]]*harmony-release\]")
+        self.assertIn("needs.harmony-release.result != 'success'", job)
+        self.assertLess(job.index('sha256sum --strict --check "$file.sha256"'), job.index("LC_ALL=C sha256sum"))
 
     def test_no_hardcoded_hapstore_api_keys(self) -> None:
         key_re = re.compile(r"hso_[0-9a-f]{64}")

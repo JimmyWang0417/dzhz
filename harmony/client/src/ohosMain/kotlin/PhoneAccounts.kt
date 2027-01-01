@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.KtorAccounts
+import com.xjtu.toolbox.account.AccountPreferences
+import com.xjtu.toolbox.archive.ArchiveScoreReport
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.venue.VenueOrderCache
 import com.xjtu.toolbox.auth.webVpnAesCfb128
 import com.xjtu.toolbox.auth.publicText
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
@@ -16,6 +20,14 @@ internal val mobileAccounts by lazy {
         deleteData = { account ->
             val cleanup = com.xjtu.toolbox.account.AccountCleanup()
             val suffix = com.xjtu.toolbox.account.AccountContext.suffixFor(account)
+            // Local account deletion must not become a remote deletion on the next sync.
+            cleanup.step { forgetHarmonySyncHistory() }
+            cleanup.step { AccountPreferences.clearSharedKeys(account) }
+            cleanup.step { VenueOrderCache.invalidate(account) }
+            // Both scoped and pre-partition stores may contain records for other students.
+            for (store in listOf(ArchiveScoreReport.KEY + suffix, ArchiveScoreReport.KEY)) {
+                cleanup.step { keyValueStore(store).putStringDurably(ArchiveScoreReport.desktopKey(account), null) }
+            }
             cleanup.step { com.xjtu.toolbox.profile.StudentInfoCache.publicStore(account).erasePartition() }
             cleanup.step { com.xjtu.toolbox.widget.BalanceCardStore(account).clear() }
             cleanup.step {

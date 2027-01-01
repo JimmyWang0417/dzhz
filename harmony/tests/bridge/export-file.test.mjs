@@ -463,7 +463,7 @@ function setupDownload({
 }
 
 test('exportDownload uses DocumentPickerMode.DOWNLOAD on API 12+ with CREATE flag and trailing slash handling', async () => {
-  const expected = 'file://docs/storage/Users/currentUser/Download/com.xjtu.toolbox/' + name
+  const expected = 'file://docs/storage/Users/currentUser/Download/com.xjtu.toolbox/' + encodeURIComponent(name)
   for (const dir of [
     'file://docs/storage/Users/currentUser/Download/com.xjtu.toolbox',
     'file://docs/storage/Users/currentUser/Download/com.xjtu.toolbox/',
@@ -477,7 +477,7 @@ test('exportDownload uses DocumentPickerMode.DOWNLOAD on API 12+ with CREATE fla
 })
 
 test('exportDownload falls back to saveAs when DOWNLOAD is unavailable, fails, returns empty/unsupported URI, or open fails', async () => {
-  const downloadFile = 'file://docs/storage/Users/currentUser/Download/com.xjtu.toolbox/' + name
+  const downloadFile = 'file://docs/storage/Users/currentUser/Download/com.xjtu.toolbox/' + encodeURIComponent(name)
   for (const options of [
     { api: 11 },
     { api: 12, hasDownloadMode: false },
@@ -486,6 +486,10 @@ test('exportDownload falls back to saveAs when DOWNLOAD is unavailable, fails, r
     { api: 12, downloadResult: ['file://app/secret'] },
     { api: 12, downloadResult: ['file://docs/storage/../other'] },
     { api: 12, downloadResult: ['file://docs/storage/..'] },
+    { api: 12, downloadResult: ['file://docs/storage/%2e%2e'] },
+    { api: 12, downloadResult: ['file://docs/storage/safe%2Fother'] },
+    { api: 12, downloadResult: ['file://docs/storage/%255c'] },
+    { api: 12, downloadResult: ['file://docs/storage/%Q'] },
     { api: 12, failOpenPath: downloadFile },
   ]) {
     const host = setupDownload(options)
@@ -498,6 +502,8 @@ test('exportDownload falls back to saveAs when DOWNLOAD is unavailable, fails, r
 })
 
 test('exportDownload rejects invalid token/traversal, skips fallback on missing stage, and honors cancellation', async () => {
+  const percent = setupDownload({ api: 12 })
+  assert.ok((await percent.dispatch('exportDownload', token, '100% 完成.pdf')).endsWith('/100%25%20%E5%AE%8C%E6%88%90.pdf'))
   const bad = setupDownload()
   await assert.rejects(bad.dispatch('exportDownload', '../bad', name), /文件名无效/)
   await assert.rejects(bad.dispatch('exportDownload', token, '../bad.pdf'), /文件名无效/)

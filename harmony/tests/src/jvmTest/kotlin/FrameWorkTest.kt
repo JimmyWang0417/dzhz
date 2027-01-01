@@ -29,6 +29,14 @@ class FrameWorkTest {
         assertEquals(listOf(2f, 3f), writes.takeLast(2).map { it["x"] })
     }
 
+    @Test fun failedNativeFrameCopyReleasesTheSlot() {
+        val slot = FrameSlot()
+        assertFailsWith<IllegalStateException> { slot.offer { error("copy failed") } }
+        var sent = false
+        slot.offer { sent = true; true }
+        assertTrue(sent)
+    }
+
     @Test fun onlyOneFrameCopiesWhileRecognitionIsBusy() {
         val slot = FrameSlot()
         var copies = 0

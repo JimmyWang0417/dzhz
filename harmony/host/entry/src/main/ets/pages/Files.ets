@@ -246,7 +246,18 @@ async function pickImages(count: string, preview: string, active: () => boolean,
 }
 
 function localExport(uri: string): boolean {
-  return /^file:\/\/docs\/[^?#\\\x00-\x1f]+$/.test(uri) && !uri.includes('/../')
+  if (!uri.startsWith('file://docs/') || /[?#\\\x00-\x1f]/.test(uri)) return false
+  try {
+    const parts = uri.substring('file://docs/'.length).split('/')
+    if (!parts[0]) return false
+    for (const part of parts) {
+      const decoded = decodeURIComponent(part)
+      if (decoded === '.' || decoded === '..' || /[\/\\\x00-\x1f]|%(2e|2f|5c|25|00)/i.test(decoded)) return false
+    }
+    return true
+  } catch (_) {
+    return false
+  }
 }
 
 // The caller creates a fresh, fully verified staging file. No URL or directory is accepted.
@@ -277,7 +288,7 @@ async function saveDownload(context: common.UIAbilityContext, token: string, nam
       const dirUri = files[0] ?? ''
       if (dirUri && localExport(dirUri) && !dirUri.endsWith('/..')) {
         const base = dirUri.endsWith('/') ? dirUri.slice(0, -1) : dirUri
-        const candidate = base + '/' + name
+        const candidate = base + '/' + encodeURIComponent(name)
         if (localExport(candidate)) target = candidate
       }
     } catch (_) {

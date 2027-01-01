@@ -48,6 +48,19 @@ interface Command {
   body?: string
 }
 
+function decodeHostCommand(text: string): Command | undefined {
+  try {
+    const command = JSON.parse(text) as Command
+    if (command && Number.isSafeInteger(command.id) && typeof command.op === 'string' &&
+      typeof command.value === 'string' && (command.body === undefined || typeof command.body === 'string')) {
+      return command
+    }
+  } catch (_) {
+    // The item was already dequeued. Never log its content or discard the rest of the batch.
+  }
+  return undefined
+}
+
 interface PrivateCookie {
   url: string
   line: string
@@ -1240,9 +1253,15 @@ struct Index {
     if (this.hostToken === 0 || this.hostToken !== lastHostToken) return
     const started = Date.now()
     do {
-      const text = native.read()
+      let text: string
+      try {
+        text = native.read()
+      } catch (_) {
+        return
+      }
       if (!text) return
-      const command = JSON.parse(text) as Command
+      const command = decodeHostCommand(text)
+      if (!command) continue
       if (command.op === 'localReminderSync' || command.op === 'scheduleProxyReminderSync') this.handle(command)
       else this.deferredCommands.push(command)
     } while (Date.now() - started < HOST_BATCH_MS)
@@ -1271,12 +1290,12 @@ struct Index {
     if (subscription.token > 0) native.unsubscribe(subscription.token)
   }
 
-  private scheduleDrain(subscription: HostSubscription): void {
+  private scheduleDrain(subscription: HostSubscription, delayMs: number = 0): void {
     if (this.subscription !== subscription || subscription.timer !== -1) return
     subscription.timer = setTimeout(() => {
       subscription.timer = -1
       this.drain(subscription)
-    }, 0)
+    }, delayMs)
   }
 
   private drain(subscription: HostSubscription): void {
@@ -1287,9 +1306,17 @@ struct Index {
         if (deliverLaunch()) this.resumeLaunch()
       }
       if (this.subscription !== subscription) return
-      const text = native.read()
-      if (text.length !== 0) {
-        const command = JSON.parse(text) as Command
+      let text: string
+      try {
+        text = native.read()
+      } catch (_) {
+        // The native queue head may still be pending. Retry after yielding to the UI.
+        this.scheduleDrain(subscription, HOST_BATCH_MS)
+        return
+      }
+      if (text) {
+        const command = decodeHostCommand(text)
+        if (!command) continue
         if (command.op === 'cancel' || command.op === 'reset' || command.op === 'backgroundTransfer' ||
           command.op === 'agentKeepAlive' ||
           command.op === 'localReminderSync' || command.op === 'scheduleProxyReminderSync' || command.op === 'pluginReminderSync' || command.op === 'pluginReminderPrune' ||

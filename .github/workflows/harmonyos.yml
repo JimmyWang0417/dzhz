@@ -60,8 +60,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: harmonyos-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ !(github.event_name == 'workflow_dispatch' && inputs.publish_hapstore == true) }}
+  # A reusable workflow sees the caller's event. Keep deliveries out of cancellable branch builds.
+  group: harmonyos-${{ github.workflow }}-${{ (inputs.app_version || inputs.publish_hapstore) && github.run_id || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ !inputs.app_version && !inputs.publish_hapstore }}
 
 jobs:
   test:
@@ -214,6 +215,17 @@ jobs:
           URL: ${{ steps.package.outputs.artifact-url }}
         run: |
           echo "[$ABI unsigned HAP and SHA-256]($URL) · Package verified. Device execution was not tested on this runner." >> "$GITHUB_STEP_SUMMARY"
+      - name: Validate HAP Store submission offline without publishing credentials
+        if: github.event_name != 'pull_request' && inputs.publish_hapstore && inputs.hapstore_dry_run
+        run: bash harmony/tools/hapstore_ci.sh dry-run
+      - name: Upload HAP Store offline validation report
+        if: github.event_name != 'pull_request' && inputs.publish_hapstore && inputs.hapstore_dry_run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: harmony-hapstore-${{ env.ABI }}-${{ github.sha }}
+          path: harmony/build/hapstore/
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload sanitized build summary
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -227,7 +239,12 @@ jobs:
     if: >-
       github.event_name != 'pull_request' &&
       (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call') &&
-      inputs.publish_hapstore == true
+      github.repository == 'xjtu-dzhz/dzhz' && github.ref == 'refs/heads/main' &&
+      inputs.publish_hapstore == true && inputs.hapstore_dry_run == false
+    environment: harmony-hapstore
+    concurrency:
+      group: harmony-hapstore-publish
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -245,31 +262,11 @@ jobs:
         run: |
           cd "harmony/build/artifacts/$ABI"
           sha256sum -c SHA256SUMS.sha256
-      - name: Validate or publish unsigned HAP to HAP Store
+      - name: Publish verified unsigned HAP to HAP Store
         env:
-          HAPSTORE_DRY_RUN: ${{ inputs.hapstore_dry_run }}
           HAPSTORE_API_KEY: ${{ secrets.HAPSTORE_API_KEY }}
           HAPSTORE_APP_ID: ${{ vars.HAPSTORE_APP_ID }}
-          COMMIT_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          MODE="dry-run"
-          if [[ "${HAPSTORE_DRY_RUN:-true}" == "false" ]]; then
-            MODE="publish"
-          fi
-          mkdir -p harmony/build/hapstore
-          python3 -B harmony/tools/hapstore_publish.py \
-            --mode "$MODE" \
-            --operation update \
-            --package "harmony/build/artifacts/$ABI/dzhz-$ABI-unsigned.hap" \
-            --checksums "harmony/build/artifacts/$ABI/SHA256SUMS.sha256" \
-            --verified-marker "harmony/build/artifacts/$ABI/verified.txt" \
-            --version-properties "harmony/build/artifacts/$ABI/source.txt" \
-            --changelog shared/model/src/commonMain/resources/content/changelog.json \
-            --commit "$COMMIT_SHA" \
-            --notes-out harmony/build/hapstore/update-notes.md \
-            --report-out harmony/build/hapstore/report.json \
-            --summary-out "$GITHUB_STEP_SUMMARY"
+        run: bash harmony/tools/hapstore_ci.sh publish
       - name: Upload sanitized HAP Store publish report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

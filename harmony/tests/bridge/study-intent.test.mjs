@@ -8,6 +8,9 @@ const source = readFileSync(
   new URL('../../host/entry/src/main/ets/entryability/StudyIntentExecutor.ets', import.meta.url),
   'utf8',
 )
+const entrySource = readFileSync(
+  new URL('../../host/entry/src/main/ets/entryability/EntryAbility.ets', import.meta.url), 'utf8',
+)
 const profileRaw = readFileSync(
   new URL('../../host/entry/src/main/resources/base/profile/insight_intent.json', import.meta.url),
   'utf8',
@@ -22,7 +25,7 @@ const script = stripTypeScriptTypes(
     .replace(/^import .*\n/gm, '')
     .replace(/^export default class /gm, 'class ')
     .replace(/^export /gm, '') +
-  '\n({ StudyIntentExecutor, bindStudyContext, triggerStudyNudge, setStudyXiaoyiEnabled, getStudyXiaoyiEnabled, shareStudyIntent, STUDY_NUDGE_NOTIFICATION_ID, STUDY_COOLDOWN_MS, STUDY_AUTO_DISMISS_MS, STUDY_INTENT_NAME })',
+  '\n({ StudyIntentExecutor, bindStudyContext, ensureStudyWindow, triggerStudyNudge, setStudyXiaoyiEnabled, getStudyXiaoyiEnabled, shareStudyIntent, STUDY_NUDGE_NOTIFICATION_ID, STUDY_COOLDOWN_MS, STUDY_AUTO_DISMISS_MS, STUDY_INTENT_NAME })',
 )
 
 function setup({
@@ -51,6 +54,7 @@ function setup({
     startAbility: async () => { startAbilityCalls++ },
   }
   const pageLoader = {
+    getMainWindowSync: () => ({ getUIContext: () => ({ getRouter: () => ({ getLength: () => '1' }) }) }),
     loadContent: async () => { loadContentCalls++ },
   }
 
@@ -203,7 +207,7 @@ test('enforces 5-minute cross-app cooldown boundaries', async () => {
   assert.notEqual(host.published[0].content.normal.text, host.published[1].content.normal.text)
 })
 
-test('foreground mode posts reminder without calling loadContent or startAbility', async () => {
+test('warm foreground mode posts reminder without calling loadContent or startAbility', async () => {
   const host = setup({ initialEnabled: true })
   const executor = new host.StudyIntentExecutor()
   const res = await executor.onExecuteInUIAbilityForegroundMode('StudyNudge', {}, host.pageLoader)
@@ -211,6 +215,56 @@ test('foreground mode posts reminder without calling loadContent or startAbility
   assert.equal(host.published.length, 1)
   assert.equal(host.startAbilityCalls(), 0)
   assert.equal(host.loadContentCalls(), 0)
+})
+
+test('cold foreground and normal stage creation share one initial page and preserve it', async () => {
+  const host = setup({ initialEnabled: true })
+  const executor = new host.StudyIntentExecutor()
+  const wants = []
+  const EntryAbility = runInNewContext(stripTypeScriptTypes(
+    entrySource.replace(/^import .*\n/gm, '').replace('export default class', 'class') + '\nEntryAbility',
+  ), {
+    UIAbility: class {},
+    bindStudyContext: host.bindStudyContext,
+    ensureStudyWindow: host.ensureStudyWindow,
+    ConfigurationConstant: { ColorMode: { COLOR_MODE_NOT_SET: 0 } },
+    async acceptLaunch(want) { wants.push(want); throw Error('delivery failed') },
+  })
+  const ability = new EntryAbility()
+  ability.context = { getApplicationContext: () => ({ setColorMode() {} }) }
+  ability.onCreate('launch')
+  ability.onNewWant('resume')
+  const loads = []
+  const stage = {
+    getMainWindowSync() { throw Error('no page yet') },
+    async loadContent(path) { loads.push(path) },
+  }
+  const [result] = await Promise.all([
+    executor.onExecuteInUIAbilityForegroundMode('StudyNudge', {}, stage),
+    ability.onWindowStageCreate(stage),
+  ])
+  assert.deepEqual(wants, ['launch', 'resume'])
+  assert.equal(result.result.shown, true)
+  assert.equal(await host.ensureStudyWindow(stage), true)
+  assert.deepEqual(loads, ['pages/Index'])
+  assert.equal(host.startAbilityCalls(), 0)
+})
+
+test('unsupported foreground intent leaves stage alone and a rejected load can retry', async () => {
+  const host = setup({ initialEnabled: true })
+  const executor = new host.StudyIntentExecutor()
+  let attempts = 0
+  const stage = {
+    getMainWindowSync: () => ({ getUIContext: () => ({ getRouter: () => ({ getLength: () => '0' }) }) }),
+    async loadContent() { if (++attempts === 1) throw Error('stage unavailable') },
+  }
+  const execute = name => executor.onExecuteInUIAbilityForegroundMode(name, {}, stage)
+  assert.equal((await execute('UnknownIntent')).result.reason, 'unsupported_intent')
+  assert.equal(attempts, 0)
+  assert.equal((await execute('StudyNudge')).result.reason, 'page_unavailable')
+  assert.equal(host.published.length, 0)
+  assert.equal((await execute('StudyNudge')).result.shown, true)
+  assert.equal(attempts, 2)
 })
 
 test('unsupported intent name returns non-zero code', async () => {

@@ -22,42 +22,32 @@ export default class LauncherExtension extends FormExtensionAbility {
       formProvider.updateForm(formId, launcherData(this.context.filesDir, '')).catch(() => {})
       return
     }
-    if (this.formName === 'StackCard' && /^[0-9]{1,24}$/.test(formId)) {
-      try {
-        const step = (JSON.parse(message) as Record<string, Object>)['step']
-        if (typeof step !== 'string' ||
-          !/^(prev|next|edit|cancel|save|(add|remove|up|down):(schedule|balance|todo))$/.test(step)) return
-        const data = launcherData(this.context.filesDir, this.formName + ':' + formId + ':' + step, undefined, formId, undefined, this.context)
-        formProvider.updateForm(formId, data).catch(() => {})
-      } catch (_) {}
-      return
-    }
-    if (this.formName === 'TodoCard') {
-      try {
-        const ref = (JSON.parse(message) as Record<string, Object>)['toggleTodo']
-        if (typeof ref !== 'string' || !/^[0-9a-f]{64}$/.test(ref)) return
-        const data = launcherData(this.context.filesDir, 'TodoCard:toggle:' + ref, undefined, formId, undefined, this.context)
-        formProvider.updateForm(formId, data).catch(() => {})
-        updateForms(this.context.filesDir, 'TodoCard', this.context, formId).catch(() => {})
-      } catch (_) {}
-      return
-    }
-    if (this.formName === 'BalanceCard') {
-      try {
-        const refresh = (JSON.parse(message) as Record<string, Object>)['refresh']
-        if (refresh !== '1') return
-        const data = launcherData(this.context.filesDir, 'BalanceCard:refresh', undefined, formId, undefined, this.context)
-        formProvider.updateForm(formId, data).catch(() => {})
-      } catch (_) {}
-      return
-    }
-    if (this.formName !== 'ScheduleCard') return
     try {
-      const step = (JSON.parse(message) as Record<string, Object>)['step']
-      if (step !== 'prev' && step !== 'next') return
-      const data = launcherData(this.context.filesDir, this.formName + ':' + step, undefined, formId, undefined, this.context)
+      const params = JSON.parse(message) as Record<string, Object>
+      const step = params['step']
+      const toggle = params['toggleTodo']
+      const stack = this.formName === 'StackCard'
+      const prefix = stack ? 'StackCard:' + formId : this.formName
+      let command: string
+      let changed = ''
+      if (stack && typeof step === 'string' &&
+        /^(prev|next|edit|cancel|save|(add|remove|up|down):(schedule|balance|todo))$/.test(step)) {
+        command = prefix + ':' + step
+      } else if ((stack || this.formName === 'TodoCard') && typeof toggle === 'string' && /^[0-9a-f]{64}$/.test(toggle)) {
+        command = prefix + ':toggle:' + toggle
+        changed = 'TodoCard'
+      } else if ((stack || this.formName === 'BalanceCard') && params['refresh'] === '1') {
+        command = prefix + ':refresh'
+        changed = 'BalanceCard'
+      } else if (this.formName === 'ScheduleCard' && (step === 'prev' || step === 'next')) {
+        command = prefix + ':' + step
+        changed = 'ScheduleCard'
+      } else {
+        return
+      }
+      const data = launcherData(this.context.filesDir, command, undefined, formId, undefined, this.context)
       formProvider.updateForm(formId, data).catch(() => {})
-      updateForms(this.context.filesDir, this.formName, this.context, formId).catch(() => {})
+      if (changed) updateForms(this.context.filesDir, changed, this.context, formId).catch(() => {})
     } catch (_) {
       // Ignore malformed form actions.
     }

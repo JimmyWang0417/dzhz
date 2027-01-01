@@ -204,14 +204,22 @@ object Host {
 }
 
 
+/** Only for synchronous callbacks entered from C. Kotlin exceptions cannot cross this boundary. */
+internal inline fun <T> atNativeBoundary(fallback: T, block: () -> T): T = try {
+    block()
+} catch (_: Throwable) {
+    fallback
+}
+
 @CName("DzhzSetWakeup")
-fun setHostWakeup(callback: CPointer<CFunction<() -> Unit>>?): Int = Host.setWakeup(callback)
+fun setHostWakeup(callback: CPointer<CFunction<() -> Unit>>?): Int =
+    atNativeBoundary(0) { Host.setWakeup(callback) }
 
 @CName("DzhzRead")
-fun read(out: CPointer<ByteVar>?, capacity: Int): Int = Host.read(out, capacity)
+fun read(out: CPointer<ByteVar>?, capacity: Int): Int = atNativeBoundary(-1) { Host.read(out, capacity) }
 
 @CName("DzhzWebCanClose")
-fun webCanClose(id: Int): Int = if (Host.webCanClose(id)) 1 else 0
+fun webCanClose(id: Int): Int = atNativeBoundary(0) { if (Host.webCanClose(id)) 1 else 0 }
 
 @CName("DzhzWebDownload")
 fun webDownload(id: Int, url: CPointer<ByteVar>?, name: CPointer<ByteVar>?, token: CPointer<ByteVar>?,
@@ -228,22 +236,30 @@ fun webDownload(id: Int, url: CPointer<ByteVar>?, name: CPointer<ByteVar>?, toke
 @CName("DzhzReadSession")
 fun readSession(id: Int, url: CPointer<ByteVar>?, out: CPointer<ByteVar>?, capacity: Int): Int {
     if (url == null || out == null || capacity <= 0) return 0
-    val bytes = Host.takeSession(id, url.toKString()).encodeToByteArray()
-    if (bytes.isEmpty() || bytes.size > capacity) return 0
-    bytes.usePinned { memcpy(out, it.addressOf(0), bytes.size.toULong()) }
-    bytes.fill(0)
-    return bytes.size
+    return atNativeBoundary(0) {
+        val bytes = Host.takeSession(id, url.toKString()).encodeToByteArray()
+        try {
+            if (bytes.isEmpty() || bytes.size > capacity) return@atNativeBoundary 0
+            bytes.usePinned { memcpy(out, it.addressOf(0), bytes.size.toULong()) }
+            bytes.size
+        } finally {
+            bytes.fill(0)
+        }
+    }
 }
 
 @CName("DzhzLaunch")
-fun acceptLaunch(generation: Long, shared: Int, value: CPointer<ByteVar>?) =
+fun acceptLaunch(generation: Long, shared: Int, value: CPointer<ByteVar>?) = atNativeBoundary(Unit) {
     Host.acceptLaunch(generation, shared == 1, value?.toKString().orEmpty())
+}
 
 @CName("DzhzLaunchGeneration")
-fun launchGeneration(): Long = Host.launches.generation()
+fun launchGeneration(): Long = atNativeBoundary(-1L) { Host.launches.generation() }
 
 @CName("DzhzReceive")
-fun receive(id: Int, success: Int, value: CPointer<ByteVar>?) = Host.receive(id, success, value?.toKString().orEmpty())
+fun receive(id: Int, success: Int, value: CPointer<ByteVar>?) = atNativeBoundary(Unit) {
+    Host.receive(id, success, value?.toKString().orEmpty())
+}
 
 internal const val feedbackVersionLabel = "$PHONE_VERSION ($PHONE_CODE)"
 
@@ -351,7 +367,10 @@ private class PhoneWindow(private val owner: RootBack) : SkikoWindow {
 }
 
 @CName("MainArkUIViewController")
-fun mainController(env: napi_env, directory: CPointer<ByteVar>?, database: CPointer<ByteVar>?): napi_value {
+fun mainController(env: napi_env, directory: CPointer<ByteVar>?, database: CPointer<ByteVar>?): napi_value? =
+    atNativeBoundary(null) { createController(env, directory, database) }
+
+private fun createController(env: napi_env, directory: CPointer<ByteVar>?, database: CPointer<ByteVar>?): napi_value {
     com.xjtu.toolbox.platform.usesCollectionRows = true
     if (currentBack != null) detachController()
     Host.directory = requireNotNull(directory).toKString()

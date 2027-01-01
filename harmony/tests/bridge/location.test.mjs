@@ -61,14 +61,32 @@ test('foreground only, one result, no repeat permission or extra fields', async 
   assert.equal(f.active.size + f.timers.size, 0)
 })
 
-test('deny, insufficient precision, stale, invalid or revoked fixes fail closed', async () => {
+test('cached and coarse fixes wait for a fresh accurate reading without extending the timeout', async () => {
+  const f = fixture()
+  const result = f.fix.read(context, 1, 10)
+  const timeout = f.timers.get(1)
+  f.callback({ ...point, accuracy: 200 })
+  f.callback({ ...point, timeStamp: 10 })
+  assert.equal(f.active.size, 1)
+  assert.equal(f.timers.get(1), timeout)
+  f.callback(point)
+  assert.equal(await result, '10,20')
+  assert.equal(f.active.size + f.timers.size, 0)
+  const coarseOnly = f.fix.read(context, 2, 10)
+  f.callback({ ...point, accuracy: 200 })
+  f.timers.get(1)()
+  assert.equal(await coarseOnly, '')
+  assert.equal(f.active.size + f.timers.size, 0)
+})
+
+test('denied, invalid or revoked fixes fail closed', async () => {
   const f = fixture()
   f.granted.clear()
   assert.equal(await f.fix.read(context, 1, 20), '')
   assert.equal(f.requests, 1)
   assert.equal(f.active.size, 0)
   f.granted.add(coarse)
-  for (const patch of [{ accuracy: 200 }, { timeStamp: 10 }, { accuracy: 0 },
+  for (const patch of [{ accuracy: NaN }, { timeStamp: 100001 }, { accuracy: 0 },
     { latitude: NaN }, { longitude: 200 }, { isFromMock: true }]) {
     const result = f.fix.read(context, 2, 10)
     assert.equal(f.options.priority, 2)

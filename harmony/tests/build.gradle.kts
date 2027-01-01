@@ -98,6 +98,7 @@ val sharedTests = tasks.register<Sync>("sharedTests") {
     from("../../shared/network/src/commonTest/kotlin") { include("**/weather/OpenMeteoForecastTest.kt", "**/browser/SchoolLinksRulesTest.kt", "**/plugin/MarketIndexParserTest.kt") }
     from("../../shared/model/src/jvmTest/kotlin") { include("**/media/DownloadByteRangeTest.kt") }
     from("../../shared/model/src/commonTest/kotlin") {
+        include("**/library/LibraryBookingOrderTest.kt", "**/notification/AutoQuietPolicyTest.kt")
         include("**/settings/BuildNoticesTest.kt", "**/inbox/InboxAcknowledgeTest.kt")
         include("**/schedule/SystemCalendarSyncTest.kt", "**/bulletin/MobileUpdatesTest.kt", "**/cache/SavedPagesTest.kt")
         include("**/l10n/L10nCoreTest.kt", "**/weather/WeatherReminderTest.kt", "**/notification/NoticeShortTitleTest.kt",

@@ -80,7 +80,12 @@ async function orientSharedImage(pixel: image.PixelMap, orientation: string): Pr
 }
 
 async function readSharedImage(uri: string, active: () => boolean): Promise<Uint8Array> {
-  if (!active() || !uri || uri.includes('\0')) return new Uint8Array(0)
+  // ShareKit may carry untrusted strings. Only system media and document providers may supply image bytes.
+  if (!active() || !/^file:\/\/(media|docs)\/[^?#\\\x00-\x1f]+$/.test(uri)) return new Uint8Array(0)
+  for (const part of uri.substring('file://'.length).split('/')) {
+    const decoded = decodeURIComponent(part)
+    if (decoded === '.' || decoded === '..' || /[\/\\\x00-\x1f]|%(2e|2f|5c|25|00)/i.test(decoded)) return new Uint8Array(0)
+  }
   const file = await fs.open(uri, fs.OpenMode.READ_ONLY)
   try {
     if (!active()) return new Uint8Array(0)

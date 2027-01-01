@@ -103,7 +103,7 @@
   - **无损标准 DEFLATE-9 打包**：在 [package.sh](tools/package.sh) 中将 `arm64-v8a` 默认切至 `release`（`x86_64` 维持 `debug`），并在 `release` 模式下仅对 Hvigor 原生标记为 `ZIP_DEFLATED` 的动态库重压至 RFC 1951 `compresslevel=9`，其余资源/配置条目保持 `ZIP_STORED`。
 - **Stage 7 HAP Store CI 发布链路与离线 dry-run（未执行真实上架）**：
   - **官方 CLI 与编排脚本**：原样引入 [hapstore_cli.py](tools/hapstore_cli.py)（可选 CI/本地发布辅助脚本，不打入 HAP），新增 [hapstore_publish.py](tools/hapstore_publish.py)（`SHA256SUMS.sha256` 与 `verified.txt` 校验、默认 `--mode dry-run`、密钥脱敏）。
-  - **工作流隔离接入**：在 [harmonyos.yml](../.github/workflows/harmonyos.yml) 新增独立 `publish-hapstore` job（默认 `publish_hapstore: false`、`hapstore_dry_run: true`）。
+  - [harmonyos.yml](../.github/workflows/harmonyos.yml) 默认关闭发布。显式选择离线预检时，打包任务核对 `source.txt` 的来源、提交、架构、签名状态与版本，不传入密钥。真实发布仅允许主仓 `main` 上的 `publish-hapstore` 任务通过 `harmony-hapstore` 环境执行。
 - **Batch A（`50c85f50`）**：修复成绩（`LoginType.JWAPP`）、图书馆（`LoginType.LIBRARY`）及「合成大西交」白屏（`loadData` + `GAME_DOCUMENT`），补齐共享接线并删除 `PhoneInsightHost.ohos.kt`。
 - **Batch B（`238f42c9`）**：将 `MobileProactive`、`KtorAgentImageLoader`、`cardActionTools`、`alarmAgentTools`、`superAppGearIcon`、`PidaiHideOrb` 及 `MobileApplication` 槽位收敛至共享层，删除 `PhoneProactive.ohos.kt` 并精简 `PhoneAgent.kt` / `PhoneApp.kt`。
 - **Batch C（`a5211791`）**：以方案 2B 接入 `@ohos/rive@1.0.4`（仅顶层 `'@ohos/rive'` 公开 API、通用纹理 `XComponentType.TEXTURE` 槽位 [RiveSurface.ets](host/entry/src/main/ets/pages/RiveSurface.ets) + [SurfacePidaiRig.kt](../feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/SurfacePidaiRig.kt)），采用方案 1 通用结构化纹理插槽策略（[check_shell.py](tests/policy/check_shell.py)，`shell-exceptions.txt` 维持 3 条），并在 [package.sh](tools/package.sh) 临时目录剔除 `@ohos/rive` HAR 附带的 93 个未用示例 `rawfile`（19.43 MB）及在 [verify.py](tools/verify.py) 新增泄漏 `.riv` 护栏。
@@ -153,7 +153,7 @@
 ### 后续待办与暂缓项
 
 - **Stage 1–7 与 Batch A–E 开发及离线验证已全部完成**；本轮仅鸿蒙端适配，未执行真实 HAP Store 上架，也未启用 ArkGuard。
-- **待条件具备后推进**：真机与真实校园服务验收；配置 `HAPSTORE_API_KEY` 与 `HAPSTORE_APP_ID` 后按需手动触发 HAP Store 真实发布。
+- 真机与真实校园服务仍待验收。正式使用 HAP Store 前，应在 GitHub 的 `harmony-hapstore` 环境限制部署分支为 `main`，设置所需审批人，将 `HAPSTORE_API_KEY` 保存为环境密钥并配置 `HAPSTORE_APP_ID` 变量。
 - **继续暂缓**：动态 DEX 执行器（`supportedApi = 0`）、应用市场正式更新渠道、独立 ArkUI 转场/金标联盟、`PhoneBrowser.kt` UI 壳改写（PR6；`PhoneApp.kt` 已在 Batch E 删除）。
 
 

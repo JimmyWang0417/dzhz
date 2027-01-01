@@ -25,6 +25,8 @@ CATEGORY_PATTERN = re.compile(r"[a-zA-Z0-9_-]+")
 CHECKSUM_LINE_PATTERN = re.compile(r"([0-9a-fA-F]{64})\s+\*?(.+)")
 TRUNCATION_NOTICE = "\n\n……（完整更新日志请见应用内「设置 → 关于 → 更新日志」）"
 SUBMISSION_STATUS_LABELS = {0: "待审核", 1: "已上架"}
+OTHER_PLATFORMS = re.compile(r"安卓|Android|iOS|桌面端|Windows|macOS|Linux|PR 测试包|APK", re.I)
+EDIT_URL = re.compile(rf"https://{re.escape(hapstore_cli.HOST)}/[A-Za-z0-9_./-]+(?:\?[A-Za-z0-9_.=&-]+)?")
 
 
 def parse_key_value_file(path: Path) -> dict[str, str]:
@@ -36,6 +38,8 @@ def parse_key_value_file(path: Path) -> dict[str, str]:
         key, value = line.split("=", 1)
         key = key.strip()
         if key:
+            if key in values:
+                raise ValueError("安装包来源记录中包含重复字段")
             values[key] = value.strip()
     return values
 
@@ -60,8 +64,8 @@ def render_harmony_notes(
     if entry is None:
         body_lines.append("本次更新见应用内「设置 → 关于 → 更新日志」。")
     else:
-        items = entry.get("items") or []
-        issues = entry.get("issues") or []
+        items = [item for item in entry.get("items") or [] if not OTHER_PLATFORMS.search(item[1])]
+        issues = [issue for issue in entry.get("issues") or [] if not OTHER_PLATFORMS.search(issue)]
         if items:
             body_lines.append("### 更新内容")
             body_lines.append("")
@@ -191,17 +195,17 @@ def format_step_summary(report: dict) -> str:
     ]
     if missing:
         lines.append(f"- **待配置项**: {', '.join(f'`{item}`' for item in missing)}")
-    if report.get("login_status"):
+    if report.get("login_status") == "success":
         lines.append(f"- **密钥登录校验**: `{report['login_status']}`")
     response = report.get("response")
     if isinstance(response, dict):
-        if response.get("id") is not None:
+        if APP_ID_PATTERN.fullmatch(str(response.get("id"))):
             lines.append(f"- **投稿 ID**: `{response['id']}`")
         edit_url = response.get("edit_url") or response.get("url")
-        if edit_url:
+        if isinstance(edit_url, str) and EDIT_URL.fullmatch(edit_url):
             lines.append(f"- **编辑地址**: {edit_url}")
-        if "submission_status" in response:
-            status_val = response["submission_status"]
+        status_val = response.get("submission_status")
+        if type(status_val) is int:
             status_label = SUBMISSION_STATUS_LABELS.get(status_val, str(status_val))
             lines.append(f"- **审核状态**: {status_label} (`{status_val}`)")
     return "\n".join(lines)
@@ -232,6 +236,7 @@ def run_publish(
     developer: str | None = None,
     repo_url: str | None = None,
     commit: str | None = None,
+    expected_repository: str | None = None,
     api_key: str | None = None,
     notes_out: Path | None = None,
     report_out: Path | None = None,
@@ -263,8 +268,21 @@ def run_publish(
 
     resolved_version = (version or "").strip() or None
     resolved_version_code = (version_code or "").strip() or None
-    if version_properties is not None and version_properties.is_file():
+    if expected_repository is not None and version_properties is None:
+        raise ValueError("缺少安装包来源记录")
+    if version_properties is not None:
         props = parse_key_value_file(version_properties)
+        if expected_repository is not None and (
+            not re.fullmatch(r"[0-9a-f]{40}", commit or "")
+            or props.get("source") != f"{expected_repository}@{commit}"
+            or props.get("abi") != "arm64-v8a"
+            or props.get("signing") != "unsigned"
+            or not re.fullmatch(r"[a-zA-Z0-9_.-]+", props.get("versionName", ""))
+            or not APP_ID_PATTERN.fullmatch(props.get("versionCode", ""))
+            or (resolved_version and resolved_version != props["versionName"])
+            or (resolved_version_code and resolved_version_code != props["versionCode"])
+        ):
+            raise ValueError("安装包来源、架构、签名状态或版本与当前构建不符")
         if not resolved_version:
             resolved_version = props.get("versionName") or None
         if not resolved_version_code:
@@ -329,7 +347,7 @@ def run_publish(
     if not api_key_configured:
         if mode == "publish":
             raise ValueError(
-                f"缺少 HAPSTORE_API_KEY，请在 GitHub Repository Secrets 配置来自 {hapstore_cli.KEY_PAGE} 的开放 API 密钥。"
+                f"缺少 HAPSTORE_API_KEY，请在 GitHub 的 harmony-hapstore 环境中配置来自 {hapstore_cli.KEY_PAGE} 的开放 API 密钥。"
             )
         missing_for_live_publish.append("HAPSTORE_API_KEY")
 
@@ -407,6 +425,7 @@ def argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--developer")
     parser.add_argument("--repo-url")
     parser.add_argument("--commit")
+    parser.add_argument("--expected-repository", help="Require a matching CI source.txt and full --commit.")
     parser.add_argument("--notes-out", type=Path)
     parser.add_argument("--report-out", type=Path)
     parser.add_argument("--summary-out", type=Path)
@@ -435,6 +454,7 @@ def main(argv: list[str] | None = None) -> int:
             developer=args.developer,
             repo_url=args.repo_url,
             commit=args.commit,
+            expected_repository=args.expected_repository,
             api_key=api_key,
             notes_out=args.notes_out,
             report_out=args.report_out,
