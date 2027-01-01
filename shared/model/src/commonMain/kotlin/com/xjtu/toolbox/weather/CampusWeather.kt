@@ -28,11 +28,14 @@ data class CampusWeather(
     val hourly: List<WeatherReading>,
     /** 哪个校区附近的。旧版存下的没有这一项，都是兴庆。 */
     val campus: String = UsualCampus.DEFAULT,
+    /** 今天早上八点那一小时；过了也留着，[hourly] 里只有此刻以后的。 */
+    val morning: WeatherReading? = null,
 ) {
     fun isUsable(now: Instant): Boolean = now.epochSeconds - fetchedAt in 0 until MAX_AGE_SECONDS
 
     companion object {
         const val MAX_AGE_SECONDS = 4 * 60 * 60L
+        const val MORNING_HOUR = 8
     }
 }
 

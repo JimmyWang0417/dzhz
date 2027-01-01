@@ -24,8 +24,8 @@ sealed interface HeadItem {
     data class Exam(val exam: HomeExam) : HeadItem
     data class Notice(val bulletin: Bulletin, val urgent: Boolean) : HeadItem
 
-    /** 饭点、空堂这类顺带一提的建议，不算一件事。 */
-    data class Hint(val text: String) : HeadItem
+    /** 饭点、空堂这类顺带一提的建议，不算一件事。[care] 是关心的那几句里的哪一种。 */
+    data class Hint(val text: String, val care: CareKind? = null) : HeadItem
 
     /** 问一次怎么称呼用户；[suggestion] 是建议的叫法，没有为 null。 */
     data class AskName(val suggestion: String?) : HeadItem
@@ -65,7 +65,7 @@ data class HomeHeadline(
 /**
  * 头部的取舍（纯规则，不碰界面）：
  * - 大卡给最先到的那一件：课和日程、待办截止、考试、自习的教室有课按时间比；登录、同步这类提示不让。
- * - 小行只露一条，按重要公告 → 今天截止或明天以内的考试 → 顺带提示 → 其余待办和考试 → 问称呼 → 普通公告 → 小贴士挑。
+ * - 小行只露一条，按重要公告 → 今天截止或明天以内的考试 → 关心的话 → 顺带提示 → 其余待办和考试 → 问称呼 → 普通公告 → 小贴士挑。
  */
 object HomeHeadlines {
 
@@ -80,6 +80,7 @@ object HomeHeadlines {
         /** 「我坐这儿」标的教室。 */
         seat: StudySeat? = null,
         askName: HeadItem.AskName? = null,
+        care: CareKind? = null,
     ): HomeHeadline {
         val exams = listOfNotNull(exam)
         val timedTodos = todos.map { HeadItem.Todo(it, it.deadline()) }
@@ -102,6 +103,7 @@ object HomeHeadlines {
             ?: dated.firstOrNull { it.isPressing(now) }
             // 大卡里考场那一行已经很挤，开考时的天气写在它下面
             ?: leadExam?.weather?.let { HeadItem.Hint(it) }
+            ?: care?.let { HeadItem.Hint(it.text(), it) }
             ?: hint?.takeIf { it.isNotBlank() }?.let { HeadItem.Hint(it) }
             ?: dated.firstOrNull()
             ?: askName
@@ -192,9 +194,10 @@ object HomeHeadlines {
         return listOfNotNull(todo.item.source.takeIf { it.isNotBlank() }, time).joinToString(" · ").ifEmpty { null }
     }
 
-    private fun InboxItem.deadline(): LocalDateTime? =
-        expiresAt.takeIf { it > 0 }?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(CampusTimeZone) }
 }
+
+internal fun InboxItem.deadline(): LocalDateTime? =
+    expiresAt.takeIf { it > 0 }?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(CampusTimeZone) }
 
 /** 「距 1970 的分钟数」（commonMain 的 `LocalDateTime` 没有不带时区的 `toEpochSeconds`）。 */
 internal fun LocalDateTime.minutesFromEpoch(): Long = date.toEpochDays() * 24L * 60L + hour * 60L + minute

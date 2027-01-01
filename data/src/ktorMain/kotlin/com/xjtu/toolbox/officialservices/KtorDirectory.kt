@@ -7,12 +7,7 @@ import com.xjtu.toolbox.account.BrowserSessionHandoff
 import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.account.browserCookieInstalls
 import com.xjtu.toolbox.auth.AccountSwitchedException
-import com.xjtu.toolbox.auth.AuthExpiredException
-import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.LoginType
-import com.xjtu.toolbox.auth.SiteCall
-import com.xjtu.toolbox.auth.SiteRules
-import com.xjtu.toolbox.auth.YwtbToken
 import com.xjtu.toolbox.auth.campusIcon
 import com.xjtu.toolbox.auth.casSha256
 import com.xjtu.toolbox.auth.casText
@@ -26,6 +21,7 @@ import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.settings.cacheOwnerFilter
 import com.xjtu.toolbox.settings.visitAppCache
+import com.xjtu.toolbox.ywtb.YwtbApi
 import io.github.dzhz.ui.platform.BitmapLruCache
 import io.github.dzhz.ui.platform.decodeImage
 import io.github.dzhz.ui.platform.decodeImageSize
@@ -311,16 +307,9 @@ internal class KtorDirectory(
         if (accountEpoch != epoch || !current(owner)) throw AccountSwitchedException("")
         return accounts.withAccount(epoch) { session ->
             val channel = session.channel(LoginType.YWTB, interactive = true)
-            val token = channel.token(SiteRules.YWTB_TOKEN)?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
-            channel.send(
-                CasRequest(
-                    OfficialServicesQuery.URL,
-                    OfficialServicesQuery.headers(YwtbToken.subject(token)) + (YwtbToken.HEADER to token),
-                    json = OfficialServicesQuery.BODY,
-                ),
-                SiteCall.READ,
-                followRedirects = false,
-            ).text
+            YwtbApi(channel).query(OfficialServicesQuery.URL, OfficialServicesQuery.BODY, OfficialServicesQuery::headers)
+        }.also {
+            if (!current(owner)) throw AccountSwitchedException("")
         }
     }
 

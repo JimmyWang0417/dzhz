@@ -17,7 +17,9 @@ import com.xjtu.toolbox.widget.ScheduleCards
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -53,21 +55,12 @@ internal object KtorCampusLiveActivity {
     }
 
     fun setActiveRun(accountId: String, run: CampusLiveActivityPolicy.Snapshot.SportsRun?) {
-        val current = activeRunFlow.value
-        if (run == null) {
-            if (current?.first == accountId) {
-                activeRunFlow.value = null
-                notifyChanged()
-            }
-        } else {
-            activeRunFlow.value = accountId to run
-            notifyChanged()
-        }
+        if (run != null) activeRunFlow.value = accountId to run
+        else if (activeRunFlow.value?.first == accountId) activeRunFlow.value = null
     }
 
     fun clearActiveRun() {
         activeRunFlow.value = null
-        notifyChanged()
     }
 
     internal val currentActiveRun: Pair<String, CampusLiveActivityPolicy.Snapshot.SportsRun>?
@@ -77,7 +70,7 @@ internal object KtorCampusLiveActivity {
         get() = combine(refreshTicks, activeRunFlow) { tick, _ -> tick }
 
     internal suspend fun syncOnce(workspace: KtorWorkspace) {
-        if (workspace.isDemo || !workspace.isCurrent()) return
+        if (workspace.isDemo || workspace.isGuest || !workspace.isCurrent()) return
         val now = Clock.System.now()
         val nowMs = now.toEpochMilliseconds()
         val campusNow = now.toLocalDateTime(CampusTimeZone)
@@ -95,6 +88,7 @@ internal object KtorCampusLiveActivity {
         val buses = CampusLiveActivityPolicy.busesFromTimedReminders(timed, campusNow.date, nowMs)
         val venues = CampusLiveActivityPolicy.venuesFromTimedReminders(timed, campusNow.date, nowMs)
 
+        val showClasses = com.xjtu.toolbox.notification.DynamicSchedulePreferences().enabled
         val (classes, exams) = withContext(Dispatchers.Default) {
             runCatching {
                 val files = workspace.privateStorage
@@ -122,14 +116,17 @@ internal object KtorCampusLiveActivity {
                 } else {
                     emptyList<CampusLiveActivityPolicy.ClassCandidate>() to emptyList()
                 }
-            }.getOrDefault(emptyList<CampusLiveActivityPolicy.ClassCandidate>() to emptyList())
+            }.getOrElse {
+                if (it is CancellationException) throw it
+                emptyList<CampusLiveActivityPolicy.ClassCandidate>() to emptyList()
+            }
         }
 
         if (!workspace.isCurrent()) return
         val snapshot = CampusLiveActivityPolicy.resolve(
             isDemoOrGuest = false,
             nowMinuteOfDay = nowMinute,
-            classes = classes,
+            classes = if (showClasses) classes else emptyList(),
             activeRun = activeRun,
             librarySeat = librarySeat,
             buses = buses,
@@ -139,7 +136,7 @@ internal object KtorCampusLiveActivity {
         )
         runCatching {
             workspace.platform.notifications.syncCampusLiveActivity(snapshot, nowMs)
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     internal fun tickIntervalMs(accountId: String): Long =
@@ -148,19 +145,23 @@ internal object KtorCampusLiveActivity {
 
 @Composable
 internal fun KtorCampusLiveActivityEffect(workspace: KtorWorkspace, lifecycle: Lifecycle) {
-    if (workspace.isDemo) return
+    if (workspace.isDemo || workspace.isGuest) return
     DisposableEffect(workspace) {
         onDispose {
             KtorCampusLiveActivity.setActiveRun(workspace.accountId, null)
+            workspace.platform.notifications.clearCampusLiveActivityOnExit()
         }
     }
     LaunchedEffect(workspace, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            KtorCampusLiveActivity.changes.collectLatest {
+            launch {
                 while (isActive && workspace.isCurrent()) {
-                    KtorCampusLiveActivity.syncOnce(workspace)
                     delay(KtorCampusLiveActivity.tickIntervalMs(workspace.accountId))
+                    KtorCampusLiveActivity.notifyChanged()
                 }
+            }
+            KtorCampusLiveActivity.changes.conflate().collect {
+                KtorCampusLiveActivity.syncOnce(workspace)
             }
         }
     }

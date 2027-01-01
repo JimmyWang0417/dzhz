@@ -1145,7 +1145,7 @@ private fun DesktopMiscPage(
         AppRoute.TermReport -> DesktopTermReportScreen(auth, back)
 
         // 官方服务的屏在 :feature:campus，本端没接：免密靠内置浏览器注入统一认证的 TGC，桌面端没有这一套。
-        AppRoute.OfficialServices -> NotPortedScreen(onNavigate)
+        is AppRoute.OfficialServices -> NotPortedScreen(onNavigate)
         // 学校链接（#1056）是 Android 专属：域名接管靠清单声明与系统「打开支持的链接」，桌面端没有这一套。
         AppRoute.SchoolLinks -> NotPortedScreen(onNavigate)
 

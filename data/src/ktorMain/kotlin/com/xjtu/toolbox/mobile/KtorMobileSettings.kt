@@ -492,7 +492,8 @@ internal fun KtorDataPrivacySection(
 ) {
     val scope = rememberCoroutineScope()
     val platform = workspace?.platform ?: guestPlatform
-    val archive = platform?.archive
+    val owner = workspace?.takeIf { !it.isDemo && !it.isGuest && it.isCurrent() }
+    val archive = owner?.platform?.archive
     val s = DataStrings.current
 
     var cacheSizeText by remember(workspace, platform) { mutableStateOf(s.ktorSettingsCacheCalculating) }
@@ -533,31 +534,41 @@ internal fun KtorDataPrivacySection(
                 summary = if (archive != null) s.ktorSettingsExportArchiveSummary else s.ktorSettingsExportArchiveGuest,
                 startAction = { SettingsIcon(Icons.Default.CloudUpload, SettingsColors.Teal) },
                 onClick = {
-                    val activePlatform = platform ?: return@ArrowPreference
+                    if (archive == null || owner == null || !owner.isCurrent()) {
+                        showBriefMessage(s.ktorSettingsExportArchiveGuest)
+                        return@ArrowPreference
+                    }
                     scope.launch {
-                        val zip = archive?.buildSettingsArchiveZip()
-                        if (zip == null) {
-                            showFailure(s.ktorSettingsExportArchiveEmpty)
-                            return@launch
+                        try {
+                            if (!owner.isCurrent()) return@launch
+                            val zip = archive.buildSettingsArchiveZip()
+                            if (!owner.isCurrent()) return@launch
+                            if (zip == null) {
+                                showFailure(s.ktorSettingsExportArchiveEmpty)
+                                return@launch
+                            }
+                            val ok = owner.platform.saveZip("dzhz-settings.zip", zip, owner::isCurrent)
+                            if (ok && owner.isCurrent()) showBriefMessage(s.ktorSettingsExportArchiveDone)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            if (owner.isCurrent()) showFailure(owner.platform.errorMessage(error, s.ktorSettingsExportArchiveEmpty))
                         }
-                        val ok = activePlatform.saveZip("dzhz-settings.zip", zip, workspace?.let { it::isCurrent } ?: { true })
-                        if (ok) showBriefMessage(s.ktorSettingsExportArchiveDone)
-                        onAppearanceChanged()
                     }
                 },
             )
-            if (archive != null) {
+            if (archive != null && owner != null) {
                 ArrowPreference(
                     title = s.ktorSettingsImportArchive,
                     summary = s.ktorSettingsImportArchiveSummary,
                     startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
                     onClick = {
-                        if (!picking && pending == null) {
+                        if (!picking && pending == null && owner.isCurrent()) {
                             picking = true
                             pickerScope.launch {
                                 try {
                                     val entries = withContext(Dispatchers.IO) { archive.pickArchiveEntries() }
-                                    if (entries != null) pending = KtorArchiveSelection(entries)
+                                    if (entries != null && owner.isCurrent()) pending = KtorArchiveSelection(entries)
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (_: Exception) {
@@ -572,14 +583,14 @@ internal fun KtorDataPrivacySection(
             }
         },
         individual = null,
-        cloudBackup = if (platform == null || workspace?.isDemo == true) null else ({
-            val remoteHost = remember(platform, workspace) {
-                platform.archive.createRemoteBackupHost(
+        cloudBackup = if (archive == null || owner == null) null else ({
+            val remoteHost = remember(archive, owner) {
+                archive.createRemoteBackupHost(
                     allowCredentials = false,
                     onScheduleChanged = {
-                        if (workspace != null) {
-                            workspace.scope.launch {
-                                workspace.platform.notifications.syncWebDavDeferredSchedule(workspace.accountId, workspace::isCurrent)
+                        if (owner.isCurrent()) {
+                            owner.scope.launch {
+                                owner.platform.notifications.syncWebDavDeferredSchedule(owner.accountId, owner::isCurrent)
                             }
                         }
                     },
@@ -649,14 +660,14 @@ internal fun KtorDataPrivacySection(
     }
 
     val selection = pending
-    if (selection != null && archive != null) key(selection) {
+    if (selection != null && archive != null && owner != null) key(selection) {
         val dialogScope = rememberCoroutineScope()
         var mergePlan by remember { mutableStateOf<SharedArchivePlanOutcome.Planned?>(null) }
         var mirrorPlan by remember { mutableStateOf<SharedArchivePlanOutcome.Planned?>(null) }
         var importNote by remember { mutableStateOf<String?>(null) }
         var importBusy by remember { mutableStateOf(false) }
         var needMirror by remember { mutableStateOf(false) }
-        val isCurrentImport = { selection.open && (workspace?.isCurrent() ?: true) }
+        val isCurrentImport = { selection.open && owner.isCurrent() }
 
         fun close() {
             selection.close()
@@ -720,6 +731,10 @@ internal fun KtorDataPrivacySection(
                             is SharedArchiveImportOutcome.AlreadyImported -> importNote = s.ktorSettingsImportAlready
                             is SharedArchiveImportOutcome.Failed -> importNote = s.ktorSettingsImportFailed(outcome.reason)
                         }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        if (isCurrentImport()) importNote = owner.platform.errorMessage(error, s.ktorSettingsImportUnreadable)
                     } finally {
                         importBusy = false
                     }

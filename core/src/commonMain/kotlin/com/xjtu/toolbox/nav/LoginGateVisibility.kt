@@ -55,6 +55,7 @@ class MobileRouteGate internal constructor(
 fun AppRoute.mobileRouteGate(demo: Boolean, nativeTab: Boolean, pinnedTab: Boolean): MobileRouteGate? {
     val type = mobileGateType(demo, nativeTab, pinnedTab) ?: return null
     val title = if (pinnedTab) BottomBarTabs.label(this)
-        else AppServices.all.firstOrNull { it.route == this }?.title ?: type.label
+        // 带着服务名这类参数进来的，去掉参数再找
+        else AppServices.all.firstOrNull { it.route.id == id.substringBefore('?') }?.title ?: type.label
     return MobileRouteGate(this, type, title)
 }

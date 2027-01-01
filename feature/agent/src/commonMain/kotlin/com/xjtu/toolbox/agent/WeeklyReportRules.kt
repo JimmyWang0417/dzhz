@@ -95,7 +95,7 @@ object WeeklyReportFacts {
         fun deadlineMs(d: LmsDue): Long? = lmsInstant(d.deadline)?.toEpochMilliseconds()
 
         val thisWeek = dues.filter { d ->
-            deadlineMs(d)?.let { it in (nowMs - 7 * DAY_MS)..nowMs } == true
+            deadlineMs(d)?.let { it in (nowMs - 7 * DAY_MS)..<nowMs } == true
         }
         val overdue = thisWeek.count { !it.submitted }
 

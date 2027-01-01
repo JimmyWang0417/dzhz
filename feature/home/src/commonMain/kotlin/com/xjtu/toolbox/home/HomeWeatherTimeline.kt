@@ -15,7 +15,20 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
 /** 各端沿用首页已有的课表和节假日缓存，不把系统日历、考试或普通待办当成课程。 */
-data class HomeWeatherDay(val date: LocalDate, val courses: List<CourseItem>) {
+data class HomeWeatherDay(
+    val date: LocalDate,
+    val courses: List<CourseItem>,
+    /** 课、自建日程和排进课表的考试占着的时段，分钟。 */
+    val busy: List<IntRange> = emptyList(),
+) {
+    /** 把只占时间、不算课的也算进来（安卓的系统日历）；[extra] 按 [startOfTerm] 起的周次取今天的。 */
+    fun alsoBusy(extra: List<CourseItem>, startOfTerm: LocalDate): HomeWeatherDay {
+        val week = TermWeeks.weekOf(startOfTerm, date)
+        val summer = XjtuTime.isSummerTime(date.month.ordinal + 1)
+        val today = extra.filter { it.dayOfWeek == date.dayOfWeek.ordinal + 1 && it.isInWeek(week) }
+        return copy(busy = busy + today.mapNotNull { item -> item.lesson(summer)?.let { it.start until it.end } })
+    }
+
     companion object {
         fun from(
             date: LocalDate,
@@ -25,10 +38,14 @@ data class HomeWeatherDay(val date: LocalDate, val courses: List<CourseItem>) {
         ): HomeWeatherDay? {
             val week = TermWeeks.weekOf(startOfTerm ?: return null, date)
             if (week <= 0) return null
-            return HomeWeatherDay(date, courses.filter {
-                it.dayOfWeek == date.dayOfWeek.ordinal + 1 && it.isInWeek(week) &&
-                    !it.isExam && !it.isAgenda && !it.isSystemCalendar && (date !in holidays || it.isUserCreated)
-            })
+            val today = courses.filter {
+                it.dayOfWeek == date.dayOfWeek.ordinal + 1 && it.isInWeek(week) && !it.isSystemCalendar && (date !in holidays || it.isUserCreated)
+            }
+            val summer = XjtuTime.isSummerTime(date.month.ordinal + 1)
+            return HomeWeatherDay(
+                date, today.filter { !it.isExam && !it.isAgenda },
+                busy = today.mapNotNull { item -> item.lesson(summer)?.let { it.start until it.end } },
+            )
         }
     }
 }

@@ -15,7 +15,7 @@ private val CAMPUS_POINTS = mapOf(
 
 internal fun openMeteoUrl(campus: String): String =
     "https://api.open-meteo.com/v1/forecast?${CAMPUS_POINTS[campus] ?: CAMPUS_POINTS.getValue(UsualCampus.DEFAULT)}" +
-        "&current=temperature_2m,weather_code,snow_depth&hourly=temperature_2m,weather_code&forecast_hours=48&timeformat=unixtime"
+        "&current=temperature_2m,weather_code,snow_depth&hourly=temperature_2m,weather_code&past_hours=24&forecast_hours=48&timeformat=unixtime"
 
 @Serializable
 internal data class OpenMeteoForecast(val current: Current, val hourly: Hourly) {
@@ -35,13 +35,18 @@ internal data class OpenMeteoForecast(val current: Current, val hourly: Hourly) 
     )
 
     /** 缺值的小时跳过，不当成没有雨雪。 */
-    fun toCampusWeather(fetchedAt: Long, campus: String = UsualCampus.DEFAULT) = CampusWeather(
-        campus = campus,
-        fetchedAt = fetchedAt,
-        current = WeatherReading(current.time, current.code, current.temperature),
-        hasSnowCover = current.snowDepth?.let { it > 0 },
-        hourly = hourly.time.mapIndexedNotNull { i, time ->
+    fun toCampusWeather(fetchedAt: Long, campus: String = UsualCampus.DEFAULT): CampusWeather {
+        val now = WeatherReading(current.time, current.code, current.temperature)
+        val all = hourly.time.mapIndexedNotNull { i, time ->
             WeatherReading(time, hourly.code.getOrNull(i) ?: return@mapIndexedNotNull null, hourly.temperature.getOrNull(i) ?: return@mapIndexedNotNull null)
-        },
-    )
+        }
+        return CampusWeather(
+            campus = campus,
+            fetchedAt = fetchedAt,
+            current = now,
+            hasSnowCover = current.snowDepth?.let { it > 0 },
+            hourly = all.filter { it.time > now.time - 3600 },
+            morning = all.firstOrNull { it.campusTime.date == now.campusTime.date && it.campusTime.hour == CampusWeather.MORNING_HOUR },
+        )
+    }
 }

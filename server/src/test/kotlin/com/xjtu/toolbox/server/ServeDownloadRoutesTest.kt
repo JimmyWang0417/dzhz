@@ -286,6 +286,13 @@ class ServeDownloadRoutesTest {
         // 完成之后不再出现在「进度」那一屏（它只列活跃任务）
         assertEquals(0, envelopeData(http.get("$DOWNLOAD_PATH/$DOWNLOAD_PROGRESS")).arrOf("tasks").size)
 
+        // A later external truncation must invalidate both endpoints, even with no new download.
+        val replay = root.walkTopDown().single { it.isFile }
+        replay.writeBytes(ByteArray(12))
+        assertEquals(0, envelopeData(http.get("$DOWNLOAD_PATH/$DOWNLOAD_PROGRESS")).optInt("completed"))
+        assertEquals(0, envelopeData(http.get(DOWNLOAD_PATH)).optInt("completed"))
+        awaitStatus(http, id, DownloadStatus.FAILED)
+
         // ── 删一条：默认连文件一起删 ──
         val removed = http.delete("$DOWNLOAD_PATH/$id")
         assertEquals(200, removed.statusCode())
@@ -697,6 +704,7 @@ private class GatedEngine : DownloadEngine {
         onProgress(50, 100)
         started.complete(Unit)
         release.await()
+        File(request.filePath).writeBytes(ByteArray(100))
         onProgress(100, 100)
         return DownloadOutcome(downloadedBytes = 100, totalBytes = 100)
     }

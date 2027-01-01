@@ -38,6 +38,7 @@ import com.xjtu.toolbox.nav.rememberScreenCornerPx
 import com.xjtu.toolbox.plugin.rememberPluginServices
 import com.xjtu.toolbox.profile.ProfileTab
 import io.github.dzhz.ui.glass.live.rememberGlassSearchBarState
+import com.xjtu.toolbox.officialservices.OfficialServicesQuery
 import com.xjtu.toolbox.search.campusDirectories
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
@@ -131,7 +132,10 @@ internal fun MainScreen(
         searchHost = MobileSearchHost(
             accountType = if (demo != null) AccountType.UNDERGRADUATE else loginState.accountType,
             extraServices = { rememberPluginServices() },
-            directories = remember(loginState.accountId, demo) { campusDirectories(if (demo == null) DataCache(context, loginState.accountId.ifBlank { null }) else null) },
+            directories = remember(loginState.accountId, demo) {
+                val cache = if (demo == null) DataCache(context, loginState.accountId.ifBlank { null }) else null
+                campusDirectories(cache, cache?.let { { it.getStale(OfficialServicesQuery.CACHE_KEY) } })
+            },
             openWithWebVpn = { pageDeps.onOpenWithWebVpn(WebVpnUtil.toVpnUrl(it)) },
         ),
         isLoggedIn = demo != null || loginState.isLoggedIn,

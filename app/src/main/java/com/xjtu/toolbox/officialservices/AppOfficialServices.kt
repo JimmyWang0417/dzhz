@@ -44,6 +44,7 @@ fun AppOfficialServicesPage(
     manager: SessionManager?,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
+    find: String = "",
 ) {
     val appContext = LocalContext.current.applicationContext
     // 订阅访问模式：切换校内外时按钮文字和实际打开方式一起变
@@ -54,6 +55,7 @@ fun AppOfficialServicesPage(
         },
         onBack = onBack,
         onOpen = onOpen,
+        find = find,
         offCampus = accessMode == AccessMode.WEBVPN,
         toVpnUrl = { WebVpnUtil.toVpnUrl(it) },
         // 直接问系统（WebView 也按它拦），不另抄一份 network_security_config.xml 的白名单

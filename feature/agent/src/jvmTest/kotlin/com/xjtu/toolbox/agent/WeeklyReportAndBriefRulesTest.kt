@@ -54,6 +54,16 @@ class WeeklyReportAndBriefRulesTest {
     }
 
     @Test
+    fun exactDeadlineIsCountedOnce() {
+        val deadline = "2026-04-19T12:00:00Z"
+        val due = LmsDue(courseId = 1, courseName = "Math", activityId = 1, title = "HW", deadline = deadline, submitted = false)
+        val stats = WeeklyReportFacts.compute(listOf(due), emptyList(), LocalDate(2026, 4, 19), Instant.parse(deadline).toEpochMilliseconds())
+        assertEquals(0, stats.weekHomeworkCount)
+        assertEquals(1, stats.totalUpcomingCount)
+        assertFalse(PidaiBriefRules.WEEKLY_COMMENT_INSTRUCTION.contains("\"title\""))
+    }
+
+    @Test
     fun computesHomeworkUpcomingDdlAndCardSpendDiff() {
         val nowMs = Instant.parse("2026-04-19T12:00:00Z").toEpochMilliseconds()
         val today = LocalDate(2026, 4, 19)

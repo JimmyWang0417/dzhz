@@ -702,7 +702,10 @@ object CampusLiveActivityPolicy {
                 flightLastContent = snapshot.destination.take(16),
                 flightAdditionalText = "${snapshot.departureTimeText} 发车 · 校园班车",
                 badgeText = "${snapshot.remainingMinutes}分后发车",
-                aliveSeconds = aliveSecondsFor(snapshot.remainingMinutes * 60L),
+                aliveSeconds = aliveSecondsFor(
+                    countdownEnd?.takeIf { nowEpochMs > 0L }?.let { (it - nowEpochMs) / 1000L }
+                        ?: (snapshot.remainingMinutes * 60L),
+                ),
             )
         }
 
@@ -738,7 +741,10 @@ object CampusLiveActivityPolicy {
                 pickupTitle = pickupTitle,
                 pickupContent = pickupContent,
                 badgeText = badge,
-                aliveSeconds = aliveSecondsFor(snapshot.remainingMinutes * 60L),
+                aliveSeconds = aliveSecondsFor(
+                    countdownEnd?.takeIf { nowEpochMs > 0L }?.let { (it - nowEpochMs) / 1000L }
+                        ?: (snapshot.remainingMinutes * 60L),
+                ),
             )
         }
 
@@ -770,7 +776,10 @@ object CampusLiveActivityPolicy {
                 pickupTitle = "预约场地",
                 pickupContent = courtDisplay,
                 badgeText = badge,
-                aliveSeconds = aliveSecondsFor(snapshot.remainingMinutes * 60L),
+                aliveSeconds = aliveSecondsFor(
+                    countdownEnd?.takeIf { nowEpochMs > 0L }?.let { (it - nowEpochMs) / 1000L }
+                        ?: (snapshot.remainingMinutes * 60L),
+                ),
             )
         }
 

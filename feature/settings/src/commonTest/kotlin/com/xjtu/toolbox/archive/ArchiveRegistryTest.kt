@@ -39,6 +39,11 @@ class ArchiveRegistryTest {
         assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("serve_schedule", "web_schedule_secret"))
         assertTrue(ArchiveRegistry.isExcluded("cas_gate"))
         assertTrue(ArchiveRegistry.isExcluded("agent_config_fallback"))
+        assertTrue(ArchiveRegistry.isExcluded("home_care"))
+        assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("home_care", "late_night"))
+        // 账号删了但留着缓存时，拆不出账号后缀，只剩整个文件名
+        assertTrue(ArchiveRegistry.isExcluded("home_care_2203112345"))
+        assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("home_care_2203112345", "late_night"))
         assertTrue(ArchiveRegistry.isExcluded("plugin_kv_top.dzhz.demo"))
         assertTrue(ArchiveRegistry.isExcluded("plugin_widget_top.dzhz.demo"))
         assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("plugin_kv_top.dzhz.demo", "k"))

@@ -18,6 +18,7 @@ object LibrarySeatStore {
     private const val KEY_TIMER_OBSERVED = "timer_observed"
 
     /** 用户上次操作成功的时刻；已经记下的那份结果是什么时候查的。见 [LibraryBookingOrder]。 */
+    private const val KEY_TIMER_LEAVE_MINUTES = "timer_leave_minutes"
     private const val KEY_TIMER_LOCAL_AT = "timer_local_at"
     private const val KEY_ACCEPTED_AT = "accepted_at"
 
@@ -103,6 +104,7 @@ object LibrarySeatStore {
             kind = kind,
             deadlineEpochMs = deadline,
             observedAtEpochMs = observed,
+            leaveMinutes = p.getLong(KEY_TIMER_LEAVE_MINUTES, -1L).takeIf { it > 0L },
         )
     }
 
@@ -113,12 +115,14 @@ object LibrarySeatStore {
                 .remove(KEY_TIMER_KIND)
                 .remove(KEY_TIMER_DEADLINE)
                 .remove(KEY_TIMER_OBSERVED)
+                .remove(KEY_TIMER_LEAVE_MINUTES)
         } else {
             editor.putString(KEY_TIMER_SEAT, timer.seatId)
                 .putString(KEY_TIMER_AREA, timer.area.orEmpty())
                 .putString(KEY_TIMER_KIND, timer.kind.name)
                 .putLong(KEY_TIMER_DEADLINE, timer.deadlineEpochMs ?: -1L)
                 .putLong(KEY_TIMER_OBSERVED, timer.observedAtEpochMs)
+                .putLong(KEY_TIMER_LEAVE_MINUTES, timer.leaveMinutes ?: -1L)
         }
     }
 

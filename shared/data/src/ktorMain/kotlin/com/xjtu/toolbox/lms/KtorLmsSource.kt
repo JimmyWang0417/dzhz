@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.util.safeIntOrNull
 import kotlinx.coroutines.flow.Flow
@@ -33,22 +34,21 @@ internal class KtorLmsSource(
     private val postReceipt: suspend (LmsMessageApi.Receipt) -> Int,
     private val rmsRequest: suspend (LmsReplayRequest.Rms) -> JsonObject?,
 ) : LmsSource {
-    private var replayVersion: Long? = null
-    private var replayApi: LmsReplayApi? = null
+    private val replayLock = Any()
+    private var replayApi: Pair<Long, LmsReplayApi>? = null
 
     private suspend fun replays(code: String, activityId: Int, version: Long): List<LmsReplayVideo> {
-        identity.checkVersion(version)
-        val api = replayApi?.takeIf { replayVersion == version } ?: LmsReplayApi { request ->
+        val api = synchronizedBlock(replayLock) {
             identity.checkVersion(version)
-            val result = when (request) {
-                is LmsReplayRequest.Player -> readResponse(request.url.removePrefix("$LMS_SITE_URL/"), null)
-                is LmsReplayRequest.Rms -> rmsRequest(request)
-            }
-            identity.checkVersion(version)
-            result
-        }.also {
-            replayVersion = version
-            replayApi = it
+            replayApi?.takeIf { it.first == version }?.second ?: LmsReplayApi { request ->
+                identity.checkVersion(version)
+                val result = when (request) {
+                    is LmsReplayRequest.Player -> readResponse(request.url.removePrefix("$LMS_SITE_URL/"), null)
+                    is LmsReplayRequest.Rms -> rmsRequest(request)
+                }
+                identity.checkVersion(version)
+                result
+            }.also { replayApi = version to it }
         }
         return api.videos(code, activityId).also { identity.checkVersion(version) }
     }
@@ -89,7 +89,10 @@ internal class KtorLmsSource(
 
     override suspend fun completedHomework(courseId: Int) = courseCatalog { it.completedHomework(courseId) }
 
-    override suspend fun currentUserId() = request(LmsIndexProfile.PROFILE)["id"].safeIntOrNull()?.takeIf { it > 0 }
+    override suspend fun currentUserId(): Int {
+        val version = identity.verify { profileId() }
+        return identity.checkProfile(version, profileId())
+    }
 
     private suspend fun <T> readActivity(block: suspend (LmsActivityReader) -> T): T {
         var version: Long? = null
@@ -99,7 +102,11 @@ internal class KtorLmsSource(
                 identity.checkVersion(bound)
                 readResponse(path, null).also { identity.checkVersion(bound) }
             },
-            currentUser = { profileId() },
+            currentUser = {
+                val bound = version ?: identity.verify { profileId() }.also { version = it }
+                identity.checkVersion(bound)
+                identity.checkProfile(bound, profileId())
+            },
             replays = { code, id -> replays(code, id, checkNotNull(version)) },
         )
         return block(reader).also { version?.let(identity::checkVersion) }
@@ -167,9 +174,10 @@ internal class KtorLmsSource(
             val page = http.request("$LMS_SITE_URL/${LmsIndexProfile.PATH}", null)
             identity.checkVersion(version)
             val profile = readResponse(LmsIndexProfile.PROFILE, null)
+            identity.checkProfile(version, profile["id"].safeIntOrNull())
             val index = LmsIndexProfile.resolve(page) { profile }
-            identity.checkVersion(version)
-            index.orgId.takeIf { index.id > 0 && index.id == profile["id"].safeIntOrNull() }.also { identity.checkVersion(version) }
+            identity.checkProfile(version, index.id)
+            index.orgId
         },
         post = { receipt ->
             val version = identity.verify { profileId() }

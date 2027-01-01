@@ -35,6 +35,14 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
             agentEnabledRevision++
         }
 
+    /** 首页关心的那几句说不说。 */
+    var homeCare: Boolean
+        get() = homeCareRevision.let { store.getBoolean("home_care", true) }
+        set(value) {
+            store.putBoolean("home_care", value)
+            homeCareRevision++
+        }
+
     /** A voice request can only complete while the opt-out preference is unchanged. */
     val agentAvailabilityRevision: Int get() = agentEnabledRevision
 
@@ -319,6 +327,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
 
     companion object {
         private var agentEnabledRevision by singletonState { mutableIntStateOf(0) }
+        private var homeCareRevision by singletonState { mutableIntStateOf(0) }
 
         private val HERO_BACKGROUNDS = setOf("liquid", "solid", "forest", "pixel", "custom", "none")
         private val HERO_PALETTES = setOf("auto", "midnight", "orchid", "blossom", "lagoon", "honey", "custom")

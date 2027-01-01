@@ -31,9 +31,8 @@ class PublicImageLoads<T>(maxConcurrent: Int = 6) {
     ): T? {
         val request = Request(url, load)
         return decodes.join(request to variant) {
-            permits.withPermit {
-                downloads.join(request) { load(url) }?.let { decode(it) }
-            }
+            val bytes = downloads.join(request) { permits.withPermit { load(url) } }
+            bytes?.let { permits.withPermit { decode(it) } }
         }
     }
 

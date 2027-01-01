@@ -181,7 +181,7 @@ class RowDocuments(
         val existing = stamp(key)
         if (existing == "-") return existing
         val sanitize = isActivitySnapshot(key, type)
-        if (existing != null && (!sanitize || changes?.sanitized?.contains(key) == true || db.query(
+        if (existing != null && (!sanitize || changes?.sanitized?.contains(key) == true || changes?.cleared != true && db.query(
                 "SELECT version FROM activity_sanitization WHERE k=${quote(key)}",
             ) { it.long(0) }.singleOrNull() == ACTIVITY_SANITIZATION_VERSION)
         ) return existing

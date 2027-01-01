@@ -17,7 +17,7 @@ import kotlinx.coroutines.test.runTest
 @OptIn(ExperimentalCoroutinesApi::class)
 class PublicImageLoadsTest {
     @Test fun sharesOnlyWithinOneLoaderAndVariant() = runTest {
-        val queue = PublicImageLoads<Int>()
+        val queue = PublicImageLoads<Int>(maxConcurrent = 1)
         var downloads = 0
         var decodes = 0
         val load: suspend (String) -> ByteArray? = { downloads++; delay(10); byteArrayOf(1) }

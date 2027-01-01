@@ -170,7 +170,6 @@ import com.xjtu.toolbox.library.LibraryFocus
 import com.xjtu.toolbox.library.LibraryScreen
 import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.library.parseLibrarySeatQr
-import com.xjtu.toolbox.lms.KtorLmsIdentity
 import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.lms.LocalLmsRoute
@@ -228,6 +227,7 @@ import com.xjtu.toolbox.dzpz.TranscriptScreen
 import com.xjtu.toolbox.venue.MobileVenuePage
 import com.xjtu.toolbox.webvpn.WebVpnConverterScreen
 import com.xjtu.toolbox.webvpn.WebVpnDenied
+import com.xjtu.toolbox.webvpn.WebVpnUrl
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
 import com.xjtu.toolbox.yellowpage.mobileYellowPageApi
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
@@ -469,6 +469,7 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
 
         is AppRoute.PluginWeb -> {
             val workspace = context.workspace
+            if (workspace.isDemo) return KtorNoDemoPage(DataStrings.current.ktorWebPluginTitle, context)
             val identity by workspace.accounts.state.collectAsState()
             val plugins = rememberKtorPlugins(context)
             KtorWebPluginRoute(
@@ -478,12 +479,12 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
                 mainTabs = context.tabs,
                 tabId = context.tabId,
                 identity = identity,
-                active = identity.active,
+                workspace = workspace,
                 epoch = workspace.epoch,
                 vpn = workspace.vpn,
                 plugins = plugins,
                 pluginPositions = workspace.pluginPositions,
-                lmsIdentity = KtorLmsIdentity(),
+                lmsIdentity = workspace.lmsIdentity,
                 onBack = context.back,
                 renderBrowser = { browserPage, _ ->
                     val pluginAsk: ((AgentForward) -> Unit)? = null
@@ -1586,7 +1587,7 @@ private fun KtorLmsPage(context: KtorPageContext, route: AppRoute.Lms) {
                                     epoch = workspace.epoch,
                                     accountId = workspace.accountId,
                                 ),
-                                KtorLmsIdentity(),
+                                workspace.lmsIdentity,
                             )
                         }
                         KtorEmbeddedBrowserView(page, workspace, onClose, classroom = true)
@@ -1771,12 +1772,10 @@ private fun KtorZyxfPage(context: KtorPageContext) = ZyxfRoutePage(context.back)
 @Composable
 private fun KtorDownloadsPage(context: KtorPageContext, route: AppRoute.DownloadManager) {
     val workspace = context.workspace
-    val scope = rememberCoroutineScope()
-    val replays = remember(workspace) {
-        workspace.platform.media.createReplayDownloads(workspace.epoch, workspace.accountId, scope) { id ->
-            val lms = workspace.lms ?: error(DataStrings.current.ktorSessionExpired)
-            lms.activityDetail(id)
-        }
+    val replays = workspace.replayDownloads
+    if (replays == null || !workspace.isCurrent()) {
+        KtorPageBox { ErrorState(DataStrings.current.ktorSessionExpired, onRetry = null, modifier = Modifier.fillMaxSize()) }
+        return
     }
     val files = workspace.exportedFiles
     var playing by remember(replays) { mutableStateOf<VideoPlayRequest?>(null) }
@@ -1802,8 +1801,9 @@ private fun KtorDownloadsPage(context: KtorPageContext, route: AppRoute.Download
 @Composable
 private fun KtorBrowserPage(context: KtorPageContext, route: AppRoute.Browser) {
     val workspace = context.workspace
-    val handoff = remember(workspace.epoch, route.url) {
-        KtorBrowserHandoffBus.consume(workspace.epoch, route.url)
+    val handoff = remember(workspace, route.url) {
+        if (workspace.isDemo || workspace.isGuest || !workspace.isCurrent()) null
+        else KtorBrowserHandoffBus.consume(workspace.epoch, route.url)
     }
     val page = remember(workspace, route) {
         workspace.platform.browser.openPage(
@@ -1812,10 +1812,10 @@ private fun KtorBrowserPage(context: KtorPageContext, route: AppRoute.Browser) {
                 thenUrl = route.then,
                 staticLink = route.external,
                 epoch = workspace.epoch,
-                accountId = if (workspace.isDemo) null else workspace.accountId,
+                accountId = workspace.accountId.takeUnless { workspace.isDemo || workspace.isGuest },
                 handoff = handoff,
             ),
-            KtorLmsIdentity(),
+            workspace.lmsIdentity,
         )
     }
     KtorEmbeddedBrowserView(
@@ -1856,7 +1856,12 @@ internal fun KtorEmbeddedBrowserView(
     val scope = rememberCoroutineScope()
     val shareLink = rememberShareLink()
     val s = DataStrings.current
-    val isWebVpn = page.url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)
+    val isWebVpn = WebVpnUrl.isWebVpnUrl(page.url)
+    val openOriginal: () -> Unit = {
+        val target = page.actionUrl(workspace.vpn)
+        if (target == null) showBriefMessage(s.ktorBrowserActionUnavailable)
+        else scope.launch { if (workspace.isCurrent()) workspace.platform.openExternalBrowser(target) }
+    }
     val askAgentAction: (() -> Unit)? = onAskAgent?.let { callback ->
         {
             val forward = buildBrowserAgentForward(
@@ -1901,10 +1906,7 @@ internal fun KtorEmbeddedBrowserView(
                         page.load(target)
                     }
                 }) else null,
-                onExternal = {
-                    val target = page.actionUrl(workspace.vpn) ?: page.url
-                    scope.launch { workspace.platform.openExternalBrowser(target) }
-                },
+                onExternal = openOriginal,
                 onMenuExpandedChange = { page.menuOpen = it },
             )
         }
@@ -1917,10 +1919,7 @@ internal fun KtorEmbeddedBrowserView(
                 MobileBrowserError(
                     message = msg,
                     retry = page::retry,
-                    openOriginal = {
-                        val target = page.actionUrl(workspace.vpn) ?: page.url
-                        scope.launch { workspace.platform.openExternalBrowser(target) }
-                    },
+                    openOriginal = openOriginal,
                 )
             }
         }
@@ -2029,7 +2028,8 @@ private object KtorBrowserHandoffBus {
 
     fun consume(epoch: Long, url: String): com.xjtu.toolbox.account.BrowserSessionHandoff? {
         val current = handoff
-        val match = current != null && this.epoch == epoch && this.url == url
+        if (this.epoch == epoch && this.url != url) return null
+        val match = current != null && this.epoch == epoch
         this.epoch = -1L
         this.url = ""
         this.handoff = null
