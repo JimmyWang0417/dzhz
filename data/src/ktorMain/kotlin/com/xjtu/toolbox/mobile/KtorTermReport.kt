@@ -22,6 +22,7 @@ import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.fitness.FitnessSource
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.jwapp.TermScore
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.JwxtScheduleSource
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.termreport.MusicState
@@ -44,6 +45,8 @@ import com.xjtu.toolbox.util.AppJson
 import io.github.dzhz.ui.page.LocalPageVisible
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import androidx.compose.runtime.snapshotFlow
@@ -57,7 +60,6 @@ import androidx.compose.runtime.snapshotFlow
 internal fun KtorTermReportPage(context: KtorPageContext) {
     val workspace = context.workspace
     val demo = context.demo
-    val scope = rememberCoroutineScope()
     var logo by remember(workspace) { mutableStateOf<String?>(null) }
     var installDate by remember(workspace) { mutableStateOf<LocalDate?>(null) }
     LaunchedEffect(workspace) {
@@ -82,11 +84,8 @@ internal fun KtorTermReportPage(context: KtorPageContext) {
         }
         remember(workspace, pageEnv) { KtorTermReportEnvAdapter(workspace, pageEnv) }
     }
-    val surface = remember(workspace) {
-        workspace.platform.report.createViewer(scope, workspace::isCurrent)
-    }
-    val host = remember(workspace, env, surface) {
-        KtorTermReportHost(workspace, env, surface) { logo }
+    val host = remember(workspace, env) {
+        KtorTermReportHost(workspace, env) { logo }
     }
     TermReportScreen(host = host, onBack = context.back, onNavigate = context.open)
 }
@@ -94,7 +93,6 @@ internal fun KtorTermReportPage(context: KtorPageContext) {
 private class KtorTermReportHost(
     private val workspace: KtorWorkspace,
     override val env: TermReportEnv,
-    private val surface: ReportViewerSurface,
     private val logoProvider: () -> String?,
 ) : TermReportHost {
     override val debugTools: Boolean get() = workspace.platform.appPreview
@@ -132,7 +130,12 @@ private class KtorTermReportHost(
 
     @Composable
     override fun Web(content: ReportWebContent, events: ReportWebEvents, modifier: Modifier) {
-        val bridgePage = remember(surface, workspace) { KtorReportWebPage(surface, workspace.scope) }
+        // 渲染进程退出会关掉这次 Web。重新打开时连同原生端令牌一起重建。
+        val scope = rememberCoroutineScope()
+        val surface = remember(workspace, content.html) {
+            workspace.platform.report.createViewer(scope, workspace::isCurrent)
+        }
+        val bridgePage = remember(surface) { KtorReportWebPage(surface, scope) }
         val currentEvents by rememberUpdatedState(events)
         DisposableEffect(surface, bridgePage) {
             surface.setRendererGoneListener { currentEvents.onGone() }
@@ -146,7 +149,7 @@ private class KtorTermReportHost(
             html = remember(content.html) { content.prepared() },
             annual = content.paper,
             modifier = modifier,
-            onLoad = { events.onLoaded(bridgePage) },
+            onLoad = { currentEvents.onLoaded(bridgePage) },
         )
     }
 }
@@ -159,7 +162,13 @@ private class KtorReportWebPage(
         // Keep evaluation isolated to the approved native report surface actions.
         when {
             "__setPrivate" in script && "__slideParts" in script -> {
-                onResult?.invoke(surface.modern?.toString())
+                if (onResult == null) return
+                val modern = surface.modern
+                if (modern != null) onResult(modern.toString())
+                else scope.launch {
+                    val ready = snapshotFlow { surface.modern }.filterNotNull().first()
+                    if (surface.isAttached) onResult(ready.toString())
+                }
             }
             "__openToc" in script || "openContents" in script || "toc" in script -> {
                 surface.openContents()
@@ -184,7 +193,17 @@ private class KtorReportWebPage(
         return ReportExport(
             saved = exported.savedCount,
             failedPages = exported.failedPages,
-            share = { title -> scope.launch { exported.share(title) } },
+            share = { title ->
+                scope.launch {
+                    try {
+                        exported.share(title)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        showFailure(DataStrings.current.ktorSaveFailedRetry)
+                    }
+                }
+            },
         )
     }
 }

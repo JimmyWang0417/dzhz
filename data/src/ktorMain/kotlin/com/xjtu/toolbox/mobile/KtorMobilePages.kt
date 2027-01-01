@@ -102,6 +102,8 @@ import com.xjtu.toolbox.browser.BrowserPreferences
 import com.xjtu.toolbox.browser.MobileBrowserError
 import com.xjtu.toolbox.browser.MobileBrowserToolbar
 import com.xjtu.toolbox.browser.SchoolLinksScreen
+import com.xjtu.toolbox.browser.browserHost
+import com.xjtu.toolbox.browser.browserPublicActionUrl
 import com.xjtu.toolbox.browser.isSchoolHost
 import com.xjtu.toolbox.bulletin.NoticeDetailScreen
 import com.xjtu.toolbox.bus.BusApi
@@ -384,7 +386,7 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
         AppRoute.Certificates -> CertificatesScreen(
             accountType = context.workspace.accountType,
             onBack = context.back,
-            onOpenExternal = { url -> context.workspace.scope.launch { context.platform.openExternalBrowser(url) } },
+            onOpenExternal = { url -> context.workspace.openPublicLink(browserPublicActionUrl(url, context.workspace.vpn)) },
             onNavigate = context.open,
         )
         AppRoute.StudentInfo -> KtorStudentInfoPage(context)
@@ -447,7 +449,7 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
             CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides feedbackDiagnostics) {
                 FeedbackScreen(
                     source = context.platform.profile.feedbackSource,
-                    onOpenUrl = { url -> if (url.isNotBlank()) context.workspace.scope.launch { context.platform.openExternalBrowser(url) } },
+                    onOpenUrl = { url -> context.workspace.openPublicLink(browserPublicActionUrl(url, context.workspace.vpn)) },
                     onBack = context.back,
                     onOpenCommunity = if (context.isDemo) null else ({ context.open(AppRoute.Community) }),
                     polls = remember { ktorFeedbackPolls() },
@@ -895,7 +897,7 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
                 workspace.accounts.loginFromProfile(user, password, AccountType.UNDERGRADUATE)
                 password = ""
                 loginError = null
-                workspace.scope.launch { runCatching { workspace.accounts.refreshProfile(workspace.epoch) } }
+                // 新账号页面的 LaunchedEffect 用已提交的会话刷新资料。
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (e: Exception) {
@@ -1232,8 +1234,10 @@ private fun KtorCouponPage(context: KtorPageContext) {
                 val summary = mobileCouponSummary(value, detail, count) {
                     MobileHomeSummaries.read(workspace.cache, AppRoute.Coupon.id)?.count
                 }
-                MobileHomeSummaries.push(workspace.cache, AppRoute.Coupon, summary)
-                KtorSignals.requestHomeRefresh()
+                workspace.publishIfCurrent {
+                    MobileHomeSummaries.push(workspace.cache, AppRoute.Coupon, summary)
+                    KtorSignals.requestHomeRefresh()
+                }
             },
         )
     }
@@ -1551,12 +1555,16 @@ private fun KtorLmsPage(context: KtorPageContext, route: AppRoute.Lms) {
                 homeworkScope = workspace.scope,
                 onHomeworkSubmitted = { course, activity ->
                     withContext(Dispatchers.IO) {
-                        if (workspace.accountId.isNotEmpty() && workspace.isCurrent()) {
-                            LmsDueStore.confirmSubmitted(workspace.accountId, course, activity)
+                        workspace.publishIfCurrent {
+                            if (!workspace.isGuest && !workspace.isDemo) {
+                                LmsDueStore.confirmSubmitted(workspace.accountId, course, activity)
+                            }
                         }
                     }
-                    KtorSignals.scheduleChanged()
-                    workspace.platform.refreshWidgets("todo")
+                    workspace.publishIfCurrent {
+                        KtorSignals.scheduleChanged()
+                        if (!workspace.isDemo && !workspace.isGuest) workspace.platform.refreshWidgets("todo")
+                    }
                 },
             )
         }
@@ -1748,11 +1756,21 @@ private fun KtorDownloadsPage(context: KtorPageContext, route: AppRoute.Download
 
 // ── 网页、目录、社区与其他 ──
 
+private fun KtorWorkspace.openPublicLink(target: String?) {
+    if (!isCurrent()) return
+    if (target == null) {
+        showBriefMessage(DataStrings.current.ktorBrowserActionUnavailable)
+        return
+    }
+    scope.launch { if (isCurrent()) platform.openExternalBrowser(target) }
+}
+
 @Composable
 private fun KtorBrowserPage(context: KtorPageContext, route: AppRoute.Browser) {
     val workspace = context.workspace
-    val handoff = remember(workspace, route.url) {
-        if (workspace.isDemo || workspace.isGuest || !workspace.isCurrent()) null
+    if (workspace.isDemo) return KtorNoDemoPage(browserHost(route.url), context)
+    val handoff = remember(workspace, route) {
+        if (route.external || workspace.isGuest || !workspace.isCurrent()) null
         else KtorBrowserHandoffBus.consume(workspace.epoch, route.url)
     }
     val page = remember(workspace, route) {
@@ -1762,7 +1780,7 @@ private fun KtorBrowserPage(context: KtorPageContext, route: AppRoute.Browser) {
                 thenUrl = route.then,
                 staticLink = route.external,
                 epoch = workspace.epoch,
-                accountId = workspace.accountId.takeUnless { workspace.isDemo || workspace.isGuest },
+                accountId = workspace.accountId.takeUnless { workspace.isGuest },
                 handoff = handoff,
             ),
             workspace.lmsIdentity,
@@ -1803,15 +1821,10 @@ internal fun KtorEmbeddedBrowserView(
     onAskAgent: ((AgentForward) -> Unit)? = null,
 ) {
     val dark = LocalIsDarkTheme.current
-    val scope = rememberCoroutineScope()
     val shareLink = rememberShareLink()
     val s = DataStrings.current
     val isWebVpn = WebVpnUrl.isWebVpnUrl(page.url)
-    val openOriginal: () -> Unit = {
-        val target = page.actionUrl(workspace.vpn)
-        if (target == null) showBriefMessage(s.ktorBrowserActionUnavailable)
-        else scope.launch { if (workspace.isCurrent()) workspace.platform.openExternalBrowser(target) }
-    }
+    val openOriginal: () -> Unit = { workspace.openPublicLink(page.actionUrl(workspace.vpn)) }
     val askAgentAction: (() -> Unit)? = onAskAgent?.let { callback ->
         {
             val forward = buildBrowserAgentForward(
@@ -1827,9 +1840,17 @@ internal fun KtorEmbeddedBrowserView(
         }
     }
     if (classroom) PidaiHideOrb()
-    LaunchedEffect(page, page.attempt) { page.show() }
-    LaunchedEffect(page, dark) { page.updateArea(dark) }
-    BackHandler(enabled = true, onBack = onBack)
+    val visible = LocalPageVisible.current
+    val ready = visible.value && !page.bounds.isEmpty
+    val close by rememberUpdatedState(onBack)
+    LaunchedEffect(page, page.attempt, ready) {
+        // 宿主优先处理网页历史，退出原生窗口时才回退应用路由。
+        if (ready && workspace.isCurrent() && page.show() && visible.value && page.current() && workspace.isCurrent()) {
+            close()
+        }
+    }
+    LaunchedEffect(page, dark, page.bounds, ready) { if (ready) page.updateArea(dark) }
+    BackHandler(enabled = visible.value, onBack = onBack)
     Column(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) {
         if (!classroom) {
             MobileBrowserToolbar(
@@ -1881,11 +1902,12 @@ private fun KtorOfficialServicesPage(context: KtorPageContext, find: String) {
     if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ktorPageOfficialServices, context)
     KtorSiteGate(context, LoginType.YWTB) { workspace ->
         val directory = workspace.directory ?: return@KtorSiteGate
+        val visible = LocalPageVisible.current
         val open: (String) -> Unit = { url ->
-            directory.openInBrowser(url, pageVisible = { true }) {
+            directory.openInBrowser(url, pageVisible = { visible.value && workspace.isCurrent() }) {
                 val handoff = directory.browserSession(it, BrowserLoginScope.DIRECTORY_TAP)
-                KtorBrowserHandoffBus.put(workspace.epoch, it, handoff)
-                context.open(AppRoute.Browser(it))
+                if (handoff != null) KtorBrowserHandoffBus.put(workspace.epoch, it, handoff)
+                context.open(AppRoute.Browser(it, external = handoff == null))
             }
         }
         OfficialServicesDirectoryScreen(

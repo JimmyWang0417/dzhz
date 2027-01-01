@@ -201,7 +201,7 @@ internal fun KtorSiteGate(
     content: @Composable (KtorWorkspace) -> Unit,
 ) {
     val workspace = context.workspace
-    if (workspace.isDemo || !workspace.isCurrent()) {
+    if (workspace.isDemo || !workspace.isLoggedIn) {
         KtorPageBox { ErrorState(message = DataStrings.current.ktorSiteLoginRequired(type.label), onRetry = null, modifier = Modifier.fillMaxSize()) }
         return
     }

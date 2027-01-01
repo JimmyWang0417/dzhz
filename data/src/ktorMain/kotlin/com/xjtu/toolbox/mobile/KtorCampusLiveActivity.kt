@@ -7,6 +7,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.liveview.CampusLiveActivityPolicy
 import com.xjtu.toolbox.notification.TimedReminders
+import com.xjtu.toolbox.notification.ExamReminders
+import com.xjtu.toolbox.notification.ReminderState
+import com.xjtu.toolbox.notification.ReminderKind
+import com.xjtu.toolbox.notification.CampusWatch
 import com.xjtu.toolbox.notification.todayScheduleItems
 import com.xjtu.toolbox.schedule.HolidayCalendar
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
@@ -15,6 +19,7 @@ import com.xjtu.toolbox.schedule.TermAgenda
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.widget.ScheduleCards
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.conflate
@@ -160,9 +165,47 @@ internal fun KtorCampusLiveActivityEffect(workspace: KtorWorkspace, lifecycle: L
                     KtorCampusLiveActivity.notifyChanged()
                 }
             }
+            launch {
+                combine(KtorSignals.scheduleRevision, workspace.noticeDelivery.campus.switches) { revision, kinds ->
+                    revision to kinds
+                }.conflate().collect {
+                    try {
+                        syncExamReminders(workspace)
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        // Preserve the last scheduled set on read failure. Retry on resume or a schedule change.
+                    }
+                }
+            }
             KtorCampusLiveActivity.changes.conflate().collect {
                 KtorCampusLiveActivity.syncOnce(workspace)
             }
         }
     }
+}
+
+private suspend fun syncExamReminders(workspace: KtorWorkspace) {
+    if (!workspace.isLoggedIn || workspace.isDemo || !CampusWatch.eligible(workspace.accountId)) return
+    val now = Clock.System.now().toEpochMilliseconds()
+    val plan = withContext(Dispatchers.IO) {
+        val state = ReminderState()
+        val enabled = state.isEnabled(ReminderKind.SCHEDULE)
+        if (enabled) workspace.privateStorage.reloadExternal()
+        workspace.accounts.withIdentityLock {
+            if (!workspace.isCurrent()) return@withIdentityLock null
+            val exams = if (!enabled) emptyList() else {
+                val reminders = ExamReminders(workspace.accountId, state)
+                reminders.refresh(workspace.cache, now)
+                reminders.exams
+            }
+            enabled to exams
+        }
+    } ?: return
+    if (!workspace.isCurrent()) return
+    // The exam preference does not opt users into course or custom event alerts.
+    workspace.scheduleNotifications.syncProxyRemindersFromSchedule(
+        courses = emptyList(), termStart = null, exams = plan.second, holidays = emptySet(),
+        nowMs = now, enabled = plan.first, current = workspace::isCurrent,
+    )
 }

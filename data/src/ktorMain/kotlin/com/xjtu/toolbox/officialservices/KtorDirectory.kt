@@ -273,10 +273,10 @@ internal class KtorDirectory(
         accounts.withAccount(epoch) { it.prepareBrowserSso() }
     }
 
-    fun browserSession(url: String, scope: BrowserLoginScope = BrowserLoginScope.DIRECTORY_TAP): BrowserSessionHandoff {
+    fun browserSession(url: String, scope: BrowserLoginScope = BrowserLoginScope.DIRECTORY_TAP): BrowserSessionHandoff? {
         val host = browserHost(url).ifEmpty { null }
         if (!url.startsWith("https://") || !browserCarriesCampusSession(host, destinationHost = null, url = url)) {
-            return BrowserSessionHandoff(url, { false }) { emptyList() }
+            return null
         }
         return BrowserSessionHandoff(url, { current(owner) }) {
             accounts.withAccount(epoch) { it.browserCookieInstalls(url, scope) }

@@ -68,22 +68,24 @@ class FrameQrCamera(
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 val clock = TimeSource.Monotonic.markNow()
                 var nextRepair = 0L
+                val reader = QrFrameDecoder.FrameReader()
                 try {
                     capture { bitmap ->
                         currentCoroutineContext().ensureActive()
                         if (!active()) return@capture true
-                        frame = bitmap
                         val now = clock.elapsedNow().inWholeMilliseconds
                         val repair = now >= nextRepair
                         if (repair) nextRepair = now + QrFrameDecoder.REPAIR_INTERVAL_MS
+                        // 读像素完成后再把这帧交给 Compose，避免渲染和取色并发访问同一张图。
                         val text = withContext(Dispatchers.Default) {
-                            val pixels = IntArray(bitmap.width * bitmap.height)
-                            bitmap.readPixels(pixels)
-                            QrFrameDecoder.decodeArgb(pixels, bitmap.width, bitmap.height, repair)
+                            reader.read(bitmap.width, bitmap.height, repair) { bitmap.readPixels(it) }
                         }
                         currentCoroutineContext().ensureActive()
-                        if (text != null && active()) decoded(text)
-                        text != null || !active()
+                        if (!active()) return@capture true
+                        frame = bitmap
+                        if (text != null) decoded(text)
+                        // 扫到的内容可能不适用于当前入口。退出预览由页面或生命周期决定。
+                        !active()
                     }
                 } catch (cancel: CancellationException) {
                     throw cancel
