@@ -11,6 +11,11 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -25,6 +30,8 @@ import org.jetbrains.skia.Surface
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
@@ -82,7 +89,61 @@ class LibraryPagePreviewJvmTest {
         }
     }
 
-    private fun shot(file: File, dark: Boolean, width: Int = 824, height: Int = 1830, content: @Composable () -> Unit) {
+    @Test
+    fun renderFavoriteSeatsPage() {
+        org.junit.Assume.assumeTrue(System.getenv("LIB_FAVORITES_PREVIEW") == "1")
+        val prefs = com.xjtu.toolbox.platform.keyValueStore("library_favorites_demo")
+        val third = "xingqing3floor-东区|A02"
+        val fourth = "xingqing4floor-西区|B09"
+        val source = com.xjtu.toolbox.demo.DemoLibrarySource(kotlin.time.Clock.System)
+        val out = File("build/plan-preview").apply { mkdirs() }
+        try {
+            prefs.putStringSet("favorite_seats", setOf(third, fourth, "056"))
+            LibraryFavorites.update(true) {
+                it.arrangement.copy(
+                    categories = listOf("带插座", "靠窗"),
+                    categoryBySeat = mapOf(third to "带插座", fourth to "带插座"),
+                    shortcuts = listOf(third, fourth),
+                )
+            }
+            shot(
+                File(out, "favorites-entry.png"), false,
+                followUpShots = listOf(
+                    Offset(652f, 52f) to File(out, "favorites-page.png"),
+                    Offset(700f, 150f) to File(out, "favorites-shortcut-editor.png"),
+                ),
+            ) { LibraryScreen(source = source, onBack = {}, demo = true) }
+            shot(
+                File(out, "favorites-entry.png"), false,
+                followUpShots = listOf(
+                    Offset(652f, 52f) to File(out, "favorites-page.png"),
+                    Offset(235f, 232f) to File(out, "favorites-located.png"),
+                ),
+                verify = { scene ->
+                    val words = scene.semanticsOwners.flatMap { it.rootSemanticsNode.visibleTexts() }
+                    assertTrue(words.any { it.contains("三楼") && it.contains("东区") }, "定位后显示三楼东区，实际文本：$words")
+                    assertTrue("预约 A02" in words, "定位后出现 A02 的预约按钮，实际文本：$words")
+                },
+            ) { LibraryScreen(source = source, onBack = {}, demo = true) }
+            assertNull(source.bookingInfo(), "点收藏快捷位只能定位座位")
+            shot(
+                File(out, "favorites-entry-dark.png"), true,
+                followUpShots = listOf(Offset(652f, 52f) to File(out, "favorites-page-dark.png")),
+            ) { LibraryScreen(source = source, onBack = {}, demo = true) }
+        } finally {
+            prefs.clear()
+        }
+    }
+
+    private fun shot(
+        file: File,
+        dark: Boolean,
+        width: Int = 824,
+        height: Int = 1830,
+        followUpShots: List<Pair<Offset, File>> = emptyList(),
+        verify: ((ImageComposeScene) -> Unit)? = null,
+        content: @Composable () -> Unit,
+    ) {
         val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
         lateinit var scene: ImageComposeScene
         SwingUtilities.invokeAndWait {
@@ -95,16 +156,36 @@ class LibraryPagePreviewJvmTest {
             }
             scene.render(0)
         }
-        repeat(14) { i ->
-            Thread.sleep(250)
-            SwingUtilities.invokeAndWait { scene.render((i + 1) * 300_000_000L) }
+        var time = 0L
+        fun capture(output: File) {
+            repeat(14) {
+                Thread.sleep(250)
+                time += 300_000_000L
+                SwingUtilities.invokeAndWait { scene.render(time) }
+            }
+            SwingUtilities.invokeAndWait {
+                output.writeBytes(scene.render(time).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            }
         }
-        SwingUtilities.invokeAndWait {
-            file.writeBytes(scene.render(6_000_000_000L).encodeToData(EncodedImageFormat.PNG)!!.bytes)
-            scene.close()
+        try {
+            capture(file)
+            for ((offset, output) in followUpShots) {
+                SwingUtilities.invokeAndWait {
+                    scene.sendPointerEvent(PointerEventType.Press, offset, timeMillis = time / 1_000_000, type = PointerType.Touch)
+                    scene.sendPointerEvent(PointerEventType.Release, offset, timeMillis = time / 1_000_000 + 50, type = PointerType.Touch)
+                }
+                capture(output)
+            }
+            if (verify != null) SwingUtilities.invokeAndWait { verify(scene) }
+        } finally {
+            SwingUtilities.invokeAndWait { scene.close() }
         }
         owner.viewModelStore.clear()
     }
+
+    private fun SemanticsNode.visibleTexts(): List<String> =
+        config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+            children.flatMap { it.visibleTexts() }
 
     private class SnapshotSource(private val dump: JsonObject) : LibrarySource {
         override val canBook = true

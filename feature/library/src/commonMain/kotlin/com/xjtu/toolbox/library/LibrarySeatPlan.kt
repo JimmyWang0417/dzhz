@@ -25,6 +25,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.ElectricalServices
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
@@ -578,19 +579,16 @@ class SeatPlanUiState {
 
 /** 底部那张卡（见 `LibraryDock`）要的平面图信息：座位、选中的那个、设施与舒适度，以及「选中并聚焦」。 */
 class PlanDockContext(
-    /** 座位状态是不是实时的：不是就不推荐、不给预约（状态是缓存里的旧值）。 */
+    /** 座位状态是不是实时的：缓存里的旧状态不能用来预约。 */
     val fresh: Boolean,
-    val seats: List<PlanSeat>,
     val selected: PlanSeat?,
     val hasSocket: (PlanSeat) -> Boolean,
     val comfort: Map<String, SeatComfort.Comfort>,
-    /** 选中这个座位并把它移进可见区。 */
-    val pick: (String) -> Unit,
 )
 
 /**
  * 平面图：地图铺满给它的整块区域。图例在左上，右上角一列圆钮（热力、刷新、原图 / 重绘、复位）；
- * 那张卡由页面经 [dock] 给（我的预约、当前区域、推荐 / 已选座位）：
+ * 那张卡由页面经 [dock] 给（我的预约、当前区域、已选座位）：
  * 窄屏浮在地图底部，量出来的高度交给地图让位；宽屏（[dockAside]）放在地图右侧一栏。
  *
  * @param barModifier 卡的外边距（垫出悬浮底栏、导航条）
@@ -646,7 +644,7 @@ fun SeatPlanPanel(
     val canDraw = layout != null && (scene != null || images != null) && error == null
     val appear = remember(selectedArea) { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(selectedArea, canDraw) { if (canDraw) appear.animateTo(1f, androidx.compose.animation.core.tween(260)) }
-    // 推荐要的舒适度不随热力开关：没开热力也能点「推荐」
+    // 插座快选使用舒适度排序，不依赖热力图开关。
     val comfort = remember(layout) { layout?.seats?.let(SeatComfort::of).orEmpty() }
     // 上面的图例、下面的卡各盖住一截：两头量出来一起交给地图，取景和拖动边界都让开
     // 尺寸回调在布局阶段，直接交给地图（不经组合：组合里读不到这两次测量）
@@ -661,7 +659,7 @@ fun SeatPlanPanel(
     // 看学校原图时没有图例，顶上不用再让
     val legendShown = scene != null && layout != null && images != null && error == null
     LaunchedEffect(legendShown) { if (!legendShown) applyInsets(top = 0) }
-    // 推荐、扫码点过来的座位：按画出来的位置（重绘后）选中并聚焦
+    // 收藏等入口定位的座位：按画出来的位置（重绘后）选中并聚焦
     val focusId = ui.focusRequest.value
     LaunchedEffect(focusId, seats) {
         val id = focusId ?: return@LaunchedEffect
@@ -679,14 +677,9 @@ fun SeatPlanPanel(
 
     val dockContext = PlanDockContext(
         fresh = statusFresh,
-        seats = seats,
         selected = selectedSeat,
         hasSocket = { seat -> scene?.hasSocket(seat) == true },
         comfort = comfort,
-        pick = { seatId ->
-            selected = seatId
-            seats.firstOrNull { it.seatId == seatId }?.let { target -> scope.launch { ui.transform.focusOn(target.center) } }
-        },
     )
     // 宽屏：卡在右侧一栏，地图底下不用让
     LaunchedEffect(dockAside) { if (dockAside) applyInsets(bottom = 0) }
@@ -748,10 +741,19 @@ fun SeatPlanPanel(
                         )
                     }
                 }
-                // 原图 / 重绘在顶栏 ⋯ 里，复位视野是点左上角缩略图：地图角上只留热力和刷新
+                // 原图 / 重绘在顶栏 ⋯ 里，复位视野是点左上角缩略图：地图角上放找插座、热力和刷新
                 val upToDate = rememberUpToDate(statusChanges)
+                val socketSeat = scene?.takeIf { statusFresh }?.let { redrawn ->
+                    seats.asSequence().filter { it.available && it.seatId != mySeatId && redrawn.hasSocket(it) }
+                        .maxByOrNull { comfort[it.seatId]?.score ?: 0f }
+                }
                 FloatingTools(
                     listOfNotNull(
+                        socketSeat?.let { seat ->
+                            FloatingTool(Icons.Default.ElectricalServices, strings.findSocketSeat) {
+                                ui.focusRequest.value = seat.seatId
+                            }
+                        },
                         FloatingTool(Icons.Default.Whatshot, strings.heatmapToolDesc, on = heatOn, tint = HEAT_GOOD) { heatOn = !heatOn },
                         onRefresh?.let { FloatingTool(if (upToDate) Icons.Default.Check else Icons.Default.Refresh, strings.refreshSeatsDesc, busy = loading && layout != null, onClick = it) },
                     ),

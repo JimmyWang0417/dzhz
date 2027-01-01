@@ -61,4 +61,60 @@ class LibraryFavoritesJvmTest {
         copy += "ZZZ"
         assertEquals(setOf("south2|A01"), LibraryFavorites.all(), "改副本不该影响存储")
     }
+
+    @Test
+    fun `迁移保留带区域和只有座号的收藏 默认未分类`() {
+        raw.putStringSet("favorite_seats", setOf("west3B|038", "north4west|038", "056"))
+
+        val saved = LibraryFavorites.read(false)
+        assertEquals(setOf("west3B|038", "north4west|038", "056"), saved.keys)
+        assertEquals(emptyList(), saved.arrangement.categories)
+        assertEquals(emptyList(), saved.shortcuts)
+        assertEquals(listOf(null, null, null), saved.seats.map(saved::category))
+        assertEquals(setOf("038", "056"), inArea("west3B"))
+    }
+
+    @Test
+    fun `重命名和删除分类保留收藏与快捷槽顺序`() {
+        val third = FavoriteSeat("west3B|038")
+        val fourth = FavoriteSeat("north4west|126")
+        raw.putStringSet("favorite_seats", setOf(third.key, fourth.key))
+        LibraryFavorites.update(false) {
+            it.arrangement.copy(categories = listOf("带插座"), categoryBySeat = mapOf(third.key to "带插座"),
+                shortcuts = listOf(fourth.key, third.key))
+        }
+
+        LibraryFavorites.update(false) { it.arrangement.saveCategory("带插座", "电脑位") }
+        assertEquals("电脑位", LibraryFavorites.read(false).category(third))
+
+        LibraryFavorites.update(false) { it.arrangement.deleteCategory("电脑位") }
+        val afterDelete = LibraryFavorites.read(false)
+        assertEquals(null, afterDelete.category(third))
+        assertEquals(listOf(fourth, third), afterDelete.shortcuts)
+
+        LibraryFavorites.remove(fourth, false)
+        val afterRemove = LibraryFavorites.read(false)
+        assertEquals(listOf(third), afterRemove.shortcuts)
+        assertEquals(setOf(third.key), afterRemove.keys)
+    }
+
+    @Test
+    fun `手动关联旧座号保留所选分类且不会关联同号的其他区域`() {
+        val legacy = FavoriteSeat("038")
+        val linked = FavoriteSeat("west3B|038")
+        raw.putStringSet("favorite_seats", setOf(legacy.key))
+        LibraryFavorites.update(false) {
+            it.arrangement.copy(categories = listOf("带插座"), categoryBySeat = mapOf(legacy.key to "带插座"))
+        }
+
+        val location = FavoriteLocation("east", "xingqing3floor", "3B")
+        LibraryFavorites.linkLegacy(legacy, "west3B", location, false)
+        LibraryFavorites.linkLegacy(legacy, "north4west", location, false)
+
+        val saved = LibraryFavorites.read(false)
+        assertEquals(setOf(linked.key), saved.keys)
+        assertEquals("带插座", saved.category(linked))
+        assertEquals(location, saved.arrangement.locations[linked.key])
+        assertEquals(emptySet(), inArea("north4west"))
+    }
 }
