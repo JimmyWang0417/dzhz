@@ -218,6 +218,25 @@ internal class LibraryViewModel(
         if (pendingPick === target) pendingPick = null
     }
 
+    val currentListSeats: List<SeatInfo> get() =
+        seats.takeIf { !isLoading && listReadyArea == selectedAreaCode }.orEmpty()
+
+    /** 历史座位仅作只读推荐，演示模式不读取真实预约记录。 */
+    suspend fun readLastSeatRecommendation(): SeatSuggestion? {
+        if (demo || !myBookingKnown || myBooking != null || campusSwitching) return null
+        val last = LibraryLastSeat.load(account)?.takeIf { it.campusId == campus.id } ?: return null
+        val currentCampus = campus
+        val states = try {
+            if (source.hasSeatPlan) source.seatLayout(last.areaCode).seats.associate { it.seatId to SeatOccupancy.of(it) }
+            else (source.seats(last.areaCode) as? SeatResult.Success)?.seats?.associate { it.seatId to SeatOccupancy.of(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        return suggestSeat(last, currentCampus, states).takeIf { campus == currentCampus && myBooking == null }
+    }
+
     /** 在自助机等别处约的座位也记成上次预约：区域名在本层对得上码才记。 */
     private fun rememberBookedSeat(booking: MyBookingInfo?) {
         val seat = booking?.seatId?.takeIf { it.isNotBlank() } ?: return

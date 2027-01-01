@@ -7,19 +7,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import io.github.dzhz.ui.glass.GlassPageTopAppBar
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import io.github.dzhz.ui.glass.glassBarColor
-import io.github.dzhz.ui.glass.glassSource
-import io.github.dzhz.ui.glass.glassTop
-import io.github.dzhz.ui.glass.withoutTop
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,24 +21,20 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 private const val SETTINGS_TITLE = "小岱设置"
 
 /**
- * 设置 →「小岱」：整页打开，自带「小岱设置」大标题与返回，不依赖聊天状态。
+ * 设置 → 小岱 → 模型与工具，不依赖聊天状态。
  * 和聊天里那个浮层共用同一份 [ConfigPanel]，配置即改即存。
  */
 @Composable
 fun AgentSettingsStandalone(
     host: AgentHost,
+    title: String,
     onBack: () -> Unit,
-    appearanceSection: (@Composable () -> Unit)? = null,
-    apiKeySection: (@Composable () -> Unit)? = null,
-    memorySection: (@Composable () -> Unit)? = null,
 ) {
     var config by remember { mutableStateOf(host.loadConfig()) }
     AgentSettingsPage(
         config = config,
         host = host,
-        appearanceSection = appearanceSection,
-        apiKeySection = apiKeySection,
-        memorySection = memorySection,
+        title = title,
         onBack = onBack,
         onSave = { newConfig ->
             host.saveConfig(newConfig)
@@ -61,14 +51,15 @@ internal fun AgentSettingsPage(
     host: AgentHost,
     onSave: (AgentConfig) -> Unit,
     onBack: () -> Unit,
+    title: String = SETTINGS_TITLE,
     appearanceSection: (@Composable () -> Unit)? = null,
     apiKeySection: (@Composable () -> Unit)? = null,
     memorySection: (@Composable () -> Unit)? = null,
 ) {
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
-        title = SETTINGS_TITLE,
-        largeTitle = SETTINGS_TITLE,
+        title = title,
+        largeTitle = title,
         // 吃掉整页的点击，免得穿到下面的聊天。这一层原来挂在 AppPageScaffold 的 modifier 上，
         // 迁到 PageScaffold 时丢了：骨架自己不加拦截，只靠 ConfigPanel 的滚动区不够，
         // 顶栏空白处和状态栏那一带的触摸会漏下去点到聊天。

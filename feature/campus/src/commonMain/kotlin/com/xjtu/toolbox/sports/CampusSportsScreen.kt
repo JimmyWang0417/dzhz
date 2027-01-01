@@ -1012,7 +1012,7 @@ internal fun SportsChoice(
             chevron = enabled,
             titleLines = Int.MAX_VALUE,
             noteLines = Int.MAX_VALUE,
-            leading = if (icon == null) null else ({ IconTile(icon, DzhzTheme.colors.accent, size = 40.dp) }),
+            leading = icon?.let { image -> @Composable { IconTile(image, DzhzTheme.colors.accent, size = 40.dp) } },
         )
     }
 }

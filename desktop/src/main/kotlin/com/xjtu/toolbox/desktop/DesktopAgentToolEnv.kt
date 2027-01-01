@@ -6,7 +6,6 @@ import com.xjtu.toolbox.agent.AgentDocBackend
 import com.xjtu.toolbox.agent.AgentDocReader
 import com.xjtu.toolbox.agent.AgentToolEnv
 import com.xjtu.toolbox.agent.DeepSeekOcr
-import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
@@ -93,69 +92,5 @@ internal object DesktopDocBackend : AgentDocBackend {
             dispose()
         }
         return ByteArrayOutputStream().also { ImageIO.write(out, "jpg", it) }.toByteArray()
-    }
-}
-
-/** `app_setting` 在桌面上认的设置项：只有这一端真会照着办的那几项（与设置页同一份存储）。 */
-internal val DESKTOP_SETTING_KEYS = listOf("dark_mode", "dynamic_color", "show_quick_actions", "default_tab", "network_mode")
-
-/** 读 / 改桌面设置（`app_setting`）。改完调 [onChanged]（外壳重读外观）与 [onNetworkModeChanged]（重新判校内外）。 */
-internal class DesktopAppSettings(
-    private val store: com.xjtu.toolbox.settings.SettingsStore,
-    private val tabIds: () -> List<String>,
-    private val onChanged: () -> Unit,
-    private val onNetworkModeChanged: () -> Unit,
-) {
-
-    fun read(): String = buildString {
-        val strings = DesktopStrings.current
-        append(strings.agentSettingsHeader)
-        append(strings.agentSettingsDarkMode(store.darkMode))
-        append(strings.agentSettingsDynamicColor(store.dynamicColor))
-        append(strings.agentSettingsQuickActions(store.showQuickActions))
-        append(strings.agentSettingsDefaultTab(store.defaultTab, tabIds().joinToString("/")))
-        append(strings.agentSettingsNetworkMode(store.networkMode))
-    }
-
-    fun write(key: String, value: String): String {
-        val strings = DesktopStrings.current
-        val reply = when (key.trim()) {
-            "dark_mode" -> {
-                val v = value.trim().lowercase()
-                if (v !in listOf("system", "light", "dark")) return ToolReply.badValue("dark_mode", "system/light/dark")
-                store.darkMode = v
-                strings.agentSettingDarkModeSet(v)
-            }
-            "dynamic_color" -> {
-                val b = com.xjtu.toolbox.agent.agentParseBoolSetting(value) ?: return ToolReply.badValue("dynamic_color", "true/false")
-                store.dynamicColor = b
-                if (b) strings.agentSettingDynamicColorOn else strings.agentSettingDynamicColorOff
-            }
-            "show_quick_actions" -> {
-                val b = com.xjtu.toolbox.agent.agentParseBoolSetting(value) ?: return ToolReply.badValue("show_quick_actions", "true/false")
-                store.showQuickActions = b
-                if (b) strings.agentSettingQuickActionsOn else strings.agentSettingQuickActionsOff
-            }
-            "default_tab" -> {
-                val v = value.trim().uppercase().let { up -> tabIds().firstOrNull { it.equals(up, ignoreCase = true) } }
-                    ?: return ToolReply.badValue("default_tab", tabIds().joinToString("/"))
-                store.defaultTab = v
-                strings.agentSettingDefaultTabSet(v)
-            }
-            "network_mode" -> {
-                val v = when (value.trim().lowercase()) {
-                    "auto", "自动", "自动检测" -> com.xjtu.toolbox.settings.SettingsStore.NETWORK_AUTO // l10n-ignore
-                    "direct", "直连", "强制直连" -> com.xjtu.toolbox.settings.SettingsStore.NETWORK_DIRECT // l10n-ignore
-                    "vpn", "webvpn", "强制 webvpn" -> com.xjtu.toolbox.settings.SettingsStore.NETWORK_VPN // l10n-ignore
-                    else -> return ToolReply.badValue("network_mode", "auto/direct/vpn")
-                }
-                store.networkMode = v
-                onNetworkModeChanged()
-                strings.agentSettingNetworkModeSet(v)
-            }
-            else -> return ToolReply.badValue("key", DESKTOP_SETTING_KEYS.joinToString("/"))
-        }
-        onChanged()
-        return reply
     }
 }

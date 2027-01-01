@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.agent.AgentAppSettings
+import com.xjtu.toolbox.agent.agentLocalSettingsPages
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.zyxf.download
@@ -40,7 +42,7 @@ internal class DesktopAgentHost(
     private val current: () -> Boolean = { true },
 ) : AgentHost {
 
-    /** 桌面没有系统闹钟（`set_alarm`），其余档都接得上：挑图、改设置（见 [DESKTOP_SETTING_KEYS]）、写自建日程、存文件、活动报名、打开页面（只开桌面打得开的）、读当前页。 */
+    /** 桌面没有系统闹钟（`set_alarm`），其余档都接得上：挑图、改设置、写自建日程、存文件、活动报名、打开页面（只开桌面打得开的）、读当前页。 */
     override fun captureSession() = current
 
     override fun termWeek(): Int? = if (demo != null) null else runCatching {
@@ -118,20 +120,14 @@ internal class DesktopAgentHost(
         ),
     )
 
-    // ── app_setting：只认桌面真有的那几项 ─────────────────────────────────────
-
-    override val appSettingKeys: List<String> = DESKTOP_SETTING_KEYS
-
-    private val appSettings = DesktopAppSettings(
-        store = desktopSettings,
+    override val appSettings: AgentAppSettings? get() = if (demo == null) AgentAppSettings(
+        desktopSettings,
+        AccountContext.activeAccountType,
+        appearanceChanged = onSettingsChanged,
+        networkChanged = { auth.detectAccessMode() },
         tabIds = { desktopTabs(desktopSettings.bottomBar, AccountContext.activeAccountType).ids },
-        onChanged = { onSettingsChanged() },
-        onNetworkModeChanged = { auth.detectAccessMode() },
-    )
-
-    override fun readAppSettings(): String = appSettings.read()
-
-    override fun writeAppSetting(key: String, value: String): String = appSettings.write(key, value)
+        extras = desktopAgentReminderSettings() + agentLocalSettingsPages(),
+    ) else null
 
     override val supportsMcp get() = demo == null
     override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =

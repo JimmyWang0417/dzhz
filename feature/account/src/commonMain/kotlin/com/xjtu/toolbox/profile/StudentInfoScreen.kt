@@ -110,7 +110,7 @@ fun StudentInfoScreen(
     initialProfile: HelloProfile?,
     loadProfile: suspend () -> HelloProfile?,
     cachedDoc: () -> StudentInfoDoc?,
-    fetchDoc: suspend () -> StudentInfoDoc?,
+    fetchDoc: suspend (interactive: Boolean) -> StudentInfoDoc?,
     savePublicDoc: (StudentInfoDoc) -> Unit,
     onBack: () -> Unit,
     io: CoroutineDispatcher = Dispatchers.Default,
@@ -171,31 +171,30 @@ fun StudentInfoScreen(
                 IdentityCard(p, Modifier.enterOnce())
                 if (p.hasMentor()) MentorCard(p, Modifier.enterOnce())
             }
-            when {
-                sections != null -> {
-                    if (sections.public.isNotEmpty()) {
-                        InfoCard(strings.profileEnrollmentSection, Modifier.enterOnce()) {
-                            FieldGrid(sections.public, copyable = true)
-                        }
-                    }
-                    if (sections.personal.isNotEmpty()) {
-                        InfoCard(strings.profileContactSection, Modifier.enterOnce()) {
-                            sections.personal.forEach { MaskedLine(it) }
-                        }
-                    }
-                    if (sections.hasSensitive) {
-                        SensitiveCard(
-                            sections = sections,
-                            ss = ss,
-                            onRequestAuth = onRequestAuth,
-                            onAcquirePrivacy = onAcquirePrivacy,
-                            modifier = Modifier.enterOnce(),
-                        )
+            if (sections != null) {
+                if (sections.public.isNotEmpty()) {
+                    InfoCard(strings.profileEnrollmentSection, Modifier.enterOnce()) {
+                        FieldGrid(sections.public, copyable = true)
                     }
                 }
+                if (sections.personal.isNotEmpty()) {
+                    InfoCard(strings.profileContactSection, Modifier.enterOnce()) {
+                        sections.personal.forEach { MaskedLine(it) }
+                    }
+                }
+            }
+            // 只有公开缓存时，完整档案的加载提示和重试入口仍然可见。
+            when {
+                sections?.hasSensitive == true -> SensitiveCard(
+                    sections = sections,
+                    ss = ss,
+                    onRequestAuth = onRequestAuth,
+                    onAcquirePrivacy = onAcquirePrivacy,
+                    modifier = Modifier.enterOnce(),
+                )
                 ss.loading -> InfoCard(null) { LoadingState(strings.profileLoadingStudentInfo, compact = true) }
                 ss.error != null -> InfoCard(null) {
-                    ErrorState(ss.error.orEmpty(), onRetry = ss::load, compact = true)
+                    ErrorState(ss.error.orEmpty(), onRetry = { ss.load(interactive = true) }, compact = true)
                 }
             }
         }
@@ -531,9 +530,9 @@ private const val REVEAL_SECONDS = 60
  * 状态绑账号：切换账号时整个重建，旧账号的资料与验证状态不会带过来。
  */
 @Stable
-private class StudentInfoState(
+internal class StudentInfoState(
     private val scope: CoroutineScope,
-    private val fetch: suspend () -> StudentInfoDoc?,
+    private val fetch: suspend (interactive: Boolean) -> StudentInfoDoc?,
     private val save: (StudentInfoDoc) -> Unit,
     private val io: CoroutineDispatcher,
     private val classifyError: (Exception) -> StudentInfoError,
@@ -545,22 +544,22 @@ private class StudentInfoState(
     /** 敏感项展开的代次；0 = 锁着。 */
     var revealToken by mutableIntStateOf(0)
 
-    fun load() {
+    fun load(interactive: Boolean = false) {
         loading = true
         error = null
         scope.launch {
             try {
-                val fresh = fetch()
+                val fresh = fetch(interactive)
                 if (fresh != null) {
                     doc = fresh
                     withContext(io) { save(fresh) }
-                } else if (doc == null) {
+                } else {
                     error = AccountStrings.current.profileStudentInfoUnavailable
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (doc == null) error = studentInfoErrorText(classifyError(e))
+                error = studentInfoErrorText(classifyError(e))
             } finally {
                 loading = false
             }
@@ -572,7 +571,7 @@ private class StudentInfoState(
         scope.launch {
             error = null
             try {
-                val fresh = fetch()
+                val fresh = fetch(true)
                 if (fresh != null) {
                     doc = fresh
                     revealToken++
@@ -602,7 +601,7 @@ private fun studentInfoErrorText(kind: StudentInfoError): String = when (kind) {
 private fun rememberStudentInfo(
     accountId: String,
     cachedDoc: () -> StudentInfoDoc?,
-    fetchDoc: suspend () -> StudentInfoDoc?,
+    fetchDoc: suspend (interactive: Boolean) -> StudentInfoDoc?,
     savePublicDoc: (StudentInfoDoc) -> Unit,
     io: CoroutineDispatcher,
     classifyError: (Exception) -> StudentInfoError,

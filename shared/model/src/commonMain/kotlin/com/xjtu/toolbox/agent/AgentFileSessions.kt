@@ -130,7 +130,8 @@ class AgentFileSessions(
         update(emptyList(), CollectionRows.id(id)) { old ->
             found = true
             val next = change(AppJson.decodeFromJsonElement<AgentSession>(old))
-            JsonObject((old as JsonObject) + (AppJson.encodeToJsonElement(next) as JsonObject))
+            val updated = AppJson.encodeToJsonElement(next) as JsonObject
+            JsonObject(old as JsonObject + updated)
         }
         return found
     }

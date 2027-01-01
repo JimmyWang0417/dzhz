@@ -5,6 +5,7 @@ import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.glass.glassBarSupported
 import com.xjtu.toolbox.ui.show
+import com.xjtu.toolbox.settings.AgentSettingsSections
 import com.xjtu.toolbox.settings.SettingsStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -143,6 +144,9 @@ import com.xjtu.toolbox.shell.ShellPidaiAccessory
 import com.xjtu.toolbox.shell.ShellPidaiBarBubble
 import com.xjtu.toolbox.shell.ShellPidaiHost
 import com.xjtu.toolbox.shell.ShellPidaiSideBubble
+import com.xjtu.toolbox.agent.AgentSettingsStandalone
+import com.xjtu.toolbox.agent.PidaiAppearancePanel
+import com.xjtu.toolbox.shell.ShellPidaiReminderSection
 import com.xjtu.toolbox.shell.ShellPidaiSettings
 import com.xjtu.toolbox.shell.ShellProactiveLoop
 import com.xjtu.toolbox.shell.ShellProactiveSource
@@ -708,7 +712,12 @@ private fun DesktopPage(
                 DesktopSettingsHost(
                     notifyAppearanceChanged = onAppearanceChanged,
                     notifyNetworkModeChanged = { auth.detectAccessMode() },
-                    agentPage = { close -> com.xjtu.toolbox.agent.AgentSettingsStandalone(agentHost, close, if (demo == null) ({ ShellPidaiSettings() }) else null) },
+                    agentSections = AgentSettingsSections(
+                        modelPage = { title, close -> AgentSettingsStandalone(agentHost, title, close) },
+                        appearance = { PidaiAppearancePanel() },
+                        reminders = { ShellPidaiReminderSection() },
+                        showPreferences = demo == null,
+                    ),
                 ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
             },
             onBack = back,

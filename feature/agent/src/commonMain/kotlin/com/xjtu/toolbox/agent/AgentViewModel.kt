@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.agent.l10n.AgentStrings
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -83,6 +84,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 ToolApproval.Kind.OUTBOUND -> "这个网址不在对话里，是小岱自己写的，可能带有对话中的内容。"
                 ToolApproval.Kind.PERSISTENT -> "确认后会一直生效（之后的对话和后台任务都会用到），可以在设置里改回。"
                 ToolApproval.Kind.LOCAL -> "只记在这台设备上，随时能取消。"
+                ToolApproval.Kind.SETTING -> AgentStrings.current.settingLocalSummary
             },
         ),
     )
