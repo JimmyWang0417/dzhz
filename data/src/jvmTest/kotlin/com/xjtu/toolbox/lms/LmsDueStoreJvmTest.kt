@@ -3,6 +3,8 @@ package com.xjtu.toolbox.lms
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.platform.CollectionRows
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import com.xjtu.toolbox.util.AppJson
@@ -210,6 +212,25 @@ class LmsDueStoreJvmTest {
             assertEquals(3, asked)
         }
         LmsDueCollector.resetRefreshClock()
+    }
+
+    @Test fun corruptRowsDoNotBlockSavingOrDiscardValidUnknownFields() = withSubmissionStore { _, _ ->
+        val backing = keyValueStore("due-cache")
+        val store = object : KeyValueStore by backing, CollectionRows.Store {
+            override fun supportsRows(key: String) = key == "lms_due_items_v2"
+            override fun <T> editRows(key: String, block: CollectionRows.Editor.() -> T): T = error("Unexpected edit")
+        }
+        val key = "lms_due_items_v2"
+        val fresh = due(activityId = 7)
+        for (bad in listOf("[", "{}")) {
+            backing.putString(key, bad)
+            assertEquals(listOf(fresh), LmsDueStore.saveTo(store, listOf(fresh), now))
+        }
+        val valid = AppJson.encodeToString(due(activityId = 8)).dropLast(1) + ""","future":42}"""
+        backing.putString(key, """[null,{"courseId":[]},$valid]""")
+        val saved = LmsDueStore.saveTo(store, listOf(fresh), now)
+        assertEquals(setOf(7, 8), saved.map { it.activityId }.toSet())
+        assertTrue("future" in backing.getString(key).orEmpty())
     }
 
     private fun withSubmissionStore(test: (java.io.File, String) -> Unit) {

@@ -10,6 +10,23 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AccountPreferencesCleanupTest {
+    @Test fun lmsDueMatchesTheActiveCollectionAndCleansOldIosData() {
+        val previous = usesCollectionRows
+        try {
+            for (rows in listOf(true, false)) {
+                usesCollectionRows = rows
+                val id = "student-1"
+                val oldIos = "lms_due" + AccountContext.scheduleSuffix(id)
+                val current = if (rows) oldIos else "lms_due_student_1"
+                assertEquals(listOf(current), AccountPreferences.stores("lms_due", id))
+                assertEquals(listOf(current, oldIos).distinct(), AccountPreferences.cleanupStores("lms_due", id, null))
+                assertEquals(listOf("lms_duedefault"), AccountPreferences.stores("lms_due", ""))
+            }
+        } finally {
+            usesCollectionRows = previous
+        }
+    }
+
     @Test fun inboxCleanupUsesOnlyTheCurrentStorageNamespace() {
         val previous = usesCollectionRows
         try {
