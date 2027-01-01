@@ -48,6 +48,7 @@ import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -165,26 +166,29 @@ internal fun LibraryFavoritesPage(
                 Icon(Icons.Default.Edit, contentDescription = strings.editFavoriteCategories)
             }
         },
-    ) { page ->
-        Column(Modifier.fillMaxSize().padding(top = page.top)) {
-            LibraryShortcutRow(vm, { shortlist = saved.shortcuts.map { it.key } }, onPick)
-            AppChipTabRow(
-                options = (listOf(null) + categories + "").map(::FavoriteFilter),
-                selected = FavoriteFilter(active),
-                onSelect = { filter = it.name },
-                label = { when (val name = it.name) { null -> common.all; "" -> strings.uncategorizedSeats; else -> name } },
-            )
-            FavoriteSeatList(shown, saved.keys.isEmpty(), bottomInset, onShowAll = { filter = null }) { seat ->
-                FavoriteSeatRow(
-                    vm = vm,
-                    seat = seat,
-                    available = availability[seat.key],
-                    checking = seat.key in checking,
-                    onPick = { onPick(seat) },
-                    onLink = { linkSeat = it },
-                    onRemove = { removeSeat = seat },
+        bottomContent = {
+            // 两排都能横滑，在上面滑动不换底栏的页
+            Column(Modifier.windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal)).ownsHorizontalDrag()) {
+                LibraryShortcutRow(vm, { shortlist = saved.shortcuts.map { it.key } }, onPick)
+                AppChipTabRow(
+                    options = (listOf(null) + categories + "").map(::FavoriteFilter),
+                    selected = FavoriteFilter(active),
+                    onSelect = { filter = it.name },
+                    label = { when (val name = it.name) { null -> common.all; "" -> strings.uncategorizedSeats; else -> name } },
                 )
             }
+        },
+    ) { page ->
+        FavoriteSeatList(shown, saved.keys.isEmpty(), page.top, bottomInset, onShowAll = { filter = null }) { seat ->
+            FavoriteSeatRow(
+                vm = vm,
+                seat = seat,
+                available = availability[seat.key],
+                checking = seat.key in checking,
+                onPick = { onPick(seat) },
+                onLink = { linkSeat = it },
+                onRemove = { removeSeat = seat },
+            )
         }
     }
 
@@ -243,6 +247,7 @@ internal fun LibraryFavoritesPage(
 private fun FavoriteSeatList(
     seats: List<FavoriteSeat>,
     noFavorites: Boolean,
+    topPadding: Dp,
     bottomInset: Dp,
     onShowAll: () -> Unit,
     row: @Composable (FavoriteSeat) -> Unit,
@@ -253,7 +258,7 @@ private fun FavoriteSeatList(
     LazyColumn(
         state = state,
         modifier = Modifier.fillMaxSize().overScrollVertical(),
-        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp + bottomInset)),
+        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = topPadding + 6.dp, bottom = 16.dp + bottomInset)),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (seats.isEmpty()) item {

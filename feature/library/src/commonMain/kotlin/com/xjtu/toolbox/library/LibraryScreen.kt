@@ -58,6 +58,7 @@ import kotlinx.coroutines.launch
 import com.xjtu.toolbox.library.l10n.LibraryStrings
 import com.xjtu.toolbox.library.l10n.LibraryStringsTable
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.components.BelowTopBar
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import androidx.lifecycle.viewmodel.compose.viewModel
 
@@ -768,7 +769,7 @@ private fun LibraryPlanArea(s: LibraryPageState, aside: Boolean) {
 
 /** 列表模式的内容区：下拉刷新 + 座位网格（第一行「可用 / 全部」），点空座选中，底部同一张卡。 */
 @Composable
-private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
+private fun LibraryListArea(s: LibraryPageState, aside: Boolean) = BelowTopBar {
     val strings = LibraryStrings.current
     val common = CommonStrings.current
     val vm = s.vm

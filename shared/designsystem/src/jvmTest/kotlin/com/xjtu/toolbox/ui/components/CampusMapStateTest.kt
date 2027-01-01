@@ -81,10 +81,8 @@ class CampusMapStateTest {
     @Test
     fun `横屏矮窗口里，顶栏遮住的部分不算进看得见的范围`() {
         val state = CampusMapState(CampusMaps.of("兴庆校区")!!)
-        state.topInset = 220f
         state.syncLayout(Size(2400f, 1080f), nextTop = 670f, nextBottom = 0f)
-        // 顶栏 220，加上搜索栏最多占剩下高度的 45%
-        assertEquals(1080f - 220f - 860f * 0.45f, state.visibleHeight, 0.5f)
+        assertEquals(1080f - 670f, state.visibleHeight, 0.5f)
     }
 
     @Test

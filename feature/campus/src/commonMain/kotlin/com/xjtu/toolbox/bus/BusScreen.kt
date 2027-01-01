@@ -19,6 +19,7 @@ import com.xjtu.toolbox.cache.DemoData
 import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.campus.l10n.CampusStringsTable
 import com.xjtu.toolbox.emptyroom.SeatReminderRequest
+import com.xjtu.toolbox.ui.components.SearchFromTop
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.controls.PillButton
@@ -135,6 +136,8 @@ fun BusScreen(source: BusSource, onBack: () -> Unit, requestReminder: SeatRemind
 
     val isToday = vm.date == today
     val shown = vm.shown
+    // 宽屏时搜索框在左栏，不随班次滚动
+    SearchFromTop(listState, vm.query, shown)
     val departed = if (isToday) shown.filter { BusRules.hasDeparted(it, nowHhmm) } else emptyList()
     val upcoming = shown - departed.toSet()
     val nextKey = if (isToday) upcoming.firstOrNull()?.let(::runKey) else null

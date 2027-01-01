@@ -195,29 +195,23 @@ class CampusMapState internal constructor(map: CampusMapData) {
     var view by mutableStateOf(Size.Zero)
         internal set
 
-    /** 从画面顶端算起，顶栏、搜索栏和校区切换条一共盖住了多高。 */
+    /** 从画面顶端算起，顶栏（连同里面的搜索框和校区切换条）盖住了多高。 */
     var topCover by mutableFloatStateOf(0f)
-
-    /** 其中顶栏占的高度，这一截里一定看不见地图。 */
-    var topInset by mutableFloatStateOf(0f)
 
     /** 底部面板盖住了多高：定位、框住路线与拖拽边界计算时往上让。 */
     var bottomCover by mutableFloatStateOf(0f)
 
     private var userMoved = false
 
-    private val visibleTop: Float
-        get() = topInset + (topCover - topInset).coerceIn(0f, belowBar * 0.45f)
-
     /** 顶栏以下的高度。 */
     private val belowBar: Float
-        get() = (view.height - topInset).coerceAtLeast(0f)
+        get() = (view.height - topCover).coerceAtLeast(0f)
 
     private val visibleBottom: Float
-        get() = min(view.height - bottomCover, view.height).coerceAtLeast(visibleTop + belowBar * 0.2f)
+        get() = min(view.height - bottomCover, view.height).coerceAtLeast(topCover + belowBar * 0.2f)
 
     internal val visibleHeight: Float
-        get() = max(1f, visibleBottom - visibleTop)
+        get() = max(1f, visibleBottom - topCover)
 
     private val baseScale: Float
         get() = if (view == Size.Zero) 1f else min(
@@ -235,7 +229,7 @@ class CampusMapState internal constructor(map: CampusMapData) {
     /** 将未被顶部/底部遮挡的视口中心对齐到某个平面点时，[center] 需要额外偏移的向量。 */
     internal fun centerOffsetFromVisible(atScale: Float = scale): Offset {
         if (view == Size.Zero || atScale <= 0f || !atScale.isFinite()) return Offset.Zero
-        val visibleCenterY = (visibleTop + visibleBottom) / 2f
+        val visibleCenterY = (topCover + visibleBottom) / 2f
         return Offset(0f, (view.height / 2f - visibleCenterY) / atScale)
     }
 

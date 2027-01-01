@@ -90,6 +90,8 @@
 | `feature/campus/.../card/CampusCardScreen.kt` | 顶栏菜单（`actions`）、多列表页 |
 
 - 页面一律用 `PageScaffold`，返回键、顶栏、玻璃采样和正文留白都由它管。大标题要随滚动折叠就传 `scrollBehavior`，不传则钉住。贴在底部的常驻操作区放进 `bottomBar`，正文不用自己避让。打开下一页时只有正文往后退，顶栏和 `bottomBar` 留在原处，也由它管；用 `AppPageScaffold` 自己接 `glassSource` 的，传 `recedeBody = false` 并用 `RecedingBody` 包住正文。
+- 固定在顶栏下方的搜索框、分类条、切换条放进 `bottomContent`，和顶栏是一整块；留在正文里，滚动时会被顶栏的模糊盖住。整块正文都排在顶栏下面、到不了顶栏后面的（分栏页里只有某一栏有固定搜索框），用 `BelowTopBar` 包住，顶栏不起雾。
+- 边输入边出结果、搜索框不随列表滚动的，在列表前面写一句 `SearchFromTop`：换了搜索词从顶部开始，同一个词的结果晚到时，没滑动过的留在顶部，滑动过的不动。
 - 列表用 `PageList`；自己放 `LazyColumn`、`LazyVerticalGrid` 的，在旁边调一次 `ReportScrollPosition`，顶栏才知道滚到哪了，`ScrollReportGuardTest` 会查。
 - 设置行放在 `SettingsCard` 里，用 `SwitchPreference`、`ArrowPreference`、`AppDropdownPreference`；一般的列表行用 `ListRow`。
 - 选色用 `ColorField`，色值可以直接填，页面不要另写色值输入框。颜色只存 `#RRGGBB`，不提供透明度。

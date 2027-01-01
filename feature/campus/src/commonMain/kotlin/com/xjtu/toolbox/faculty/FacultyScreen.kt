@@ -4,6 +4,7 @@ package com.xjtu.toolbox.faculty
 
 
 import com.xjtu.toolbox.campus.l10n.CampusStrings
+import com.xjtu.toolbox.ui.components.SearchFromTop
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -63,6 +64,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -788,8 +790,11 @@ private fun OptionPickerSheet(
                 label = CampusStrings.current.facultyPickerSearch,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
+            val listState = rememberLazyListState()
+            SearchFromTop(listState, keyword, filtered)
             LazyColumn(
                 modifier = Modifier.heightIn(max = 420.dp).overScrollVertical(),
+                state = listState,
             ) {
                 item {
                     PickerRow(CampusStrings.current.facultyPickerUnlimited, chosen = selected == null, indent = 0.dp) { onPick(null) }

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -51,6 +52,7 @@ import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.feedback.EmptyState
 import com.xjtu.toolbox.ui.PrivateThings
+import com.xjtu.toolbox.ui.components.SearchFromTop
 import com.xjtu.toolbox.ui.rememberCampusNow
 import com.xjtu.toolbox.ui.theme.serviceColor
 import io.github.dzhz.ui.effect.PrivateContent
@@ -190,7 +192,9 @@ private fun SearchResultList(
 
     // 末尾让出小白条和键盘，最后一条结果能滚到它们上面
     val bottomInset = WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
-    LazyColumn(contentPadding = PaddingValues(top = topPadding + 16.dp, bottom = 12.dp + bottomInset)) {
+    val listState = rememberLazyListState()
+    SearchFromTop(listState, query, Triple(answers, results, found))
+    LazyColumn(state = listState, contentPadding = PaddingValues(top = topPadding + 16.dp, bottom = 12.dp + bottomInset)) {
         if (answers.isNotEmpty()) {
             item(key = "answers") {
                 ResultGroup { answers.forEach { answer -> AnswerRow(answer) { onNavigate(answer.route) } } }
