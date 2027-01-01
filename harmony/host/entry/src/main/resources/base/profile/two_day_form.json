@@ -1,0 +1,18 @@
+{
+  "forms": [
+    {
+      "name": "TwoDayCard",
+      "displayName": "$string:two_day_form_name",
+      "description": "$string:two_day_form_description",
+      "src": "./ets/forms/TwoDayCard.ets",
+      "uiSyntax": "arkts",
+      "isDefault": true,
+      "isDynamic": true,
+      "updateEnabled": true,
+      "scheduledUpdateTime": "00:00",
+      "updateDuration": 0,
+      "defaultDimension": "2*4",
+      "supportDimensions": ["2*4", "4*4"]
+    }
+  ]
+}

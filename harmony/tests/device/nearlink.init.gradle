@@ -1,0 +1,12 @@
+// Explicit opt-in only. The verification adapter never enters an application source set.
+// ./gradlew -I harmony/tests/device/nearlink.init.gradle :feature:game:jvmTest --tests '*NearLinkLobbyTest*'
+gradle.beforeProject { project ->
+    if (project.path == ':feature:game') {
+        project.afterEvaluate {
+            project.kotlin.sourceSets.named('jvmTest').configure {
+                kotlin.srcDir(project.rootProject.file('harmony/tests/device'))
+                kotlin.exclude('http/**')
+            }
+        }
+    }
+}

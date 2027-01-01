@@ -1,0 +1,16 @@
+.deps/
+.gradle/
+.kotlin/
+**/.hvigor/
+**/.cxx/
+**/oh_modules/
+**/build/
+host/entry/libs/
+host/entry/src/main/cpp/include/
+host/entry/src/main/resources/rawfile/
+*.p12
+*.p7b
+*.cer
+*.hap
+*.jks
+local.properties

@@ -1,0 +1,24 @@
+{
+  "insightIntents": [
+    {
+      "intentName": "StudyNudge",
+      "domain": "EducationDomain",
+      "intentVersion": "1.0.0",
+      "srcEntry": "./ets/entryability/StudyIntentExecutor.ets",
+      "uiAbility": {
+        "ability": "EntryAbility",
+        "executeMode": [
+          "background",
+          "foreground"
+        ]
+      },
+      "displayName": "小岱督学提醒",
+      "displayDescription": "配合小艺场景在打开指定应用时发送一条 5 秒自动撤回的督学提醒",
+      "keywords": [
+        "小岱督学提醒",
+        "小岱督学",
+        "学习提醒"
+      ]
+    }
+  ]
+}

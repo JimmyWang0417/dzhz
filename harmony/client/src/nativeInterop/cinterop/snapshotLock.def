@@ -1,0 +1,3 @@
+package = com.xjtu.toolbox.harmony.snapshot
+---
+#include "snapshot_lock.h"

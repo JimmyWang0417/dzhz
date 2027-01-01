@@ -1,0 +1,234 @@
+package = com.xjtu.toolbox.harmony.jsvm
+linkerOpts = -ljsvm
+---
+#include <ark_runtime/jsvm.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Verified against DevEco Studio SDK 6.1.1.125 (API 24):
+//   include/ark_runtime/jsvm.h
+//   lib/{aarch64,arm,x86_64}-linux-ohos/libjsvm.so
+// OH_JSVM_TerminateExecution is NOT declared in jsvm.h or exported by libjsvm.so.
+// Optional API 12+ and API 18+ symbols are weak-linked so API 11 loaders stay usable.
+#pragma weak OH_JSVM_GetHeapStatistics
+#pragma weak OH_JSVM_SetHandlerForOOMError
+#pragma weak OH_JSVM_SetHandlerForFatalError
+
+static pthread_once_t g_dzhz_jsvm_once = PTHREAD_ONCE_INIT;
+static int g_dzhz_jsvm_init_status = -1;
+static volatile int g_dzhz_jsvm_oom_count = 0;
+static volatile int g_dzhz_jsvm_fatal_count = 0;
+
+static void dzhz_jsvm_init_impl(void) {
+    g_dzhz_jsvm_init_status = (int)OH_JSVM_Init(NULL);
+}
+
+static inline int dzhz_jsvm_init_once(void) {
+    pthread_once(&g_dzhz_jsvm_once, dzhz_jsvm_init_impl);
+    return g_dzhz_jsvm_init_status;
+}
+
+static void dzhz_jsvm_on_oom(const char *location, const char *detail, bool isHeapOOM) {
+    (void)location;
+    (void)detail;
+    (void)isHeapOOM;
+    __sync_fetch_and_add(&g_dzhz_jsvm_oom_count, 1);
+}
+
+static void dzhz_jsvm_on_fatal(const char *location, const char *message) {
+    (void)location;
+    (void)message;
+    __sync_fetch_and_add(&g_dzhz_jsvm_fatal_count, 1);
+}
+
+static inline int dzhz_jsvm_oom_count(void) {
+    return __sync_fetch_and_add(&g_dzhz_jsvm_oom_count, 0);
+}
+
+static inline int dzhz_jsvm_fatal_count(void) {
+    return __sync_fetch_and_add(&g_dzhz_jsvm_fatal_count, 0);
+}
+
+static inline int dzhz_jsvm_has_heap_stats(void) {
+    return OH_JSVM_GetHeapStatistics != NULL;
+}
+
+static inline int dzhz_jsvm_has_error_handlers(void) {
+    return OH_JSVM_SetHandlerForOOMError != NULL && OH_JSVM_SetHandlerForFatalError != NULL;
+}
+
+static inline int dzhz_jsvm_is_ok(int status) {
+    return status == (int)JSVM_OK;
+}
+
+static inline int dzhz_jsvm_notify_pressure(void *rawEnv, int critical) {
+    JSVM_Env env = (JSVM_Env)rawEnv;
+    if (!env) return (int)JSVM_INVALID_ARG;
+    return (int)OH_JSVM_MemoryPressureNotification(
+        env,
+        critical ? JSVM_MEMORY_PRESSURE_LEVEL_CRITICAL : JSVM_MEMORY_PRESSURE_LEVEL_MODERATE
+    );
+}
+
+static inline int dzhz_jsvm_create_vm(
+    size_t maxOldBytes,
+    size_t maxYoungBytes,
+    size_t initOldBytes,
+    size_t initYoungBytes,
+    void **outVm
+) {
+    if (!outVm) return (int)JSVM_INVALID_ARG;
+    *outVm = NULL;
+    JSVM_VM vm = NULL;
+    JSVM_CreateVMOptions options;
+    memset(&options, 0, sizeof(options));
+    options.maxOldGenerationSize = maxOldBytes;
+    options.maxYoungGenerationSize = maxYoungBytes;
+    options.initialOldGenerationSize = initOldBytes;
+    options.initialYoungGenerationSize = initYoungBytes;
+    JSVM_Status status = OH_JSVM_CreateVM(&options, &vm);
+    if (status == JSVM_OK && vm != NULL) {
+        if (OH_JSVM_SetHandlerForOOMError != NULL) {
+            OH_JSVM_SetHandlerForOOMError(vm, dzhz_jsvm_on_oom);
+        }
+        if (OH_JSVM_SetHandlerForFatalError != NULL) {
+            OH_JSVM_SetHandlerForFatalError(vm, dzhz_jsvm_on_fatal);
+        }
+        *outVm = (void *)vm;
+    }
+    return (int)status;
+}
+
+static inline int dzhz_jsvm_open_vm_scope(void *rawVm, void **outScope) {
+    if (!rawVm || !outScope) return (int)JSVM_INVALID_ARG;
+    *outScope = NULL;
+    JSVM_VMScope scope = NULL;
+    JSVM_Status status = OH_JSVM_OpenVMScope((JSVM_VM)rawVm, &scope);
+    if (status == JSVM_OK && scope != NULL) {
+        *outScope = (void *)scope;
+    }
+    return (int)status;
+}
+
+static inline int dzhz_jsvm_create_env(void *rawVm, void **outEnv) {
+    if (!rawVm || !outEnv) return (int)JSVM_INVALID_ARG;
+    *outEnv = NULL;
+    JSVM_Env env = NULL;
+    JSVM_Status status = OH_JSVM_CreateEnv((JSVM_VM)rawVm, 0, NULL, &env);
+    if (status == JSVM_OK && env != NULL) {
+        *outEnv = (void *)env;
+    }
+    return (int)status;
+}
+
+static inline int dzhz_jsvm_open_env_scope(void *rawEnv, void **outScope) {
+    if (!rawEnv || !outScope) return (int)JSVM_INVALID_ARG;
+    *outScope = NULL;
+    JSVM_EnvScope scope = NULL;
+    JSVM_Status status = OH_JSVM_OpenEnvScope((JSVM_Env)rawEnv, &scope);
+    if (status == JSVM_OK && scope != NULL) {
+        *outScope = (void *)scope;
+    }
+    return (int)status;
+}
+
+static inline int dzhz_jsvm_close_env_scope(void *rawEnv, void *rawScope) {
+    if (!rawEnv || !rawScope) return (int)JSVM_INVALID_ARG;
+    return (int)OH_JSVM_CloseEnvScope((JSVM_Env)rawEnv, (JSVM_EnvScope)rawScope);
+}
+
+static inline int dzhz_jsvm_destroy_env(void *rawEnv) {
+    if (!rawEnv) return (int)JSVM_INVALID_ARG;
+    return (int)OH_JSVM_DestroyEnv((JSVM_Env)rawEnv);
+}
+
+static inline int dzhz_jsvm_close_vm_scope(void *rawVm, void *rawScope) {
+    if (!rawVm || !rawScope) return (int)JSVM_INVALID_ARG;
+    return (int)OH_JSVM_CloseVMScope((JSVM_VM)rawVm, (JSVM_VMScope)rawScope);
+}
+
+static inline int dzhz_jsvm_destroy_vm(void *rawVm) {
+    if (!rawVm) return (int)JSVM_INVALID_ARG;
+    return (int)OH_JSVM_DestroyVM((JSVM_VM)rawVm);
+}
+
+static inline int dzhz_jsvm_get_heap_stats(
+    void *rawVm,
+    size_t *outUsed,
+    size_t *outTotal,
+    size_t *outLimit,
+    size_t *outExternal
+) {
+    JSVM_VM vm = (JSVM_VM)rawVm;
+    if (!vm) return (int)JSVM_INVALID_ARG;
+    if (OH_JSVM_GetHeapStatistics == NULL) return -1;
+    JSVM_HeapStatistics stats;
+    memset(&stats, 0, sizeof(stats));
+    JSVM_Status status = OH_JSVM_GetHeapStatistics(vm, &stats);
+    if (status != JSVM_OK) return (int)status;
+    if (outUsed) *outUsed = stats.usedHeapSize;
+    if (outTotal) *outTotal = stats.totalHeapSize;
+    if (outLimit) *outLimit = stats.heapSizeLimit;
+    if (outExternal) *outExternal = stats.externalMemory;
+    return (int)JSVM_OK;
+}
+
+static inline int dzhz_jsvm_eval_utf8(
+    void *rawEnv,
+    const char *source,
+    size_t sourceLen,
+    char *outBuf,
+    size_t bufCap,
+    size_t *outLen
+) {
+    JSVM_Env env = (JSVM_Env)rawEnv;
+    if (!env || !source) return (int)JSVM_INVALID_ARG;
+    if (outLen) *outLen = 0;
+    if (outBuf && bufCap > 0) outBuf[0] = '\0';
+
+    JSVM_HandleScope handleScope = NULL;
+    JSVM_Status status = OH_JSVM_OpenHandleScope(env, &handleScope);
+    if (status != JSVM_OK) return (int)status;
+
+    JSVM_Value srcValue = NULL;
+    JSVM_Script script = NULL;
+    JSVM_Value result = NULL;
+    bool rejected = false;
+
+    status = OH_JSVM_CreateStringUtf8(env, source, sourceLen, &srcValue);
+    if (status == JSVM_OK) {
+        status = OH_JSVM_CompileScript(env, srcValue, NULL, 0, true, &rejected, &script);
+    }
+    if (status == JSVM_OK) {
+        status = OH_JSVM_RunScript(env, script, &result);
+    }
+
+    bool pending = false;
+    if (OH_JSVM_IsExceptionPending(env, &pending) == JSVM_OK && pending) {
+        JSVM_Value exception = NULL;
+        OH_JSVM_GetAndClearLastException(env, &exception);
+        if (exception && outBuf && bufCap > 1) {
+            JSVM_Value exStr = NULL;
+            if (OH_JSVM_CoerceToString(env, exception, &exStr) == JSVM_OK && exStr) {
+                size_t copied = 0;
+                if (OH_JSVM_GetValueStringUtf8(env, exStr, outBuf, bufCap, &copied) == JSVM_OK && outLen) {
+                    *outLen = copied;
+                }
+            }
+        }
+        status = JSVM_PENDING_EXCEPTION;
+    } else if (status == JSVM_OK && result && outBuf && bufCap > 1) {
+        JSVM_Value strVal = NULL;
+        if (OH_JSVM_CoerceToString(env, result, &strVal) == JSVM_OK && strVal) {
+            size_t copied = 0;
+            if (OH_JSVM_GetValueStringUtf8(env, strVal, outBuf, bufCap, &copied) == JSVM_OK && outLen) {
+                *outLen = copied;
+            }
+        }
+    }
+
+    OH_JSVM_CloseHandleScope(env, handleScope);
+    return (int)status;
+}

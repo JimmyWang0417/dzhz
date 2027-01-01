@@ -1,0 +1,142 @@
+--- a/harmony/client/src/ohosMain/kotlin/Host.kt
++++ b/harmony/client/src/ohosMain/kotlin/Host.kt
+@@ -57,4 +57,5 @@
+             body?.let { put("body", it) }
+         }.toString().encodeToByteArray()
++        if (op == "agentPdf" || op == "riveNumber") com.xjtu.toolbox.harmony.perfSample(op, bytes.size.toLong())
+         val signal = synchronized(outgoingLock) {
+             outgoing.addLast(id to bytes)
+@@ -357,4 +358,5 @@
+     Host.databaseDirectory = requireNotNull(database).toKString()
+     com.xjtu.toolbox.platform.discardLegacyCampusCaches(Host.directory)
++    com.xjtu.toolbox.harmony.perfSample("controller")
+     initMainHandler(env)
+     val rootBack = RootBack()
+--- a/harmony/client/src/commonMain/kotlin/FrameInputs.kt
++++ b/harmony/client/src/commonMain/kotlin/FrameInputs.kt
+@@ -31,2 +31,7 @@
+     fun consumed() { queued = false }
+ }
++
++private val perfOrigin = kotlin.time.TimeSource.Monotonic.markNow()
++internal fun perfSample(label: String, value: Long = 1L) {
++    println("DZHZ_PERF ${perfOrigin.elapsedNow().inWholeMicroseconds} $label $value")
++}
+--- a/harmony/client/build.gradle.kts
++++ b/harmony/client/build.gradle.kts
+@@ -183,4 +183,40 @@
+             }
+         }
++    }
++}
++
++// Probe a build-local copy only. Fail on drift rather than silently dropping samples.
++val perfUiSources = tasks.register<Sync>("perfUiSources") {
++    from(uiRoot.resolve("ui/src/commonMain/kotlin"))
++    into(layout.buildDirectory.dir("generated/perfUi"))
++    doLast {
++        val ui = destinationDir.resolve("io/github/dzhz/ui")
++        fun instrument(path: String, anchor: String, probe: String) {
++            val file = ui.resolve(path)
++            val source = file.readText()
++            val index = source.indexOf(anchor)
++            check(index >= 0 && index == source.lastIndexOf(anchor)) { "Review performance probe in $path" }
++            file.writeText(source.replace(anchor, probe.trimIndent() + "\n" + anchor))
++        }
++        instrument("head/PageHead.kt", "drawRect(fade, blendMode = BlendMode.DstIn)", """
++            val hidden = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
++                head.scroll.value >= size.height + head.pull
++            }
++            com.xjtu.toolbox.harmony.perfSample(if (hidden) "head_hidden" else "head_visible")
++        """)
++        instrument("glass/live/GlassNavigationBar.kt", "contentLayer.record { this@drawWithContent.drawContent() }", """
++            com.xjtu.toolbox.harmony.perfSample("glass_record", contentLayer.hashCode().toLong())
++        """)
++        instrument("schedule/WeekGrid.kt", "val tops = heights.runningFold(0.dp)", """
++            val gridProbe = androidx.compose.runtime.remember { intArrayOf(0, 0) }
++            androidx.compose.runtime.SideEffect {
++                val heightKey = heights.hashCode()
++                if (gridProbe[0] != 0) {
++                    com.xjtu.toolbox.harmony.perfSample(if (gridProbe[1] == heightKey) "grid_same" else "grid_changed")
++                }
++                gridProbe[0] = 1
++                gridProbe[1] = heightKey
++            }
++        """)
+     }
+ }
+@@ -227,5 +263,7 @@
+     sourceSets {
+         commonMain {
+-            for (module in listOf("ui", "markdown", "rive")) kotlin.srcDir(uiRoot.resolve("$module/src/commonMain/kotlin"))
++            kotlin.srcDir(perfUiSources)
++            kotlin.srcDir(uiRoot.resolve("markdown/src/commonMain/kotlin"))
++            kotlin.srcDir(uiRoot.resolve("rive/src/commonMain/kotlin"))
+             kotlin.srcDir(uiRoot.resolve("markdown/src/ohosMain/kotlin"))
+             val modules = listOf("shared/model", "shared/designsystem", "shared/network", "shared/navigation",
+--- a/harmony/client/src/ohosMain/kotlin/LocalTextbooks.ohos.kt
++++ b/harmony/client/src/ohosMain/kotlin/LocalTextbooks.ohos.kt
+@@ -180,5 +180,8 @@
+     private fun pagePath(directory: String, index: Int, width: Int) = "$directory/p_${index}_w$width.jpg"
+
+-    private suspend fun render(ssno: String, index: Int, width: Int): ByteArray? = renders.withLock {
++    private suspend fun render(ssno: String, index: Int, width: Int): ByteArray? {
++        val waiting = kotlin.time.TimeSource.Monotonic.markNow()
++        return renders.withLock {
++        com.xjtu.toolbox.harmony.perfSample("lock_us", waiting.elapsedNow().inWholeMicroseconds)
+         val id = LocalPdfPolicy.idOf(ssno) ?: return null
+         val directory = pageDirectory(id)
+@@ -202,4 +205,6 @@
+     }
+
++    }
++
+     private fun readPage(path: String): ByteArray? {
+         val input = fopen(path, "rb") ?: return null
+@@ -211,4 +216,5 @@
+             val bytes = ByteArray(size.toInt())
+             val total = bytes.usePinned { fread(it.addressOf(0), 1uL, bytes.size.toULong(), input) }
++            com.xjtu.toolbox.harmony.perfSample("page_bytes", total.toLong())
+             if (total != bytes.size.toULong()) return null
+             return bytes.takeIf(LocalPdfPolicy::hasJpegMarkers)
+--- a/harmony/client/src/ohosMain/kotlin/CameraPreview.ohos.kt
++++ b/harmony/client/src/ohosMain/kotlin/CameraPreview.ohos.kt
+@@ -29,5 +29,7 @@
+     if (owner.token != token || pixels == null || width <= 0 || height <= 0 ||
+         width.toLong() * height > 1920 * 1080) return
++    com.xjtu.toolbox.harmony.perfSample("camera_offer")
+     owner.slot.offer {
++        com.xjtu.toolbox.harmony.perfSample("camera_copy", width.toLong() * height * 4)
+         owner.frames.trySend(PreviewFrame(width, height, pixels.readBytes(width * height * 4))).isSuccess
+     }
+--- a/harmony/client/src/ohosMain/kotlin/ScheduleForms.ohos.kt
++++ b/harmony/client/src/ohosMain/kotlin/ScheduleForms.ohos.kt
+@@ -37,4 +37,5 @@
+ internal fun launcherAgenda(owner: String?): Pair<TermAgenda?, KeyValueScheduleCacheStore> {
+     val files = PrivateScheduleStorage(owner) { true }
++    com.xjtu.toolbox.harmony.perfSample("agenda_reload")
+     files.reloadExternal()
+     val cache = KeyValueScheduleCacheStore(FileStore(), timetable = files)
+--- a/harmony/client/src/ohosMain/kotlin/CommunityImages.ohos.kt
++++ b/harmony/client/src/ohosMain/kotlin/CommunityImages.ohos.kt
+@@ -1,5 +1,8 @@
+ package com.xjtu.toolbox.community
+
+-internal actual suspend fun communityPicture(url: String): ByteArray? = communityClient?.picture(url)
++internal actual suspend fun communityPicture(url: String): ByteArray? {
++    com.xjtu.toolbox.harmony.perfSample("public_download")
++    return communityClient?.picture(url)
++}
+
+ internal actual fun supportsCommunityPicture(url: String): Boolean = communityClient?.supportsPicture(url) != false
+--- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/platform/PublicImageLoads.kt
++++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/platform/PublicImageLoads.kt
+@@ -18,4 +18,7 @@
+         decode: suspend (ByteArray) -> T?,
+     ): T? = decodes.join("$variant:$url") {
+-        downloads.join(url) { load(url) }?.let { decode(it) }
++        downloads.join(url) { load(url) }?.let {
++            com.xjtu.toolbox.harmony.perfSample("public_decode")
++            decode(it)
++        }
+     }

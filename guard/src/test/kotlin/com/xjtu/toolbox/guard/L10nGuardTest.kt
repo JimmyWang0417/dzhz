@@ -17,6 +17,7 @@ class L10nGuardTest {
         "feature/agent" to "未迁移",
         "feature/game" to "未迁移",
         "feature/termreport" to "未迁移",
+        "harmony/client" to "未迁移（鸿蒙原生宿主错误提示与桥接文案）",
         "shared/model" to "未迁移，解析用的上游关键字和文案混在一起",
         "plugin/api" to "给插件作者的接口，不依赖盒子的文案表",
         "build-logic" to "构建日志，不进安装包",

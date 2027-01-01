@@ -1,0 +1,63 @@
+package com.xjtu.toolbox.harmony
+
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.dzpz.TranscriptSaveSink
+import com.xjtu.toolbox.media.DownloadedFile
+import com.xjtu.toolbox.media.ExportedFileHistory
+import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+
+/** Hands the downloaded PDF to the existing system save picker. */
+internal class HarmonyTranscriptSaver(
+    private val epoch: Long,
+    private val accountId: String?,
+    private val scope: CoroutineScope,
+    private val files: ExportedFileHistory,
+) : TranscriptSaveSink {
+    override val actionLabel = "另存为"
+    override val locationLabel = "所选位置"
+
+    private var saving = false
+
+    private fun isCurrent() = scope.isActive && accountId != null && files.accountId == accountId &&
+        AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == accountId
+
+    override suspend fun save(filename: String, bytes: ByteArray) {
+        if (saving || !isCurrent()) return
+        saving = true
+        try {
+            val uri = withStagedExport(bytes) { token ->
+                if (isCurrent()) Host.call("exportFile", token, filename) else ""
+            }
+            currentCoroutineContext().ensureActive()
+            if (uri.isEmpty() || !isCurrent()) return
+            try {
+                withContext(Dispatchers.IO) {
+                    files.record(DownloadedFile(
+                        filename, "application/pdf", uri, Clock.System.now().toEpochMilliseconds(),
+                        DownloadedFile.CATEGORY_TRANSCRIPT, bytes.size.toLong(),
+                    ), ::isCurrent)
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                if (isCurrent()) Host.notify("文件已保存，下载记录写入失败")
+                return
+            }
+            if (isCurrent()) Host.notify("已保存到所选位置")
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            if (isCurrent()) Host.notify("文件操作未完成")
+        } finally {
+            saving = false
+        }
+    }
+}

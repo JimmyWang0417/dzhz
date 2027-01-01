@@ -1,0 +1,15 @@
+headers = iconv.h
+headerFilter = iconv.h
+package = com.xjtu.toolbox.harmony.charset
+---
+static inline long decode_textbook_gb18030(const char *src, size_t length, char *dst, size_t capacity) {
+    iconv_t converter = iconv_open("UTF-8", "GB18030");
+    if (converter == (iconv_t)-1) return -1;
+    char *input = (char *)src;
+    char *output = dst;
+    size_t remaining = capacity;
+    size_t result = iconv(converter, &input, &length, &output, &remaining);
+    iconv_close(converter);
+    if (result == (size_t)-1 || length != 0) return -1;
+    return (long)(capacity - remaining);
+}

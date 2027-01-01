@@ -1,0 +1,50 @@
+{
+  "string": [
+    { "name": "todo_form_name", "value": "待办" },
+    { "name": "todo_form_description", "value": "查看待办事项和截止时间，点事项进入对应页面。" },
+    { "name": "balance_form_name", "value": "校园卡" },
+    { "name": "balance_form_description", "value": "查看最近更新的余额和今日分餐消费。" },
+    { "name": "schedule_form_name", "value": "日程 2×2" },
+    { "name": "schedule_form_description", "value": "查看一天的课程、考试和自建日程，点箭头切换日期。" },
+    { "name": "two_day_form_name", "value": "日程 4×2" },
+    { "name": "two_day_form_description", "value": "并排查看今天和明天的日程。" },
+    { "name": "smart_form_name", "value": "智能卡片" },
+    { "name": "smart_form_description", "value": "根据本地课程、待办、校园卡和座位信息显示当前事项。" },
+    { "name": "stack_form_name", "value": "可翻页卡片（4×2）" },
+    { "name": "stack_form_description", "value": "选择课表、校园卡和待办，按自选顺序翻页。" },
+    { "name": "notice_form_name", "value": "教务通知" },
+    { "name": "notice_form_description", "value": "显示所选栏目的最新通知，点标题查看原文。" },
+    {
+      "name": "nearby_ble",
+      "value": "仅在你创建房间或扫码加入时，通过蓝牙与附近设备连接。"
+    },
+    {
+      "name": "nearby_nearlink",
+      "value": "仅在你创建房间或扫码加入时，通过星闪与附近设备连接。"
+    },
+    {
+      "name": "own_calendar_read",
+      "value": "在课表中显示本应用创建的系统日程。"
+    },
+    {
+      "name": "whole_calendar_read",
+      "value": "用于读取你勾选的系统日历，只显示当前课表范围内的日程。"
+    },
+    {
+      "name": "own_calendar_write",
+      "value": "仅用于新增或更新你确认的自建日程。"
+    },
+    {
+      "name": "agent_microphone",
+      "value": "用于你主动使用小岱语音输入时录音"
+    },
+    {
+      "name": "scan_camera",
+      "value": "仅在你打开扫码时使用相机识别登录码或图书馆座位码。"
+    },
+    {
+      "name": "onsite_location",
+      "value": "活动签到或签退时单次定位，在本机核对是否在场。实时乐跑由学校网页获取位置，确认开跑后锁屏或切换应用时可继续定位，结束即停止。"
+    }
+  ]
+}
