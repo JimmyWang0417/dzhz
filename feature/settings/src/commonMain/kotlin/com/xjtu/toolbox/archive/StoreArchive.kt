@@ -637,7 +637,7 @@ object StoreArchive {
             val record = runCatching { ArchiveCodec.decodeStore(json) }.getOrElse {
                 return Validated.Failed(strings.archiveValidateStoreDecode(path, it.message ?: it::class.simpleName.orEmpty()))
             }
-            if (ArchivePaths.parseStorePath(path) != (record.base to record.suffix)) {
+            if (ArchivePaths.parseStorePath(path) != Pair(record.base, record.suffix)) {
                 return Validated.Failed(strings.archiveValidateStoreDecode(path, strings.archiveCodecInvalidStore(record.snapshot.rawName)))
             }
             records += record
