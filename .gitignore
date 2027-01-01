@@ -66,6 +66,7 @@ plan.md
 !/tools/gen-library-plan.py
 !/tools/library-plan/
 !/tools/pidai-rive/
+!/tools/check_platform_shells.py
 
 # 示例插件的签名私钥（演示用，不进仓库）
 plugin/sample/signing/

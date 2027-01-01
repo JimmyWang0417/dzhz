@@ -16,8 +16,6 @@ import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.AgendaRow
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.structuralEqualityPolicy
 import com.xjtu.toolbox.ui.components.rememberHeadImage
 import io.github.dzhz.ui.board.BOARD_BAR_HEIGHT
 import io.github.dzhz.ui.board.BoardLook
@@ -99,18 +97,11 @@ internal class HomeHeadState(val head: HeadState, val hero: HeroLook, private va
     var greetingPx by mutableIntStateOf(0)
 }
 
-// 宿主通常从整张统计表里取最近一场考试。更新其他卡片时，头图和下一项安排无需跟着重组。
-@Composable
-internal fun rememberHomeExam(host: HomeHost): HomeExam? {
-    val exam by remember(host) { derivedStateOf(structuralEqualityPolicy()) { host.exam } }
-    return exam
-}
-
 /** [refraction] 是用户的「液态折射」开关；[page] 是整页背景的取样源，没有头图时大卡用它。 */
 @Composable
 internal fun rememberHomeHead(host: HomeHost, scroll: ScrollState, refraction: Boolean, page: BoardLook? = null): HomeHeadState {
     val hero = rememberHeroLook()
-    val image = rememberHeadImage(hero.appearance, hero.skin, host.nextUp?.startAt, examSoon = rememberHomeExam(host) != null)
+    val image = rememberHeadImage(hero.appearance, hero.skin, host.nextUp?.startAt, examSoon = host.exam != null)
     val head = rememberHead(scroll, image, refraction, page)
     // 设置里裁剪头图时照首页此刻的样子画示意
     LaunchedEffect(head) { snapshotFlow { head.frame }.collect { if (it != null) HeroFrames.current = it } }
@@ -123,7 +114,7 @@ internal fun rememberHomeHead(host: HomeHost, scroll: ScrollState, refraction: B
 internal fun HomeHeadAppearance(host: HomeHost, head: HomeHeadState) {
     if (!head.showAppearance) return
     HeroAppearanceDialogHost(
-        host, head.hero, host.nextUp?.startAt, examSoon = rememberHomeExam(host) != null,
+        host, head.hero, host.nextUp?.startAt, examSoon = host.exam != null,
         onDismiss = { head.showAppearance = false },
     )
 }
@@ -238,7 +229,7 @@ private fun rememberHeadline(host: HomeHost): Headline {
     val scheduled = host.nextUp.takeIf { HomeCard.NEXT_UP in honored }
     val todos = host.inbox.takeIf { HomeCard.INBOX in honored }?.todos.orEmpty()
     // 冷启动先用上次存的那场，可能已经考完了
-    val exam = rememberHomeExam(host)?.takeIf { HomeCard.GLANCE in honored && it.startAt.date >= now.date }
+    val exam = host.exam?.takeIf { HomeCard.GLANCE in honored && it.startAt.date >= now.date }
     val hint = host.hint
     val seat = remember(com.xjtu.toolbox.emptyroom.StudySeatStore.revision, host.studySeatAccount, now) {
         com.xjtu.toolbox.emptyroom.StudySeatStore.current(host.studySeatAccount, now)

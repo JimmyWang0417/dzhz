@@ -8,6 +8,7 @@ import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.surface.SolidCard
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.CardPager
 import io.github.dzhz.ui.lists.SettingsCard
 import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.lists.SwitchPreference
@@ -141,6 +143,47 @@ fun TipsScreen(
                 .verticalScroll(rememberReportedScrollState(scrollBehavior)),
         ) {
             Spacer(Modifier.height(page.top))
+            val featured = remember(openableRouteIds, com.xjtu.toolbox.l10n.AppLocale.current) {
+                Tips.all.filter { it.route != null && it.shownOn(openableRouteIds) }.take(5)
+            }
+            if (featured.isNotEmpty()) {
+                CardPager(
+                    pageCount = featured.size,
+                    height = 140.dp,
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
+                ) { index ->
+                    val tip = featured[index]
+                    Column(
+                        Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                "💡 " + strings.tipsPanelKind(tip.kind.label),
+                                style = DzhzTheme.type.note,
+                                color = DzhzTheme.colors.muted,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                tip.title,
+                                style = DzhzTheme.type.body,
+                                fontWeight = FontWeight.Bold,
+                                color = DzhzTheme.colors.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                tip.body,
+                                style = DzhzTheme.type.small,
+                                color = DzhzTheme.colors.muted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        tip.route?.let { route -> TipAction(strings.tipsTryIt) { tip.open(route, onRoute) } }
+                    }
+                }
+            }
             SettingsCard {
                 SwitchPreference(
                     title = strings.tipsShowOnHomeTitle,

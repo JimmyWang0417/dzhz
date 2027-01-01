@@ -92,6 +92,7 @@
   "match_camera_aim_qr": "对准对方屏幕上的二维码",
   "match_camera_permission_needed": "得先允许用一下相机",
   "match_camera_allow": "允许使用相机",
+"game_merge_crashed": "游戏页面崩溃了，再进一次试试",
   "plugin_tab_installed": "已安装",
   "plugin_tab_subscriptions": "我的订阅",
   "plugin_tab_market": "在线市场",

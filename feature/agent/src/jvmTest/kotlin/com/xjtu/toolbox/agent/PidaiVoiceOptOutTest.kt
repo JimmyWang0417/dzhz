@@ -47,6 +47,35 @@ class PidaiVoiceOptOutTest {
         }
     }
 
+    @Test
+    fun offlineVoiceStartsEvenWhenApiKeyIsBlank() {
+        val originalRoot = keyValueStoreRootOverride
+        val root = Files.createTempDirectory("pidai-offline-voice").toFile()
+        keyValueStoreRootOverride = root
+        try {
+            val voice = DeferredVoice()
+            val stage = PidaiStage(
+                voice = voice,
+                env = object : PidaiStageEnv {
+                    override fun voiceKey() = ""
+                    override fun offlineVoiceAvailable() = true
+                },
+                routeTitle = { null },
+                pageKey = { null },
+            )
+            var opened = false
+            stage.holdStart { opened = true }
+            assertFalse(opened)
+            voice.complete()
+            assertTrue(opened)
+            assertTrue(AgentPendingPrompt.waiting)
+        } finally {
+            AgentPendingPrompt.consume()
+            keyValueStoreRootOverride = originalRoot
+            root.deleteRecursively()
+        }
+    }
+
     private class DeferredVoice : AgentVoiceInput {
         override val phase: VoicePhase get() = VoicePhase.IDLE
         private var pending: ((String) -> Unit)? = null

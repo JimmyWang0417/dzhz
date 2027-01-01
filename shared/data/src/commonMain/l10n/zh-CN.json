@@ -200,5 +200,9 @@
   "lms.interaction_format_invalid": "互动教材作答记录格式异常",
   "lms.interaction_record_mismatch": "互动教材作答记录不匹配",
   "lms.interaction_status_unknown": "无法识别互动教材作答状态",
-  "lms.question_number": "第 {index} 题"
+  "lms.question_number": "第 {index} 题",
+  "ktor_lms_identity_close_campus_web_page_first": "请先关闭校园网页",
+  "ktor_lms_identity_campus_page_changed_try_again": "校园网页已切换，请重试",
+  "ktor_lms_source_location_selected_system_file_picker": "系统文件选择器中指定的位置",
+  "ktor_lms_source_replays_stay_app_attachments_go": "回放保存在应用内，附件另存到所选位置"
 }

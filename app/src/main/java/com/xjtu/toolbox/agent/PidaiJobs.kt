@@ -182,12 +182,12 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     companion object {
         /** 后台每天最多调几次模型（早报、晚报、定时任务合计）。 */
-        const val DAILY_BUDGET = 6
+        const val DAILY_BUDGET = PidaiBriefRules.DAILY_BUDGET
 
-        private val MORNING = (6 * 60 + 30) until (10 * 60)
-        private val EVENING = (20 * 60 + 30) until (23 * 60)
+        private val MORNING = PidaiBriefRules.MORNING_WINDOW
+        private val EVENING = PidaiBriefRules.EVENING_WINDOW
         /** 周日晚的周报（后台每小时看一次，不精确）。 */
-        private val WEEKLY = (20 * 60) until (23 * 60)
+        private val WEEKLY = PidaiBriefRules.WEEKLY_WINDOW
 
         /** 后台能用的工具：都不用登录。 */
         private val BACKGROUND_TOOLS = setOf("get_notifications", "web_search", "web_fetch", "wechat_search", "campus_map", "app_guide", "search_campus_guide", "calculate")
@@ -201,34 +201,21 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
             id = "pidai_morning",
             tools = setOf("get_notifications", "campus_map", "search_campus_guide"),
             ttlMs = 60 * 60 * 1000L,
-            instruction = """
-任务：写一条早上的「今日简报」推送。依据给你的今天的课、待办和余额；可以用 get_notifications 看看今天有没有要紧的公开通知，campus_map 算一下课间要不要赶。
-- 只说今天要知道、要做的事；先说最要紧的。余额不多才提余额。
-- 语气是朋友提醒，不要客套。
-只输出：{"title":"不超过 16 字","body":"不超过 120 字，2–4 行，每行一件事"}
-            """.trimIndent() + PLAIN_TEXT,
+            instruction = PidaiBriefRules.MORNING_BRIEF_INSTRUCTION,
         )
 
         private val EVENING_BRIEF = InsightSpec(
             id = "pidai_evening",
             tools = setOf("campus_map", "search_campus_guide"),
             ttlMs = 60 * 60 * 1000L,
-            instruction = """
-任务：写一条晚上的「明日预告」推送：明天第一节几点在哪、要带什么、哪些待办快到期。明天没课就说一声，提醒一件最该做的事。
-只输出：{"title":"不超过 16 字","body":"不超过 100 字，2–3 行"}
-            """.trimIndent() + PLAIN_TEXT,
+            instruction = PidaiBriefRules.EVENING_BRIEF_INSTRUCTION,
         )
 
         private val WEEKLY_COMMENT = InsightSpec(
             id = "pidai_weekly",
             tools = emptySet(),
             ttlMs = 60 * 60 * 1000L,
-            instruction = """
-任务：给用户的「小岱周报」写一句点评。给你的是他这周的作业、下周 DDL 和校园卡消费，数字已经写在周报里，不要复述。
-- 抓最值得说的一件：没交的作业、扎堆的 DDL、花得明显多或少；都平常就轻松说一句。
-- 用你自己的说话风格，像朋友，不说教。
-只输出：{"comment":"不超过 40 字，一句话"}
-            """.trimIndent() + PLAIN_TEXT,
+            instruction = PidaiBriefRules.WEEKLY_COMMENT_INSTRUCTION,
         )
 
         private val TASK = taskSpec(BACKGROUND_TOOLS, "后台没有登录学校系统，只能用给你的工具。")
@@ -243,15 +230,8 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
 任务：执行用户交给你的定时任务，结果会作为推送发给他。$note
 没发现值得告诉他的，就输出 {"title":"","body":""}，不要硬凑。
 只输出：{"title":"不超过 16 字","body":"不超过 150 字"}
-            """.trimIndent() + PLAIN_TEXT,
+            """.trimIndent() + PidaiBriefRules.PLAIN_TEXT_NOTE,
         )
-
-        /**
-         * 推送在通知栏按纯文本显示。另外守住记忆里的偏好：用户说过不要的内容不写，
-         * 说过不要这类推送就整条不发（空 title / body 在 [runBrief] 里直接跳过）。
-         */
-        private const val PLAIN_TEXT = "\ntitle 和 body 都是纯文本：不用 Markdown（**、#、-、反引号、[链接](…)），分行直接换行。" +
-            "\n遵守记忆里用户的偏好：他说过不想看的内容不写；他说过不要这类推送，就只输出 {\"title\":\"\",\"body\":\"\"}。"
     }
 }
 

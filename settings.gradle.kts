@@ -70,6 +70,7 @@ includeBuild(dzhzUiDir) {
     dependencySubstitution {
         substitute(module("io.github.dzhz:ui")).using(project(":ui"))
         substitute(module("io.github.dzhz:markdown")).using(project(":markdown"))
+        substitute(module("io.github.dzhz:rive")).using(project(":rive"))
     }
 }
 // vendor 进来的 xjtu-dzhz/kmp-pinyin（见 thirdparty/pinyin/README.md）；同样由根 build.gradle.kts 顶替 Maven 坐标。

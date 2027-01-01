@@ -64,7 +64,10 @@ interface CustomCourseStore {
 }
 
 /** 键值缝上的那份实现 —— 桌面端用（这一端没有 Room）。 */
-class KeyValueCustomCourseStore(private val store: KeyValueStore) : CustomCourseStore {
+class KeyValueCustomCourseStore(
+    private val store: KeyValueStore,
+    private val ownerAccountId: String? = null,
+) : CustomCourseStore {
 
     override fun observeByTerm(accountId: String, termCode: String): Flow<List<CustomCourse>> =
         version.map { byTerm(accountId, termCode) }.distinctUntilChanged()

@@ -33,7 +33,6 @@ import kotlinx.coroutines.launch
 import com.xjtu.toolbox.community.l10n.CommunityStrings
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.fields.TextField
-import okio.IOException
 
 /** 设备码登录：拿到一次性验证码，用户去 github.com/login/device 输入，这边轮询等授权。 */
 @Composable
@@ -240,9 +239,9 @@ private fun ManualTokenLogin(
                             onFailure = { e ->
                                 val s = CommunityStrings.current
                                 onMessage(when {
-                                    e is IOException -> s.githubNetworkError
                                     e.message?.contains("401") == true -> s.tokenInvalidOrExpired
                                     e.message?.contains("403") == true -> s.tokenInsufficientScope
+                                    e.message?.contains("network", ignoreCase = true) == true -> s.githubNetworkError
                                     else -> s.signInFailedWithReason(e.message.orEmpty())
                                 })
                             }

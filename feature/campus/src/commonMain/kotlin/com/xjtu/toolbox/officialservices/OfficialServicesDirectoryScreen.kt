@@ -481,11 +481,11 @@ private fun SectionCard(title: String, count: Int, modifier: Modifier = Modifier
     }
 }
 
-/** 等宽宫格：手机 4 列，宽屏按约 84dp 一格加列；最后一行不足的留空，不拉伸。 */
+/** 等宽宫格：手机 3 列（避免中文标签断词），宽屏按约 104dp 一格加列；最后一行不足的留空，不拉伸。 */
 @Composable
 private fun ServiceGrid(services: List<OfficialServiceEntry>, onClick: (OfficialServiceEntry) -> Unit, onLongClick: (OfficialServiceEntry) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = (maxWidth / 84.dp).toInt().coerceIn(4, 8)
+        val columns = (maxWidth / 104.dp).toInt().coerceIn(3, 8)
         Column {
             services.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth()) {

@@ -346,7 +346,7 @@ fun MatchScreen(
                     SaveFriendDialog(
                         initialName = theirName.takeUnless { it == strings.matchPartnerFallback }.orEmpty(),
                         onSave = { name ->
-                            FriendTimetables.save(name, theirs.timetableTerm, theirs.timetable)
+                            FriendTimetables.active.save(name, theirs.timetableTerm, theirs.timetable)
                             savingFriend = false
                             com.xjtu.toolbox.platform.showBriefMessage(CommunityStrings.current.matchFriendSavedToast)
                         },
@@ -873,7 +873,7 @@ private fun SaveFriendDialog(initialName: String, onSave: (String) -> Unit, onDi
 private fun FriendListCard(termNames: Map<String, String>) {
     val strings = CommunityStrings.current
     val common = CommonStrings.current
-    val friends = remember(FriendTimetables.revision) { FriendTimetables.all() }
+    val friends = remember(FriendTimetables.active.revision) { FriendTimetables.active.all() }
     if (friends.isEmpty()) return
     SectionCard(strings.matchFriendListTitle) {
         Text(
@@ -890,7 +890,7 @@ private fun FriendListCard(termNames: Map<String, String>) {
             )
         }
         RoundDialog(deleting, { deleting = null }, title = { strings.matchDeleteFriendTitle(it.name) }, summary = { strings.matchDeleteIrreversible }) { f ->
-            DialogButtons(common.delete, { FriendTimetables.delete(f.id); deleting = null }, cancel = common.cancel, onCancel = { deleting = null }, danger = true)
+            DialogButtons(common.delete, { FriendTimetables.active.delete(f.id); deleting = null }, cancel = common.cancel, onCancel = { deleting = null }, danger = true)
         }
     }
 }

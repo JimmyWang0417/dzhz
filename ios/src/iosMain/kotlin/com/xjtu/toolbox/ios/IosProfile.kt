@@ -1,38 +1,25 @@
 package com.xjtu.toolbox.ios
 
-import io.github.dzhz.ui.overlay.DialogButtons
-import io.github.dzhz.ui.lists.SettingsIcon
-import io.github.dzhz.ui.lists.PreferenceItem
-import io.github.dzhz.ui.theme.DzhzTheme
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import com.xjtu.toolbox.account.AccountManagerScreen
-import com.xjtu.toolbox.account.AccountProfileContent
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
-import com.xjtu.toolbox.account.ProfileMenuGroup
+import com.xjtu.toolbox.account.ProfileLogoutDialogState
+import com.xjtu.toolbox.account.ProfileScreen
 import com.xjtu.toolbox.demo.accounts
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.ios.l10n.IosStrings
+import com.xjtu.toolbox.main.PageFrame
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showFailure
-import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.glass.rememberReportedScrollState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import com.xjtu.toolbox.main.PageFrame
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 退出、切换会把当前页面整个拆掉，作业不能挂在页面的作用域上，不然做到一半就被取消。 */
 private val accountScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -43,53 +30,52 @@ internal fun IosProfileScreen(context: IosPageContext, frame: PageFrame) {
     val workspace = context.workspace
     val demo = workspace.demo?.student
     val state by workspace.accounts.changes.collectAsState(workspace.accounts.current())
-    var confirming by remember { mutableStateOf(false) }
     val accountId = demo?.studentId ?: workspace.accountId
+    val name = demo?.name ?: workspace.nickname ?: accountId
+    val iosStrings = IosStrings.current
 
-    Box(Modifier.nestedScroll(frame.scrollBehavior.nestedScrollConnection)) { AccountProfileContent(
-        name = demo?.name ?: workspace.nickname ?: accountId,
-        accountId = accountId,
-        subtitle = demo?.department ?: workspace.accountType.displayName,
-        accountCount = state.accounts.size + if (demo != null) 1 else 0,
-        bottomPadding = frame.bottomPadding,
-        topPadding = frame.topPadding,
+    ProfileScreen(
+        isLoggedIn = accountId.isNotEmpty(),
+        name = name,
+        subtitle = listOfNotNull(
+            accountId.takeIf { it != name },
+            demo?.major?.takeIf { it.isNotBlank() } ?: demo?.department ?: workspace.accountType.displayName,
+        ).joinToString("\n"),
+        tags = if (demo != null) {
+            listOfNotNull(
+                demo.academy.takeIf { it.isNotBlank() },
+                demo.className.takeIf { it.isNotBlank() },
+            )
+        } else emptyList(),
         onNavigate = context.open,
-        sponsor = demo == null,
-    ) {
-        ProfileMenuGroup {
-            PreferenceItem(
-                title = IosStrings.current.profilePluginsTitle,
-                summary = IosStrings.current.profilePluginsSummary,
-                icon = { SettingsIcon(Icons.Filled.Extension, DzhzTheme.colors.accent) },
-                showChevron = true,
-                onClick = { context.open(AppRoute.Plugins) },
-            )
-        }
-        // 单独一张，不和日常入口挤在一组里
-        ProfileMenuGroup {
-            PreferenceItem(if (demo != null) IosStrings.current.profileExitDemo else IosStrings.current.profileLogoutCurrent, icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) }, danger = true, onClick = { confirming = true })
-        }
-    } }
-
-    if (confirming) {
-        RoundDialog(
-            show = true,
-            title = if (demo != null) IosStrings.current.profileExitDemoTitle else IosStrings.current.profileLogoutCurrentTitle,
-            summary = if (demo != null) IosStrings.current.profileExitDemoSummary
-                else IosStrings.current.profileLogoutCurrentSummary,
-            onDismissRequest = { confirming = false },
-        ) {
-            DialogButtons(
-                IosStrings.current.commonActionLogout,
-                {
-                    confirming = false
-                    if (demo != null) leaveDemo(workspace) else logout(workspace)
-                },
-                cancel = IosStrings.current.commonCancel,
-                onCancel = { confirming = false },
-            )
-        }
-    }
+        accountCount = state.accounts.size + if (demo != null) 1 else 0,
+        showStudentInfo = false,
+        showDownloads = true,
+        showPlugins = true,
+        pluginsTitle = iosStrings.profilePluginsTitle,
+        pluginsSubtitle = iosStrings.profilePluginsSummary,
+        showTips = true,
+        showFeedback = true,
+        showCommunity = true,
+        showSettings = true,
+        showSponsor = demo == null,
+        logoutLabel = if (demo != null) iosStrings.profileExitDemo else iosStrings.profileLogoutCurrent,
+        logoutDialog = ProfileLogoutDialogState(
+            title = if (demo != null) iosStrings.profileExitDemoTitle else iosStrings.profileLogoutCurrentTitle,
+            summary = if (demo != null) iosStrings.profileExitDemoSummary else iosStrings.profileLogoutCurrentSummary,
+            confirmLabel = iosStrings.commonActionLogout,
+            cancelLabel = iosStrings.commonCancel,
+            danger = true,
+        ),
+        onLogoutClick = {
+            if (demo != null) leaveDemo(workspace) else logout(workspace)
+        },
+        scrollState = rememberReportedScrollState(frame.scrollBehavior),
+        scrollConnection = frame.scrollBehavior.nestedScrollConnection,
+        topPadding = frame.topPadding,
+        bottomPadding = frame.bottomPadding,
+        useReadableWidth = true,
+    )
 }
 
 private fun leaveDemo(workspace: IosWorkspace) {

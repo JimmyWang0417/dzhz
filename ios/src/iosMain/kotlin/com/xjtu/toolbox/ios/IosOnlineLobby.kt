@@ -1,21 +1,13 @@
 package com.xjtu.toolbox.ios
 
-import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.feedback.ProgressLine
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -32,22 +24,23 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.game.net.GameKind
-import com.xjtu.toolbox.game.net.LobbyOptionRow
 import com.xjtu.toolbox.game.net.LobbyStage
 import com.xjtu.toolbox.game.net.MobileBleLobbyHost
 import com.xjtu.toolbox.game.net.OnlineGameSession
 import com.xjtu.toolbox.game.net.OnlineLobby
+import com.xjtu.toolbox.game.net.OnlineLobbyCopy
 import com.xjtu.toolbox.game.net.OnlineLobbyHost
 import com.xjtu.toolbox.game.net.OnlineLobbyState
-import com.xjtu.toolbox.platform.qrCodeModules
-import io.github.dzhz.ui.controls.AppSegmentedTabs
-import io.github.dzhz.ui.motion.AppSwitchContent
-import com.xjtu.toolbox.ui.components.CodeMatrixView
-import io.github.dzhz.ui.feedback.ErrorState
-import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.controls.TextLink
-import kotlinx.coroutines.launch
+import com.xjtu.toolbox.game.net.SharedOnlineLobbyContent
 import com.xjtu.toolbox.ios.l10n.IosStrings
+import com.xjtu.toolbox.platform.qrCodeModules
+import com.xjtu.toolbox.ui.components.CodeMatrixView
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.media.CodePlate
+import io.github.dzhz.ui.theme.DzhzTheme
+import kotlinx.coroutines.launch
 
 /** 棋盘页开着期间的联机入口，离开时断开蓝牙。 */
 @Composable
@@ -57,7 +50,7 @@ internal fun rememberIosOnlineLobby(): OnlineLobby {
     return lobby
 }
 
-/** 流程在公共层的 [OnlineLobbyState]，这里是界面、蓝牙与相机授权。只走蓝牙，能和安卓对战。 */
+/** 流程在公共层的 [OnlineLobbyState]，界面委托 [SharedOnlineLobbyContent]，这里只管蓝牙与相机授权。只走蓝牙，能和安卓对战。 */
 private class IosOnlineLobby : OnlineLobby {
     private val ble = IosBleGatt()
     override val host: OnlineLobbyHost = MobileBleLobbyHost(ble)
@@ -74,6 +67,7 @@ private class IosOnlineLobby : OnlineLobby {
         hostOptions: (@Composable () -> Unit)?,
     ) {
         val scope = rememberCoroutineScope()
+        val strings = IosStrings.current
         var asking by remember { mutableStateOf(false) }
         var bluetoothDenied by remember { mutableStateOf(false) }
 
@@ -86,89 +80,55 @@ private class IosOnlineLobby : OnlineLobby {
                     val granted = ble.requestPermission()
                     bluetoothDenied = !granted
                     if (state.stage != LobbyStage.CHOOSE) return@launch
-                    if (granted) action() else state.fail(IosStrings.current.lobbyBtPermission)
+                    if (granted) action() else state.fail(strings.lobbyBtPermission)
                 } finally {
                     asking = false
                 }
             }
         }
 
-        fun startHost() = state.startHost(kind, ruleParam) { session, hostFirst, rule -> onSessionReady(session, true, hostFirst, rule) }
-        fun join(code: String) = state.startJoinWith(code, kind) { session, hostFirst, rule -> onSessionReady(session, false, hostFirst, rule) }
-        val cancel = {
-            state.reset()
-            onCancel()
-        }
+        val copy = OnlineLobbyCopy(
+            title = strings.lobbyTitle,
+            intro = strings.lobbyBtHint,
+            turnOrder = strings.lobbyTurnOrder,
+            iGoFirst = strings.lobbyIGoFirst,
+            opponentFirst = strings.lobbyOpponentFirst,
+            createRoom = strings.lobbyCreateRoom,
+            createRoomDesc = "",
+            joinRoom = strings.lobbyJoinRoom,
+            joinRoomDesc = "",
+            ruleNote = strings.lobbyHostRulesHint,
+            cancelWait = strings.lobbyCancelWaiting,
+            scanHost = strings.lobbyScanHostQr,
+            cancel = strings.commonCancel,
+            back = strings.commonBack,
+            connectFailed = strings.lobbyConnectFailed,
+        )
 
-        AppSwitchContent(state.stage, Modifier.fillMaxSize(), label = "lobbyStage") { stage ->
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                when (stage) {
-                    LobbyStage.CHOOSE -> Choose(state, hostOptions, { withBluetooth(::startHost) }, { withBluetooth(state::beginScanning) })
-                    LobbyStage.HOST_WAITING -> {
-                        RoomCode(state.qrText)
-                        Gap(12)
-                        Waiting(state.statusText, IosStrings.current.lobbyCancelWaiting, cancel)
-                    }
-                    LobbyStage.JOIN_SCANNING -> {
-                        Text(IosStrings.current.lobbyScanHostQr, style = DzhzTheme.type.title)
-                        Gap(12)
-                        Scanner(active = state.stage == LobbyStage.JOIN_SCANNING, onCode = ::join) { state.fail(IosStrings.current.lobbyCameraOpenFailed) }
-                        Gap(12)
-                        PillButton(text = IosStrings.current.commonCancel, onClick = cancel, small = true)
-                    }
-                    LobbyStage.JOIN_CONNECTING -> Waiting(state.statusText, IosStrings.current.commonCancel, cancel)
-                    LobbyStage.FAILED -> ErrorState(
-                        title = IosStrings.current.lobbyConnectFailed,
-                        message = state.failReason,
-                        onRetry = { state.reset() },
-                        compact = true,
-                        secondaryAction = {
-                            if (bluetoothDenied) TextLink(text = IosStrings.current.commonOpenSettings, onClick = IosCameraAccess::openSettings)
-                            else TextLink(text = IosStrings.current.commonBack, onClick = cancel)
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Choose(state: OnlineLobbyState, hostOptions: (@Composable () -> Unit)?, onHost: () -> Unit, onJoin: () -> Unit) {
-    Text(IosStrings.current.lobbyTitle, style = DzhzTheme.type.title)
-    Gap(12)
-    Hint(IosStrings.current.lobbyBtHint)
-    Gap(12)
-    LobbyOptionRow(IosStrings.current.lobbyTurnOrder) {
-        AppSegmentedTabs(
-            tabs = listOf(IosStrings.current.lobbyIGoFirst, IosStrings.current.lobbyOpponentFirst),
-            selectedTabIndex = if (state.hostFirst) 0 else 1,
-            onTabSelected = { state.hostFirst = it == 0 },
-            compact = true,
+        SharedOnlineLobbyContent(
+            state = state,
+            kind = kind,
+            ruleParam = ruleParam,
+            onSessionReady = onSessionReady,
+            onCancel = onCancel,
+            copy = copy,
+            hostOptions = hostOptions,
+            onRequestHost = ::withBluetooth,
+            onRequestJoin = ::withBluetooth,
+            qrCodeContent = { qrText -> RoomCode(qrText) },
+            scannerContent = { onScanned ->
+                Scanner(
+                    active = state.stage == LobbyStage.JOIN_SCANNING,
+                    onCode = onScanned,
+                ) { state.fail(strings.lobbyCameraOpenFailed) }
+            },
+            failedSecondaryAction = if (bluetoothDenied) {
+                { TextLink(text = strings.commonOpenSettings, onClick = IosCameraAccess::openSettings) }
+            } else {
+                null
+            },
         )
     }
-    if (hostOptions != null) {
-        Gap(8)
-        hostOptions()
-    }
-    Gap(12)
-    PillButton(IosStrings.current.lobbyCreateRoom, onClick = onHost, modifier = Modifier.fillMaxWidth(), primary = true)
-    Gap(8)
-    PillButton(IosStrings.current.lobbyJoinRoom, onClick = onJoin, modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
-    Gap(8)
-    Hint(IosStrings.current.lobbyHostRulesHint)
-}
-
-@Composable
-private fun Waiting(status: String, cancelText: String, onCancel: () -> Unit) {
-    ProgressLine(progress = null, modifier = Modifier.width(120.dp))
-    Gap(8)
-    Text(status, style = DzhzTheme.type.small, textAlign = TextAlign.Center)
-    Gap(12)
-    PillButton(text = cancelText, onClick = onCancel, small = true)
 }
 
 /** [active]：切走的过场动画里还会画一会儿，那时相机要先关。 */
@@ -177,8 +137,13 @@ private fun Scanner(active: Boolean, onCode: (String) -> Unit, onFailure: () -> 
     var granted by remember { mutableStateOf<Boolean?>(null) }
     IosQrCamera.RequestPermission { granted = it }
     if (granted == false) {
-        Hint(IosStrings.current.cameraPermissionSettings)
-        Gap(8)
+        Text(
+            IosStrings.current.cameraPermissionSettings,
+            style = DzhzTheme.type.small,
+            color = DzhzTheme.colors.muted,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
         TextLink(text = IosStrings.current.commonOpenSettings, onClick = IosCameraAccess::openSettings)
         return
     }
@@ -190,26 +155,22 @@ private fun Scanner(active: Boolean, onCode: (String) -> Unit, onFailure: () -> 
 @Composable
 private fun RoomCode(text: String?) {
     val matrix = remember(text) { text?.let(::qrCodeModules) }
-    if (text != null && matrix == null) {
-        Text(IosStrings.current.lobbyQrFailed, style = DzhzTheme.type.small, color = DzhzTheme.colors.danger)
-        return
+    when {
+        text != null && matrix == null -> Text(
+            IosStrings.current.lobbyQrFailed,
+            style = DzhzTheme.type.small,
+            color = DzhzTheme.colors.danger,
+            textAlign = TextAlign.Center,
+        )
+        matrix != null -> CodePlate(text) {
+            CodeMatrixView(
+                matrix = matrix,
+                quietZoneModules = 1,
+                modifier = Modifier.size(220.dp).semantics { contentDescription = IosStrings.current.lobbyQrDesc },
+            )
+        }
+        else -> Box(Modifier.size(256.dp), Alignment.Center) {
+            LoadingState(message = null, compact = true)
+        }
     }
-    CodeMatrixView(
-        matrix = matrix,
-        quietZoneModules = 4,
-        modifier = Modifier.size(232.dp).semantics { contentDescription = IosStrings.current.lobbyQrDesc }.clip(RoundedCornerShape(12.dp)),
-    )
 }
-
-@Composable
-private fun Hint(text: String) {
-    Text(
-        text,
-        style = DzhzTheme.type.small,
-        color = DzhzTheme.colors.muted,
-        textAlign = TextAlign.Center,
-    )
-}
-
-@Composable
-private fun Gap(height: Int) = Spacer(Modifier.height(height.dp))

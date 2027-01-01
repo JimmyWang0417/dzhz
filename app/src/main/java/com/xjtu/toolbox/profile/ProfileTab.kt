@@ -1,15 +1,6 @@
 package com.xjtu.toolbox.profile
 
-import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.controls.ButtonPhase
-import io.github.dzhz.ui.lists.SettingsIcon
-import io.github.dzhz.ui.lists.PreferenceItem
-import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Icon
-import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.foundation.layout.PaddingValues
-import io.github.dzhz.ui.controls.AppIconButton
 import com.xjtu.toolbox.demo.DemoStudent
 import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.dev.DemoOptions
@@ -20,27 +11,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
-import io.github.dzhz.ui.platform.sensitive
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.*
-import io.github.dzhz.ui.motion.enterOnce
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.error.FriendlyError
 import kotlinx.coroutines.Dispatchers
@@ -48,38 +26,20 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
-import io.github.dzhz.ui.fields.TextField
-import io.github.dzhz.ui.feedback.overScrollVertical
-import com.xjtu.toolbox.account.PROFILE_GAP
-import com.xjtu.toolbox.account.ProfileAccountsRow
-import com.xjtu.toolbox.account.ProfileDownloadsRow
-import com.xjtu.toolbox.account.ProfileFeedbackRow
-import com.xjtu.toolbox.account.ProfileHeroCard
-import com.xjtu.toolbox.account.ProfileMenuGroup
-import com.xjtu.toolbox.account.ProfileMenuRow
-import com.xjtu.toolbox.account.ProfileSponsorOnce
-import com.xjtu.toolbox.account.ProfileTipsRow
 import com.xjtu.toolbox.account.AccountActivation
+import com.xjtu.toolbox.account.ProfileInlineLoginState
+import com.xjtu.toolbox.account.ProfileLogoutDialogState
+import com.xjtu.toolbox.account.ProfileScreen
 import com.xjtu.toolbox.account.applyDetectedAccountType
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.ywtb.YwtbApi
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.BuildNotice
-import com.xjtu.toolbox.ui.components.LocalBuildNotices
 import com.xjtu.toolbox.app.l10n.AppStrings
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 // ══════════════════════════════════════════
 //  Tab 4 — 我的（含统一登录）
 // ══════════════════════════════════════════
-
-
-// 图标配色与设置页同一套固定色板，不跟主题色走：主题色可能被设成黑色这类极端色，
-// 跟着它走时有的图标底块看得见、有的看不见，一页里就不齐了
-private val TINT_TEAL = com.xjtu.toolbox.settings.SettingsColors.Teal
-private val TINT_BLUE = com.xjtu.toolbox.settings.SettingsColors.Blue
-private val TINT_INDIGO = com.xjtu.toolbox.settings.SettingsColors.Indigo
-private val TINT_ORANGE = com.xjtu.toolbox.settings.SettingsColors.Orange
 
 @Composable
 internal fun ProfileTab(
@@ -356,186 +316,73 @@ internal fun ProfileTab(
 
     // ── UI ──
     val scroll = io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)
-    Column(
-        Modifier
-            .fillMaxSize()
-            // 顶栏的连接挂在回弹里面（#958）：下拉的余量先给顶栏展开大标题，剩下的才给回弹。
-            // 挂在外面时余量先被回弹吃光——这一页内容只比一屏长一点，上滑全被折叠吃掉、正文从没滚过，
-            // 「回到顶部」的位置上报也就不会把标题拉回来，大标题收起后再也展不开
-            .overScrollVertical()
-            .then(if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)
-            .verticalScroll(scroll)
-    ) {
-        // 玻璃顶栏：内容铺到顶栏下面，留白放在滚动内容里
-        Spacer(Modifier.height(contentTopPadding))
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(top = 8.dp),
-        ) {
-            ProfileHeroCard(
-                isLoggedIn = isLoggedIn,
-                name = displayName,
-                // 学号和专业各占一行；专业太长时自己吃省略号
-                subtitle = listOfNotNull(activeUsername, helloProfile?.professionName?.takeIf { it.isNotBlank() })
-                    .joinToString("\n"),
-                // 书院 + 班级（academyName 是书院，学院是 departmentName）；年级从学号就能看出来，不放
-                tags = listOfNotNull(
-                    helloProfile?.academyName?.takeIf { it.isNotBlank() },
-                    helloProfile?.className?.takeIf { it.isNotBlank() },
-                ),
-                avatar = remember(helloAvatar) { helloAvatar?.asImageBitmap() },
-                avatarVersion = avatarVersion,
-                onAvatarClick = {
-                    if (demo != null) showBriefMessage(DEMO_UNAVAILABLE)
-                    else if (hasCustomAvatar) showAvatarSheet = true
-                    else avatarPicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
-                onClick = { onNavigate(AppRoute.Accounts) },
-                modifier = Modifier.enterOnce(),
+    ProfileScreen(
+        isLoggedIn = isLoggedIn,
+        name = displayName,
+        // 学号和专业各占一行；专业太长时自己吃省略号
+        subtitle = listOfNotNull(activeUsername, helloProfile?.professionName?.takeIf { it.isNotBlank() })
+            .joinToString("\n"),
+        // 书院 + 班级（academyName 是书院，学院是 departmentName）；年级从学号就能看出来，不放
+        tags = listOfNotNull(
+            helloProfile?.academyName?.takeIf { it.isNotBlank() },
+            helloProfile?.className?.takeIf { it.isNotBlank() },
+        ),
+        avatar = remember(helloAvatar) { helloAvatar?.asImageBitmap() },
+        avatarVersion = avatarVersion,
+        onAvatarClick = {
+            if (demo != null) showBriefMessage(DEMO_UNAVAILABLE)
+            else if (hasCustomAvatar) showAvatarSheet = true
+            else avatarPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
             )
-            Spacer(Modifier.height(PROFILE_GAP))
-
-            if (!isLoggedIn) {
-                // ━━ 未登录 → 登录表单 ━━
-                SolidCard(Modifier.enterOnce().fillMaxWidth(), padding = PaddingValues(20.dp)) {
-                    Text(AppStrings.current.profileLoginTitle, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
-                    Text(
-                        AppStrings.current.profileLoginSubtitle,
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted
-                    )
-                    BuildNotice(LocalBuildNotices.current.login, Modifier.padding(top = 12.dp))
-                    Spacer(Modifier.height(18.dp))
-                    TextField(
-                        value = username,
-                        onValueChange = { username = it; loginError = null },
-                        label = AppStrings.current.profileUsernameLabel,
-                        singleLine = true,
-                        enabled = !isLoggingIn,
-                        modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    var passwordVisible by remember { mutableStateOf(false) }
-                    TextField(
-                        value = password,
-                        onValueChange = { password = it; loginError = null },
-                        label = AppStrings.current.profilePasswordLabel,
-                        singleLine = true,
-                        enabled = !isLoggingIn,
-                        modifier = Modifier.fillMaxWidth().sensitive(),
-                        visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        trailingIcon = {
-                            AppIconButton(onClick = { passwordVisible = !passwordVisible }, modifier = Modifier.padding(end = 8.dp)) {
-                                Icon(
-                                    if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                    contentDescription = if (passwordVisible) AppStrings.current.profileHidePassword else AppStrings.current.profileShowPassword
-                                )
-                            }
-                        }
-                    )
-                    if (loginError != null) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(loginError!!, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note, modifier = Modifier.padding(start = 4.dp))
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    PillButton(
-                        AppStrings.current.profileLoginBtn,
-                        {
-                            if (username.isBlank() || password.isBlank()) loginError = AppStrings.current.profileCredentialsRequired
-                            else loginAllSystems(username, password)
-                        },
-                        Modifier.fillMaxWidth(), primary = true,
-                        phase = if (isLoggingIn) ButtonPhase.Busy else ButtonPhase.Idle, progress = { loginProgress }, busyText = loginStage,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = DzhzTheme.colors.muted.copy(alpha = 0.6f))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            AppStrings.current.profilePasswordLocalHint,
-                            style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.muted.copy(alpha = 0.6f),
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(PROFILE_GAP))
-                // 没登录的多半是新人：小贴士单独一组放在最前
-                ProfileMenuGroup(Modifier.enterOnce()) { ProfileTipsRow(TINT_ORANGE, onNavigate) }
-
-                Spacer(Modifier.height(PROFILE_GAP))
-                ProfileMenuGroup(Modifier.enterOnce()) {
-                    ProfileFeedbackRow(TINT_BLUE, onNavigate)
-                }
-            } else {
-                // ━━ 已登录 ━━
-                // #857：个人档案是独立功能页，这里只留入口
-                ProfileMenuGroup(Modifier.enterOnce()) {
-                    ProfileMenuRow(
-                        Icons.Default.School, TINT_BLUE, AppStrings.current.profileStudentInfoTitle,
-                        onClick = { onNavigate(AppRoute.StudentInfo) },
-                        subtitle = AppStrings.current.profileStudentInfoSubtitle,
-                        route = AppRoute.StudentInfo,
-                    )
-                }
-                Spacer(Modifier.height(PROFILE_GAP))
-
-                // #720：在读证明收进首页「证明材料」，这里不再单列
-
-                ProfileMenuGroup(Modifier.enterOnce()) {
-                    ProfileAccountsRow(TINT_INDIGO, accountCount, onNavigate)
-                    ProfileDownloadsRow(TINT_ORANGE, downloadSummary, onNavigate)
-                    ProfileMenuRow(
-                        Icons.Default.Extension, TINT_TEAL, AppStrings.current.profilePluginsTitle,
-                        onClick = { onNavigate(AppRoute.Plugins) },
-                        subtitle = AppStrings.current.profilePluginsSubtitle,
-                        route = AppRoute.Plugins,
-                    )
-                    ProfileTipsRow(TINT_ORANGE, onNavigate)
-                }
-                Spacer(Modifier.height(PROFILE_GAP))
-                ProfileMenuGroup(Modifier.enterOnce()) {
-                    ProfileFeedbackRow(TINT_BLUE, onNavigate)
-                }
-                if (demo == null) ProfileSponsorOnce(TINT_ORANGE, onNavigate, Modifier.enterOnce(), gap = PROFILE_GAP)
-                Spacer(Modifier.height(PROFILE_GAP))
-
-                // 退出登录单独一张：危险操作不和日常入口挤在一组里
-                val showLogoutDialog = remember { mutableStateOf(false) }
-                ProfileMenuGroup(Modifier.enterOnce()) {
-                    PreferenceItem(AppStrings.current.profileLogout, icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) }, danger = true, onClick = { showLogoutDialog.value = true })
-                }
-
-                if (showLogoutDialog.value) {
-                    BackHandler { showLogoutDialog.value = false }
-                    RoundDialog(
-                        show = showLogoutDialog.value,
-                        title = AppStrings.current.profileLogoutConfirmTitle,
-                        summary = AppStrings.current.profileLogoutConfirmBody,
-                        onDismissRequest = { showLogoutDialog.value = false }
-                    ) {
-                        DialogButtons(
-                            AppStrings.current.profileLogout,
-                            {
-                                showLogoutDialog.value = false
-                                if (demo == null) scope.launch { accountManager.logoutCurrent() }
-                                else if (!DemoOptions.exit(ctx)) showFailure(AppStrings.current.profileSaveFailedRetry)
-                            },
-                            cancel = CommonStrings.current.cancel,
-                            onCancel = { showLogoutDialog.value = false },
-                            danger = true,
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(PROFILE_GAP + extraBottomPadding))
-    }
+        },
+        onHeroClick = { onNavigate(AppRoute.Accounts) },
+        onNavigate = onNavigate,
+        accountCount = accountCount,
+        downloadSummary = downloadSummary,
+        // #857：个人档案是独立功能页，这里只留入口；#720：在读证明收进首页「证明材料」，这里不再单列
+        showStudentInfo = true,
+        studentInfoSubtitle = AppStrings.current.profileStudentInfoSubtitle,
+        showDownloads = true,
+        showPlugins = true,
+        pluginsTitle = AppStrings.current.profilePluginsTitle,
+        pluginsSubtitle = AppStrings.current.profilePluginsSubtitle,
+        showSponsor = demo == null,
+        inlineLogin = if (!isLoggedIn) {
+            ProfileInlineLoginState(
+                username = username,
+                onUsernameChange = { username = it; loginError = null },
+                password = password,
+                onPasswordChange = { password = it; loginError = null },
+                isBusy = isLoggingIn,
+                error = loginError,
+                progress = { loginProgress },
+                busyText = loginStage,
+                title = AppStrings.current.profileLoginTitle,
+                subtitle = AppStrings.current.profileLoginSubtitle,
+                buttonLabel = AppStrings.current.profileLoginBtn,
+                localHint = AppStrings.current.profilePasswordLocalHint,
+                onSubmit = {
+                    if (username.isBlank() || password.isBlank()) loginError = AppStrings.current.profileCredentialsRequired
+                    else loginAllSystems(username, password)
+                },
+            )
+        } else null,
+        logoutLabel = AppStrings.current.profileLogout,
+        logoutDialog = ProfileLogoutDialogState(
+            title = AppStrings.current.profileLogoutConfirmTitle,
+            summary = AppStrings.current.profileLogoutConfirmBody,
+            confirmLabel = AppStrings.current.profileLogout,
+            cancelLabel = CommonStrings.current.cancel,
+            danger = true,
+        ),
+        onLogoutClick = {
+            if (demo == null) scope.launch { accountManager.logoutCurrent() }
+            else if (!DemoOptions.exit(ctx)) showFailure(AppStrings.current.profileSaveFailedRetry)
+        },
+        scrollState = scroll,
+        scrollConnection = scrollBehavior?.nestedScrollConnection,
+        topPadding = contentTopPadding,
+        bottomPadding = extraBottomPadding,
+    )
 }

@@ -98,6 +98,7 @@ internal sealed interface ArchiveImportStep {
         val key: String,
         val value: StoreValue,
         val at: Long?,
+        val fillOnly: Boolean = false,
     ) : ArchiveImportStep
 
     /** 删掉端内一个键（只有镜像档会产生这一笔）。 */

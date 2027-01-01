@@ -121,6 +121,23 @@ class AcademicQueries(
         })
         put("calculate", Query("计算器") { ScheduleAgentResult(agentCalculate(it.argStr("expression").orEmpty())) })
     }
+    /** Capabilities genuinely backed by this session's bound queries. */
+    val honoredCapabilities: Set<AgentCapability> get() = buildSet {
+        if ("app_setting" in available) add(AgentCapability.APP_SETTINGS)
+        if ("add_schedule_event" in available) add(AgentCapability.SCHEDULE_EVENT_WRITE)
+        if ("save_file" in available) add(AgentCapability.FILE_SAVE)
+        if ("read_current_page" in available) add(AgentCapability.PAGE_CONTEXT)
+    }
+
+    /** Whether a preview-card post module (`propose_post`) is registered for this session. */
+    val allowsPostProposal: Boolean by lazy {
+        modules.any { module ->
+            Json.parseToJsonElement(module.toolDefinitions).jsonArray.any {
+                AgentToolDeck.nameOf(it.jsonObject) == AgentPostCard.TOOL
+            }
+        }
+    }
+
     /** Hosts check capabilities before dispatch and deliver widgets through their caller’s sink. */
     suspend fun executeOrNull(name: String, args: JsonObject): ScheduleAgentResult? =
         available[name]?.run?.invoke(args)
@@ -290,5 +307,43 @@ internal class ReviewedAcademicTools private constructor(
         checkOwner()
         academic.checkResults()
         checkOwner()
+    }
+}
+
+/** Public read-only view of [ReviewedAcademicTools] for non-interactive hosts such as insight cards. */
+fun readOnlyAcademicTools(
+    queries: AcademicQueries,
+    current: () -> Boolean,
+): AgentTools = ReviewedAcademicTools(
+    queries = queries,
+    current = current,
+    navigate = null,
+    approve = { false },
+)
+
+/** Direct card-button action entry point shared across hosts; model calls still go through [ReviewedAcademicTools]. */
+fun cardActionTools(
+    queries: () -> AcademicQueries?,
+    current: () -> Boolean,
+    publishPost: suspend (String) -> String,
+): AgentTools = object : AgentTools {
+    override val toolDefinitions: String = "[]"
+    override fun rateLimitKeyOf(toolName: String): String? = agentToolSite(toolName)
+    override suspend fun execute(name: String, argsJson: String): String {
+        if (!current()) throw StaleSessionOperation()
+        val bound = queries() ?: return ToolReply.notFound("tool", name)
+        val args = runCatching { com.xjtu.toolbox.util.AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }
+            .getOrElse { return ToolReply.badFormat("args", "json_object") }
+        val reply = when (name) {
+            AgentPostCard.TOOL -> {
+                if (!bound.allowsPostProposal) ToolReply.notFound("tool", name)
+                else publishPost(argsJson)
+            }
+            "add_schedule_event" -> bound.executeOrNull("add_schedule_event", args)?.text ?: ToolReply.notFound("tool", name)
+            "save_file" -> bound.executeOrNull("save_file", args)?.text ?: ToolReply.notFound("tool", name)
+            else -> ToolReply.notFound("tool", name)
+        }
+        if (!current()) throw StaleSessionOperation()
+        return reply
     }
 }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlin.test.*
 
@@ -81,5 +82,29 @@ class LmsStudyStatsTest {
             assertFailsWith<UnknownStudyStats> { stats(input) }
             assertFailsWith<UnknownStudyStats> { completeness(input) }
         }
+    }
+
+    @Test fun statsUseVerifiedUserAndFixedReadPaths() = runTest {
+        val paths = mutableListOf<String>()
+        var user: Int? = 42
+        val api = LmsStudyStatsApi(get = { path ->
+            paths += path
+            Json.parseToJsonElement(if (path.startsWith("api/stat/")) """{"completeness":"50%"}""" else "0.5")
+        }, userId = { user })
+        assertEquals("50%", api.studentStats(7).completeness)
+        user = null
+        assertFailsWith<IllegalStateException> { api.studentStats(7) }
+        assertFailsWith<IllegalArgumentException> { api.myCompleteness(0) }
+        assertEquals("0.5", api.myCompleteness(7))
+        assertEquals(listOf("api/stat/students/42/courses/7", "api/course/7/my-completeness"), paths)
+    }
+
+    @Test fun oneEndpointFailingDoesNotBlockTheOther() = runTest {
+        val api = LmsStudyStatsApi(get = { path ->
+            check(path.endsWith("/my-completeness"))
+            Json.parseToJsonElement("1")
+        }, userId = { 42 })
+        assertFailsWith<IllegalStateException> { api.studentStats(7) }
+        assertEquals("1", api.myCompleteness(7))
     }
 }

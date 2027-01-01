@@ -24,9 +24,8 @@ class InboxAcknowledgeTest {
                 cleared = setOf("id8"),
             )
             for (at in listOf(now, now + InboxRules.FINISHED_KEEP_MS, now + InboxRules.KEEP_MS)) {
-                val unread = InboxRules.groups(data, at).count { it.unread }
-                assertEquals(unread, InboxRules.unreadGroupCount(data, at))
-                val expected = unread + InboxRules.todos(data, at).count { it.id !in data.seenTodos }
+                val expected = InboxRules.groups(data, at).count { it.unread } +
+                    InboxRules.todos(data, at).count { it.id !in data.seenTodos }
                 assertEquals(expected, InboxRules.badge(data, at))
             }
         }

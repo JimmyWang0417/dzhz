@@ -177,6 +177,23 @@ object StoreArchive {
         // 没声明成集合的「集合」还原回逗号串，见 [declaredValue]
         val fromWeb = validated.manifest.createdBy == WEB_CREATED_BY
 
+        // A projection is never authoritative for the whole store, even in mirror mode.
+        source.readOptional(AppearanceImport.optionalPath)?.let { raw ->
+            val base = com.xjtu.toolbox.settings.SettingsStore.APP_SETTINGS_FILE
+            if (validated.records.any { it.base == base || it.snapshot.rawName == base } || base in validated.manifest.stores) {
+                return ArchivePlanOutcome.Failed(SettingsStrings.current.storeArchiveArchiveContainsDuplicateAppearanceSettings)
+            }
+            val extra = try {
+                AppearanceImport.optionalAdditions(raw, target.readStore(base)?.keys.orEmpty())
+            } catch (_: Exception) {
+                return ArchivePlanOutcome.Failed(SettingsStrings.current.storeArchiveCannotReadOptionalAppearanceSettings)
+            }
+            extra.keys.forEach { (key, value) ->
+                steps += ArchiveImportStep.PutKey(base, key, value, null, fillOnly = true)
+            }
+            diff = diff.copy(keysAdded = extra.keys.size)
+        }
+
         validated.records.forEach record@{ record ->
             val snapshot = record.snapshot
             if (ArchiveRegistry.isExcluded(record.base) || ArchiveRegistry.isExcluded(snapshot.rawName)) return@record
@@ -317,6 +334,18 @@ object StoreArchive {
      * 镜像档会删数据，所以它**不容错** —— 有一笔不顺就整体回滚并报 [ImportResult.Failed]。
      */
     fun apply(plan: ArchiveImportPlan, target: ArchiveImportTarget): ImportResult {
+        // Recheck after the confirmation dialog, before applying any part of the palette.
+        val additions = plan.steps.filterIsInstance<ArchiveImportStep.PutKey>().filter { it.fillOnly }
+        if (additions.isNotEmpty()) {
+            val local = try {
+                target.readStore(additions.first().rawName)?.keys.orEmpty()
+            } catch (_: Exception) {
+                return ImportResult.Failed(SettingsStrings.current.sharedArchiveImportCannotVerifyLocalAppearanceSettings)
+            }
+            if (additions.any { AppearanceImport.conflicts(it.key, it.value, local) }) {
+                return ImportResult.Failed(SettingsStrings.current.sharedArchiveImportLocalAppearanceSettingsChangedPreview)
+            }
+        }
         val tolerant = plan.mode == ArchiveImportMode.MERGE
         val undo = mutableListOf<ArchiveUndo>()
         var keysWritten = 0
@@ -337,6 +366,7 @@ object StoreArchive {
                     is ArchiveImportStep.PutKey -> {
                         val before = target.readStore(step.rawName)
                         val old = before?.keys?.get(step.key)
+                        check(!step.fillOnly || old == null)
                         undo += if (old == null) {
                             ArchiveUndo.RemoveKey(step.rawName, step.key)
                         } else {
@@ -414,7 +444,7 @@ object StoreArchive {
                 }
                 continue
             }
-            if (!tolerant) {
+            if (!tolerant || (step is ArchiveImportStep.PutKey && step.fillOnly)) {
                 val strings = SettingsStrings.current
                 val unrestored = rollback(undo, target)
                 val tail = if (unrestored == 0) {

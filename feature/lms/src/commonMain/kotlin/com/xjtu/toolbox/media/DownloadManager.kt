@@ -43,6 +43,8 @@ class DownloadManager(
     private val fileSystem: DownloadFileSystem,
     /** 跑下载任务的作用域（Android 传 `Dispatchers.IO + SupervisorJob()`）。 */
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
+    /** Optional platform duration grant for the lifetime of an explicitly scheduled worker. */
+    private val runWorker: suspend (suspend () -> Unit) -> Unit = { it() },
 ) : DownloadsHost {
 
     /** 回放视频的保存目录，供界面展示用。别在 UI 里另写一份字符串，改了目录就会不一致。 */
@@ -105,6 +107,12 @@ class DownloadManager(
     override suspend fun snapshot(): DownloadsSnapshot {
         lock.withLock { verifyCompleted() }
         return DownloadsSnapshot(tasks = getAllTasks(), stats = getDownloadStats())
+    }
+
+    /** Reopening a lesson must not advertise a deleted or truncated replay as downloaded. */
+    suspend fun replayDownloadStates(activityId: Int): Map<String, String> = lock.withLock {
+        verifyCompleted()
+        store.getAll().filter { it.activityId == activityId }.replayDownloadStates(activityId)
     }
 
     /**
@@ -192,8 +200,10 @@ class DownloadManager(
         if (task.status == DownloadStatus.COMPLETED || task.status == DownloadStatus.CANCELLED) return@withLock
         if (task.status != DownloadStatus.PENDING) store.updateStatus(taskId, DownloadStatus.PENDING)
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            previous?.join()
-            semaphore.withPermit { executeDownload(taskId) }
+            runWorker {
+                previous?.join()
+                semaphore.withPermit { executeDownload(taskId) }
+            }
         }
         workers[taskId] = job
         job.invokeOnCompletion {

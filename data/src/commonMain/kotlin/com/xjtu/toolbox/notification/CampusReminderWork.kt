@@ -36,6 +36,7 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         grades: suspend (String, () -> Boolean) -> List<TermScore>?,
         balance: suspend (String, () -> Boolean) -> Pair<CardInfo, List<Transaction>>?,
         active: () -> com.xjtu.toolbox.account.Account? = com.xjtu.toolbox.account.AccountStore()::activeAccount,
+        quietUntil: (String, ReminderMessage) -> Long? = { _, _ -> null },
     ): String {
         val watch = CampusWatch.entries.singleOrNull { it.taskId == id } ?: return ""
         currentCoroutineContext().ensureActive()
@@ -51,14 +52,23 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
                 timetable(owner, it)
             }
             CampusWatch.LEARNING -> this.learning(owner, ::owns, attach, subscriptions) { enabled, due, messages, reminders ->
-                learning(owner, enabled) { todos, page ->
-                    LearningReading(
+                learning(owner, enabled, object : LearningQuery {
+                    override suspend fun invoke(
+                        todos: suspend () -> List<LmsTodo>,
+                        page: suspend (Int, () -> Boolean) -> List<LmsNotification>,
+                    ): LearningReading = LearningReading(
                         if (due()) optionalReminderRead { todos() } else null,
                         if (messages()) optionalReminderRead {
                             reminders.recentNotifications(messages) { offset -> page(offset, messages) }
                         } else null,
                     )
-                }
+
+                    override suspend fun invoke(
+                        todos: suspend () -> List<LmsTodo>,
+                        page: suspend (Int, () -> Boolean) -> List<LmsNotification>,
+                        lookup: suspend (Int) -> Set<Int>,
+                    ): LearningReading = invoke(todos, page)
+                })
             }
             CampusWatch.GRADES, CampusWatch.BALANCE -> collect(watch, owner, ::owns,
                 grades = { grades(owner, it) }, balance = { balance(owner, it) }, attach = attach,
@@ -234,10 +244,18 @@ private fun String.preview(limit: Int): String {
     return take(end) + "…"
 }
 
-typealias LearningQuery = suspend (
-    suspend () -> List<LmsTodo>,
-    suspend (Int, () -> Boolean) -> List<LmsNotification>,
-) -> CampusReminderWork.LearningReading
+interface LearningQuery {
+    suspend operator fun invoke(
+        todos: suspend () -> List<LmsTodo>,
+        page: suspend (Int, () -> Boolean) -> List<LmsNotification>,
+    ): CampusReminderWork.LearningReading
+
+    suspend operator fun invoke(
+        todos: suspend () -> List<LmsTodo>,
+        page: suspend (Int, () -> Boolean) -> List<LmsNotification>,
+        lookup: suspend (Int) -> Set<Int>,
+    ): CampusReminderWork.LearningReading = invoke(todos, page)
+}
 
 /** 普通单项错误仍可尝试下一项。认证已失效时不让同一后台任务再次登录或发布部分结果。 */
 suspend fun <T> optionalReminderRead(label: String? = null, read: suspend () -> T): T? = try {

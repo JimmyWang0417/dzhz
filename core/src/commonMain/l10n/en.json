@@ -92,6 +92,7 @@
   "match_camera_aim_qr": "Align with the QR code on their screen",
   "match_camera_permission_needed": "Camera permission is required",
   "match_camera_allow": "Allow Camera",
+"game_merge_crashed": "Game crashed; please reopen it",
   "plugin_tab_installed": "Installed",
   "plugin_tab_subscriptions": "Subscriptions",
   "plugin_tab_market": "Market",

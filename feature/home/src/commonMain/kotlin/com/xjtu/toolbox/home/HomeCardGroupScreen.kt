@@ -15,7 +15,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -100,7 +99,7 @@ fun HomeCardGroupScreen(
         wallpaper = background.isPicture, detail = wallpaperGlassHasDetail(background.blur), refraction = refraction,
         corner = remember(revision) { layoutStore.cardCorner }.dp,
     )
-    val faces = rememberCardFaces(host, catalog, honored)
+    val faces by rememberCardFaces(host, catalog, honored)
     val head = rememberHomeHead(host, scrollState, refraction, page = look)
     val refresh = rememberHomeRefresh(host)
 
@@ -168,7 +167,7 @@ fun HomeCardGroupScreen(
 }
 
 @Composable
-internal fun rememberCardFaces(host: HomeHost, catalog: List<AppService>, honored: Set<HomeCard>): Map<String, CardFace> {
+private fun rememberCardFaces(host: HomeHost, catalog: List<AppService>, honored: Set<HomeCard>): State<Map<String, CardFace>> {
     val colorByKey = serviceTints(catalog)
     // 功能状态就地附在组件里，不另设展示区。这一端打不开的入口直接不进 faces，它那些块就自然不画
     // （桌面、Web 各自声明能开哪些）。
@@ -178,24 +177,8 @@ internal fun rememberCardFaces(host: HomeHost, catalog: List<AppService>, honore
     // 那几张卡参数不同，其余照旧跳过
     val clicks = rememberTileClicks(host, catalog)
     return remember(host, catalog, colorByKey, honored, clicks, AppLocale.current) {
-        val all = derivedStateOf { buildFaces(host, catalog, colorByKey, honored, clicks) }
-        HomeFaceMap(catalog, all)
+        derivedStateOf { buildFaces(host, catalog, colorByKey, honored, clicks) }
     }
-}
-
-// BoardSection 在组内按入口读取卡面。把订阅留在这里，单项更新就不会使首页和其他组失效。
-// 同一个入口可能出现多次；考勤还依赖刷卡记录，所以先算同一份完整结果，再按卡面值判等。
-private class HomeFaceMap(
-    catalog: List<AppService>,
-    private val all: State<Map<String, CardFace>>,
-) : AbstractMap<String, CardFace>() {
-    private val byKey = catalog.associate { service ->
-        val key = service.route.id
-        key to derivedStateOf(structuralEqualityPolicy()) { all.value[key] }
-    }
-
-    override fun get(key: String): CardFace? = byKey[key]?.value
-    override val entries get() = all.value.entries
 }
 
 /** 每个功能入口的卡面数据（状态、明细、配色、点击）；读宿主的状态与速览，放在 derivedStateOf 里算。 */

@@ -18,9 +18,6 @@ import io.github.dzhz.ui.media.PictureStrip
 import io.github.dzhz.ui.media.PictureState
 import io.github.dzhz.ui.media.PictureBox
 import com.xjtu.toolbox.ui.markdown.markdownThumbCacheKey
-import coil3.compose.AsyncImagePainter
-import coil3.memory.MemoryCache
-import coil3.SingletonImageLoader
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.Byline
 import io.github.dzhz.ui.controls.LikeButton
@@ -39,10 +36,6 @@ import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.ui.layout.ContentScale
-import coil3.compose.AsyncImage
-import coil3.compose.LocalPlatformContext
-import coil3.request.ImageRequest
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -56,6 +49,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -447,19 +441,13 @@ private fun DiscussionImageStrip(id: String, images: List<String>) = PictureStri
 
 @Composable
 private fun DiscussionThumb(url: String, modifier: Modifier = Modifier) {
-    val context = LocalPlatformContext.current
-    // 详情正文里同一张图拿它当占位，一打开就有图
-    val key = markdownThumbCacheKey(url)
-    // 内存里已经有的一上来就是显示好的：从帖子页返回、列表滚回来都不闪。加载失败也算到位，露出下面的灰底
-    var settled by remember(url) { mutableStateOf(SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(key)) != null) }
-    PictureBox(if (settled) PictureState.Ready else PictureState.Loading, modifier) {
-        AsyncImage(
-            model = remember(context, url) { ImageRequest.Builder(context).data(url).memoryCacheKey(key).build() },
-            contentDescription = null,
-            onState = { if (it is AsyncImagePainter.State.Success || it is AsyncImagePainter.State.Error) settled = true },
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().background(DzhzTheme.colors.fill),
-        )
+    val shape = ContinuousRoundedShape(10.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .background(DzhzTheme.colors.fillStrong),
+    ) {
+        CommunityImage(url, null, Modifier.fillMaxSize(), thumbnail = true)
     }
 }
 

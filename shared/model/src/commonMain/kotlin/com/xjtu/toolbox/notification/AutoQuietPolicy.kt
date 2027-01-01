@@ -62,6 +62,21 @@ object AutoQuietPolicy {
         return nextRefresh(nowMs, confirmedAt, attemptedAt).takeIf { it < libraryCloseAt(confirmedAt) }
     }
 
+    /** The exclusive end of the current quiet window, evaluated before the platform checks screen state. */
+    fun bulletinUntil(
+        enabled: Boolean,
+        important: Boolean,
+        nowMs: Long,
+        scheduleUntil: Long?,
+        booking: LibrarySeatFact?,
+        seatedAtDesk: Boolean = false,
+        focusUntilMs: Long? = null,
+    ): Long? {
+        if (important || !enabled) return combineBulletinDeadlines(nowMs, important, null, focusUntilMs)
+        val campusUntil = listOfNotNull(scheduleUntil, libraryUntil(nowMs, booking, seatedAtDesk)).maxOrNull()
+        return combineBulletinDeadlines(nowMs, important, campusUntil, focusUntilMs)
+    }
+
     fun combineBulletinDeadlines(
         nowMs: Long,
         important: Boolean,

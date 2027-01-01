@@ -4,6 +4,9 @@ import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.readAs
 import com.xjtu.toolbox.schedule.writeAs
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
@@ -53,15 +56,47 @@ class StoreLmsCache(
     private suspend inline fun <reified T> write(key: String, value: T) =
         withContext(io) { store.writeAs(key, value) }
 
-    private companion object {
-        const val TODOS_KEY = "lms_school_todos"
-        const val TODOS_TTL_MS = 24L * 60 * 60 * 1000
-        const val COURSES_KEY = "lms_courses"
-        const val ACTIVITIES_KEY_PREFIX = "lms_activities_"
-        const val BULLETINS_KEY_PREFIX = "lms_bulletins_"
-        const val OUTLINE_KEY_PREFIX = "lms_outline_"
-        const val SUBMITTED_KEY = "lms_submitted"
-        const val SUBMITTED_TTL_MS = 7L * 24 * 60 * 60 * 1000L
-        const val TERM_TTL_MS = com.xjtu.toolbox.schedule.ScheduleCache.TERM_TTL_MS
+    companion object {
+        internal fun isActivitySnapshotKey(key: String): Boolean =
+            listOf(ACTIVITIES_KEY_PREFIX, OUTLINE_KEY_PREFIX).any { prefix ->
+                key.startsWith(prefix) && key.removePrefix(prefix).toIntOrNull() != null
+            }
+
+        /** Preserve the original JSON shape and fields from newer clients during migration. */
+        internal fun withoutTemporaryMedia(key: String, payload: JsonElement): JsonElement {
+            fun cleanActivities(value: JsonElement): JsonElement = if (value is JsonArray) {
+                JsonArray(value.map { activity ->
+                    if (activity is JsonObject) JsonObject(activity - TEMPORARY_MEDIA_FIELDS) else activity
+                })
+            } else value
+
+            return when {
+                key.startsWith(ACTIVITIES_KEY_PREFIX) -> cleanActivities(payload)
+                payload is JsonObject && payload["activities"] != null ->
+                    JsonObject(payload + ("activities" to cleanActivities(payload.getValue("activities"))))
+                else -> payload
+            }
+        }
+
+        private val TEMPORARY_MEDIA_FIELDS = setOf("replayVideos", "replayDownloadUrls", "liveReplayVideos", "liveStreams")
+
+        /** Only the list snapshots produced by this cache belong in persistent mobile storage. */
+        fun isSnapshotKey(key: String): Boolean = when (key) {
+            TODOS_KEY, COURSES_KEY, SUBMITTED_KEY -> true
+            else -> COURSE_PREFIXES.any { prefix ->
+                key.startsWith(prefix) && key.removePrefix(prefix).toIntOrNull() != null
+            }
+        }
+
+        private const val TODOS_KEY = "lms_school_todos"
+        private const val TODOS_TTL_MS = 24L * 60 * 60 * 1000
+        private const val COURSES_KEY = "lms_courses"
+        private const val ACTIVITIES_KEY_PREFIX = "lms_activities_"
+        private const val BULLETINS_KEY_PREFIX = "lms_bulletins_"
+        private const val OUTLINE_KEY_PREFIX = "lms_outline_"
+        private const val SUBMITTED_KEY = "lms_submitted"
+        private const val SUBMITTED_TTL_MS = 7L * 24 * 60 * 60 * 1000L
+        private val COURSE_PREFIXES = listOf(ACTIVITIES_KEY_PREFIX, BULLETINS_KEY_PREFIX, OUTLINE_KEY_PREFIX)
+        private const val TERM_TTL_MS = com.xjtu.toolbox.schedule.ScheduleCache.TERM_TTL_MS
     }
 }

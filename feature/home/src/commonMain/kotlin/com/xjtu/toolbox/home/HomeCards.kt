@@ -100,7 +100,7 @@ object HomeCards {
         val todos = InboxRules.todos(data, now)
         return HomeInboxSummary(
             todoCount = todos.size,
-            unreadCount = InboxRules.unreadGroupCount(data, now),
+            unreadCount = InboxRules.groups(data, now).count { it.unread },
             nextTodo = todos.firstOrNull()?.title?.takeIf { t -> t.isNotBlank() },
             todos = todos.filter { it.title.isNotBlank() },
         )

@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.settings
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +28,10 @@ fun LmsReminderFilterPreference(
         summary = strings.lmsFilterCompletedSummary,
         checked = checked,
         enabled = enabled,
-        modifier = Modifier.padding(start = if (parentHasIcon) 56.dp else 16.dp),
+        modifier = Modifier.padding(start = 16.dp),
+        startAction = if (parentHasIcon) {
+            { SettingsIcon(Icons.Outlined.FilterList, SettingsColors.Indigo) }
+        } else null,
         onCheckedChange = {
             save(it)
             checked = it

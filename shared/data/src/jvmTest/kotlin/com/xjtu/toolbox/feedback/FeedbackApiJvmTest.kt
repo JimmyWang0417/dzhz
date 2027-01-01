@@ -22,6 +22,20 @@ import kotlinx.coroutines.runBlocking
 class FeedbackApiJvmTest {
 
     @Test
+    fun manualDiagnosticsOnlyTravelInPreviewedDetails() = withFakeFeedback { fake ->
+        FeedbackApi.config = checkNotNull(FeedbackApi.config).copy(diagnostics = { "未预览的耗时" })
+        for (details in listOf(null, "冷启动 123ms")) {
+            runBlocking {
+                AppFeedbackSource.submitForm(TICKET, "有bug", FeedbackFormPayload("示例", details), "anon01")
+            }
+            val body = fake.feedback.lastSubmitBody.orEmpty()
+            assertTrue(DEVICE_LABEL in body && OS_LABEL in body, body)
+            assertFalse("未预览" in body, body)
+            assertEquals(details != null, "冷启动" in body)
+        }
+    }
+
+    @Test
     fun manualFeedbackDoesNotCollectStartupMetricsAgain() = withFakeFeedback { fake ->
         var reads = 0
         FeedbackApi.config = checkNotNull(FeedbackApi.config).copy(diagnostics = { reads++; "冷启动 456ms" })

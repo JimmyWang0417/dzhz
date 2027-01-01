@@ -55,7 +55,7 @@
 | 屁岱回答的公式排版 | huarangmeng/latex 1.6.3（latex-renderer、latex-fonts-katex） | MIT |
 | 公式字体 | KaTeX 0.16.11 字体（Khan Academy，经 latex-fonts-katex 打包） | MIT |
 
-玻璃底栏和 C9 校徽素材的说明见文末。
+玻璃底栏和 C9 校徽素材的说明见文末。鸿蒙端独有原生与构建依赖的声明与许可全文见 [harmony/NOTICE/README.txt](harmony/NOTICE/README.txt) 与 [harmony/DEPENDENCIES.md](harmony/DEPENDENCIES.md)，构建时一并打入 HAP 的 `resources/rawfile/NOTICE/`。
 
 ---
 
@@ -111,11 +111,7 @@ SOFTWARE.
 
 ### Rive 运行时
 
-绘制「大肥鱼」「橘猫」和「早八人」用的运行时，三端各一个：
-
-- **安卓**：[rive-app/rive-android](https://github.com/rive-app/rive-android)，MIT，Copyright (c) 2020-2024 Rive。
-- **网页**：[rive-app/rive-wasm](https://github.com/rive-app/rive-wasm)（npm 包 `@rive-app/canvas-advanced`），MIT，Copyright (c) 2020-2021 Rive。
-- **桌面**：[muazkadan/Rive-CMP](https://github.com/muazkadan/Rive-CMP)（`rive-cmp-jvm` 与 `rive-cmp-runtime-*`），[Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)，作者 Muaz KADAN。其中打包的官方 C++ 运行时 [rive-app/rive-runtime](https://github.com/rive-app/rive-runtime) 为 MIT，Copyright (c) 2020 Rive。
+绘制「大肥鱼」「橘猫」和「早八人」的四端 Rive 运行时与播放器已随 `compose-dzhz-ui:rive` 引入，具体来源与许可声明见子模块 [`thirdparty/compose-dzhz-ui/THIRD_PARTY_NOTICES.md`](thirdparty/compose-dzhz-ui/THIRD_PARTY_NOTICES.md)。
 
 ## 合成西交大
 

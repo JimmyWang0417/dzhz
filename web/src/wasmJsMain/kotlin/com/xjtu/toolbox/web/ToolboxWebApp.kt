@@ -26,8 +26,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xjtu.toolbox.account.ProfileLogoutDialogState
+import com.xjtu.toolbox.account.ProfileScreen
+import com.xjtu.toolbox.account.l10n.AccountStrings
 import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.CampusIclassfaceApi
 import com.xjtu.toolbox.core.net.CampusJiaocaiApi
@@ -234,7 +238,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         dataPrivacySection = guestDataPrivacySection,
     )
     val accountsState = rememberWebAccounts(client, backend, options, serveAuthorized,
-        guestRoute == AppRoute.Accounts || target == WebTarget.App(AppRoute.Accounts))
+        guestRoute == AppRoute.Accounts || target == WebTarget.App(AppRoute.Accounts) || target == WebTarget.Profile)
     val webOptions = remember(options, backend, accountsState.real) {
         object : DemoAccountSettings by options {
             private fun clearScheduleAfterDemo(wasSelected: Boolean) {
@@ -366,14 +370,38 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                         onNavigate = navigate,
                     ) }
 
-                    // 「我的」这一格就是设置页，会自己让
-                    is ShellTarget.Custom -> insets.ProvideBottomPadding(AppRoute.Settings.takeIf { t.id == WebRoutes.PROFILE }) { WebCustomPage(
+                    // 「我的」这一格使用统一的 ProfileScreen，底部留白直接传给页面
+                    is ShellTarget.Custom -> insets.ProvideBottomPadding(null) { WebCustomPage(
                         id = t.id,
                         settings = shellSettings,
-                        settingsHost = settingsHost,
                         serveMode = pageMode == ApiMode.SERVE,
+                        serveAuthorized = serveAuthorized,
+                        accounts = accountsState,
+                        demo = demo?.student,
+                        bottomPadding = insets.bottomBarReserve,
                         visibleRouteIds = visibleRouteIds,
                         onNavigate = navigate,
+                        onLogout = {
+                            if (demo != null) {
+                                if (!webOptions.leave()) showFailure(AccountStrings.current.demoSaveFailed)
+                            } else {
+                                scope.launch {
+                                    val result = serveSession.logout()
+                                    if (result.isSuccess) {
+                                        serveAuthorized = false
+                                        clearServeAccountCaches()
+                                        navigate(WebTarget.Serve)
+                                    } else {
+                                        showFailure(
+                                            FriendlyError.of(
+                                                result.exceptionOrNull() ?: IllegalStateException(),
+                                                AccountStrings.current.profileUnifiedLogout,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                        },
                         servePage = {
                             WebServeSessionScreen(
                                 session = serveSession,
@@ -404,10 +432,14 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
 private fun WebCustomPage(
     id: String,
     settings: SettingsStore,
-    settingsHost: com.xjtu.toolbox.settings.SettingsHost,
     serveMode: Boolean,
+    serveAuthorized: Boolean,
+    accounts: WebAccountPages,
+    demo: DemoStudent?,
+    bottomPadding: Dp,
     visibleRouteIds: Set<String>,
     onNavigate: (WebTarget) -> Unit,
+    onLogout: () -> Unit,
     servePage: @Composable () -> Unit,
 ) {
     when (id) {
@@ -415,12 +447,54 @@ private fun WebCustomPage(
         WebRoutes.EULA -> EulaScreen(onAccept = { onNavigate(webStartTarget(settings.defaultTab)) })
         WebRoutes.SERVE -> servePage()
         WebRoutes.SERVICES -> WebServicesScreen(serveMode, onNavigate, visibleRouteIds)
-        WebRoutes.PROFILE -> SettingsScreen(
-            store = settings,
-            host = settingsHost,
-            onOpenAccounts = { onNavigate(WebTarget.App(AppRoute.Accounts)) },
-            onBack = { onNavigate(WebTarget.App(AppRoute.Schedule)) },
-        )
+        WebRoutes.PROFILE -> {
+            val accountStrings = AccountStrings.current
+            val activeId = demo?.studentId ?: accounts.real?.activeAccountId.orEmpty()
+            val isLoggedIn = demo != null || activeId.isNotEmpty()
+            val accountCount = (accounts.real?.accountList()?.size ?: 0) + if (demo != null) 1 else 0
+            val displayName = demo?.name ?: activeId.ifEmpty { accountStrings.appName }
+            val heroSubtitle = if (isLoggedIn) {
+                listOfNotNull(
+                    activeId.takeIf { it != displayName },
+                    demo?.major?.takeIf { it.isNotBlank() },
+                ).joinToString("\n")
+            } else {
+                accountStrings.heroLoginPrompt
+            }
+            val heroTags = if (demo != null) {
+                listOfNotNull(
+                    demo.academy.takeIf { it.isNotBlank() },
+                    demo.className.takeIf { it.isNotBlank() },
+                )
+            } else emptyList()
+            val canLogout = isLoggedIn && (demo != null || (serveMode && serveAuthorized))
+            ProfileScreen(
+                isLoggedIn = isLoggedIn,
+                name = displayName,
+                subtitle = heroSubtitle,
+                tags = heroTags,
+                onNavigate = { route -> onNavigate(WebTarget.App(route)) },
+                accountCount = accountCount,
+                showStudentInfo = false,
+                showAccounts = demo != null || serveMode,
+                showDownloads = demo == null && serveMode,
+                showPlugins = false,
+                showTips = true,
+                showFeedback = demo != null || serveMode,
+                showCommunity = demo == null,
+                showSettings = true,
+                showSponsor = false,
+                logoutLabel = if (canLogout) accountStrings.profileUnifiedLogout else null,
+                logoutDialog = ProfileLogoutDialogState(
+                    title = accountStrings.profileUnifiedLogoutConfirmTitle,
+                    summary = accountStrings.profileUnifiedLogoutConfirmBody,
+                    confirmLabel = accountStrings.profileUnifiedLogout,
+                ),
+                onLogoutClick = if (canLogout) onLogout else null,
+                bottomPadding = bottomPadding,
+                useReadableWidth = true,
+            )
+        }
         else -> WebUnavailableScreen(title = WebStrings.current.pageUnavailableTitle, why = WebStrings.current.pageUnavailableWhy(id))
     }
 }
