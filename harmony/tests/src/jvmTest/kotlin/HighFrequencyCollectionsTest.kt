@@ -8,12 +8,11 @@ import com.xjtu.toolbox.platform.CollectionRows
 import com.xjtu.toolbox.platform.RowDocuments
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.AppJson
-import kotlin.time.Instant
 import com.xjtu.toolbox.inbox.InboxData
 import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.SelfTodoStore
-import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.lms.LmsDue
 import kotlin.test.*
 
@@ -108,44 +107,6 @@ class HighFrequencyCollectionsTest {
         }
     }
 
-    @Test fun deadlinePointLookupAndGlobalMergeKeepSeparateExamAndHomework() {
-        val legacy = keyValueStore("high-frequency-deadline")
-        val key = LmsDeadlineCache.KEY
-        val raw = """[{"courseId":1,"activityId":2,"title":"homework","fetchedAt":3,"future":true},
-            {"courseId":1,"activityId":2,"title":"exam","exam":true,"fetchedAt":7},
-            {"courseId":8,"activityId":1,"deadline":"2000-01-01T00:00:00Z"},
-            {"activityId":4,"title":"default course"},
-            {"courseId":6,"title":"default activity"},
-            {"courseId":7,"activityId":null,"exam":null,"title":"explicit null defaults"}]"""
-        try {
-            legacy.putString(key, raw)
-            SqliteReplay().use { db ->
-                val store = RowDocuments(db, legacy) { CollectionRows.Format.JSON }
-                store.getString(key)
-                db.queries.clear()
-                assertEquals("homework", LmsDeadlineCache.findIn(store, 1, 2, false)?.title)
-                assertEquals("exam", LmsDeadlineCache.findIn(store, 1, 2, true)?.title)
-                assertEquals("default course", LmsDeadlineCache.findIn(store, 0, 4, false)?.title)
-                assertEquals("default activity", LmsDeadlineCache.findIn(store, 6, 0, false)?.title)
-                assertEquals("explicit null defaults", LmsDeadlineCache.findIn(store, 7, 0, false)?.title)
-                assertTrue(db.queries.none { "SELECT p,v" in it || "due:8" in it })
-                val now = Instant.parse("2026-12-19T00:00:00Z")
-                val incoming = listOf(LmsDue(courseId = 1, activityId = 2, exam = true, fetchedAt = 8, title = "new exam"))
-                val expected = LmsDeadlineCache.mergeDue(AppJson.decodeFromString(raw), incoming, now)
-                assertEquals(expected, LmsDeadlineCache.saveTo(store, incoming, now))
-                val changed = store.getString(key)!!
-                assertEquals(expected, AppJson.decodeFromString<List<LmsDue>>(changed))
-                assertContains(changed, """"future":true""")
-                db.failCommit = true
-                assertFails { LmsDeadlineCache.saveTo(store, incoming.map { it.copy(fetchedAt = 9) }, now) }
-                db.failCommit = false
-                assertEquals(changed, store.getString(key))
-            }
-        } finally {
-            legacy.clear()
-        }
-    }
-
     @Test fun legacyStoresKeepAccountsAndUndoStateSeparate() {
         val a = "rowsContractA"
         val b = "rowsContractB"
@@ -165,12 +126,12 @@ class HighFrequencyCollectionsTest {
             assertEquals(id, InboxStore.load(a).todos.getValue(InboxCategories.SELF).single().id)
             assertTrue(SelfTodoStore.all(b).isEmpty())
             val due = LmsDue(courseId = 1, activityId = 2, fetchedAt = 3)
-            assertEquals(listOf(due, due.copy(exam = true)), LmsDeadlineCache.save(listOf(due, due.copy(exam = true)), a))
-            assertTrue(LmsDeadlineCache.load(b).isEmpty())
+            assertEquals(listOf(due, due.copy(exam = true)), LmsDueStore.save(listOf(due, due.copy(exam = true)), a))
+            assertTrue(LmsDueStore.load(b).isEmpty())
         } finally {
             SelfTodoStore.all(a).forEach { SelfTodoStore.delete(it.id, a) }
             InboxStore.clearAccount(a)
-            LmsDeadlineCache.clear(a)
+            LmsDueStore.clear(a)
         }
     }
 }

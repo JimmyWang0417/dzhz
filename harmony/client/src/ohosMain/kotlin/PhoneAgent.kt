@@ -138,6 +138,13 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     override var academicQueries: AcademicQueries? by mutableStateOf(null)
     override val visibleChatTransport by lazy { KtorAgentWire(chatClient, ::isCurrentAccount) }
 
+    private fun ownIdentity(): OwnIdentity {
+        if (!isCurrentAccount() || accountId.isBlank() || accountId == DEMO_ACCOUNT_ID) return OwnIdentity()
+        val profile = mobileAccounts.profileFor(epoch, accountId)?.value
+        val nickname = mobileAccounts.state.value.active?.takeIf { it.accountId == accountId }?.nickname
+        return OwnIdentity.of(accountId, profile?.name?.ifBlank { null } ?: nickname.orEmpty(), profile?.sno)
+    }
+
     fun isCurrentAccount(): Boolean {
         val live = mobileAccounts.state.value
         return live.ready && !live.unavailable && (vault == null || mobileAccounts.ownsSession(epoch, accountId)) &&
@@ -172,7 +179,7 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         add(wechat)
         if (accountId != DEMO_ACCOUNT_ID) add(WeatherAgentTools(refresh = true))
         config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
-            add(KtorDeepSeekWebTools(apiKey = key, localFetch = wechat::readArticle, current = toolCurrent))
+            add(KtorDeepSeekWebTools(apiKey = key, localFetch = wechat::readArticle, current = toolCurrent, own = ::ownIdentity))
         }
         add(alarmAgentTools(toolCurrent, ::agentSetAlarm))
         if (accountId.isNotBlank() && accountId != DEMO_ACCOUNT_ID) {
@@ -203,7 +210,7 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
             add(wechat)
             if (accountId != DEMO_ACCOUNT_ID) add(WeatherAgentTools(refresh = false))
             config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
-                add(KtorDeepSeekWebTools(apiKey = key, localFetch = wechat::readArticle, current = current))
+                add(KtorDeepSeekWebTools(apiKey = key, localFetch = wechat::readArticle, current = current, own = ::ownIdentity))
             }
         }
         return if (primary != null) CompositeAgentTools(primary, extras)

@@ -1,24 +1,17 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
-
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.agent.AgentConfig
+import com.xjtu.toolbox.agent.AgentDocReader
+import com.xjtu.toolbox.agent.AgentDocumentPages
 import com.xjtu.toolbox.agent.AgentOcrClient
-import com.xjtu.toolbox.agent.KmpAgentDoc
-import com.xjtu.toolbox.agent.KmpAgentDocBackend
-import com.xjtu.toolbox.agent.KmpAgentDocOptions
-import com.xjtu.toolbox.agent.KmpAgentDocReader
 import com.xjtu.toolbox.agent.KtorDeepSeekOcr
 import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.auth.casSha256
-import com.xjtu.toolbox.harmony.charset.decode_textbook_gb18030
 import com.xjtu.toolbox.platform.SystemZipCodec
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.collapseWhitespace
-import kotlinx.cinterop.addressOf
-import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -50,9 +43,6 @@ internal fun ocrPreferences(accountId: String) = keyValueStore(
     "doc_ocr_" + casSha256(accountId.encodeToByteArray()).toHexString(),
 )
 
-/** HarmonyOS 文档读取返回体，与 `KmpAgentDoc` 对齐。 */
-internal data class AgentDocResult(val text: String, val images: List<String> = emptyList())
-
 private val readerCounterLock = Any()
 private var readerCounter = 0L
 
@@ -73,7 +63,6 @@ internal class HarmonyAgentDocReader(
     private val current: () -> Boolean,
 ) {
     private val instanceKey = nextReaderInstanceKey()
-    private val backend = HarmonyAgentDocBackend(instanceKey, current)
 
     suspend fun read(
         name: String,
@@ -82,56 +71,28 @@ internal class HarmonyAgentDocReader(
         mode: String = "auto",
         textOffset: Int = 0,
         query: String? = null,
-    ): AgentDocResult = withContext(Dispatchers.IO) {
+    ): AgentDocReader.Doc = withContext(Dispatchers.IO) {
         if (!current()) throw CancellationException("账号已切换")
         val cfg = config()
-        val offlineOcr = cfg.offlineOcr
-        val ocr: AgentOcrClient? = if (!offlineOcr && cfg.deepSeekToolKey.isNotBlank()) {
-            KtorDeepSeekOcr(apiKey = cfg.deepSeekToolKey, current = current)
-        } else {
-            null
-        }
-        val doc = KmpAgentDocReader.read(
-            backend = backend,
+        val backend = HarmonyAgentDocBackend(instanceKey, current, cfg.offlineOcr)
+        val doc = backend.read(
             name = name,
             bytes = bytes,
-            options = KmpAgentDocOptions(pages = pages, mode = mode, textOffset = textOffset, query = query),
-            ocr = ocr,
-            codec = SystemZipCodec,
-            offlineOcr = offlineOcr,
-            decodeGbk = ::decodeGb18030OrNull,
-            cachePrefix = instanceKey,
-        )
-        if (!current()) throw CancellationException("账号已切换")
-        AgentDocResult(doc.text, doc.images)
-    }
-
-    private companion object {
-        const val MAX_TEXT_DECODE_BYTES = 8 * 1024 * 1024
-
-        fun decodeGb18030OrNull(bytes: ByteArray): String? {
-            if (bytes.isEmpty() || bytes.size > MAX_TEXT_DECODE_BYTES) return null
-            val output = ByteArray(bytes.size * 3)
-            val length = bytes.usePinned { input ->
-                output.usePinned { destination ->
-                    decode_textbook_gb18030(
-                        input.addressOf(0),
-                        bytes.size.toULong(),
-                        destination.addressOf(0),
-                        output.size.toULong(),
-                    )
-                }
-            }
-            if (length < 0) return null
-            return output.decodeToString(endIndex = length.toInt())
+            options = AgentDocReader.Options(pages = pages, mode = mode, textOffset = textOffset, query = query),
+        ) {
+            cfg.deepSeekToolKey.takeIf { it.isNotBlank() }?.let { KtorDeepSeekOcr(apiKey = it, current = current) }
         }
+        if (!current()) throw CancellationException("账号已切换")
+        doc
     }
 }
 
 private class HarmonyAgentDocBackend(
-    private val instanceKey: String,
+    instanceKey: String,
     private val current: () -> Boolean,
-) : KmpAgentDocBackend {
+    offlineOcr: Boolean,
+) : HarmonyDocumentBackend(instanceKey, offlineOcr) {
+    override val zip = SystemZipCodec
     private val modes = setOf("auto", "info", "search", "text", "images")
 
     private class Pass(val text: String, val images: List<String> = emptyList())
@@ -139,25 +100,24 @@ private class HarmonyAgentDocBackend(
     override suspend fun pdf(
         name: String,
         bytes: ByteArray,
-        options: KmpAgentDocOptions,
+        options: AgentDocReader.Options,
         ocr: AgentOcrClient?,
-        offlineOcr: Boolean,
-    ): KmpAgentDoc {
+    ): AgentDocReader.Doc {
         require(options.mode in modes) { "mode 应为 auto、info、search、text 或 images" }
         require(options.textOffset >= 0) { "text_offset 不能为负数" }
         if (bytes.isEmpty() || bytes.size > MAX_PDF_BYTES) {
-            return KmpAgentDoc(ToolReply.failed("read_pdf", "empty_or_too_large"))
+            return AgentDocReader.Doc(ToolReply.failed("read_pdf", "empty_or_too_large"))
         }
         if (!current()) throw CancellationException("账号已切换")
         val pass = try {
             withStagedExport(bytes) { token ->
                 try {
-                    val docKey = "$instanceKey:${KmpAgentDocReader.contentKey(bytes)}"
+                    val docKey = ocrCacheKey(bytes)
                     when (options.mode) {
                         "info" -> readInfo(name, bytes.size, token)
                         "search" -> readSearch(name, bytes.size, token, options.query?.trim().orEmpty())
                         "images" -> readImages(name, bytes.size, token, options.pages)
-                        else -> readTextAndFallback(name, bytes, token, docKey, options, ocr, offlineOcr)
+                        else -> readTextAndFallback(name, bytes, token, docKey, options, ocr)
                     }
                 } finally {
                     // A post survives cancellation of this coroutine. The Ability also closes on reset.
@@ -169,14 +129,14 @@ private class HarmonyAgentDocBackend(
         } catch (e: IllegalArgumentException) {
             throw e
         } catch (e: Exception) {
-            return KmpAgentDoc(ToolReply.failed("read_pdf", e.message ?: "pdf_error"))
+            return AgentDocReader.Doc(ToolReply.failed("read_pdf", e.message ?: "pdf_error"))
         }
         if (!current()) throw CancellationException("账号已切换")
-        return KmpAgentDoc("${pass.text}\n${ToolReply.EXTERNAL_DATA}", pass.images)
+        return AgentDocReader.Doc("${pass.text}\n${ToolReply.EXTERNAL_DATA}", pass.images)
     }
 
-    override fun image(name: String, bytes: ByteArray): KmpAgentDoc =
-        KmpAgentDocReader.imageDoc(name, scaleImageToJpeg(bytes))
+    override fun image(name: String, bytes: ByteArray): AgentDocReader.Doc =
+        AgentDocReader.imageDoc(name, scaleImageToJpeg(bytes))
 
     private suspend fun callPdf(
         action: String,
@@ -260,7 +220,7 @@ private class HarmonyAgentDocBackend(
     private suspend fun readImages(name: String, byteSize: Int, token: String, rawPages: String?): Pass {
         val countJson = callPdf("count", token)
         val pageCount = countJson["pageCount"]?.jsonPrimitive?.intOrNull ?: error("PDF 页数无效")
-        val selected = KmpAgentDocReader.selectPages(rawPages, pageCount, IMAGE_PAGES)
+        val selected = AgentDocumentPages.select(rawPages, pageCount, IMAGE_PAGES)
         val rendered = renderPages(token, selected)
         val imgs = selected.mapNotNull { rendered[it] }.map { "data:image/jpeg;base64,$it" }
         val note = if (selected.isEmpty()) "" else "\n页面图（第 ${selected.joinToString(",")} 页）在下一条消息中。"
@@ -272,13 +232,12 @@ private class HarmonyAgentDocBackend(
         bytes: ByteArray,
         token: String,
         docKey: String,
-        options: KmpAgentDocOptions,
+        options: AgentDocReader.Options,
         ocr: AgentOcrClient?,
-        offlineOcr: Boolean,
     ): Pass {
         val countJson = callPdf("count", token)
         val pageCount = countJson["pageCount"]?.jsonPrimitive?.intOrNull ?: error("PDF 页数无效")
-        val selected = KmpAgentDocReader.selectPages(options.pages, pageCount, TEXT_PAGES)
+        val selected = AgentDocumentPages.select(options.pages, pageCount, TEXT_PAGES)
         require(options.textOffset == 0 || selected.size == 1) { "text_offset 只用于单页续读" }
         val textJson = callPdf("text", token, pages = selected)
         val pageTexts = textJson["pages"]?.jsonObject ?: JsonObject(emptyMap())
@@ -372,7 +331,7 @@ private class HarmonyAgentDocBackend(
                     Triple(
                         page,
                         b64,
-                        KmpAgentDocReader.cachedOcr(ocr, "$docKey:$page", "$name-p$page.jpg", jpeg),
+                        AgentDocReader.cachedOcr(ocr, "$docKey:$page", "$name-p$page.jpg", jpeg),
                     )
                 }
             }.awaitAll()

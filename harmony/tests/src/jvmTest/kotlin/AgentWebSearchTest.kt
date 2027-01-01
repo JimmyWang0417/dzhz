@@ -439,6 +439,7 @@ class AgentWebSearchTest {
             val tools = KtorDeepSeekWebTools(
                 apiKey = "synthetic-search-token",
                 localFetch = { url -> if ("mp.weixin.qq.com" in url) "本地公众号正文" else null },
+                own = { OwnIdentity("2234567890", "测试账号") },
                 client = http,
             )
 
@@ -449,12 +450,19 @@ class AgentWebSearchTest {
             assertTrue(tools.runsInParallel("web_fetch"))
             assertEquals("deepseek_web", tools.rateLimitKeyOf("web_search"))
             assertNull(tools.rateLimitKeyOf("other"))
-            assertNotNull(tools.approvalFor("web_search", """{"query":"校历"}""", ToolCallContext(tainted = true)))
+            assertNull(tools.approvalFor("web_search", """{"query":"校历"}""", ToolCallContext(tainted = true)))
+            assertNotNull(
+                tools.approvalFor(
+                    "web_fetch",
+                    """{"url":"https://example.test/student?uid=2234567890"}""",
+                    ToolCallContext(),
+                ),
+            )
             assertNull(
                 tools.approvalFor(
                     "web_fetch",
                     """{"url":"https://dean.xjtu.edu.cn/xl.htm"}""",
-                    ToolCallContext(tainted = true, knownUrls = setOf("https://dean.xjtu.edu.cn/xl.htm")),
+                    ToolCallContext(tainted = true),
                 ),
             )
 

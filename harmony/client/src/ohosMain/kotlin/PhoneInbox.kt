@@ -4,7 +4,7 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.inbox.*
-import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.notification.NoticeWatchState
 import com.xjtu.toolbox.notification.NoticeWatchRefresh
 import com.xjtu.toolbox.notification.NoticeWatchSchedule
@@ -21,7 +21,7 @@ internal fun clearPhoneInbox(account: String?) {
     cleanup.step { com.xjtu.toolbox.notification.CommunityWatch().clearAccount(account) }
     cleanup.step { InboxStore.clearAccount(account) }
     cleanup.step { com.xjtu.toolbox.notification.NoticeHandoff.forOwner(account).clear() }
-    cleanup.step { LmsDeadlineCache.clear(account) }
+    cleanup.step { LmsDueStore.clear(account) }
     val suffix = AccountContext.scheduleSuffix(account)
     cleanup.step { keyValueStore("self_todos$suffix").erasePartition() }
     cleanup.step { noticePreferences(account).erasePartition() }

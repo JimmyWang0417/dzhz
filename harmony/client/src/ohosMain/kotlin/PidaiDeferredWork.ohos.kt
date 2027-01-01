@@ -6,6 +6,7 @@ import com.xjtu.toolbox.agent.AgentConfig
 import com.xjtu.toolbox.agent.AgentFileSessions
 import com.xjtu.toolbox.agent.AgentPushFocus
 import com.xjtu.toolbox.agent.AgentTools
+import com.xjtu.toolbox.agent.OwnIdentity
 import com.xjtu.toolbox.agent.CompositeAgentTools
 import com.xjtu.toolbox.agent.KtorAgentWire
 import com.xjtu.toolbox.agent.KtorDeepSeekWebTools
@@ -31,7 +32,7 @@ import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.inbox.SelfTodoStore
-import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.platform.DeferredTask
@@ -168,7 +169,10 @@ internal suspend fun collectPidaiWork(id: Int): String = withContext(Dispatchers
     val wire = config?.let { KtorAgentWire(pidaiBackgroundClient, ::current, callbacks = Dispatchers.Default) }
     val wechat = config?.let { KtorWechatSearch(current = ::current) }
     val webTools = config?.webSearchKey?.takeIf { it.isNotBlank() && wechat != null }?.let { key ->
-        KtorDeepSeekWebTools(apiKey = key, localFetch = wechat!!::readArticle, current = ::current)
+        KtorDeepSeekWebTools(apiKey = key, localFetch = wechat!!::readArticle, current = ::current, own = {
+            val name = accounts.activeAccount()?.takeIf { it.accountId == owner }?.nickname
+            OwnIdentity.of(owner, name.orEmpty())
+        })
     }
     val tools = wechat?.let { CompositeAgentTools(it, listOfNotNull(webTools)) }
 
@@ -269,7 +273,7 @@ private suspend fun buildWeeklyReport(
     today: String,
     current: () -> Boolean,
 ): String? {
-    val dues = runCatching { LmsDeadlineCache.load(owner) }.getOrDefault(emptyList())
+    val dues = LmsDueStore.load(owner)
     val stats = WeeklyReportFacts.compute(
         dues = dues,
         transactions = emptyList(),

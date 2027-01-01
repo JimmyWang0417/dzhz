@@ -37,7 +37,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
     from("../../shared/designsystem/src/commonMain/kotlin") { include("**/platform/PublicImageLoads.kt") }
     from("../../feature/home/src/commonMain/kotlin") { include("**/home/HomeStat.kt", "**/home/HomeScheduleStats.kt") }
     from("../../feature/webvpn/src/commonMain/kotlin") { include("**/browser/BrowserDownload.kt", "**/browser/BrowserPreferences.kt", "**/browser/ShareableUrl.kt", "**/browser/BrowserBack.kt", "**/browser/BrowserDestination.kt") }
-    from("../client/src/commonMain/kotlin") { include("FrameInputs.kt", "ReplayTaskStore.kt", "LauncherRegistry.kt", "LauncherShortcutPreferences.kt", "OverlayOriginRect.kt", "StackForm.kt", "PluginArchive.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt", "WebDavAutoSync.kt", "TermCalendarPolicy.kt", "StudySeatReminderPlan.kt", "ScheduleProxyReminderPlan.kt", "ExternalBrowserUrl.kt", "SwipeReminderWork.kt", "SportsRunPreferences.kt", "HarmonyNetworkFailure.kt", "HarmonyJsvmPolicy.kt") }
+    from("../client/src/commonMain/kotlin") { include("FrameInputs.kt", "ReplayTaskStore.kt", "LauncherRegistry.kt", "LauncherShortcutPreferences.kt", "OverlayOriginRect.kt", "StackForm.kt", "PluginArchive.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt", "WebDavAutoSync.kt", "TermCalendarPolicy.kt", "StudySeatReminderPlan.kt", "ScheduleProxyReminderPlan.kt", "ExternalBrowserUrl.kt", "SwipeReminderWork.kt", "SportsRunPreferences.kt", "HarmonyNetworkFailure.kt", "HarmonyJsvmPolicy.kt", "HarmonyDocumentBackend.kt") }
     from("../../feature/lms/src/commonMain/kotlin") {
         include(
             "**/media/DownloadModels.kt", "**/media/DownloadedFilesHost.kt", "**/media/ExportedFileHistory.kt",
@@ -57,6 +57,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
         exclude("**/plugin/PluginSubscriptionStore.kt")
     }
     from("../../data/src/commonMain/kotlin") {
+        include("**/lms/LmsDueStore.kt", "**/lms/LmsDueCollector.kt")
         include("**/notification/ExamReminderPlan.kt", "**/notification/ExamReminders.kt")
         include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt")
         include("**/notification/CommunityWatch.kt", "**/notification/ReminderState.kt", "**/notification/ReminderRules.kt")
@@ -177,7 +178,6 @@ kotlin {
                 "**/CourseLinkCacheTest.kt",
                 "**/GithubCommunityTest.kt",
                 "**/LmsActivityReaderTest.kt",
-                "**/LmsDeadlineCacheTest.kt",
                 "**/PidaiDeferredWorkTest.kt",
                 "**/ReminderSessionTest.kt",
                 "**/ReplayTaskStoreTest.kt",

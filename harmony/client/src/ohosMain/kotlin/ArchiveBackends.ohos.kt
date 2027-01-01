@@ -194,7 +194,7 @@ internal class PhoneArchiveStores(
                     val actualCandidates = buildList {
                         if (base in AccountPreferences.names) addAll(AccountPreferences.stores(base, account.accountId))
                         add(base + AccountContext.scheduleSuffix(account.accountId))
-                        add(base + AccountContext.suffixFor(account.accountId))
+                        if (base != "inbox" && base != "lms_due") add(base + AccountContext.suffixFor(account.accountId))
                     }.distinct()
                     actualCandidates.firstOrNull(::exists)?.let { actualByArchiveName[archiveName] = it }
                 }
@@ -528,7 +528,7 @@ internal class PhoneArchiveImportTarget(
                         AccountPreferences.stores(base, accountId).firstOrNull()?.let(::add)
                     }
                     add(base + AccountContext.scheduleSuffix(accountId))
-                    add(base + AccountContext.suffixFor(accountId))
+                    if (base != "inbox" && base != "lms_due") add(base + AccountContext.suffixFor(accountId))
                 }.distinct()
                 candidates.firstOrNull(::storeHasKeys) ?: candidates.first()
             } else if (suffix == "default" || suffix == "_") {

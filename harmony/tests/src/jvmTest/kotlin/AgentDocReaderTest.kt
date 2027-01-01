@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.harmony.HarmonyDocumentBackend
 import com.xjtu.toolbox.platform.BoundedZip
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -90,23 +91,27 @@ class AgentDocReaderTest {
         return out.toByteArray()
     }
 
-    private fun noopBackend(onPdf: suspend (AgentOcrClient?, Boolean) -> KmpAgentDoc = { _, _ -> KmpAgentDoc("pdf-ok") }) =
-        object : KmpAgentDocBackend {
-            override suspend fun pdf(
-                name: String,
-                bytes: ByteArray,
-                options: KmpAgentDocOptions,
-                ocr: AgentOcrClient?,
-                offlineOcr: Boolean,
-            ): KmpAgentDoc = onPdf(ocr, offlineOcr)
+    private fun noopBackend(
+        instanceKey: String = "reader",
+        offline: Boolean = false,
+        onPdf: suspend (AgentOcrClient?, Boolean) -> AgentDocReader.Doc = { _, _ -> AgentDocReader.Doc("pdf-ok") },
+    ) = object : HarmonyDocumentBackend(instanceKey, offline) {
+        override val zip = jvmZipCodec
 
-            override fun image(name: String, bytes: ByteArray): KmpAgentDoc =
-                KmpAgentDocReader.imageDoc(name, bytes)
-        }
+        override suspend fun pdf(
+            name: String,
+            bytes: ByteArray,
+            options: AgentDocReader.Options,
+            ocr: AgentOcrClient?,
+        ): AgentDocReader.Doc = onPdf(ocr, offlineOcr)
+
+        override fun image(name: String, bytes: ByteArray): AgentDocReader.Doc =
+            AgentDocReader.imageDoc(name, bytes)
+    }
 
     @BeforeTest
     fun resetCache() {
-        KmpAgentDocReader.clearOcrCache()
+        AgentDocReader.clearOcrCache()
     }
 
     @Test
@@ -116,7 +121,7 @@ class AgentDocReaderTest {
                 "word/document.xml" to "<w:document><w:body><w:p><w:r><w:t>Hello &amp; 世界</w:t></w:r></w:p><w:p><w:r><w:t>第二段</w:t></w:r></w:p></w:body></w:document>",
             ),
         )
-        val docResult = KmpAgentDocReader.read(noopBackend(), "notes.docx", docx, KmpAgentDocOptions(null), null, jvmZipCodec)
+        val docResult = noopBackend().read("notes.docx", docx, AgentDocReader.Options(null)) { null }
         assertTrue(docResult.text.contains("Hello & 世界\n第二段"))
         assertTrue(docResult.text.contains(ToolReply.EXTERNAL_DATA))
 
@@ -126,7 +131,7 @@ class AgentDocReaderTest {
                 "ppt/slides/slide1.xml" to "<p:sld><a:t>标题</a:t></p:sld>",
             ),
         )
-        val pptResult = KmpAgentDocReader.read(noopBackend(), "deck.pptx", pptx, KmpAgentDocOptions("1-2"), null, jvmZipCodec)
+        val pptResult = noopBackend().read("deck.pptx", pptx, AgentDocReader.Options("1-2")) { null }
         assertTrue(pptResult.text.contains("【第 1 页】标题"))
         assertTrue(pptResult.text.contains("【第 2 页】第二页 内容"))
         assertTrue(pptResult.text.contains("共 2 页；本次页码：1,2"))
@@ -137,7 +142,7 @@ class AgentDocReaderTest {
                 "xl/worksheets/sheet1.xml" to """<worksheet><sheetData><row><c t="s"><v>0</v></c><c t="s"><v>1</v></c></row><row><c><v>4</v></c></row></sheetData></worksheet>""",
             ),
         )
-        val xlsResult = KmpAgentDocReader.read(noopBackend(), "grades.xlsx", xlsx, KmpAgentDocOptions(null), null, jvmZipCodec)
+        val xlsResult = noopBackend().read("grades.xlsx", xlsx, AgentDocReader.Options(null)) { null }
         assertTrue(xlsResult.text.contains("课程\t学分"))
         assertFalse(xlsResult.text.contains("未使用"))
         assertTrue(xlsResult.text.contains("4"))
@@ -147,39 +152,18 @@ class AgentDocReaderTest {
     fun textFallbackUsesGbkWhenUtf8HasTooManyReplacements() = runTest {
         val gbkText = "西交大老课件".repeat(40)
         val gbkBytes = gbkText.toByteArray(Charset.forName("GBK"))
-        var fallbackCalls = 0
-        val res = KmpAgentDocReader.read(
-            backend = noopBackend(),
-            name = "old.txt",
-            bytes = gbkBytes,
-            options = KmpAgentDocOptions(null),
-            ocr = null,
-            codec = jvmZipCodec,
-            decodeGbk = { bytes ->
-                fallbackCalls++
-                String(bytes, Charset.forName("GBK"))
-            },
-        )
-        assertEquals(1, fallbackCalls)
-        assertTrue(res.text.contains("西交大老课件"))
+        val res = noopBackend().read("old.txt", gbkBytes, AgentDocReader.Options(null)) { null }
+        assertTrue(res.text.contains(gbkText))
 
         val utf8Bytes = "正常 UTF-8 文本".toByteArray(Charsets.UTF_8)
-        val utf8Res = KmpAgentDocReader.read(
-            backend = noopBackend(),
-            name = "new.txt",
-            bytes = utf8Bytes,
-            options = KmpAgentDocOptions(null),
-            ocr = null,
-            codec = jvmZipCodec,
-            decodeGbk = { error("should not invoke gbk fallback") },
-        )
+        val utf8Res = noopBackend().read("new.txt", utf8Bytes, AgentDocReader.Options(null)) { null }
         assertTrue(utf8Res.text.contains("正常 UTF-8 文本"))
     }
 
     @Test
     fun imageReturnsDataUrlAndLruCacheEvictsOldestBeyond64() = runTest {
         val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x01, 0x02, 0xFF.toByte(), 0xD9.toByte())
-        val img = KmpAgentDocReader.read(noopBackend(), "scan.jpg", jpeg, KmpAgentDocOptions(null), null, jvmZipCodec)
+        val img = noopBackend().read("scan.jpg", jpeg, AgentDocReader.Options(null)) { null }
         assertEquals(listOf("data:image/jpeg;base64," + Base64.encode(jpeg)), img.images)
 
         var calls = 0
@@ -190,21 +174,21 @@ class AgentDocReaderTest {
             }
         }
         // Populate 65 keys (0..64); touch key 0 so key 1 is evicted instead of 0.
-        KmpAgentDocReader.cachedOcr(fakeOcr, "k0", "f0", byteArrayOf(0))
+        AgentDocReader.cachedOcr(fakeOcr, "k0", "f0", byteArrayOf(0))
         for (i in 1..63) {
-            KmpAgentDocReader.cachedOcr(fakeOcr, "k$i", "f$i", byteArrayOf(i.toByte()))
+            AgentDocReader.cachedOcr(fakeOcr, "k$i", "f$i", byteArrayOf(i.toByte()))
         }
         // Access k0 -> becomes most-recently-used; k1 is now LRU.
-        KmpAgentDocReader.cachedOcr(fakeOcr, "k0", "f0", byteArrayOf(0))
+        AgentDocReader.cachedOcr(fakeOcr, "k0", "f0", byteArrayOf(0))
         assertEquals(64, calls)
         // Insert k64 -> evicts k1, keeps k0.
-        KmpAgentDocReader.cachedOcr(fakeOcr, "k64", "f64", byteArrayOf(64))
+        AgentDocReader.cachedOcr(fakeOcr, "k64", "f64", byteArrayOf(64))
         assertEquals(65, calls)
         // k0 hits cache.
-        KmpAgentDocReader.cachedOcr(fakeOcr, "k0", "f0", byteArrayOf(0))
+        AgentDocReader.cachedOcr(fakeOcr, "k0", "f0", byteArrayOf(0))
         assertEquals(65, calls)
         // k1 misses cache.
-        KmpAgentDocReader.cachedOcr(fakeOcr, "k1", "f1", byteArrayOf(1))
+        AgentDocReader.cachedOcr(fakeOcr, "k1", "f1", byteArrayOf(1))
         assertEquals(66, calls)
     }
 
@@ -217,52 +201,33 @@ class AgentDocReaderTest {
                 error("cloud OCR must never be invoked when offlineOcr=true")
             }
         }
-        for (name in listOf("legacy.doc", "slides.ppt")) {
-            val res = KmpAgentDocReader.read(
-                backend = noopBackend(),
-                name = name,
-                bytes = byteArrayOf(1, 2, 3),
-                options = KmpAgentDocOptions(null),
-                ocr = trapOcr,
-                codec = jvmZipCodec,
-                offlineOcr = true,
-            )
+        var cloudClients = 0
+        val cloudOcr = { cloudClients++; trapOcr }
+        for (name in listOf("legacy.doc", "slides.PPT")) {
+            val res = noopBackend(offline = true).read(name, byteArrayOf(1, 2, 3), AgentDocReader.Options(null), cloudOcr)
             assertTrue(res.text.contains("needs_cloud_ocr"))
             assertTrue(res.text.contains("本机离线识别"))
+            assertEquals(0, cloudClients)
             assertEquals(0, cloudCalls)
         }
 
         var passedOcr: AgentOcrClient? = trapOcr
         var passedOffline = false
-        KmpAgentDocReader.read(
-            backend = noopBackend { ocr, offline ->
-                passedOcr = ocr
-                passedOffline = offline
-                KmpAgentDoc("local")
-            },
-            name = "paper.pdf",
-            bytes = byteArrayOf(1, 2, 3),
-            options = KmpAgentDocOptions(null),
-            ocr = trapOcr,
-            codec = jvmZipCodec,
-            offlineOcr = true,
-        )
+        val backend = noopBackend(offline = true) { ocr, offline ->
+            passedOcr = ocr
+            passedOffline = offline
+            AgentDocReader.Doc("local")
+        }
+        backend.read("paper.pdf", byteArrayOf(1, 2, 3), AgentDocReader.Options(null), cloudOcr)
         assertEquals(null, passedOcr)
         assertEquals(true, passedOffline)
+        assertEquals(0, cloudClients)
         assertEquals(0, cloudCalls)
     }
 
     @Test
     fun cloudModeLegacyOfficeWorksWithKeyAndExplainsWithoutKey() = runTest {
-        val noKey = KmpAgentDocReader.read(
-            backend = noopBackend(),
-            name = "legacy.doc",
-            bytes = byteArrayOf(9, 9, 9),
-            options = KmpAgentDocOptions(null),
-            ocr = null,
-            codec = jvmZipCodec,
-            offlineOcr = false,
-        )
+        val noKey = noopBackend().read("legacy.doc", byteArrayOf(9, 9, 9), AgentDocReader.Options(null)) { null }
         assertTrue(noKey.text.contains("needs_cloud_ocr"))
         assertTrue(noKey.text.contains("DeepSeek Key"))
 
@@ -273,15 +238,30 @@ class AgentDocReaderTest {
                 return AgentOcrClient.Result.Ok(listOf("第一页文字", "第二页文字"))
             }
         }
-        val r1 = KmpAgentDocReader.read(
-            noopBackend(), "old.ppt", byteArrayOf(7, 8, 9), KmpAgentDocOptions("1-2"), ocr, jvmZipCodec, offlineOcr = false,
-        )
-        val r2 = KmpAgentDocReader.read(
-            noopBackend(), "old.ppt", byteArrayOf(7, 8, 9), KmpAgentDocOptions("2"), ocr, jvmZipCodec, offlineOcr = false,
-        )
+        val bytes = byteArrayOf(7, 8, 9)
+        val r1 = noopBackend().read("old.ppt", bytes, AgentDocReader.Options("1-2")) { ocr }
+        val r2 = noopBackend().read("old.ppt", bytes, AgentDocReader.Options("2")) { ocr }
         assertEquals(1, calls)
         assertTrue(r1.text.contains("【第 1 页】第一页文字"))
         assertTrue(r2.text.contains("【第 2 页】第二页文字"))
+        assertFalse(r2.text.contains("第一页文字"))
+    }
+
+    @Test
+    fun legacyOfficeCacheNeverCrossesReadersOrBypassesOfflineMode() = runTest {
+        val bytes = byteArrayOf(1, 2, 3)
+        var calls = 0
+        val ocr = object : AgentOcrClient {
+            override suspend fun recognize(fileName: String, bytes: ByteArray): AgentOcrClient.Result =
+                AgentOcrClient.Result.Ok(listOf("session-${++calls}"))
+        }
+        suspend fun read(reader: String, offline: Boolean = false) =
+            noopBackend(reader, offline).read("legacy.doc", bytes, AgentDocReader.Options(null)) { ocr }.text
+        assertTrue(read("a").contains("session-1"))
+        assertTrue(read("a", offline = true).contains("needs_cloud_ocr"))
+        assertTrue(read("b").contains("session-2"))
+        assertTrue(read("a").contains("session-1"))
+        assertEquals(2, calls)
     }
 
     @Test
@@ -407,6 +387,6 @@ class AgentDocReaderTest {
             staleOcr.recognize("a.pdf", byteArrayOf(1))
         }
         assertEquals(0, calls)
-        assertFalse(KmpAgentDocReader.canRead("archive.exe"))
+        assertFalse(AgentDocReader.canRead("archive.exe"))
     }
 }

@@ -216,28 +216,6 @@ class ArchiveImportContractTest {
     }
 
     @Test
-    fun lmsDueV2RowStoreSupportsFindAndMergeWithoutLosingSourceFields() = withRowStore(
-        "archive-lms-due-v2",
-        requireNotNull(CollectionRows.layout("lms_due_user_1")),
-    ) { store, legacy ->
-        val v1 = """[{"courseId":1,"activityId":2,"title":"old","deadline":"2026-12-25T00:00:00Z","fetchedAt":1}]"""
-        val v2 = """[{"courseId":1,"activityId":2,"title":"v2","deadline":"2026-12-26T00:00:00Z","fetchedAt":5,"deadlineNotificationAt":777,"future":"keep"}]"""
-        legacy.putString("lms_due_items", v1)
-        legacy.putString("lms_due_items_v2", v2)
-        val now = kotlin.time.Instant.parse("2026-12-24T00:00:00Z")
-        val found = com.xjtu.toolbox.lms.LmsDeadlineCache.findIn(store, 1, 2, false)
-        assertNotNull(found)
-        assertEquals("v2", found.title)
-        assertEquals(777L, found.deadlineNotificationAt)
-        val extra = com.xjtu.toolbox.lms.LmsDue(courseId = 3, activityId = 4, title = "added", deadline = "2026-12-27T00:00:00Z", fetchedAt = 6)
-        com.xjtu.toolbox.lms.LmsDeadlineCache.saveTo(store, listOf(extra), now)
-        val rawV2 = assertNotNull(store.getString("lms_due_items_v2"))
-        assertTrue(""""future":"keep"""" in rawV2)
-        assertTrue(""""deadlineNotificationAt":777""" in rawV2)
-        assertEquals(v1, store.getString("lms_due_items"))
-    }
-
-    @Test
     fun libraryLogAndLmsSubmitLogClearAccountAreIsolated() {
         val a = "clear_acct_a"
         val b = "clear_acct_b"
