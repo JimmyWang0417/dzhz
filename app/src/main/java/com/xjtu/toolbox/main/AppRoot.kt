@@ -189,6 +189,7 @@ private fun AppSessionContent(
     // 用户协议：同意前不渲染主界面
     var eulaAccepted by remember { mutableStateOf(credentialStore.isEulaAccepted()) }
     if (eulaAccepted && demo == null) {
+        com.xjtu.toolbox.home.NoteLateNight(loginState.accountId.ifEmpty { null })
         io.github.dzhz.ui.page.VisiblePageEffect {
             com.xjtu.toolbox.weather.CampusWeatherStore.refresh()
         }

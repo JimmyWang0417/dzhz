@@ -149,7 +149,7 @@ internal fun IosPage(context: IosPageContext, route: AppRoute) {
 
         // 网页
         is AppRoute.Browser -> IosBrowserPage(context, route)
-        AppRoute.OfficialServices -> IosOfficialServicesPage(context)
+        is AppRoute.OfficialServices -> IosOfficialServicesPage(context, route.find)
         AppRoute.WebVpnConverter -> IosWebVpnPage(context)
 
         // 社区与其他

@@ -36,6 +36,7 @@ import com.xjtu.toolbox.bus.BusTrips
 import com.xjtu.toolbox.campus.iosBus
 import com.xjtu.toolbox.campus.iosWebVpn
 import com.xjtu.toolbox.main.SiteLoginHost
+import com.xjtu.toolbox.officialservices.OfficialServicesQuery
 import com.xjtu.toolbox.search.campusDirectories
 import com.xjtu.toolbox.main.AgentRoutePage
 import com.xjtu.toolbox.main.AppRouter
@@ -186,7 +187,10 @@ private fun IosMainTabs(
         ),
         searchHost = MobileSearchHost(
             accountType = workspace.accountType,
-            directories = remember(workspace) { campusDirectories(if (demo) null else workspace.cache) },
+            directories = remember(workspace) {
+                if (demo) campusDirectories(null, null)
+                else campusDirectories(workspace.cache) { iosAccountStore(IOS_OFFICIAL_SERVICES_STORE, workspace.accountId).getString(OfficialServicesQuery.CACHE_KEY) }
+            },
             openWithWebVpn = if (demo) null else ({ url -> context.openWeb(iosWebVpn.toVpnUrl(url)) }),
         ),
         isLoggedIn = true,
@@ -314,6 +318,7 @@ private fun IosAccountEffects(workspace: IosWorkspace) {
         }
     }
     if (workspace.demo == null) {
+        com.xjtu.toolbox.home.NoteLateNight(workspace.accountId)
         io.github.dzhz.ui.page.VisiblePageEffect {
             com.xjtu.toolbox.weather.CampusWeatherStore.refresh()
         }

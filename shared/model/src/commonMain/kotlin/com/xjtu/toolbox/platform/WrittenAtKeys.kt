@@ -25,6 +25,7 @@ private val WRITTEN_AT_EXCLUDED_PREFIXES = listOf(
     "plugin_sec_",
     "plugin_kv_",
     "plugin_widget_",
+    "home_care",
 )
 
 internal fun isWrittenAtExcludedStore(name: String): Boolean =

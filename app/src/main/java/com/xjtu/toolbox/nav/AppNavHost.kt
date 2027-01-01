@@ -188,7 +188,7 @@ class AppPageDeps(
 fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
     is AppRoute.Main, is AppRoute.PaymentCode, is AppRoute.Schedule, is AppRoute.Agent, is AppRoute.Zyxf -> false
     is AppRoute.Lms, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail,
-    is AppRoute.DownloadManager, is AppRoute.CampusMap -> true
+    is AppRoute.DownloadManager, is AppRoute.CampusMap, is AppRoute.OfficialServices -> true
     else -> route in standaloneHostedRoutes
 }
 
@@ -200,7 +200,6 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
     AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress,
     AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Community, AppRoute.Feedback, AppRoute.Faculty, AppRoute.Accounts, AppRoute.WebVpnConverter,
-    AppRoute.OfficialServices,
     AppRoute.SchoolLinks,
     AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks,
     AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi,
@@ -916,13 +915,14 @@ private class PageEnv(
         page<AppRoute.Browser> { browser -> SchoolWebPage(browser, loginState, demo, router, back) }
         // 官方服务：学校官方服务入口宫格。点服务走 Browser——内置浏览器注入统一认证的 TGC，
         // 登录态有效时接入统一认证的服务免密进入；进页时先把统一认证补新（见 AppOfficialServicesPage）。
-        page<AppRoute.OfficialServices> {
+        page<AppRoute.OfficialServices> { route ->
             WithSite(com.xjtu.toolbox.auth.YwtbSession.SITE_KEY) { site ->
                 com.xjtu.toolbox.officialservices.AppOfficialServicesPage(
                     site = site,
                     manager = loginState.sessionManager,
                     onBack = back,
                     onOpen = { url -> router.open(AppRoute.Browser(url)) },
+                    find = route.find,
                 )
             }
         }

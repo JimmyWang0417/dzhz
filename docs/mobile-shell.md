@@ -27,7 +27,7 @@
 | `MobilePageHost` | 上一条，加上是不是演示账号 | `AppPageDeps`（`app/.../nav/AppNavHost.kt`） |
 | `mobilePage<路由>` | 登记这一端打得开的子页，只写页面内容 | `appPageEntries`（同上） |
 | `MobileTabPages` | 底栏五格的内容 | `app/.../main/MainScreen.kt` |
-| `MobileSearchHost` | 搜索里的 WebVPN、插件入口，和一起查的目录（地图、黄页） | 同上 |
+| `MobileSearchHost` | 搜索里的 WebVPN、插件入口，和一起查的目录（官方服务、地图、黄页） | 同上 |
 | `LaunchUpdateHost` | 应用更新 | `app/.../main/LaunchNotices.kt` |
 | `HomeHost` | 首页数据 | `app/.../home/AppHomeHost.kt` |
 | `PidaiStageEnv` | 小岱读界面文字、截图 | `app/.../main/AndroidPidaiStage.kt` |

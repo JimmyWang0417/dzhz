@@ -290,9 +290,11 @@ sealed interface AppRoute : PageRoute {
      *
      * 点服务走 [Browser]：内置浏览器把共享的统一认证 TGC 注进 WebView，登录态有效时接入
      * 统一认证的服务免密进入；进页时先把统一认证的登录态补新，补不上时需在网页里登录。
+     *
+     * [find] 是要找的服务：名字正好对上就直接打开，对不上当搜索词；空着看整个目录。
      */
-    @Serializable data object OfficialServices : AppRoute {
-        override val id get() = "official_services"
+    @Serializable data class OfficialServices(val find: String = "") : AppRoute {
+        override val id get() = if (find.isBlank()) "official_services" else "official_services?find=${encode(find)}"
         // 同 6.3.0「移动交大」：清单走一网通办 portal-api，进门前由导航根部先登好一网通办
         override val loginType get() = LoginType.YWTB
     }
@@ -331,14 +333,14 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
     AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress, AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Feedback, AppRoute.Community, AppRoute.Faculty, AppRoute.Accounts,
-    AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.SchoolLinks, AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge,
+    AppRoute.WebVpnConverter, AppRoute.OfficialServices(), AppRoute.SchoolLinks, AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge,
     AppRoute.GameBlocks, AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi, AppRoute.Match,
     AppRoute.Tips, AppRoute.Plugins,
 ).associateBy { it.id }
 
 /**
  * 把 [AppRoute.id] 解析回路由；认不出返回 null（可能是旧版本存下的快捷方式），调用方别闪退。
- * 带参数的：`lms?courseId=`、`browser?url=&then=`、`campus_map?place=`、`jiaocai1_reader/<ssno>?title=`，参数 URL 编码。
+ * 带参数的：`lms?courseId=`、`browser?url=&then=`、`campus_map?place=`、`official_services?find=`、`jiaocai1_reader/<ssno>?title=`，参数 URL 编码。
  */
 fun appRouteOf(id: String): AppRoute? {
     simpleRoutes[id]?.let { return it }
@@ -372,6 +374,7 @@ fun appRouteOf(id: String): AppRoute? {
             }
         }
         path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty(), external = param("external") == "1")
+        path == "official_services" -> AppRoute.OfficialServices(param("find").orEmpty())
         path == "campus_map" -> AppRoute.CampusMap(param("place").orEmpty())
         path.startsWith("plugin-web/") -> path.removePrefix("plugin-web/")
             .takeIf { it.isNotBlank() }

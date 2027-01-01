@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.card.MealFacts
 import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.account.AccountContext
 import androidx.compose.runtime.Composable
@@ -171,6 +172,9 @@ interface HomeHost {
 
     /** 饭点、空堂这类顺带一提的建议，只在头部小行空着时出；null = 此刻没有。 */
     val hint: String? get() = null
+
+    /** 从本机流水看出来的吃饭情况；这一端没有校园卡流水是 null。 */
+    val meals: MealFacts? get() = null
 
     /** 速览格的内容（空 = 不画这一排）。 */
     val glances: List<HomeGlanceItem> get() = emptyList()

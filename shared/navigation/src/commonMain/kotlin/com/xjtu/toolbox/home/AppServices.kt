@@ -139,7 +139,7 @@ object AppServices {
                 AppService(AppRoute.WebVpnConverter, s.appServiceWebVpnConverterTitle, s.appServiceWebVpnConverterSubtitle, ServiceCategory.TOOL, listOf("vpn", "webvpn")),
                 AppService(XJTU_LINKS, s.appServiceXjtuLinksTitle, s.appServiceXjtuLinksSubtitle, ServiceCategory.TOOL,
                     listOf("官网", "原网站", "网址", "网站", "链接", "导航", "xjtu-links")), // l10n-ignore
-                AppService(AppRoute.OfficialServices, s.appServiceOfficialServicesTitle, s.appServiceOfficialServicesSubtitle, ServiceCategory.TOOL,
+                AppService(AppRoute.OfficialServices(), s.appServiceOfficialServicesTitle, s.appServiceOfficialServicesSubtitle, ServiceCategory.TOOL,
                     listOf("官方", "服务大厅", "一网通办", "官方服务", "学校服务", "superapp"), // l10n-ignore
                     features = listOf(s.appServiceOfficialServicesFeature0, s.appServiceOfficialServicesFeature1, s.appServiceOfficialServicesFeature2)),
                 AppService(AppRoute.Agent, s.appServiceAgentTitle, s.appServiceAgentSubtitle, ServiceCategory.TOOL, listOf("问小岱", "屁岱", "ai", "助手")), // l10n-ignore

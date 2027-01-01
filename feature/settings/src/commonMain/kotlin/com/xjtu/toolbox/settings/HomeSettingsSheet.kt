@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import androidx.compose.material.icons.filled.Favorite
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -245,47 +246,52 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
         }
 
         // ── 内容与数据：小贴士、布局的导出导入，破坏性的「恢复默认」压在最底 ──
-        if (showTips || cards) {
-            SmallTitle(strings.homeSettingsSectionContentData)
-            SettingsCard {
-                if (showTips) {
-                    SwitchPreference(
-                        title = strings.homeTipsTitle,
-                        summary = strings.homeTipsSummary,
-                        checked = remember(TipsStore.revision) { TipsStore.enabled },
-                        startAction = { SettingsIcon(Icons.Default.Lightbulb, cOrange) },
-                        onCheckedChange = { TipsStore.enabled = it },
-                    )
-                }
-                if (cards) {
-                    PreferenceItem(
-                        title = strings.exportLayoutTitle,
-                        summary = savedLayout
-                            ?.let { strings.exportLayoutSummary(it.groups.size, it.groups.sumOf { g -> g.tiles.size }) }
-                            ?: strings.exportLayoutDefaultSummary,
-                        icon = { SettingsIcon(Icons.Default.FileUpload, cTeal) },
-                        onClick = {
-                            val saved = store.saved
-                            if (saved == null) {
-                                showBriefMessage(strings.exportLayoutEmptyToast)
-                            } else {
-                                saveLayoutFile(HOME_LAYOUT_FILE_NAME, BoardCodec.encode(saved))
-                            }
-                        },
-                    )
-                    PreferenceItem(
-                        title = strings.importLayoutTitle,
-                        summary = strings.importLayoutSummary,
-                        icon = { SettingsIcon(Icons.Default.FolderOpen, cBlue) },
-                        onClick = { pickLayoutFile() },
-                    )
-                    PreferenceItem(
-                        title = strings.resetLayoutTitle,
-                        summary = strings.resetLayoutSummary,
-                        icon = { SettingsIcon(Icons.Default.RestartAlt, cPink) },
-                        onClick = { confirmReset = true },
-                    )
-                }
+        SmallTitle(strings.homeSettingsSectionContentData)
+        SettingsCard {
+            if (showTips) {
+                SwitchPreference(
+                    title = strings.homeTipsTitle,
+                    summary = strings.homeTipsSummary,
+                    checked = remember(TipsStore.revision) { TipsStore.enabled },
+                    startAction = { SettingsIcon(Icons.Default.Lightbulb, cOrange) },
+                    onCheckedChange = { TipsStore.enabled = it },
+                )
+            }
+            SwitchPreference(
+                title = strings.homeCareTitle,
+                summary = strings.homeCareSummary,
+                checked = SettingsStore().homeCare,
+                startAction = { SettingsIcon(Icons.Default.Favorite, cOrange) },
+                onCheckedChange = { SettingsStore().homeCare = it },
+            )
+            if (cards) {
+                PreferenceItem(
+                    title = strings.exportLayoutTitle,
+                    summary = savedLayout
+                        ?.let { strings.exportLayoutSummary(it.groups.size, it.groups.sumOf { g -> g.tiles.size }) }
+                        ?: strings.exportLayoutDefaultSummary,
+                    icon = { SettingsIcon(Icons.Default.FileUpload, cTeal) },
+                    onClick = {
+                        val saved = store.saved
+                        if (saved == null) {
+                            showBriefMessage(strings.exportLayoutEmptyToast)
+                        } else {
+                            saveLayoutFile(HOME_LAYOUT_FILE_NAME, BoardCodec.encode(saved))
+                        }
+                    },
+                )
+                PreferenceItem(
+                    title = strings.importLayoutTitle,
+                    summary = strings.importLayoutSummary,
+                    icon = { SettingsIcon(Icons.Default.FolderOpen, cBlue) },
+                    onClick = { pickLayoutFile() },
+                )
+                PreferenceItem(
+                    title = strings.resetLayoutTitle,
+                    summary = strings.resetLayoutSummary,
+                    icon = { SettingsIcon(Icons.Default.RestartAlt, cPink) },
+                    onClick = { confirmReset = true },
+                )
             }
         }
 
