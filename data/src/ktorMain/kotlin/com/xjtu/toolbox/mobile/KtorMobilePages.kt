@@ -1302,12 +1302,7 @@ private fun KtorLibraryPage(context: KtorPageContext) {
         LibraryScreen(
             source = libraryHost.source,
             onBack = context.back,
-            onBookingChanged = { booking, desk ->
-                libraryHost.publishBooking(booking, desk)
-                if (desk && booking != null) {
-                    libraryHost.confirmDeskBooking(booking, com.xjtu.toolbox.platform.elapsedRealtimeMs())
-                }
-            },
+            onBookingChanged = libraryHost::publishBooking,
             reAuthenticate = { libraryHost.reAuthenticate() },
             showFirstUseHint = !hints.getBoolean("library_hint_shown", false),
             onFirstUseHintRead = { hints.putBoolean("library_hint_shown", true) },
@@ -1315,10 +1310,7 @@ private fun KtorLibraryPage(context: KtorPageContext) {
             initialTimer = remember(workspace) {
                 workspace.platform.notifications.loadLibraryTimer(workspace.accountId)
             },
-            onTimerChanged = { timer ->
-                workspace.platform.notifications.saveLibraryTimer(workspace.accountId, timer)
-                KtorCampusLiveActivity.notifyChanged()
-            },
+            onActed = libraryHost::acted,
         )
         // Full-screen dialog ensures bottom-bar Library receives the scanned seat directly without pushing a duplicate route.
         onScannedSeat?.let { onSeat ->

@@ -40,6 +40,8 @@ internal class KtorLibraryHost(
     private val scope: CoroutineScope,
     private val cacheDirectory: suspend () -> String,
     private val lastModifiedMillis: (String) -> Long,
+    private val readTimer: () -> LibraryBookingTimer?,
+    private val writeTimer: (LibraryBookingTimer?) -> Unit,
     private val onMyPageSeatCard: (String?, MyBookingInfo?) -> (suspend (() -> Boolean) -> Unit)? = { _, _ -> null },
     private val onDeskBookingConfirmed: (String?, MyBookingInfo, Long) -> Unit = { _, _, _ -> },
     private val bulletinQuietEnabled: () -> Boolean = { false },
@@ -190,17 +192,29 @@ internal class KtorLibraryHost(
         }
     }
 
-    fun publishBooking(booking: MyBookingInfo?, desk: Boolean) {
+    // One host per session. A late refresh must not undo a more recent local action.
+    private var acceptedAt = 0L
+    private var actedAt = 0L
+
+    fun publishBooking(booking: MyBookingInfo?, desk: Boolean, askedAt: Long) {
         accounts.withIdentityLock {
-            if (!isCurrent()) return@withIdentityLock
+            val now = Clock.System.now().toEpochMilliseconds()
+            if (!isCurrent() || !LibraryBookingOrder.accepts(askedAt, acceptedAt, actedAt, now)) return@withIdentityLock
+            acceptedAt = askedAt
             LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText, desk)
             OwnInbox.publishLibrary(booking, account)
+            if (desk && booking != null) onDeskBookingConfirmed(account, booking, com.xjtu.toolbox.platform.elapsedRealtimeMs())
+            val previous = readTimer()
+            val timer = LibraryCountdownRules.reconcile(booking, previous, now)
+            if (timer != previous) writeTimer(timer)
         }
     }
 
-    fun confirmDeskBooking(booking: MyBookingInfo, confirmedAtMs: Long) {
+    fun acted(timer: LibraryBookingTimer?) {
         accounts.withIdentityLock {
-            if (isCurrent()) onDeskBookingConfirmed(account, booking, confirmedAtMs)
+            if (!isCurrent()) return@withIdentityLock
+            actedAt = Clock.System.now().toEpochMilliseconds()
+            writeTimer(timer)
         }
     }
 
