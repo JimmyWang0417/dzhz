@@ -11,7 +11,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 class MobileLibraryTest {
-    @Test fun supersededVerificationReportsUnverifiedWithoutResubmittingOrCancelling() = runBlocking {
+    @Test fun supersededVerificationReportsUnverifiedWithoutResubmittingOrCancelling() = runBlocking<Unit> {
         val base = LibraryPages.BASE_URL
         val empty = "<html><body><p>" + "占位".repeat(30) + "</p>您暂无座位预约</body></html>"
         val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
