@@ -1004,7 +1004,7 @@ private fun PluginIconTile(name: String, iconName: String, type: String, size: D
     }
 }
 
-private fun checkedPluginLink(url: String): String? = try {
+internal fun checkedPluginLink(url: String): String? = try {
     PluginRepoUrlParser.requireSafePublicHttpsUrl(url)
 } catch (invalid: IllegalArgumentException) {
     invalid.message?.let { showFailure(it) }
