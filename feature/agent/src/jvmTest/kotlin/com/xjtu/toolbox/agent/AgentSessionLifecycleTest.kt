@@ -54,20 +54,20 @@ class AgentSessionLifecycleTest {
     private class Sessions : AgentSessionPersistence {
         private val metadata = linkedMapOf<String, AgentSession>()
         private val conversations = mutableMapOf<String, StoredConversation>()
-        var created = 0
+        @Volatile var created = 0
         override fun list() = synchronized(this) { metadata.values.toList() }
-        override fun create(title: String): AgentSession = AgentSession("new-${++created}", title).also {
+        @Synchronized override fun create(title: String): AgentSession = AgentSession("new-${++created}", title).also {
             metadata[it.id] = it; conversations[it.id] = StoredConversation()
         }
-        override fun rename(id: String, title: String, lock: Boolean, ai: Boolean) { metadata[id]?.let { metadata[id] = it.copy(title = title, locked = lock, aiTitled = ai) } }
+        @Synchronized override fun rename(id: String, title: String, lock: Boolean, ai: Boolean) { metadata[id]?.let { metadata[id] = it.copy(title = title, locked = lock, aiTitled = ai) } }
         override fun delete(id: String) = synchronized(this) { metadata.remove(id); conversations.remove(id); Unit }
-        override fun load(id: String) = conversations[id]
-        override fun save(id: String, convo: StoredConversation, title: String) {
+        @Synchronized override fun load(id: String) = conversations[id]
+        @Synchronized override fun save(id: String, convo: StoredConversation, title: String) {
             val empty = convo.messages.isEmpty() && convo.llmHistory.trim().let { it.isEmpty() || it == "[]" }
             metadata[id] = metadata[id]?.copy(title = title, empty = empty) ?: AgentSession(id, title, empty = empty)
             conversations[id] = convo
         }
-        override fun isLocked(id: String) = metadata[id]?.locked == true
+        @Synchronized override fun isLocked(id: String) = metadata[id]?.locked == true
     }
 
     /** 先出半句，再一直等着：模拟生成到一半。 */
@@ -102,7 +102,8 @@ class AgentSessionLifecycleTest {
         val vm = AgentViewModel(object : AgentHost { override fun transport(): AgentTransport = transport })
         vm.bind(store)
         vm.sendMessage("把周五实验加进日程", AgentConfig(apiKey = "k"))
-        awaitUntil { vm.messages.any { it.role == "assistant" } }
+        // 流式更新可能在 IO 线程恢复，轮询时只遍历同一版消息快照。
+        awaitUntil { vm.messages.toList().any { it.role == "assistant" } }
         return vm
     }
 
@@ -112,10 +113,10 @@ class AgentSessionLifecycleTest {
         val vm = runningChat(store)
         vm.newSession()
         vm.sendMessage("还差几门", AgentConfig(apiKey = "k"), AgentAnnex.page("学业进度", "已修 120 学分"), contextLabel = "学业进度")
-        awaitUntil { vm.messages.any { it.role == "assistant" } }
+        awaitUntil { vm.messages.toList().any { it.role == "assistant" } }
         vm.replaceLastUserAndSend("还差多少学分", AgentConfig(apiKey = "k"))
-        awaitUntil { vm.messages.any { it.role == "assistant" } }
-        assertEquals("学业进度", vm.messages.last { it.role == "user" }.contextLabel)
+        awaitUntil { vm.messages.toList().any { it.role == "assistant" } }
+        assertEquals("学业进度", vm.messages.toList().last { it.role == "user" }.contextLabel)
         val id = vm.currentSessionId!!
         vm.newSession()
         awaitUntil { "还差多少学分" in store.load(id)?.llmHistory.orEmpty() }
@@ -183,7 +184,7 @@ class AgentSessionLifecycleTest {
         vm.bind(store)
         vm.sendMessage("把周五实验加进日程", AgentConfig(apiKey = "k"))
         val id = vm.currentSessionId!!
-        awaitUntil { vm.messages.count { it.role == "tool_event" } >= 2 }
+        awaitUntil { vm.messages.toList().count { it.role == "tool_event" } >= 2 }
         vm.newSession()
         awaitUntil { "已加好" in store.load(id)?.llmHistory.orEmpty() }
         assertTrue("已加好" in store.load(id)!!.llmHistory, store.load(id)!!.llmHistory)
