@@ -267,3 +267,15 @@ private fun SystemCalendarSwitches(usable: Boolean) {
         }
     }
 }
+
+internal fun iosAgentReminderSettings(): List<com.xjtu.toolbox.agent.AgentSetting.Edit> {
+    val rows = campusRows + communityRows
+    val state = ReminderState()
+    return com.xjtu.toolbox.agent.agentReminderSettings(rows.map { it.kind }, state::isEnabled) { kind, enabled ->
+        require(!enabled || rows.none { it.kind == kind && it.needsPermission } || IosNotify.refreshStatus()) {
+            IosStrings.current.noticePermissionDisabledToast
+        }
+        state.setEnabled(kind, enabled)
+        IosSignals.scheduleChanged()
+    }
+}

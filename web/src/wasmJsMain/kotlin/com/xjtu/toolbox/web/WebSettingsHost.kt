@@ -23,6 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.agent.PidaiAppearancePanel
+import com.xjtu.toolbox.shell.ShellPidaiReminderSection
 import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.remote.WebDavBackupPreference
 import io.ktor.client.HttpClient
@@ -43,12 +45,17 @@ internal class WebSettingsHost(
     /** serve 形态下日程有考勤角标（取数在 serve），那一行才有意义。 */
     private val serveMode: Boolean = false,
     private val apiClient: HttpClient? = null,
+    private val demo: Boolean = false,
 ) : SettingsHost {
 
     override val versionText: String get() = WebStrings.current.archiveAppVersion
 
     /** Web 端支持的设置项。 */
     override val supportsAgentToggle: Boolean get() = serveMode
+    private val agentAppearance: @Composable () -> Unit = { PidaiAppearancePanel(persona = false) }
+    private val agentReminders: @Composable () -> Unit = { ShellPidaiReminderSection() }
+    override val agentAppearanceSection = agentAppearance.takeIf { serveMode && !demo }
+    override val agentReminderSection = agentReminders.takeIf { serveMode && !demo }
 
     override val honoredRows: Set<SettingsRow> = buildSet {
         add(SettingsRow.DARK_MODE)

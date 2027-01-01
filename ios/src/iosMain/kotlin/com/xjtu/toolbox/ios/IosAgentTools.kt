@@ -91,9 +91,9 @@ internal class IosDemoAgentTools(
     override suspend fun userContext(allowNetwork: Boolean): String = profile
 }
 
-private fun iosToolDefinitions(honored: Set<AgentCapability>): String = agentToolDefinitions(
+private fun iosToolDefinitions(honored: Set<AgentCapability>, settings: AgentAppSettings? = null): String = agentToolDefinitions(
     honored,
-    settingKeys = AgentAppSettings.keys,
+    settings = settings,
     roomLocation = false,
     switchLibraryCampus = false,
 )
@@ -104,15 +104,16 @@ internal class IosAgentTools(
     private val session: IosCampusSession,
     private val campus: IosAgentCampus,
     memory: AgentMemory,
-    settings: AgentAppSettings,
+    private val settings: AgentAppSettings,
     interactive: Boolean,
 ) : AgentToolBase(memory, interactive, Dispatchers.IO) {
     private val schedule = IosAgentSchedule(workspace, session, campus)
-    private val queries = iosAgentQueries(workspace, session, campus, schedule, memory, settings)
+    private val queries = iosAgentQueries(workspace, session, campus, schedule, memory)
     private val lmsQueries = LmsAgentQueries(campus.lms, workspace.cache, { LmsDeadlineCache.load(session.accountId) })
     private val documents = AgentDocumentCache()
 
-    override val toolDefinitions: String by lazy { iosToolDefinitions(IOS_AGENT_CAPABILITIES) }
+    override val appSettings: AgentAppSettings? get() = settings.takeIf { interactive }
+    override val toolDefinitions: String by lazy { iosToolDefinitions(IOS_AGENT_CAPABILITIES, appSettings) }
 
     override val confirmsLocalWrites: Boolean get() = true
     override fun isCurrent(): Boolean = workspace.isCurrent()

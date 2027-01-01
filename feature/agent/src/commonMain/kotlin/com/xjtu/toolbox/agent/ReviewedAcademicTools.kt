@@ -48,7 +48,7 @@ class AcademicQueries(
     lms: (suspend (String, JsonObject) -> ScheduleAgentResult)? = null,
     appGuide: (() -> String)? = null,
     advisor: (() -> String)? = null,
-    settings: (suspend (JsonObject) -> String)? = null,
+    val settings: AgentAppSettings? = null,
     val modules: List<AgentTools> = emptyList(),
     activity: (suspend (JsonObject) -> String)? = null,
     publicProfile: (() -> com.xjtu.toolbox.hello.HelloProfile?)? = null,
@@ -99,7 +99,7 @@ class AcademicQueries(
                 })
             })
         }
-        if (settings != null) put("app_setting", Query("应用设置") { ScheduleAgentResult(settings(it)) })
+        if (settings != null) put("app_setting", Query("应用设置") { ScheduleAgentResult(settings.query(it)) })
         if (activity != null) put("activity", Query("第二课堂活动查询") { args ->
             val action = args.argStr("action")
             ScheduleAgentResult(when {
@@ -194,7 +194,7 @@ private class AcademicToolSet(
                 if (navigate != null) add(AgentCapability.OPEN_PAGE)
                 if ("app_setting" in queries.available) add(AgentCapability.APP_SETTINGS)
             },
-            settingKeys = AgentAppSettings.keys, readFiles = queries.canReadFiles, systemCalendar = queries.calendarSharing, roomLocation = false,
+            settings = queries.settings, readFiles = queries.canReadFiles, systemCalendar = queries.calendarSharing, roomLocation = false,
             liveRoomStatus = queries.liveRoomStatus, switchLibraryCampus = queries.switchLibraryCampus, readOnlyActivities = "activity" in queries.available,
             readLmsAttachments = queries.canReadLmsAttachments,
         )).jsonArray
@@ -211,7 +211,7 @@ private class AcademicToolSet(
     }
     override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
         if (toolName != "app_setting" || toolName !in queries.available) return null
-        return AgentAppSettings.approval(Json.parseToJsonElement(argsJson).jsonObject)
+        return queries.settings?.approval(Json.parseToJsonElement(argsJson).jsonObject, context)
     }
 
     override fun rateLimitKeyOf(toolName: String) = agentToolSite(toolName)

@@ -143,6 +143,9 @@ import com.xjtu.toolbox.shell.ShellPidaiAccessory
 import com.xjtu.toolbox.shell.ShellPidaiBarBubble
 import com.xjtu.toolbox.shell.ShellPidaiHost
 import com.xjtu.toolbox.shell.ShellPidaiSideBubble
+import com.xjtu.toolbox.agent.AgentSettingsStandalone
+import com.xjtu.toolbox.agent.PidaiAppearancePanel
+import com.xjtu.toolbox.shell.ShellPidaiReminderSection
 import com.xjtu.toolbox.shell.ShellPidaiSettings
 import com.xjtu.toolbox.shell.ShellProactiveLoop
 import com.xjtu.toolbox.shell.ShellProactiveSource
@@ -705,10 +708,14 @@ private fun DesktopPage(
         AppRoute.Settings -> SettingsScreen(
             store = desktopSettings,
             host = remember(demo) {
+                val agentAppearance: @Composable () -> Unit = { PidaiAppearancePanel() }
+                val agentReminders: @Composable () -> Unit = { ShellPidaiReminderSection() }
                 DesktopSettingsHost(
                     notifyAppearanceChanged = onAppearanceChanged,
                     notifyNetworkModeChanged = { auth.detectAccessMode() },
-                    agentPage = { close -> com.xjtu.toolbox.agent.AgentSettingsStandalone(agentHost, close, if (demo == null) ({ ShellPidaiSettings() }) else null) },
+                    agentModelPage = { title, close -> AgentSettingsStandalone(agentHost, title, close) },
+                    agentAppearanceSection = agentAppearance.takeIf { demo == null },
+                    agentReminderSection = agentReminders.takeIf { demo == null },
                 ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
             },
             onBack = back,

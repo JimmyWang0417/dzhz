@@ -277,6 +277,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             archiveActions,
             serveMode = pageMode == ApiMode.SERVE,
             apiClient = client.takeIf { demo == null },
+            demo = demo != null,
         )
         host.withDeveloperOptions(options, forced).let { if (demo != null) it.withDemoCapabilities() else it }
     }
