@@ -449,6 +449,8 @@ class LmsReplayTransferTest {
 
     private fun fileSystem(directory: File) = object : DownloadFileSystem {
         override val downloadRoot = directory.path
+        override fun ownsPrivateDownload(path: String) =
+            File(path).canonicalFile.toPath().startsWith(directory.canonicalFile.toPath())
         override suspend fun ensureDirectory(path: String) = File(path).mkdirs() || File(path).isDirectory
         override suspend fun fileSize(path: String) = File(path).length()
         override suspend fun deleteFile(path: String) = File(path).let { !it.exists() || it.delete() }

@@ -245,11 +245,22 @@ class KtorLmsAndCardTest {
         assertEquals(previous.copy(transactions = ledger), card.homeSnapshot(accountId))
         assertEquals(2, widgetUpdates)
 
+        // A slow detail query may fill in its transactions, but never replace a newer home balance.
+        val detail = fetched.copy(balance = 56.0)
+        card.persistCard(detail, accountId)
+        card.homeSource().persistCard(fetched.copy(balance = 62.5), accountId)
+        val beforeLedger = widgetUpdates
+        card.persist(detail, listOf(tx), widgetDay, widgetDay, accountId)
+        assertEquals(62.5, card.homeSnapshot(accountId)?.cardInfo?.balance)
+        assertEquals(listOf(tx), card.snapshotFlow.value?.transactions)
+        assertEquals(62.5f, BalanceCardStore(accountId).current(widgetDay).balance)
+        assertEquals(beforeLedger, widgetUpdates)
+
         // Switching epoch invalidates snapshot visibility and blocks stale writes.
         AccountContext.switchEpoch = epoch + 1
         assertNull(card.homeSnapshot(accountId))
         card.persistCard(fetched.copy(balance = 0.1), accountId)
-        assertEquals(2, widgetUpdates)
+        assertEquals(beforeLedger, widgetUpdates)
     }
 
     private companion object {

@@ -83,7 +83,11 @@ internal fun loadLibraryTimer(owner: String?): LibraryBookingTimer? {
         val observedAt = obj["observedAt"]?.jsonPrimitive?.longOrNull ?: return@runCatching null
         val deadline = obj["deadline"]?.jsonPrimitive?.longOrNull
         val area = obj["area"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-        LibraryBookingTimer(seatId = seatId, area = area, kind = kind, deadlineEpochMs = deadline, observedAtEpochMs = observedAt)
+        val leaveMinutes = obj["leaveMinutes"]?.jsonPrimitive?.longOrNull?.takeIf { it == 30L || it == 60L }
+        LibraryBookingTimer(
+            seatId = seatId, area = area, kind = kind, deadlineEpochMs = deadline,
+            observedAtEpochMs = observedAt, leaveMinutes = leaveMinutes,
+        )
     }.getOrNull()
 }
 
@@ -100,6 +104,7 @@ internal fun saveLibraryTimer(owner: String?, timer: LibraryBookingTimer?) {
                     timer.area?.let { put("area", it) }
                     put("kind", timer.kind.name)
                     timer.deadlineEpochMs?.let { put("deadline", it) }
+                    timer.leaveMinutes?.let { put("leaveMinutes", it) }
                     put("observedAt", timer.observedAtEpochMs)
                 }.toString()
                 prefs.putString("timer", encoded)

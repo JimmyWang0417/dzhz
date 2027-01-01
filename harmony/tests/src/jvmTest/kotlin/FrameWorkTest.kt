@@ -46,8 +46,9 @@ class FrameWorkTest {
         val images = PublicImageLoads<Int>()
         var downloads = 0
         var decodes = 0
+        val load: suspend (String) -> ByteArray? = { downloads++; delay(10); byteArrayOf(1) }
         fun read(variant: String) = async {
-            images.read("public", variant, { downloads++; delay(10); byteArrayOf(1) }) { ++decodes }
+            images.read("public", variant, load) { ++decodes }
         }
         val first = read("720:crop:default")
         val others = List(10) { read("720:crop:default") }
