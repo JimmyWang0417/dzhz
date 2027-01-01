@@ -101,7 +101,7 @@ internal class KtorHomeSources(
 
     suspend fun library(): MyBookingInfo? {
         val booking = try {
-            library.fetchMyBooking().getOrNull()
+            library.fetchMyBooking().getOrThrow()
         } catch (error: Throwable) {
             accounts.withIdentityLock { pendingPlan = null }
             throw error

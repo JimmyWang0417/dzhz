@@ -5,8 +5,10 @@ import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.account.courseLinks
 import com.xjtu.toolbox.account.emptyRooms
 import com.xjtu.toolbox.account.fetchSchedule
+import com.xjtu.toolbox.account.siteChannel
 import com.xjtu.toolbox.account.timetable
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.PublicHomeCards
@@ -175,9 +177,10 @@ internal class KtorScheduleHost(
 
     override suspend fun reAuthenticate(userInitiated: Boolean): JwxtScheduleSource {
         if (!isLoggedIn) expired()
-        val bound = accounts.timetable(epoch, interactive = userInitiated)
-        bound.currentTerm()
-        return bound
+        val site = accounts.siteChannel(epoch, LoginType.JWXT, interactive = userInitiated)
+        site.ensureLogin(force = true, userInitiated = userInitiated, silent = !userInitiated)
+        if (!isCurrent()) throw CancellationException(DataStrings.current.ktorAccountSwitched)
+        return JwxtScheduleApi(site)
     }
 
     override suspend fun fetchSchedule(source: JwxtScheduleSource, termCode: String, userInitiated: Boolean): ServedSchedule =

@@ -151,21 +151,10 @@ private fun KtorOnlineLobbyContent(
 
     fun requestJoin(beginScan: () -> Unit) {
         if (pendingAction) return
-        pendingAction = true
-        scope.launch {
-            try {
-                val bleGranted = requestPermissionSafe(bleHandle)
-                if (!bleGranted) {
-                    state.fail(state.host.hostFailureReason())
-                    return@launch
-                }
-                cameraFailed = false
-                cameraGranted = null
-                beginScan()
-            } finally {
-                pendingAction = false
-            }
-        }
+        // Join requests transport permissions after decoding the QR, including NearLink when supported.
+        cameraFailed = false
+        cameraGranted = null
+        beginScan()
     }
 
     fun handleScanned(scanned: String, onScanned: (String) -> Unit) {

@@ -61,6 +61,9 @@ private class KtorCardMemory(
     // Session IDs are transient. Never persist a user's transactions under a reusable file name.
     private val lock = Mutex()
     private val cached = MutableStateFlow<CampusCardSnapshot?>(null)
+    // 详情页先存卡面，流水返回后再传同一张卡。期间首页可能已经刷新余额。
+    private var cardRevision = 0L
+    private var detailWrite: Pair<CardInfo, Long>? = null
     val snapshots: StateFlow<CampusCardSnapshot?> = cached.asStateFlow()
 
     fun current(accountId: String?): CampusCardSnapshot? =
@@ -112,12 +115,14 @@ private class KtorCardMemory(
     }
 
     override suspend fun persistCard(card: CardInfo, accountId: String?) =
-        persistCard(card, accountId) { true }
+        persistCard(card, accountId, null)
 
-    private suspend fun persistCard(card: CardInfo, accountId: String?, accept: () -> Boolean) {
+    private suspend fun persistCard(card: CardInfo, accountId: String?, accept: (() -> Boolean)?) {
         lock.withLock {
-            if (!validOwner(accountId) || !accept()) return@withLock
+            if (!validOwner(accountId) || accept?.invoke() == false) return@withLock
             val at = Clock.System.now().toEpochMilliseconds()
+            cardRevision++
+            if (accept == null) detailWrite = card to cardRevision
             cached.value = current(accountId)?.copy(cardInfo = card)
                 ?: CampusCardSnapshot(cardInfo = card, savedAt = at)
             updateWidget(card, at, null)
@@ -130,7 +135,7 @@ private class KtorCardMemory(
         from: LocalDate,
         to: LocalDate,
         accountId: String?,
-    ) = persist(card, transactions, from, to, accountId) { true }
+    ) = persist(card, transactions, from, to, accountId, null)
 
     override suspend fun persistTransactions(
         transactions: List<Transaction>,
@@ -161,17 +166,31 @@ private class KtorCardMemory(
         from: LocalDate,
         to: LocalDate,
         accountId: String?,
-        accept: () -> Boolean,
+        accept: (() -> Boolean)?,
     ) {
-        if (!coversCurrentCardPeriod(to)) return persistCard(card, accountId, accept)
         lock.withLock {
-            if (!validOwner(accountId) || !accept()) return@withLock
+            if (!validOwner(accountId) || accept?.invoke() == false) return@withLock
             val at = Clock.System.now().toEpochMilliseconds()
+            val today = campusDateTimeOf(at).date
+            val detail = detailWrite
+            if (accept == null && detail != null && detail.first === card && detail.second != cardRevision) {
+                val newer = current(accountId) ?: return@withLock
+                if (today in from..to && newer.cardInfo.account == card.account && newer.cardInfo.studentNo == card.studentNo) {
+                    cached.value = newer.withTransactions(transactions.toList(), from, to)
+                }
+                return@withLock
+            }
+            cardRevision++
+            if (!coversCurrentCardPeriod(to, today)) {
+                cached.value = current(accountId)?.copy(cardInfo = card)
+                    ?: CampusCardSnapshot(cardInfo = card, savedAt = at)
+                updateWidget(card, at, null)
+                return@withLock
+            }
             cached.value = CampusCardSnapshot(
                 card, transactions.toList(), from.toString(), to.toString(),
                 at, transactionsComplete = true,
             )
-            val today = campusDateTimeOf(at).date
             updateWidget(card, at, transactions.takeIf { today in from..to })
         }
     }

@@ -481,25 +481,35 @@ private fun KtorInstallHost(flow: KtorInstallFlow?, host: MobilePluginHost, onCl
     KtorInstallDialog(
         flow = flow,
         onConfirm = { ready ->
-            flow.committing = true
-            host.work.launch {
-                val result = runCatching { host.commit(ready) }
-                host.refresh()
-                flow.committing = false
-                result
-                    .onSuccess {
-                        KtorPluginsSignal.changed()
-                        onClose()
-                        val verb = if (ready.isUpdate) strings.ktorPluginsActionUpdate else strings.ktorPluginsActionInstall
-                        showBriefMessage(
-                            strings.ktorPluginsInstalledToast(verb, ready.manifest.name) +
-                                if (ready.manifest.isWebUi && !ready.isUpdate) strings.ktorPluginsWebuiEnableHint else "",
-                        )
-                    }
-                    .onFailure {
+            if (!flow.committing) host.work.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                flow.committing = true
+                try {
+                    try {
+                        host.commit(ready)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
                         flow.ready = null
-                        flow.error = it.message ?: strings.ktorPluginsInstallFailed
+                        flow.error = error.message ?: strings.ktorPluginsInstallFailed
+                        return@launch
                     }
+                    KtorPluginsSignal.changed()
+                    onClose()
+                    val verb = if (ready.isUpdate) strings.ktorPluginsActionUpdate else strings.ktorPluginsActionInstall
+                    showBriefMessage(
+                        strings.ktorPluginsInstalledToast(verb, ready.manifest.name) +
+                            if (ready.manifest.isWebUi && !ready.isUpdate) strings.ktorPluginsWebuiEnableHint else "",
+                    )
+                    try {
+                        host.refresh()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        showFailure(strings.ktorPluginsRefreshFailed)
+                    }
+                } finally {
+                    flow.committing = false
+                }
             }
         },
         onDismiss = {
