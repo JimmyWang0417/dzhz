@@ -2,8 +2,8 @@ import { http } from '@kit.NetworkKit'
 import { runPaired } from './paired'
 import type { Fetch, Mode, Reply, Sample, Size } from './paired'
 
-function headerValue(headers: Object, name: string): string | undefined {
-  const fields = headers as Record<string, Object>
+function headerValue(headers: object, name: string): string | undefined {
+  const fields = headers as Record<string, object>
   const key = Object.keys(fields).find((field) => field.toLowerCase() === name)
   if (key === undefined) return undefined
   const value = fields[key]
