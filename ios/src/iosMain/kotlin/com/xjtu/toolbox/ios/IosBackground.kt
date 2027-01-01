@@ -20,6 +20,7 @@ import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.notification.CampusCardReminder
 import com.xjtu.toolbox.notification.CampusWatch
 import com.xjtu.toolbox.notification.CommunityWatch
+import com.xjtu.toolbox.notification.ExamReminders
 import com.xjtu.toolbox.notification.GradeCursorStore
 import com.xjtu.toolbox.notification.GradeReminder
 import com.xjtu.toolbox.notification.LmsReminder
@@ -253,10 +254,15 @@ internal object IosRefreshRound {
                 holidays = { workspace.schedule.holidays.peekCached(workspace.cache) },
                 scheduleChanged = { changed = true },
                 examsChanged = { changed = true },
+                // 临考提醒按时刻提前排给系统，这里只更新依据，结束时重排
+                planExams = { exams ->
+                    ExamReminders(owner, state).observe(reading.term, exams, reader.timetable.isConfirmedTerm(reading.term), iosNowMs())
+                    changed = true
+                    true
+                },
             )
             for (message in messages) {
-                // 临考提醒已经按时刻提前排给系统了，这里只记成提醒过
-                if (message.tag == ReminderMessage.EXAM || send(message)) reminder.delivered(message)
+                if (send(message)) reminder.delivered(message)
                 else reminder.undelivered(message, owner)
             }
             check(reading.schedule != null || reading.exams != null) { IosStrings.current.bgScheduleExamsMissing }

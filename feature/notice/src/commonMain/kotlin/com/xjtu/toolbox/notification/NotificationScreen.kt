@@ -8,7 +8,6 @@ import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.feedback.LoadingState
 import androidx.compose.foundation.layout.Box
@@ -17,13 +16,18 @@ import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import io.github.dzhz.ui.glass.PageScaffold
 import com.xjtu.toolbox.platform.showBriefMessage
-import io.github.dzhz.ui.surface.SolidCard
-import io.github.dzhz.ui.input.onSecondaryClick
 import io.github.xjtudzhz.pinyin.matchesSearch
 import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.dzhz.ui.motion.enterOnce
-import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.lists.NewsRow
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.lists.rowGroup
+import io.github.dzhz.ui.nav.ZoomOrigin
+import io.github.dzhz.ui.nav.rememberZoomOrigin
+import io.github.dzhz.ui.theme.ProvideColors
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -34,16 +38,18 @@ import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import com.xjtu.toolbox.util.todayOnCampus
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.daysUntil
+import com.xjtu.toolbox.l10n.L10nFormat
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notice.l10n.NoticeStrings
 import com.xjtu.toolbox.notice.l10n.NoticeStringsTable
@@ -116,18 +122,20 @@ private fun NoticeListPage(
             else -> showSourceSheet = false
         }
     }
-    val listState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
+    val listState = rememberLazyListState()
 
     // 展示的通知：没在搜就是列表；在搜时是站内结果，外加本地已加载里的匹配（合并去重、按日期）。
     // 两种都过一遍来源规则，[hiddenByRules] 是被规则挡掉的条数。
-    val (filteredNotifications, hiddenByRules) = remember(notifications, vm.searchQuery, vm.searchResults, vm.selectedTag, vm.rules, vm.focusedSource) {
-        val candidates = if (!searching) notifications.filter { n -> vm.inFocus(n) && vm.selectedTag.let { it == null || it in n.tags } }
+    val (filteredNotifications, hiddenByRules) = remember(notifications, vm.settled, vm.searchQuery, vm.searchResults, vm.selectedTag, vm.rules, vm.focusedSource) {
+        val matches = if (!searching) vm.settled.filter { n -> vm.selectedTag.let { it == null || it in n.tags } }
         else {
             val local = notifications.filter { it.title.matchesSearch(vm.searchQuery.trim()) }
             val remote = vm.searchResults
-            (if (remote == null) local else (remote + local).distinctBy { it.link }.sortedByDescending { it.date })
+            (if (remote == null) local else (remote + local).sortedByDescending { it.date })
                 .filter(vm::inFocus)
         }
+        // 网址是每一行的标识，同一页里偶尔有重复的
+        val candidates = matches.distinctBy { it.link }
         val shown = candidates.filter(vm::passesRules)
         shown to candidates.size - shown.size
     }
@@ -146,7 +154,10 @@ private fun NoticeListPage(
         }
     }
     // 点小岱球先出「通知盘点」面板；点了其中一条先收起大半屏再打开
-    val openNotice = rememberUpdatedState<(String) -> Unit> { onNavigate(AppRoute.Browser(it)) }
+    val openNotice = rememberUpdatedState<(String) -> Unit> { url ->
+        vm.markRead(url)
+        onNavigate(AppRoute.Browser(url))
+    }
     com.xjtu.toolbox.ui.components.RegisterPidaiPanel(
         remember(strings) {
             com.xjtu.toolbox.ui.components.PidaiPanel(strings.picksTitle, ask = strings.picksAskPrompt) { scope ->
@@ -163,9 +174,8 @@ private fun NoticeListPage(
     // 滑动到底自动翻页
     val shouldLoadMore by remember(vm.hasMorePages) {
         derivedStateOf {
-            if (!vm.hasMorePages || !vm.tagAutoLoad) return@derivedStateOf false
-            // 瀑布流里可见项不一定按下标排好，取最大的下标
-            val lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } ?: return@derivedStateOf false
+            if (!vm.hasMorePages || !vm.autoLoad) return@derivedStateOf false
+            val lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
             val totalItems = listState.layoutInfo.totalItemsCount
             totalItems > 0 && lastVisibleIndex >= totalItems - 3
         }
@@ -220,7 +230,7 @@ private fun NoticeListPage(
         blockWordNotice?.let { notice ->
             NoticeBlockWordHost(vm, notice, showBlockWordSheet) { showBlockWordSheet = false }
         }
-        // 内容铺到顶栏下面。宽屏不再限宽 720：下面的卡片分列铺开，来源入口跟着占满。
+        // 内容铺到顶栏下面
         Column(Modifier.fillMaxSize()) {
             // 列表把 page.top 放进 contentPadding；不是列表的几种状态（加载中 / 出错 / 暂无）在这里让出顶栏高度
             val listShown = !(vm.isLoading && notifications.isEmpty()) &&
@@ -319,14 +329,14 @@ private fun SkippedNoticeBanner(msg: String, modifier: Modifier) {
     )
 }
 
-/** 有通知时的下拉刷新 + 卡片网格 + 顶部加载进度条。 */
+/** 有通知时的下拉刷新 + 按日期分组的列表 + 顶部加载进度条。 */
 @Composable
 private fun NoticeListBody(
     vm: NotificationViewModel,
     shown: List<Notification>,
     hiddenByRules: Int,
     bannerText: String?,
-    listState: androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState,
+    listState: LazyListState,
     scrollBehavior: GlassTopBarScrollBehavior,
     topPadding: androidx.compose.ui.unit.Dp,
     onManageSources: () -> Unit,
@@ -342,6 +352,10 @@ private fun NoticeListBody(
     val searching = vm.searching
     var isPullRefreshing by remember { mutableStateOf(false) }
     LaunchedEffect(vm.isLoading) { if (!vm.isLoading) isPullRefreshing = false }
+    val today = todayOnCampus()
+    val groups = remember(shown, today) { groupNotices(shown, today) }
+    val showSource = vm.selectedSources.size > 1 && vm.focusedSource == null
+    ReportScrollPosition(listState)
     DropRefresh(
         refreshing = isPullRefreshing,
         onRefresh = {
@@ -354,16 +368,14 @@ private fun NoticeListBody(
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(Modifier.fillMaxSize()) {
-            // 宽屏分两三列排卡片（见 AdaptiveCardGrid），窄屏和原来的单列一样
-            io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
-                modifier = Modifier.fillMaxSize(),
+            PageList(
+                modifier = Modifier.readableWidth(),
                 state = listState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp),
-                spacing = 8.dp,
             ) {
                 noticeHeaderItems(vm, shown, hiddenByRules, bannerText, onManageSources, onEditRules, strings, common)
                 if (shown.isEmpty()) {
-                    fullLineItem(key = "no_match") {
+                    item(key = "no_match") {
                         if (searching && vm.searchLoading) {
                             LoadingState(modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp))
                         } else {
@@ -382,42 +394,46 @@ private fun NoticeListBody(
                         }
                     }
                 }
-                items(
-                    shown.size,
-                    key = { index -> "${shown[index].source.name}_${index}_${shown[index].link.hashCode()}" }
-                ) { index ->
-                    val notification = shown[index]
-                    // ROM 支持时从这张卡一镜到底打开原文
-                    val origin = io.github.dzhz.ui.nav.rememberZoomOrigin(16.dp)
-                    val seamless = com.xjtu.toolbox.nav.rememberSeamlessOpen()
-                    // 第一屏错峰淡入，之后的直接就位
-                    Box(Modifier.enterOnce().then(origin.modifier)) {
-                        NotificationCard(
-                            notification = notification,
-                            showSource = vm.selectedSources.size > 1 && vm.focusedSource == null,
-                            onBlockWords = { onBlockWords(notification) },
+                groups.forEach { group ->
+                    rowGroup(group.period.title(strings), group.notices, key = { it.link }) { notice, shape ->
+                        // ROM 支持时从这一行一镜到底打开原文
+                        val seamless = com.xjtu.toolbox.nav.rememberSeamlessOpen()
+                        NoticeRow(
+                            title = notice.title,
+                            // 一行写不下时截的是后面，日期放最前
+                            note = buildList {
+                                if (!notice.dated && group.period != NoticePeriod.Undated) add(strings.dateUnknown)
+                                else if (group.period.spansDays) add(L10nFormat.monthDay(notice.date))
+                                if (showSource) add(notice.source.localizedName(strings))
+                                addAll(notice.tags)
+                            }.ifEmpty { listOf(notice.source.localizedName(strings)) }.joinToString(" · "),
+                            unread = vm.reads.isUnread(notice),
+                            open = notice.link == reading,
+                            shape = shape,
+                            onBlockWords = { onBlockWords(notice) },
                             onAskAgent = onAskAgent?.let { ask ->
-                                { ask(com.xjtu.toolbox.agent.AgentForward.notice(notification)) }
+                                { ask(com.xjtu.toolbox.agent.AgentForward.notice(notice)) }
                             },
-                            onClick = {
-                                val route = AppRoute.Browser(notification.link)
-                                if (onRead != null) onRead(notification.link) else seamless(origin, route) { onNavigate(route) }
+                            onClick = { origin ->
+                                vm.markRead(notice)
+                                val route = AppRoute.Browser(notice.link)
+                                if (onRead != null) onRead(notice.link) else seamless(origin, route) { onNavigate(route) }
                             },
-                            open = notification.link == reading,
                         )
                     }
                 }
 
-                if (!searching && !vm.tagAutoLoad && vm.hasMorePages && !vm.isLoadingMore) {
-                    fullLineItem(key = "keep_looking") {
+                if (!searching && !vm.autoLoad && vm.hasMorePages && !vm.isLoadingMore) {
+                    item(key = "keep_looking") {
                         io.github.dzhz.ui.controls.TextLink(
                             text = if (vm.loadMoreFailed) strings.loadMoreFailedRetry else strings.keepLookingForTag,
-                            onClick = if (vm.loadMoreFailed) vm::retryLoadMore else vm::keepLookingForTag,
+                            onClick = if (vm.loadMoreFailed) vm::retryLoadMore else vm::keepLooking,
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         )
                     }
                 }
-                if (!searching && vm.tagAutoLoad && (vm.hasMorePages || vm.isLoadingMore)) {
-                    fullLineItem {
+                if (!searching && vm.autoLoad && (vm.hasMorePages || vm.isLoadingMore)) {
+                    item(key = "loading_more") {
                         Box(
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                             contentAlignment = Alignment.Center
@@ -441,7 +457,7 @@ private fun NoticeListBody(
 }
 
 /** 列表头几项：搜索框、来源条、分类条、跳过提示、搜索/规则计数。 */
-private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope.noticeHeaderItems(
+private fun LazyListScope.noticeHeaderItems(
     vm: NotificationViewModel,
     shown: List<Notification>,
     hiddenByRules: Int,
@@ -452,9 +468,9 @@ private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScop
     common: com.xjtu.toolbox.ui.l10n.CommonStringsTable,
 ) {
     val searching = vm.searching
-    fullLineItem(key = "search") { NoticeSearchBar(vm, Modifier) }
+    item(key = "search") { NoticeSearchBar(vm, Modifier) }
     // 来源条：「全部」+ 已选的每个来源，点一下只看那一个；最后一颗「＋ 来源」直接管理选哪些（#544）
-    fullLineItem(key = "sources") {
+    item(key = "sources") {
         // "" = 全部来源；MANAGE_SOURCES = 管理入口，点它不改选中
         io.github.dzhz.ui.controls.AppChipTabRow(
             options = listOf<Any>("") + vm.selectedSources.sortedBy { it.ordinal } + MANAGE_SOURCES,
@@ -473,31 +489,33 @@ private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScop
                     else -> strings.chipAllSources
                 }
             },
+            modifier = Modifier.padding(top = 8.dp),
             bleed = 16.dp,
         )
     }
     // 只有一种分类时筛了也没区别；搜索走的是站内结果，这一版不筛
-    val tagOptions = noticeTagOptions(vm.notifications.filter(vm::inFocus))
+    val tagOptions = noticeTagOptions(vm.settled)
     if (!searching && (tagOptions.size > 1 || vm.selectedTag != null)) {
-        fullLineItem(key = "tags") {
+        item(key = "tags") {
             // "" 代表「全部」
             io.github.dzhz.ui.controls.AppChipTabRow(
                 options = (listOf("") + listOfNotNull(vm.selectedTag) + tagOptions).distinct(),
                 selected = vm.selectedTag.orEmpty(),
                 onSelect = { vm.selectTag(it.ifEmpty { null }) },
                 label = { it.ifEmpty { common.all } },
+                modifier = Modifier.padding(top = 8.dp),
                 bleed = 16.dp,
             )
         }
     }
     if (bannerText != null) {
-        fullLineItem(key = "skipped") { SkippedNoticeBanner(bannerText, Modifier) }
+        item(key = "skipped") { SkippedNoticeBanner(bannerText, Modifier.padding(top = 8.dp)) }
     }
     val searchCount = searching && !vm.searchLoading && vm.searchResults != null && shown.isNotEmpty()
     if (searchCount || hiddenByRules > 0) {
-        fullLineItem(key = "search_count") {
+        item(key = "search_count") {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -520,50 +538,36 @@ private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScop
 /** 来源条最后那颗「＋ 来源」的占位值。 */
 private const val MANAGE_SOURCES = "\u0000manage"
 
-// ==================== 日期格式化 ====================
-
-private fun formatRelativeDate(date: LocalDate, strings: NoticeStringsTable): String {
-    return try {
-        val today = todayOnCampus()
-        val days = date.daysUntil(today).toLong()
-        when {
-            days < -1L  -> strings.relDaysLater((-days).toInt())
-            days == -1L -> strings.relTomorrow
-            days == 0L  -> strings.relToday
-            days == 1L  -> strings.relYesterday
-            days in 2..6 -> strings.relDaysAgo(days.toInt())
-            days in 7..13 -> strings.relLastWeek
-            days in 14..30 -> strings.relWeeksAgo((days / 7).toInt())
-            days in 31..365 -> strings.relMonthsAgo((days / 30).toInt())
-            else -> date.toString()
-        }
-    } catch (_: Exception) {
-        date.toString()
-    }
-}
-
-// ==================== 通知卡片 ====================
-
+/** 一条通知：点开看原文，长按或右键出菜单。 */
 @Composable
-private fun NotificationCard(
-    notification: Notification,
-    showSource: Boolean = false,
-    onAskAgent: (() -> Unit)? = null,
-    onBlockWords: () -> Unit,
-    onClick: () -> Unit,
+private fun NoticeRow(
+    title: String,
+    note: String,
+    unread: Boolean,
     /** 原文正开在右边。 */
-    open: Boolean = false,
+    open: Boolean,
+    shape: Shape,
+    onBlockWords: () -> Unit,
+    onAskAgent: (() -> Unit)?,
+    onClick: (ZoomOrigin) -> Unit,
 ) {
     val strings = NoticeStrings.current
+    val origin = rememberZoomOrigin(shape)
     var menuOpen by remember { mutableStateOf(false) }
+    val colors = DzhzTheme.colors
     Box {
-        NotificationCardBody(
-            notification = notification,
-            showSource = showSource,
-            onLongPress = { menuOpen = true },
-            onClick = onClick,
-            open = open,
-        )
+        // 行的底色取自主题的卡片色，正在读的那条换成选中的底色
+        ProvideColors(if (open) colors.copy(card = LayerColors.tint()) else colors) {
+            NewsRow(
+                title = title,
+                note = note,
+                onClick = { onClick(origin) },
+                // 第一屏错峰淡入，之后的直接就位
+                modifier = Modifier.enterOnce().then(origin.modifier),
+                unread = unread,
+                onLongClick = { menuOpen = true },
+            )
+        }
         io.github.dzhz.ui.overlay.AppDropdownMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
@@ -571,77 +575,6 @@ private fun NotificationCard(
         ) {
             if (onAskAgent != null) option(strings.menuAskPidai) { onAskAgent() }
             option(strings.menuBlockWords, onClick = onBlockWords)
-        }
-    }
-}
-
-@Composable
-private fun NotificationCardBody(
-    notification: Notification,
-    showSource: Boolean,
-    onLongPress: (() -> Unit)?,
-    onClick: () -> Unit,
-    open: Boolean,
-) {
-    val strings = NoticeStrings.current
-    SolidCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .onSecondaryClick(enabled = onLongPress != null) { onLongPress?.invoke() },
-        onClick = onClick,
-        onLongPress = onLongPress,
-        color = if (open) LayerColors.tint() else LayerColors.card,
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = notification.title,
-                style = DzhzTheme.type.body,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                color = DzhzTheme.colors.ink
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // 左边这组让出右边的来源和日期：标签多了自己截断，不把右边挤出卡片
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
-                ) {
-                    // 合并模式下显示来源标签
-                    if (showSource) {
-                        Tag(notification.source.localizedName(strings))
-                    }
-                    // 标签只是说明，不能点：写成和右边来源、日期同一种小字。
-                    // 以前套的是可点的 AppSuggestionChip，还把高度硬压到 24dp，比组件自己要的矮，字被上下切掉。
-                    notification.tags.forEach { tag ->
-                        Text(
-                            tag,
-                            style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.muted,
-                            maxLines = 1,
-                        )
-                    }
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (notification.dated) formatRelativeDate(notification.date, strings) else strings.dateUnknown,
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted
-                    )
-                }
-            }
         }
     }
 }

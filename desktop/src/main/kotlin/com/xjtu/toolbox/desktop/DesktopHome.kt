@@ -123,10 +123,14 @@ internal fun DesktopHomeScreen(
             .takeUnless { it.isEmpty }
     } else null
 
+    // 姓名登录后才取到，跟着登录状态和首页刷新重读
+    val fullName = remember(accountId, auth.loggedIn, state.statsRevision) { demo?.student?.name ?: auth.savedFullName() }
+
     HomeScreen(
         host = DesktopHomeHost(
             bulletinHost = bulletins,
             demo = demo,
+            fullName = fullName,
             state = state,
             inboxSummary = inbox,
             // 「今天」每次重组现取：跨零点还开着的窗口，日期那一行自己就跟上了
@@ -179,6 +183,7 @@ internal class DesktopHomeHost(
     /** 用户在首页上改了常用入口：落盘（路由 id，按显示顺序）。 */
     private val onPinQuick: (List<String>) -> Unit = {},
     private val demo: DemoScheduleHost? = null,
+    override val fullName: String = demo?.student?.name.orEmpty(),
 ) : HomeHost {
 
     override val appVersion: String = DesktopBuildConfig.VERSION_NAME
@@ -211,7 +216,6 @@ internal class DesktopHomeHost(
 
     @Composable
     override fun weatherDay() = state.weatherDay
-    override val greetingName: String = demo?.student?.name.orEmpty()
     override val showsCampusWeather: Boolean get() = demo == null
 
     override val dateLabel: String get() = homeDateLabel(today())

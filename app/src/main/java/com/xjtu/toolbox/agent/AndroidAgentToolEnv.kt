@@ -1,6 +1,7 @@
 // l10n-ignore-file (LLM agent tool output formatted for model)
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.hello.HelloProfile
 import android.content.Context
 import android.webkit.MimeTypeMap
 import com.xjtu.toolbox.account.AccountContext
@@ -64,20 +65,7 @@ class AndroidAgentToolEnv(
     override suspend fun ywtbIdentity(site: SiteSession): Pair<String, String>? =
         YwtbApi(site).getUserInfo()?.let { it.userName to it.organizationName }
 
-    override fun profileLines(collegeKnown: Boolean): List<String> {
-        val p = HelloProfileStore.cached(context)?.takeIf { it.hasContent() } ?: return emptyList()
-        return buildList {
-            if (!collegeKnown) p.departmentName.takeIf { it.isNotBlank() }?.let { add("- 学院：$it") }
-            p.academyName.takeIf { it.isNotBlank() }?.let { add("- 书院：$it") }
-            p.professionName.takeIf { it.isNotBlank() }?.let { add("- 专业：$it") }
-            p.className.takeIf { it.isNotBlank() }?.let { add("- 班级：$it") }
-            p.campusName.takeIf { it.isNotBlank() }?.let { add("- 校区：$it") }
-            if (p.grade > 0) add("- 年级：${p.grade} 级")
-            // 系统提示每段对话都发给服务商：辅导员、班主任只带名字，电话、办公室要用时经学生资料工具（逐次确认）读
-            if (p.counselorName.isNotBlank()) add("- 辅导员：${p.counselorName}")
-            if (p.classTeacherName.isNotBlank()) add("- 班主任：${p.classTeacherName}")
-        }
-    }
+    override fun profile(): HelloProfile? = HelloProfileStore.cached(context)?.takeIf { it.hasContent() }
 
     // 请假、证明、心情不好时最该找的人；「我辅导员电话多少」黄页里查不到
     override fun advisorContacts(): List<String> {
@@ -98,7 +86,6 @@ class AndroidAgentToolEnv(
         return p?.departmentName to p?.academyName
     }
 
-    override fun profileCampus(): String? = HelloProfileStore.cached(context)?.campusName?.takeIf { it.isNotBlank() }
 
     override suspend fun locate(): Pair<Double, Double>? = AgentLocation.current(context)
 

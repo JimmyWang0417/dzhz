@@ -64,7 +64,7 @@ class AgentLocalToolsJvmTest {
         assertTrue(memory.promptBlock().isEmpty(), "删掉之后不该还在：${memory.promptBlock()}")
 
         // 记忆落在 store 上：新的一份 AgentMemory 读得回来
-        memory.handleTool(args("""{"key":"校区","value":"兴庆"}"""))
-        assertTrue(newMemory().promptBlock().contains("- 校区：兴庆"), newMemory().promptBlock())
+        memory.handleTool(args("""{"key":"食堂","value":"康桥"}"""))
+        assertTrue(newMemory().promptBlock().contains("- 食堂：康桥"), newMemory().promptBlock())
     }
 }

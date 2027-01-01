@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.home
 
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.Modifier
 import io.github.dzhz.ui.feedback.RefreshState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
@@ -39,7 +41,7 @@ internal fun HomeBar(
         // 原地打开「主页设置」面板：编辑态不关，手上的草稿原样留着
         onHomeSettings = { host.onOpenHomeSettings() },
         onSaveEdit = onSaveEdit,
-        greeting = if (HomeCard.GREETING in host.honoredCards) { { HomeGreeting(host, head, touchable = false, lineEnd = GREETING_END - 20.dp) } } else null,
+        greeting = if (HomeCard.GREETING in host.honoredCards) { { HomeGreeting(host, head, Modifier.noWiderThan { head.greetingWidth }, touchable = false, lineEnd = GREETING_END - 20.dp) } } else null,
         avatar = { JiaoxiaoxiAvatar(it) },
         refresh = refresh,
     )
@@ -47,3 +49,10 @@ internal fun HomeBar(
 
 /** 小字那一排右边给搜索、消息两颗圆钮让出的宽度（从屏幕边算）。 */
 internal val GREETING_END = 118.dp
+
+/** 最多 [width] 像素宽；还没量到（0）时不限。 */
+private fun Modifier.noWiderThan(width: () -> Int) = layout { measurable, constraints ->
+    val limit = width()
+    val placeable = measurable.measure(if (limit in 1..<constraints.maxWidth) constraints.copy(minWidth = 0, maxWidth = limit) else constraints)
+    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+}

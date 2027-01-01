@@ -92,6 +92,7 @@ internal class AppScheduleHost(
         HomeSignals.scheduleVersion++
         ScheduleWidgetUpdater.requestUpdate(app)
         com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(app)
+        com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(app)
     }
 
     override fun shareFile(content: String, fileName: String, mimeType: String): Boolean {

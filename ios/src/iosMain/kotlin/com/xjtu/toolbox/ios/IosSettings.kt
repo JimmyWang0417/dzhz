@@ -74,6 +74,8 @@ private class IosSettingsHost(
     private val changelogState: State<List<ChangelogEntry>>,
 ) : SettingsHost {
     override val accountType: AccountType get() = workspace.accountType
+    override val account: String get() = workspace.accountId
+    override val fullName: String get() = workspace.fullName
     override val versionText: String = mobileVersionText(IOS_VERSION, IOS_BUILD, preview = false)
 
     /** iOS 真会照着办的行。预览版角标没有：安装包不分频道。 */

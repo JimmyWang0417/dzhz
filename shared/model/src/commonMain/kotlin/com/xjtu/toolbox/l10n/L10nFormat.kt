@@ -36,6 +36,14 @@ object L10nFormat {
         }
     }
 
+    fun yearMonth(date: LocalDate, language: ResolvedLanguage = AppLocale.current): String {
+        val m = date.month.number
+        return when (language) {
+            ResolvedLanguage.ZH_CN -> "${date.year}年${m}月"
+            ResolvedLanguage.EN -> "${enMonthsShort[(m - 1).coerceIn(0, 11)]} ${date.year}"
+        }
+    }
+
     fun weekdayShort(dayOfWeek: DayOfWeek, language: ResolvedLanguage = AppLocale.current): String {
         val idx = dayOfWeek.ordinal.coerceIn(0, 6)
         return when (language) {

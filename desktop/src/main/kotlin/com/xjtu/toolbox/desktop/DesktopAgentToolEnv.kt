@@ -52,7 +52,6 @@ internal class DesktopAgentToolEnv(private val auth: DesktopAuth) : AgentToolEnv
 
     override suspend fun ywtbIdentity(site: SiteSession): Pair<String, String>? = null
 
-    override fun profileLines(collegeKnown: Boolean): List<String> = emptyList()
 
     override fun profileOrgs(): Pair<String?, String?> = null to null
 

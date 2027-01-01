@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.emptyroom
 
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.profile.UsualCampus
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -76,8 +78,11 @@ internal class EmptyRoomViewModel(
         query()
     }
 
+    private fun usualCampus(): String =
+        if (source is com.xjtu.toolbox.demo.DemoEmptyRoomSource) UsualCampus.chosen(DEMO_ACCOUNT_ID).orEmpty() else UsualCampus.of().campus
+
     // 校区按名字记：实时状态只有三个校区，两套列表的下标对不上
-    private var campusName by mutableStateOf(prefs.getString(KEY_CAMPUS) ?: CAMPUS_BUILDINGS.keys.first())
+    private var campusName by mutableStateOf(prefs.getString(KEY_CAMPUS) ?: usualCampus().takeIf { it in CAMPUS_BUILDINGS } ?: CAMPUS_BUILDINGS.keys.first())
     val campusNames get() = if (isLive) LIVE_CAMPUSES.keys.toList() else CAMPUS_BUILDINGS.keys.toList()
     /** 记住的校区不在当前数据源里时先落到第一个，不改记住的选择。 */
     val campus get() = campusName.takeIf { it in campusNames } ?: campusNames.first()

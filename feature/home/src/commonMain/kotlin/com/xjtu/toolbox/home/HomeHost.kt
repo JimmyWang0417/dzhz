@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.account.AccountContext
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -121,7 +122,10 @@ interface HomeHost {
     val audience: AccountType
 
     /** 问候里的名字（空 = 只问候，不写名字）。 */
-    val greetingName: String
+    val greetingName: String get() = CallNames.of(studySeatAccount, fullName)
+
+    /** 学校登记的姓名，没有是空串。怎么称呼由 [CallNames] 定。 */
+    val fullName: String get() = ""
 
     /** 日期那一行的文案（例如「10月12日 星期一」）。 */
     val dateLabel: String

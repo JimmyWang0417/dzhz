@@ -32,7 +32,11 @@ internal class IosWorkspace(
     val accountId: String get() = session?.accountId ?: DEMO_ACCOUNT_ID
     val accountType: AccountType get() = session?.accountType ?: AccountType.UNDERGRADUATE
 
-    /** 用户在这台手机上的称呼：一网通办里的姓名，没取到过就是 null。 */
+    /** 学校登记的姓名，只读本机已有的。 */
+    val fullName: String
+        get() = demo?.student?.name ?: session?.cachedProfile()?.name?.ifBlank { null } ?: nickname.orEmpty()
+
+    /** 一网通办里的姓名，没取到过就是 null。 */
     val nickname: String? get() = accounts.current().active?.takeIf { it.accountId == accountId }?.nickname?.ifBlank { null }
 
     /** 写本机数据、更新界面之前先看一眼：账号换了就别写了。 */

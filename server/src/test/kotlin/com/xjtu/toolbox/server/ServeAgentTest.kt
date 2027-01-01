@@ -413,11 +413,11 @@ class ServeAgentTest {
     /** 记忆列表用 `AgentMemory.all()` 的序，且**内部那个 `__order` 键不投影**。 */
     @Test
     fun memoryListsInWriteOrderWithoutTheInternalKey() {
-        withAgentServer(memory = listOf("常去的校区" to "兴庆", "称呼" to "同学")) { h ->
+        withAgentServer(memory = listOf("常去的食堂" to "康桥", "口味" to "清淡")) { h ->
             val res = h.get(AGENT_MEMORY_PATH)
             assertEquals(200, res.statusCode())
             assertEquals(
-                listOf("常去的校区" to "兴庆", "称呼" to "同学"),
+                listOf("常去的食堂" to "康桥", "口味" to "清淡"),
                 envelopeData(res).arrOf("items").map {
                     it.jsonObject.optString("key")!! to it.jsonObject.optString("value")!!
                 },

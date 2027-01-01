@@ -43,7 +43,6 @@ fun demoAgentTools(
                 override fun nickname() = demo.student.name
                 override fun cardInfo() = demo.student.cardInfo
                 override suspend fun ywtbIdentity(site: SiteSession): Pair<String, String>? = null
-                override fun profileLines(collegeKnown: Boolean) = demo.student.profileLines()
                 override fun profileOrgs() = demo.student.department to demo.student.academy
                 override val docBackend = documents
                 override val zyxfSaver = object : ZyxfSaver {

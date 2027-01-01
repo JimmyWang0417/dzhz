@@ -279,8 +279,7 @@ internal class IosHomeHost(
     override val showsCampusWeather: Boolean get() = demo == null
     @Composable
     override fun weatherDay() = state.weatherDay
-    override val greetingName: String =
-        demo?.student?.name ?: workspace.session?.cachedProfile()?.name?.ifBlank { null } ?: workspace.nickname.orEmpty()
+    override val fullName: String get() = workspace.fullName
     override val dateLabel: String = homeDateLabel(today)
     override val weekNumber: Int get() = state.weekNumber
     override val studySeatAccount: String get() = workspace.accountId

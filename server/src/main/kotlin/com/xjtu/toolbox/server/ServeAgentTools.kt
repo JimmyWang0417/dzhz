@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.agent.APP_GUIDE
 import com.xjtu.toolbox.agent.AcademicQueries
 import com.xjtu.toolbox.agent.AgentMemory
@@ -12,7 +13,6 @@ import com.xjtu.toolbox.agent.ToolApproval
 import com.xjtu.toolbox.agent.ToolCallContext
 import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.agent.agentToolDefinitions
-import com.xjtu.toolbox.agent.preferredCampus
 import com.xjtu.toolbox.agent.yellowPageAgentQuery
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
 import com.xjtu.toolbox.faculty.FacultyApi
@@ -37,7 +37,7 @@ internal class ServeAgentTools(
     faculty: FacultyApi,
 ) : AgentToolBase(memory, interactive = false, Dispatchers.IO) {
     private val campus = CampusQueries(session.sessionManager, dataCache, customCourses, calendar)
-    private val rooms = campus.rooms(preferredCampus = memory::preferredCampus)
+    private val rooms = campus.rooms(usualCampus = { UsualCampus.of(cache = dataCache) })
 
     private val queries = AcademicQueries(
         schedule = { name, args -> campus.schedule(name, args) },

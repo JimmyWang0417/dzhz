@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.weather
 
+import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.util.CampusTimeZone
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -25,6 +26,8 @@ data class CampusWeather(
     val current: WeatherReading,
     val hasSnowCover: Boolean? = null,
     val hourly: List<WeatherReading>,
+    /** 哪个校区附近的。旧版存下的没有这一项，都是兴庆。 */
+    val campus: String = UsualCampus.DEFAULT,
 ) {
     fun isUsable(now: Instant): Boolean = now.epochSeconds - fetchedAt in 0 until MAX_AGE_SECONDS
 
@@ -57,6 +60,8 @@ fun weatherDescription(code: Int): String? = when (code) {
     96, 99 -> "雷阵雨伴冰雹"
     else -> null
 }
+
+val WeatherReading.isSnow: Boolean get() = code in setOf(71, 73, 75, 77, 85, 86)
 
 val WeatherReading.isRain: Boolean
     get() = when (code) {

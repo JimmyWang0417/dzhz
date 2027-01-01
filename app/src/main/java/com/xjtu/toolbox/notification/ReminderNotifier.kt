@@ -24,11 +24,15 @@ internal object ReminderNotifier {
     private const val TAG_PERSONAL = "personal_reminder"
     private const val EXTRA_OWNER = "xjtu.owner"
 
+    /** 考试通知说的是哪天的考试。 */
+    private const val EXTRA_EXAM_DATE = "xjtu.exam_date"
+
     /** 演示模式的「通知剧本」（开发者选项）：只在演示期间发，退出演示即撤，和真实个人通知分开打标。 */
     private const val TAG_DEMO = "demo_script"
 
     private const val ID_LIBRARY = 3201
     private const val ID_SCHEDULE = 3202
+    /** 旧版所有考试共用的一条；现在一天一条，见 [notifyExam]，这里只用来收掉旧的。 */
     private const val ID_EXAM = 3203
     private const val ID_LMS = 3204
     private const val ID_EXAM_CHANGE = 3205
@@ -259,18 +263,50 @@ internal object ReminderNotifier {
         extras = pushAt?.let { mapOf(com.xjtu.toolbox.agent.AgentPushFocus.EXTRA_PUSH_AT to it) }.orEmpty(),
     )
 
-    fun notifyExam(context: Context, title: String, detail: String): Boolean = post(
+    /** 有通知权限、考试所在的渠道也没被关。 */
+    fun canPostExam(context: Context): Boolean = canPost(context) && channelShown(context, AppNotificationChannels.CHANNEL_APP)
+
+    /** 考试提醒：同一天的考试只占一条，到开考由系统撤掉。每次到点都要响，前一条还在通知栏也响。 */
+    fun notifyExam(context: Context, owner: String, notice: ExamReminderPlan.Notice): Boolean = postExam(context, owner, notice, alertOnce = false)
+
+    /** 还在通知栏里的那条悄悄换成新的文字；用户已经划掉的不再放回去。 */
+    fun updateExam(context: Context, owner: String, notice: ExamReminderPlan.Notice) {
+        val shown = shownExams(context).firstOrNull { it.id == examId(notice) } ?: return
+        val extras = shown.notification.extras
+        fun shownText(key: String) = extras.getCharSequence(key)?.toString()
+        if (shownText(android.app.Notification.EXTRA_TITLE) == notice.message.title &&
+            shownText(android.app.Notification.EXTRA_TEXT) == examText(notice)) return
+        postExam(context, owner, notice, alertOnce = true)
+    }
+
+    private fun postExam(context: Context, owner: String, notice: ExamReminderPlan.Notice, alertOnce: Boolean): Boolean = post(
         context = context,
-        id = ID_EXAM,
+        id = examId(notice),
         requestCode = RequestCodes.REMINDER_EXAM,
         channel = AppNotificationChannels.CHANNEL_APP,
         icon = R.drawable.ic_notification_app,
-        title = title,
-        text = detail,
+        title = notice.message.title,
+        text = examText(notice),
         route = AppRoute.Schedule,
-        // 每次发都是有新到期的考试，前一条还在通知栏也要响
-        alertOnce = false,
+        alertOnce = alertOnce,
+        owner = owner,
+        until = notice.until,
+        marks = mapOf(EXTRA_EXAM_DATE to notice.date.toString()),
     )
+
+    /** 收掉不在 [notices] 里的考试通知：改期、取消、开考了，或者关了提醒。 */
+    fun cancelExamsExcept(context: Context, notices: List<ExamReminderPlan.Notice>) {
+        val kept = notices.map(::examId)
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        shownExams(context).filter { it.id !in kept }.forEach { manager.cancel(it.tag, it.id) }
+    }
+
+    private fun shownExams(context: Context) = context.getSystemService(android.app.NotificationManager::class.java).activeNotifications
+        .filter { it.tag == TAG_PERSONAL && (it.id == ID_EXAM || it.notification.extras.getString(EXTRA_EXAM_DATE) != null) }
+
+    private fun examId(notice: ExamReminderPlan.Notice): Int = ("exam:${notice.date}").hashCode()
+
+    private fun examText(notice: ExamReminderPlan.Notice): String = notice.message.lines.ifEmpty { listOf(notice.message.text) }.joinToString("\n")
 
     /** 考试的时间、考场、座位被改了。和「快考试了」分开发，免得一条盖掉另一条。 */
     fun notifyExamChange(context: Context, changes: List<String>): Boolean {
@@ -412,6 +448,10 @@ internal object ReminderNotifier {
         alertOnce: Boolean = true,
         /** 这条属于哪个账号：发的那一刻换了账号就不发，并记在通知上供 [cancelTimedExcept] 认。 */
         owner: String? = null,
+        /** 到这一刻由系统撤掉。 */
+        until: Long? = null,
+        /** 记在通知上，供以后认出是哪一条。 */
+        marks: Map<String, String> = emptyMap(),
     ): Boolean {
         val generation = options.generation
         // 真实通知只在非演示时发，剧本通知只在演示时发
@@ -441,6 +481,8 @@ internal object ReminderNotifier {
             .setContentIntent(pending)
         actions.forEach { builder.addAction(it) }
         if (owner != null) builder.addExtras(android.os.Bundle().apply { putString(EXTRA_OWNER, owner) })
+        if (marks.isNotEmpty()) builder.addExtras(android.os.Bundle().apply { marks.forEach { (k, v) -> putString(k, v) } })
+        if (until != null) builder.setTimeoutAfter((until - System.currentTimeMillis()).coerceAtLeast(1L))
         if (style != null) builder.setStyle(style) else builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
         var posted = false
         options.publishIfCurrent(generation) {

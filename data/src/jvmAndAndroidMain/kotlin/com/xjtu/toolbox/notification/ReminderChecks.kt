@@ -18,6 +18,7 @@ import com.xjtu.toolbox.lms.LmsApi
 import com.xjtu.toolbox.lms.LmsDueCollector
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.JwxtScheduleApi
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
@@ -58,6 +59,12 @@ interface ReminderHost {
     fun scheduleChanged() {}
 
     fun examsChanged() {}
+
+    /**
+     * 刚取到 [account] 的考试表。能到点提醒的端交给 [ExamReminders] 排期并返回 true；
+     * 返回 false 的由共享检查每场提醒一次。[confirmed]：[term] 是教务确认过的当前学期。
+     */
+    fun planExams(account: String?, term: String, exams: List<ExamItem>, confirmed: Boolean): Boolean = false
 }
 
 /**
@@ -148,6 +155,7 @@ class ReminderChecks(
             scheduleChanged = host::scheduleChanged,
             examsChanged = host::examsChanged,
             retryScheduleFailure = true,
+            planExams = { host.planExams(account, term, it, api.isConfirmedTerm(term)) },
         )
     }
 
