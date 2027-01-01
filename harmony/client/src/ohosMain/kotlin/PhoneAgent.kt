@@ -50,7 +50,8 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     override val supportsOfflineSpeech = true
     override val supportsOfflineOcr = true
     override val supportsPersona = true
-    override var greetingName: String by mutableStateOf("")
+    var greetingNameProvider: () -> String = { "" }
+    override val greetingName: String get() = greetingNameProvider()
     override val images: AgentImageLoader = KtorAgentImageLoader(
         fetchBytes = { url, maxBytes ->
             if (safeHttpsImageUrl(url) == null) null

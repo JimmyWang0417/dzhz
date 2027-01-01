@@ -236,9 +236,9 @@ private class HarmonyAgentHandle(private val agent: PhoneAgent) : KtorMobileAgen
     val raw: PhoneAgent get() = agent
     override val host: AgentHost get() = agent
     override val accountId: String get() = agent.accountId
-    override var greetingName: String
-        get() = agent.greetingName
-        set(value) { agent.greetingName = value }
+    override var greetingNameProvider: () -> String
+        get() = agent.greetingNameProvider
+        set(value) { agent.greetingNameProvider = value }
     override var onPidaiTasksChanged: (() -> Unit)?
         get() = agent.onPidaiTasksChanged
         set(value) { agent.onPidaiTasksChanged = value }
