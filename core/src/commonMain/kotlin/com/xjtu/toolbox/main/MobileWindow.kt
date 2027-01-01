@@ -116,10 +116,10 @@ fun MobileWindowLayers(
             AgentPendingPrompt.consume()?.abandon?.invoke()
         }
     }
-    // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳，见 [opensPidaiPanel]
+    // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳，见 [opensPidaiPanel]；页面不让弹的仍去整页
     SideEffect {
         router.pidaiOverlay = {
-            opensPidaiPanel(topRoute(), tabs.selectedId, stage.hover).also { if (it) stage.hover = true }
+            opensPidaiPanel(topRoute(), tabs.selectedId, stage.hover) && stage.popUp()
         }
     }
     ProvidePidaiStage(stage) {

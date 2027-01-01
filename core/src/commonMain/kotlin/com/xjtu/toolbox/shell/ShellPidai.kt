@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.agent.PidaiHome
 import com.xjtu.toolbox.agent.PidaiOrb
 import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.PidaiStageEnv
@@ -19,8 +20,7 @@ import com.xjtu.toolbox.agent.PidaiStageHost
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.agent.ProactiveSource
-import com.xjtu.toolbox.agent.hidesPidai
-import com.xjtu.toolbox.agent.pidaiHiddenByPage
+import com.xjtu.toolbox.agent.pidaiHome
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.adaptive.isWideLayout
@@ -47,7 +47,7 @@ fun rememberShellPidaiStage(nav: ShellNavState, source: ProactiveSource): PidaiS
 /** 站在栏上的那只，交给 [AppShell] 的 `barAccessory`。[openAgent] 是去整页对话。 */
 @Composable
 fun ShellPidaiAccessory(stage: PidaiStage, nav: ShellNavState, form: ShellBarAccessoryForm, demo: Boolean, openAgent: () -> Unit) {
-    if (nav.hidesPidai()) return
+    if (nav.pidaiAt == PidaiHome.None) return
     val side = form == ShellBarAccessoryForm.SIDE
     PidaiOrb(
         voice = null,
@@ -75,7 +75,7 @@ fun ShellPidaiHost(stage: PidaiStage, nav: ShellNavState, demo: Boolean, open: (
     val wide = isWideLayout()
     PidaiStageHost(
         stage = stage,
-        top = nav.subPage(),
+        home = nav.pidaiAt,
         open = open,
         demo = demo,
         barClearance = if (wide) 0.dp else BAR_CLEARANCE,
@@ -91,10 +91,8 @@ private class ShellStageEnv(private val source: () -> ProactiveSource) : PidaiSt
     override fun pokeLine(): String? = ProactiveRules.pickOnTap(source())?.also(ProactiveRules::markTapped)?.text
 }
 
-private fun ShellNavState.hidesPidai(): Boolean = pidaiHiddenByPage || appRoute()?.let(::hidesPidai) == true
-
-/** 小岱此刻站在栏上。 */
-internal fun ShellNavState.pidaiOnBar(): Boolean = !hidesPidai() && subPage() == null
+/** 当前这一页小岱归位到哪里。 */
+internal val ShellNavState.pidaiAt: PidaiHome get() = pidaiHome(appRoute(), onBar = subPage() == null)
 
 private fun ShellNavState.appRoute(): AppRoute? = (target as? ShellTarget.App)?.route
 
