@@ -209,6 +209,7 @@ internal class FileStore(
     private val transaction = SnapshotTransaction(
         ::initial, reload = { read(strict = true) }, persist = ::persist,
         acquire = { acquire_snapshot_lock("$path.lock") }, release = { close(it) },
+        memoryOnly = path == null,
     )
 
     init {
@@ -273,14 +274,7 @@ internal class FileStore(
 
     private fun edit(change: MutableMap<String, String>.() -> Unit) {
         val shouldNotify = synchronized(guard) {
-            val current = transaction.data
-            val next = current.toMutableMap().apply(change)
-            if (next == current) return@synchronized false
-            transaction.edit {
-                clear()
-                putAll(next)
-            }
-            recordMutation(true)
+            recordMutation(transaction.editIfChanged(change))
         }
         if (shouldNotify) notifyWrite()
     }

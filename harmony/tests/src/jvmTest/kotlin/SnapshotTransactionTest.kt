@@ -34,6 +34,31 @@ class SnapshotTransactionTest {
         assertEquals(2, writes)
     }
 
+    @Test fun directEditsPreserveExternalWritesAndSkipNoOps() {
+        val first = store()
+        val second = store()
+        assertTrue(first.data.isEmpty())
+        second.edit { put("external", "value") }
+        assertTrue(first.editIfChanged { put("local", "value") })
+        assertFalse(second.editIfChanged { put("local", "value") })
+        assertEquals(mapOf("read" to "1", "external" to "value", "local" to "value"), disk)
+        assertEquals(2, writes)
+        failWrite = true
+        assertFailsWith<IllegalStateException> { first.edit { clear() } }
+        assertEquals(disk, first.data)
+        assertEquals(0, locks)
+    }
+
+    @Test fun sessionOnlyEditsNeverOpenAFileOrReloadOverPendingKeys() {
+        val memory = SnapshotTransaction(
+            initial = { emptyMap() }, reload = { error("reload") }, persist = { _, _ -> error("persist") },
+            acquire = { error("lock") }, release = { error("release") }, memoryOnly = true,
+        )
+        memory.edit { put("a", "1") }
+        memory.edit { put("b", "2") }
+        assertEquals(mapOf("a" to "1", "b" to "2"), memory.data)
+    }
+
     @Test fun lockOrReadFailureNeverExecutesTheEdit() {
         val store = store()
         descriptor = -1
