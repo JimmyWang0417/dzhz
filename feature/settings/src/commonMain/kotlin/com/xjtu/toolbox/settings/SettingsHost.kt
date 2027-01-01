@@ -125,10 +125,13 @@ interface SettingsHost {
     val transitionPreference: (@Composable () -> Unit)? get() = null
 
     /** 网页端也可以从对话里配置小岱，无需提供独立设置页。 */
-    val supportsAgentToggle: Boolean get() = agentPage != null
+    val supportsAgentToggle: Boolean get() = agentModelPage != null
 
-    /** 「小岱」整页设置；没有独立设置页的宿主为 null。 */
-    val agentPage: (@Composable (onBack: () -> Unit) -> Unit)? get() = null
+    /** 「模型与工具」详情页；网页的服务端配置沿用对话内的入口。 */
+    val agentModelPage: (@Composable (title: String, onBack: () -> Unit) -> Unit)? get() = null
+
+    val agentAppearanceSection: (@Composable () -> Unit)? get() = null
+    val agentReminderSection: (@Composable () -> Unit)? get() = null
 
     /** 「插件」整页管理；只有能加载 dex 的端（Android）接，桌面 / Web 为 null，整条不出现。 */
     val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit)? get() = null

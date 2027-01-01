@@ -156,17 +156,17 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
 
     private val campus: IosAgentCampus? by lazy { workspace.session?.let(::IosAgentCampus) }
 
-    private val settings = AgentAppSettings(
+    override val appSettings = AgentAppSettings(
         iosSettings,
         workspace.accountType,
-        // 工具在后台线程跑，外观要回主线程刷新
-        appearanceChanged = { workspace.scope.launch { workspace.refreshAppearance() } },
+        appearanceChanged = workspace.refreshAppearance,
         networkChanged = { applyNetworkMode(workspace.accounts) },
+        extras = iosAgentReminderSettings() + com.xjtu.toolbox.agent.agentLocalSettingsPages() +
+            com.xjtu.toolbox.agent.AgentSetting.Page("notification_permission", com.xjtu.toolbox.agent.l10n.AgentStrings.current.settingNotificationPermission) {
+                IosCameraAccess.openSettings()
+                true
+            },
     )
-
-    override val appSettingKeys: List<String> get() = AgentAppSettings.keys
-    override fun readAppSettings(): String = settings.read()
-    override fun writeAppSetting(key: String, value: String): String = settings.write(key, value)
 
     override fun tools(config: AgentConfig): AgentTools = buildTools(config, interactive = false)
 
@@ -178,7 +178,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
         val session = workspace.session ?: return AgentTools.None
         val source = campus ?: return AgentTools.None
         return CompositeAgentTools(
-            primary = IosAgentTools(workspace, session, source, memory, settings, interactive),
+            primary = IosAgentTools(workspace, session, source, memory, appSettings, interactive),
             extras = listOfNotNull(
                 com.xjtu.toolbox.agent.WeatherAgentTools(refresh = interactive),
                 IosTodoAgentTools,

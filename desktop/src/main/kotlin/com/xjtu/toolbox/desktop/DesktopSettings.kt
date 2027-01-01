@@ -69,7 +69,9 @@ internal class DesktopSettingsHost(
     private val notifyAppearanceChanged: () -> Unit,
     /** 连接模式改完：按新模式重新判校内外（强制直连 / 强制 WebVPN 覆盖自动探测）。 */
     private val notifyNetworkModeChanged: () -> Unit = {},
-    override val agentPage: (@Composable (() -> Unit) -> Unit)? = null,
+    override val agentModelPage: (@Composable (String, () -> Unit) -> Unit)? = null,
+    override val agentAppearanceSection: (@Composable () -> Unit)? = null,
+    override val agentReminderSection: (@Composable () -> Unit)? = null,
 ) : SettingsHost {
 
     /** 版本号显示。 */
@@ -502,4 +504,15 @@ private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
             .padding(horizontal = 16.dp, vertical = 4.dp)) {
         Column(content = content)
     }
+}
+
+internal fun desktopAgentReminderSettings(): List<com.xjtu.toolbox.agent.AgentSetting.Edit> {
+    val state = ReminderState()
+    return com.xjtu.toolbox.agent.agentReminderSettings(
+        listOf(
+            ReminderKind.SCHEDULE, ReminderKind.LMS, ReminderKind.LMS_MESSAGE, ReminderKind.GRADE,
+            ReminderKind.CAMPUS_CARD, ReminderKind.COMMUNITY_REPLY, ReminderKind.COMMUNITY_MENTION,
+        ),
+        state::isEnabled,
+    ) { kind, enabled -> state.setEnabled(kind, enabled) }
 }

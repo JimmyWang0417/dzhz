@@ -100,16 +100,8 @@ interface AgentHost {
     fun setAlarm(hour: Int?, minute: Int?, message: String?, days: String?): String =
         ToolReply.notFound("tool", AgentCapability.ALARM.tool ?: "")
 
-    /** `app_setting` 认哪几项（工具表里的枚举）。 */
-    val appSettingKeys: List<String> get() = AGENT_ALL_SETTING_KEYS
-
-    /** `app_setting` 不给 value：列出全部设置项的当前值与可选值。 */
-    fun readAppSettings(): String =
-        ToolReply.notFound("tool", AgentCapability.APP_SETTINGS.tool ?: "")
-
-    /** `app_setting` 给了 key 和 value：改这一项（只认白名单，其余回 `bad_value`）。 */
-    fun writeAppSetting(key: String, value: String): String =
-        ToolReply.notFound("tool", AgentCapability.APP_SETTINGS.tool ?: "")
+    /** 当前设备上可交给对话修改的设置。后台任务不公布这些项。 */
+    val appSettings: AgentAppSettings? get() = null
 
     // ── 3. 落盘 / 取数 / 端上资源 ────────────────────────────────────────────
 
@@ -235,6 +227,14 @@ object AgentNavigator {
 
     /** 聊天页没在收（不在前台）返回 false，免得工具报「已打开」实际没动。 */
     fun open(route: com.xjtu.toolbox.nav.AppRoute): Boolean = requests.subscriptionCount.value > 0 && requests.tryEmit(route)
+
+    fun openSettings(destination: com.xjtu.toolbox.settings.SettingsDestination): Boolean {
+        val pending = com.xjtu.toolbox.settings.SettingsDestination.pending
+        pending.value = destination
+        if (open(com.xjtu.toolbox.nav.AppRoute.Settings)) return true
+        pending.compareAndSet(destination, null)
+        return false
+    }
 
     suspend fun collect(onRoute: (com.xjtu.toolbox.nav.AppRoute) -> Unit): Nothing = requests.collect { onRoute(it) }
 }

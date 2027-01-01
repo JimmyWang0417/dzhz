@@ -163,7 +163,7 @@ class DesktopAgentJvmTest {
     @Test
     fun `工具表与手机同一份：查询与办事都画，只缺设闹钟，改设置只认桌面真有的几项`() {
         val host = newHost()
-        val tools = host.tools(AgentConfig())
+        val tools = host.interactiveTools(AgentConfig())
 
         val definitions = (AppJson.parseToJsonElement(tools.toolDefinitions) as JsonArray).map { it.jsonObject.getValue("function").jsonObject }
         val names = definitions.map { it.getValue("name").jsonPrimitive.content }
@@ -179,7 +179,10 @@ class DesktopAgentJvmTest {
         val settingKeys = definitions.first { it.getValue("name").jsonPrimitive.content == "app_setting" }
             .getValue("parameters").jsonObject.getValue("properties").jsonObject.getValue("key").jsonObject
             .getValue("enum").let { (it as JsonArray).map { k -> k.jsonPrimitive.content } }
-        assertEquals(DESKTOP_SETTING_KEYS, settingKeys, "改设置的枚举只列桌面真有的几项")
+        assertEquals(host.appSettings?.keys, settingKeys)
+        assertTrue(listOf("agent_enabled", "theme", "hide_amounts", "reminder_grade", "model_key").all { it in settingKeys })
+        assertFalse(listOf("update_channel", "notification_permission", "reminder_library", "reminder_swipe").any { it in settingKeys })
+        assertFalse(host.tools(AgentConfig()).toolDefinitions.contains("\"name\":\"app_setting\""))
 
         runBlocking {
             assertEquals("error: not_found; tool: set_alarm", tools.execute("set_alarm", "{}"))
@@ -201,28 +204,6 @@ class DesktopAgentJvmTest {
             host.honored,
         )
         assertEquals(null, host.gapNote, "没有缺项就不画缺口说明")
-    }
-
-    @Test
-    fun `改设置：写进桌面设置并通知外壳，认不得的项与值如实拒绝`() {
-        var changed = 0
-        var network = 0
-        val store = com.xjtu.toolbox.settings.SettingsStore(secureKeyValueStore("agent_settings_test"))
-        val settings = DesktopAppSettings(store, { listOf("HOME", "COURSES", "PIDAI", "PROFILE") }, { changed++ }, { network++ })
-
-        assertTrue(settings.write("dark_mode", "dark").contains("深色"))
-        assertEquals("dark", store.darkMode)
-        assertTrue(settings.write("network_mode", "vpn").contains("连接模式"))
-        assertEquals("vpn", store.networkMode)
-        assertEquals(2, changed)
-        assertEquals(1, network, "只有连接模式要重新判校内外")
-        assertTrue(settings.write("default_tab", "courses").contains("COURSES"))
-        assertEquals("COURSES", store.defaultTab)
-
-        assertTrue(settings.write("dark_mode", "紫色").startsWith("error: bad_value"))
-        assertTrue(settings.write("update_channel", "beta").startsWith("error: bad_value"), "手机上才有的项桌面不认")
-        assertEquals(3, changed, "被拒绝的不算改动")
-        assertTrue(settings.read().contains("network_mode（连接模式）：vpn"))
     }
 
     @Test

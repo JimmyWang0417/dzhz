@@ -128,17 +128,29 @@ fun ShellPidaiSideBubble(stage: PidaiStage, nav: ShellNavState, handles: ShellHa
 /** 桌面和网页的小岱设置：形象，加上主动提醒的三档。[persona] 见 [PidaiAppearancePanel]。 */
 @Composable
 fun ShellPidaiSettings(persona: Boolean = true) {
-    val strings = CoreStrings.current
     PidaiAppearancePanel(persona = persona) {
-        ProactiveLevelPicker(
-            summary = {
-                when (it) {
-                    ProactiveLevel.OFF -> strings.proactiveOffSummary
-                    ProactiveLevel.LOW -> strings.proactiveLowSummary
-                    ProactiveLevel.STANDARD -> strings.proactiveStandardSummary
-                }
-            },
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        )
+        ShellPidaiReminderPicker(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp))
     }
+}
+
+@Composable
+fun ShellPidaiReminderSection() {
+    io.github.dzhz.ui.lists.SettingsCard {
+        ShellPidaiReminderPicker(Modifier.padding(16.dp))
+    }
+}
+
+@Composable
+private fun ShellPidaiReminderPicker(modifier: Modifier) {
+    val strings = CoreStrings.current
+    ProactiveLevelPicker(
+        summary = {
+            when (it) {
+                ProactiveLevel.OFF -> strings.proactiveOffSummary
+                ProactiveLevel.LOW -> strings.proactiveLowSummary
+                ProactiveLevel.STANDARD -> strings.proactiveStandardSummary
+            }
+        },
+        modifier = modifier,
+    )
 }

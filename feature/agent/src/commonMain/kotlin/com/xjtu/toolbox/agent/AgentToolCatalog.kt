@@ -15,14 +15,9 @@ internal val ACTIVITY_READ_ACTIONS = listOf("group_proof", "search", "detail", "
 private val DOC_MODES = arrayOf("auto", "info", "search", "text", "images")
 
 /** 送给模型的工具清单（OpenAI function calling 的那一份 JSON 串）。 */
-/** `app_setting` 认的全部设置项（手机上的）；各端按自己真有的收窄。 */
-val AGENT_ALL_SETTING_KEYS = AgentAppSettings.keys + listOf(
-    "update_channel", "update_track", "receive_preview_updates",
-)
-
 fun agentToolDefinitions(
     honored: Set<AgentCapability>,
-    settingKeys: List<String> = AGENT_ALL_SETTING_KEYS,
+    settings: AgentAppSettings? = null,
     readFiles: Boolean = true,
     systemCalendar: Boolean = true,
     roomLocation: Boolean = true,
@@ -248,14 +243,7 @@ fun agentToolDefinitions(
     arr.add(agentTool("get_fitness_score",
         "本人体测成绩：总分、等级、各项。需体测登录。",
         agentParams("year" to agentStrProp("学年起始年，2025 即 2025-2026 学年。缺省：最近已开测的学年。"))))
-    if (AgentCapability.APP_SETTINGS in honored) {
-        arr.add(agentTool("app_setting",
-            "本 App 的设置：不给 value 列出全部当前值和可选值；给 key 和 value 修改。",
-            agentParams(
-                "key" to agentEnumProp("设置项。", *settingKeys.toTypedArray()),
-                "value" to agentStrProp("新值。"),
-            )))
-    }
+    if (settings != null && AgentCapability.APP_SETTINGS in honored) arr.add(settings.definition)
     arr.add(agentTool("app_guide",
         "本 App 的功能目录、各功能入口、设置项和小贴士。",
         agentParams()))
