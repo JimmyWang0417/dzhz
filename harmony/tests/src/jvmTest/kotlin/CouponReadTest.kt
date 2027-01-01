@@ -18,6 +18,8 @@ import com.xjtu.toolbox.auth.SiteCall
 import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.auth.SiteReply
 import com.xjtu.toolbox.auth.channel
+import com.xjtu.toolbox.home.HomeStat
+import com.xjtu.toolbox.home.mobileCouponSummary
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
@@ -168,9 +170,13 @@ class CouponReadTest {
 
     @Test
     fun pageKeepsTheCompleteBadgeUntilBothFiltersHaveLoaded() {
-        assertEquals(CouponSummary("2 个待使用", null, 17), CouponSummary.fromPageCounts(null, 2).preserveBadge(17))
-        assertEquals(CouponSummary("3 个待领取", "2 个待使用", 5), CouponSummary.fromPageCounts(3, 2).preserveBadge(17))
-        assertEquals(0, CouponSummary.fromPageCounts(0, 0).preserveBadge(17).count)
+        assertEquals(HomeStat("2 个待使用", count = 17), mobileCouponSummary("2 个待使用", null, null) { 17 })
+        assertEquals(HomeStat("2 个待使用"), mobileCouponSummary("2 个待使用", null, null) { null })
+        assertEquals(
+            HomeStat("3 个待领取", "2 个待使用", count = 5),
+            mobileCouponSummary("3 个待领取", "2 个待使用", 5) { error("完整计数不应再查缓存") },
+        )
+        assertEquals(0, mobileCouponSummary("暂无", null, 0) { 17 }.count)
     }
 
     @Test
