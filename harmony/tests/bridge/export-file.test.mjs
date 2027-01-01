@@ -521,4 +521,3 @@ test('exportDownload rejects invalid token/traversal, skips fallback on missing 
   assert.equal(await cancelledOnThrow.dispatch('exportDownload', token, name, () => active), '')
   assert.deepEqual(cancelledOnThrow.pickerCalls, [{ mode: 'download', pickerMode: 1 }])
 })
-

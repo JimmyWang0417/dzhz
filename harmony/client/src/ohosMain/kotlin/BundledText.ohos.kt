@@ -74,4 +74,3 @@ internal fun readRawFileBytes(path: String): ByteArray? {
         }
     }
 }
-

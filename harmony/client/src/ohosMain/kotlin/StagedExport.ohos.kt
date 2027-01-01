@@ -128,4 +128,3 @@ internal fun privateFileExists(path: String): Boolean = memScoped {
 }
 
 internal fun removePrivateFile(path: String): Boolean = unlink(path) == 0 || errno == ENOENT
-

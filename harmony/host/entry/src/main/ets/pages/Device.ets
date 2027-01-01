@@ -318,5 +318,3 @@ export class RingerModeWatcher {
     this.release = undefined
   }
 }
-
-

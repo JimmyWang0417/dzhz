@@ -673,4 +673,3 @@ internal suspend fun openExternalBrowser(url: String): Boolean {
         false
     }
 }
-

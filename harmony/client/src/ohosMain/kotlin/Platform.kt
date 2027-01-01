@@ -365,4 +365,3 @@ internal class FileStore(
         if (shouldNotify) notifyWrite()
     }
 }
-

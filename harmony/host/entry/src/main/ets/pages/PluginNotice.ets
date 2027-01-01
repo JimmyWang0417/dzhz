@@ -769,5 +769,3 @@ export function syncScheduleProxyReminders(context: common.UIAbilityContext, bod
   proxyQueue = operation.then(() => {}, () => {})
   return operation
 }
-
-

@@ -413,4 +413,3 @@ private val agentImageClient by lazy {
 
 internal suspend fun transcribeSpeech(apiKey: String, wav: ByteArray): Result<String> =
     chatClient.requestSpeechTranscript(apiKey, wav)
-
