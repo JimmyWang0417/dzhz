@@ -102,6 +102,8 @@ fun OfficialServicesDirectoryScreen(
     vm: OfficialServicesDirectoryViewModel,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
+    /** 进页就要找的服务，见 [AppRoute.OfficialServices.find]。 */
+    find: String = "",
     offCampus: Boolean? = null,
     toVpnUrl: (String) -> String,
     cleartextAllowed: (String) -> Boolean,
@@ -118,7 +120,7 @@ fun OfficialServicesDirectoryScreen(
     val authExpiry = LocalAuthExpiry.current
     val strings = CampusStrings.current
     val common = CommonStrings.current
-    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.OfficialServices, onBack) } }
+    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.OfficialServices(find), onBack) } }
     LaunchedEffect(vm.toast) {
         vm.toast?.let {
             showMessage(it)
@@ -160,7 +162,7 @@ fun OfficialServicesDirectoryScreen(
         openAfterWarmUp(url) { vm.current(service)?.let { vm.canOpen(vm.categories, it) } == true }
     }
 
-    var query by rememberSaveable(vm, session) { mutableStateOf("") }
+    var query by rememberSaveable(vm, session) { mutableStateOf(find) }
     var selected by rememberSaveable(vm, session) { mutableStateOf(ALL) }
     // 目录刷新后，开着的专区和详情换成新目录里的同一项；新目录里没有了就关掉
     var zonePick by remember(scope, session) { mutableStateOf<OfficialServiceEntry?>(null) }
@@ -213,7 +215,8 @@ fun OfficialServicesDirectoryScreen(
             }
             return
         }
-        if (!vm.canOpen(loaded, s)) return
+        // 等校内外判断的时候目录可能刚刷新完，按此刻的目录核对
+        if (!vm.canOpen(vm.categories, s)) return
         val url = try {
             if (viaVpn) toVpnUrl(s.url) else s.url
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -240,7 +243,7 @@ fun OfficialServicesDirectoryScreen(
             }
         }
     }
-    var checking by remember(clickScope) { mutableStateOf<Job?>(null) }
+    var checking by remember(openScope) { mutableStateOf<Job?>(null) }
     val showDetail: (OfficialServiceEntry) -> Unit = { s ->
         checking?.cancel()
         openRequest = null
@@ -256,17 +259,43 @@ fun OfficialServicesDirectoryScreen(
             !visible.value || checking?.isActive == true || pendingOpen?.isActive == true -> Unit
             openIssue(s) != null -> showDetail(s)
             s.isZone || !s.campusOnly || offCampus != null || resolveOffCampus == null -> openDirect(s)
-            else -> checking = clickScope.launch {
+            else -> checking = openScope.launch {
                 // Only automatic entry consults the network. The two detail actions are explicit choices.
                 val viaVpn = resolveOffCampus()
-                if (!visible.value || !vm.canOpen(loaded, s)) return@launch
+                // 判断期间目录刷新过：换成新目录里的同一项，不能让这一下点击没了
+                val now = vm.current(s)
+                if (!visible.value || now == null || !vm.canOpen(vm.categories, now)) return@launch
                 if (viaVpn == null) {
                     zonePick = null
-                    detailPick = s
-                } else openTarget(s, viaVpn)
+                    detailPick = now
+                } else openTarget(now, viaVpn)
             }
         }
     }
+
+    // 从首页搜索点进来的直接打开那一项，只开一次；重名的、目录里没有的留在搜索结果里自己挑
+    var finding by rememberSaveable(find) { mutableStateOf(find.isNotBlank()) }
+    var opening by remember(openScope) { mutableStateOf(false) }
+    val settling = io.github.dzhz.ui.page.LocalPageSettling.current.value
+    LaunchedEffect(finding, loaded, visible.value, settling) {
+        if (!finding || loaded == null || !visible.value || settling) return@LaunchedEffect
+        finding = false
+        everything.filter { it.name == find }.singleOrNull()?.let {
+            opening = true
+            open(it)
+        }
+    }
+    // 还在等登录补新时用户改了词、点了别的：听用户的
+    val stopOpening = {
+        finding = false
+        if (opening) {
+            opening = false
+            checking?.cancel()
+            pendingOpen?.cancel()
+        }
+    }
+    val pick: (OfficialServiceEntry) -> Unit = { stopOpening(); open(it) }
+    val pickDetail: (OfficialServiceEntry) -> Unit = { stopOpening(); showDetail(it) }
 
     LaunchedEffect(clickScope, preview, previewAsZone) {
         val selectedPreview = preview ?: return@LaunchedEffect
@@ -302,7 +331,7 @@ fun OfficialServicesDirectoryScreen(
             title = strings.officialTitle,
             onBack = onBack,
             scrollBehavior = scrollBehavior,
-            actions = topBarActions?.let { block -> { block { url -> openAfterWarmUp(url) { true } } } },
+            actions = topBarActions?.let { block -> { block { url -> stopOpening(); openAfterWarmUp(url) { true } } } },
         ) { page ->
             val glassTop = page.top
             // 两个 Overlay 都放在这一层 Box 里
@@ -332,10 +361,10 @@ fun OfficialServicesDirectoryScreen(
                                 favorites = favoriteServices,
                                 strings = strings,
                                 allLabel = common.all,
-                                onQueryChange = { query = it },
+                                onQueryChange = { stopOpening(); query = it },
                                 onSelect = { selected = it },
-                                onOpen = open,
-                                onDetail = showDetail,
+                                onOpen = pick,
+                                onDetail = pickDetail,
                             )
                         }
                     }
@@ -346,7 +375,7 @@ fun OfficialServicesDirectoryScreen(
                 ZoneServicesSheet(shownZone, onDismiss = {
                     zonePick = null
                     if (previewAsZone) preview = null
-                }, onOpen = open, onDetail = showDetail)
+                }, onOpen = pick, onDetail = pickDetail)
                 ServiceInfoSheet(
                     shownDetail,
                     issue = openIssue,
@@ -358,8 +387,8 @@ fun OfficialServicesDirectoryScreen(
                     autoVpn = { it.campusOnly && offCampus == true },
                     onDismiss = { detailPick = null; preview = null; openRequest = null },
                     // 详情里的「打开」是用户看过提示后的决定：直接开，不再绕回详情
-                    onOpen = openDirect,
-                    onOpenAlt = { s -> openTarget(s, !(s.campusOnly && offCampus == true)) },
+                    onOpen = { s -> stopOpening(); openDirect(s) },
+                    onOpenAlt = { s -> stopOpening(); openTarget(s, !(s.campusOnly && offCampus == true)) },
                 )
             }
         }

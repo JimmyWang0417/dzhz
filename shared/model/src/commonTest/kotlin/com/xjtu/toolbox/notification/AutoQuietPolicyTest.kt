@@ -10,6 +10,16 @@ class AutoQuietPolicyTest {
     private val minute = 60_000L
 
     @Test
+    fun pollingAReservationDoesNotExtendDeskSilence() {
+        val seat = com.xjtu.toolbox.library.LibrarySeatFact("A1", "A", "已预约", emptyList(), 89 * minute)
+        fun until(now: Long, confirmed: Long?) = AutoQuietPolicy.bulletinUntil(true, false, now, null, seat, confirmed)
+        assertNull(until(89 * minute, null))
+        assertEquals(90 * minute, until(89 * minute, 0L))
+        assertNull(until(90 * minute, 0L))
+        assertEquals(179 * minute, until(90 * minute, 89 * minute))
+    }
+
+    @Test
     fun anExpiredConfirmationIsStillWorthCheckingUntilClosing() {
         val seated = 0L // 校园时间 08:00
         assertFalse(AutoQuietPolicy.libraryRefreshDue(29 * minute, seated, null))

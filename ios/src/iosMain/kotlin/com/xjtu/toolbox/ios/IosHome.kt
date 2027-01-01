@@ -1,5 +1,12 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.schedule.ScheduleHost
+import com.xjtu.toolbox.schedule.SystemCalendarRules
+import com.xjtu.toolbox.schedule.TermWeeks
+import com.xjtu.toolbox.schedule.weekCalendar
+import com.xjtu.toolbox.schedule.withoutSaved
+import com.xjtu.toolbox.card.MealFacts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -85,6 +92,10 @@ internal fun IosHomeScreen(context: IosPageContext, frame: HomeTabFrame, openPro
         awaitHomeSettled()
         state.show(data)
     }
+    // 后台取到新流水后跟着重读
+    LaunchedEffect(workspace, now, state.statsRevision) {
+        if (demo == null) state.meals = withContext(Dispatchers.Default) { iosMealFacts(workspace, now.date) }
+    }
     val gameVersion = GameStore.version
     LaunchedEffect(workspace, revision, demo?.scheduleRevision, demoBooking, now, state.statsRevision, gameVersion) {
         // 一轮里会接连变好几次，合在一起读
@@ -136,17 +147,33 @@ private suspend fun readIosHome(workspace: IosWorkspace, now: LocalDateTime): Io
         host.customCourses.getByTerm(workspace.accountId, term)
     }
     return IosHomeData(
-        weatherDay = schedule.weatherDay,
+        weatherDay = schedule.start?.let { start -> schedule.weatherDay?.alsoBusy(todayCalendar(host, schedule, start, now.date), start) },
         nextUp = schedule.nextUp(),
         scheduleMissing = schedule.missing,
         weekNumber = schedule.weekNumber,
     )
 }
 
+/** 系统日历里今天这周的日程，没授权、没打开时是空的。只用来判断此刻有没有事。 */
+private suspend fun todayCalendar(host: ScheduleHost, schedule: HomeSchedule, start: LocalDate, today: LocalDate): List<CourseItem> {
+    val (from, to) = SystemCalendarRules.queryWindow(today, 1)
+    val events = host.systemCalendarEvents(from, to).withoutSaved(schedule.custom, start)
+    if (events.isEmpty()) return emptyList()
+    val week = TermWeeks.weekOf(start, today)
+    return weekCalendar((1..7).map { TermWeeks.dateOf(start, week, it) }, week, events).slots
+}
+
+/** 只读本机存着的流水。 */
+private fun iosMealFacts(workspace: IosWorkspace, today: LocalDate): MealFacts? {
+    val cache = IosCardCache(workspace)
+    return cache.mealLog.facts(cache.current()?.transactions.orEmpty(), today)
+}
+
 @Stable
 internal class IosHomeState(pinned: List<String>?) {
     var nextUp by mutableStateOf<HomeNextUp?>(null)
     var weatherDay by mutableStateOf<HomeWeatherDay?>(null)
+    var meals by mutableStateOf<MealFacts?>(null)
     var loaded by mutableStateOf(false)
     var scheduleMissing by mutableStateOf(false)
     var weekNumber by mutableIntStateOf(0)
@@ -279,6 +306,7 @@ internal class IosHomeHost(
     override val showsCampusWeather: Boolean get() = demo == null
     @Composable
     override fun weatherDay() = state.weatherDay
+    override val meals: MealFacts? get() = state.meals
     override val fullName: String get() = workspace.fullName
     override val dateLabel: String = homeDateLabel(today)
     override val weekNumber: Int get() = state.weekNumber

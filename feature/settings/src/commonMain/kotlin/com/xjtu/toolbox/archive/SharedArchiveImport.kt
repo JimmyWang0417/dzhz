@@ -6,6 +6,7 @@ import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.profile.reloadPersonalSettings
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -268,6 +269,7 @@ object SharedArchiveImport {
         }
         // 账本写入失败不影响已提交的用户数据，后续再导仍会由业务身份/时间戳去重。
         runCatching { planned.ledger?.record(planned.identity) }
+        reloadPersonalSettings()
         return SharedArchiveImportOutcome.Imported(
             identity = planned.identity,
             result = ImportResult.Ok(
@@ -397,6 +399,7 @@ object SharedArchiveImport {
         target: ArchiveImportTarget,
     ): SharedArchiveImportOutcome.Failed {
         val unrestored = rollback(undo, target)
+        if (unrestored != 0) reloadPersonalSettings()
         val tail = if (unrestored == 0) {
             SettingsStrings.current.archiveRollbackAll
         } else {

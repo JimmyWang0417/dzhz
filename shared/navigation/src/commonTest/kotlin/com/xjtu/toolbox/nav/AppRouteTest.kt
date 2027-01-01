@@ -53,7 +53,7 @@ class AppRouteTest {
 
     @Test
     fun `无参数路由来回一致`() {
-        listOf(AppRoute.Main, AppRoute.Settings, AppRoute.Jiaocai1, AppRoute.Match, AppRoute.Game2048, AppRoute.QrScan, AppRoute.OfficialServices, AppRoute.SchoolLinks, AppRoute.Plugins).forEach { route ->
+        listOf(AppRoute.Main, AppRoute.Settings, AppRoute.Jiaocai1, AppRoute.Match, AppRoute.Game2048, AppRoute.QrScan, AppRoute.OfficialServices(), AppRoute.SchoolLinks, AppRoute.Plugins).forEach { route ->
             assertEquals(route, appRouteOf(route.id))
         }
     }
@@ -77,9 +77,10 @@ class AppRouteTest {
     }
 
     @Test
-    fun `校园地图带着地点来回一致`() {
+    fun `校园地图带着地点、官方服务带着名字来回一致`() {
         assertEquals(AppRoute.CampusMap(), appRouteOf("campus_map"))
         assertEquals(AppRoute.CampusMap("主楼A-403"), appRouteOf(AppRoute.CampusMap("主楼A-403").id))
+        assertEquals(AppRoute.OfficialServices("心理咨询 & 预约"), appRouteOf(AppRoute.OfficialServices("心理咨询 & 预约").id))
     }
 
     @Test

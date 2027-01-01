@@ -43,7 +43,7 @@ object ArchiveRegistry {
     const val COUNTERS_MOVED_STORE = "daily_counters_moved"
 
     /** 端内私有、永不进档案的前缀（与 `WrittenAtKeys.kt` 保持一致）。 */
-    private val excludedPrefixes = listOf("plugin_kv_", "plugin_widget_", "mobile_schedule_")
+    private val excludedPrefixes = listOf("plugin_kv_", "plugin_widget_", "mobile_schedule_", "home_care")
 
     /** 端内私有、永不进档案。 */
     private val excludedNames = setOf(
@@ -217,6 +217,8 @@ object ArchiveRegistry {
         put("self_todos", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         // 称呼和常用校区
         put("personal", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        // 首页关心的话：昨晚用到几点、这周说过哪几句，只留在本机
+        put("home_care", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, excluded = true))
         // 学业进度里用户自己确认的抵扣；进度本身每次现查，不落盘。
         put("degree", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         // 分享给小岱的材料：只存文字和图片路径，图片文件不随档案走。

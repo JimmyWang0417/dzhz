@@ -100,7 +100,7 @@ internal val CatScenes: Map<String, SkinScene> by lazy {
         AppRoute.Agent.id to PidaiScene,
         AppRoute.WebVpnConverter.id to VpnScene,
         "xjtu_links" to WebsitesScene,
-        AppRoute.OfficialServices.id to HallScene,
+        AppRoute.OfficialServices().id to HallScene,
         AppRoute.SchoolLinks.id to LinksScene,
         AppRoute.Community.id to CommunityScene,
         AppRoute.Games.id to GamesScene,

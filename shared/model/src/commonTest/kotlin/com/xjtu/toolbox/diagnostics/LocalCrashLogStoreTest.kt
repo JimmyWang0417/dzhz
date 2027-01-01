@@ -187,6 +187,7 @@ class LocalCrashLogStoreTest {
         assertEquals("a", clipped(2, 20))
         assertEquals("a", clipped(4, 4))
         assertEquals("a🎓", clipped(4, 5))
+        assertEquals("foo?.bar() List<String?>", redactCrashText("foo?.bar() List<String?>"))
         assertEquals("String? ?: https://site/a?…", redactCrashText("String? ?: https://site/a?x=1"))
     }
 

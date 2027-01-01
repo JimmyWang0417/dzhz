@@ -9,6 +9,7 @@ import com.xjtu.toolbox.home.DirectoryHit
 import com.xjtu.toolbox.home.SearchDirectory
 import com.xjtu.toolbox.home.searchNamed
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.officialservices.OfficialServicesQuery
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.withXianAreaCode
@@ -20,9 +21,42 @@ import kotlinx.coroutines.withContext
 /** 一处最多给首页搜索几条，多的去功能页里搜。 */
 private const val MOST = 3
 
-/** 首页搜索能直接查到的目录：校园地图的地点，黄页存在本机的电话。[cache] 是当前账号的缓存，null 是不查黄页。 */
-fun campusDirectories(cache: ScheduleCacheStore?): List<SearchDirectory> =
-    listOfNotNull(CampusPlaceDirectory, cache?.let(::YellowPageDirectory))
+/**
+ * 首页搜索能直接查到的目录：校园地图的地点、黄页的电话、官方服务。
+ * [cache] 是当前账号的缓存，[officialServices] 读它存着的官方服务目录；演示账号都给 null，只查地图。
+ */
+fun campusDirectories(cache: ScheduleCacheStore?, officialServices: (() -> String?)?): List<SearchDirectory> = listOfNotNull(
+    CampusPlaceDirectory, cache?.let(::YellowPageDirectory), officialServices?.let(::OfficialServiceDirectory),
+)
+
+/** 存在本机的一份目录。原文没变就不重新解析，每次输入都会查。 */
+private class Saved<T>(private val read: () -> String?, private val decode: (String) -> T) {
+    private var last: Pair<String, T>? = null
+
+    fun get(): T? {
+        val raw = read() ?: return null
+        last?.takeIf { it.first == raw }?.let { return it.second }
+        return runCatching { decode(raw) }.getOrNull()?.also { last = raw to it }
+    }
+}
+
+/** 学校官方服务的入口。没打开过官方服务的本机没有目录，给一行带着词进去搜。 */
+internal class OfficialServiceDirectory(read: () -> String?) : SearchDirectory {
+    override val owner = AppRoute.OfficialServices()
+    override val title get() = CampusStrings.current.officialTitle
+
+    private val saved = Saved(read) { raw ->
+        OfficialServicesQuery.parse(raw).flatMap { group -> group.services.flatMap { listOf(it) + it.children } }.distinctBy { it.name }.sortedByDescending { it.clicks }
+    }
+
+    override suspend fun find(subject: String): List<DirectoryHit> = withContext(Dispatchers.Default) {
+        val services = saved.get()
+            ?: return@withContext listOf(DirectoryHit(CampusStrings.current.officialSearchFor(subject), "", AppRoute.OfficialServices(subject), lastResort = true))
+        // 名字一个都对不上才按部门找
+        services.searchNamed(subject) { listOf(it.name) }.ifEmpty { services.searchNamed(subject) { listOf(it.department) } }.take(MOST)
+            .map { DirectoryHit(it.name, it.department, AppRoute.OfficialServices(it.name)) }
+    }
+}
 
 internal object CampusPlaceDirectory : SearchDirectory {
     override val owner = AppRoute.CampusMap()
@@ -64,21 +98,14 @@ internal object CampusPlaceDirectory : SearchDirectory {
 }
 
 /** 只读 [cache] 里存过的黄页，没打开过黄页就没有结果。 */
-internal class YellowPageDirectory(private val cache: ScheduleCacheStore) : SearchDirectory {
+internal class YellowPageDirectory(cache: ScheduleCacheStore) : SearchDirectory {
     override val owner = AppRoute.YellowPage
     override val title get() = CampusStrings.current.searchPhonesTitle
 
-    /** 原文没变就不重新解析，每次输入都会查。 */
-    private var parsed: Pair<String, YellowPageData>? = null
-
-    private fun saved(): YellowPageData? {
-        val raw = cache.readJsonStale(YellowPageApi.CACHE_KEY) ?: return null
-        parsed?.takeIf { it.first == raw }?.let { return it.second }
-        return runCatching { AppJson.decodeFromString<YellowPageData>(raw) }.getOrNull()?.also { parsed = raw to it }
-    }
+    private val saved = Saved({ cache.readJsonStale(YellowPageApi.CACHE_KEY) }) { AppJson.decodeFromString<YellowPageData>(it) }
 
     override suspend fun find(subject: String): List<DirectoryHit> = withContext(Dispatchers.Default) {
-        val data = saved() ?: return@withContext emptyList()
+        val data = saved.get() ?: return@withContext emptyList()
         val units = data.categories.associate { it.id to it.name }
         data.departments.mapNotNull { department ->
             // 有的写的是说明文字，拨不出去
