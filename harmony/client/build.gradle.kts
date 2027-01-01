@@ -46,6 +46,14 @@ val phoneVersion = tasks.register("phoneVersion") {
     }
 }
 
+// 首页搜索与反馈问答沿用 shared/navigation 的词条和生成方式。
+val embedSearchWords = tasks.register<EmbedJsonTask>("embedSearchWords") {
+    sources.from(fileTree(repo.resolve("shared/navigation/search-words")) { include("*.json") })
+    packageName.set("com.xjtu.toolbox.home")
+    constantName.set("SEARCH_WORDS_JSON")
+    outputDir.set(layout.buildDirectory.dir("generated/searchWords/kotlin"))
+}
+
 // 将同一份 UTF-8 词典嵌入鸿蒙客户端，与 feature/community/build.gradle.kts 同源。
 val embedQaDictionary = tasks.register("embedQaDictionary") {
     val sources = fileTree(repo.resolve("feature/community/dictionary")) { include("*.json") }
@@ -248,6 +256,7 @@ kotlin {
             kotlin.srcDir(portableSources)
             kotlin.srcDir(phoneVersion)
             kotlin.srcDir(embedQaDictionary)
+            kotlin.srcDir(embedSearchWords.flatMap { it.outputDir })
             stringTables.forEach { kotlin.srcDir(it) }
             dependencies {
                 implementation("io.github.xjtu-dzhz:material-color-utilities:6.1.0-ohos.1")

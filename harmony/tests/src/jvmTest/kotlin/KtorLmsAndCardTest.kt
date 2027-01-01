@@ -196,6 +196,7 @@ class KtorLmsAndCardTest {
             owner = accountId,
             summarizeToday = { txs, _ ->
                 if (txs.isEmpty()) null
+                else if (txs.first().description == "Updated") TodaySpendSummary(total = 15.0, breakfast = 3.0, lunch = 12.0, dinner = 0.0)
                 else TodaySpendSummary(total = 12.5, breakfast = 3.0, lunch = 9.5, dinner = 0.0)
             },
             onWidgetUpdated = { widgetUpdates++ },
@@ -238,23 +239,31 @@ class KtorLmsAndCardTest {
         assertEquals(12.5f, BalanceCardStore(accountId).current(widgetDay).todaySpend)
 
         val previous = assertNotNull(card.homeSnapshot(accountId))
+        val balanceAt = BalanceCardStore(accountId).current(widgetDay).cacheTime
         val ledger = listOf(tx.copy(description = "Updated"))
         card.persistTransactions(ledger, widgetDay, widgetDay, accountId)
         staleHome.persistTransactions(emptyList(), widgetDay, widgetDay, accountId)
         card.persistTransactions(emptyList(), widgetDay, widgetDay, "other-account")
         assertEquals(previous.copy(transactions = ledger), card.homeSnapshot(accountId))
-        assertEquals(2, widgetUpdates)
+        assertEquals(3, widgetUpdates)
+        val refreshed = BalanceCardStore(accountId).current(widgetDay)
+        assertEquals(15f, refreshed.todaySpend)
+        assertEquals(balanceAt, refreshed.cacheTime)
+        assertEquals(79.3f, refreshed.balance)
 
         // A slow detail query may fill in its transactions, but never replace a newer home balance.
         val detail = fetched.copy(balance = 56.0)
         card.persistCard(detail, accountId)
         card.homeSource().persistCard(fetched.copy(balance = 62.5), accountId)
         val beforeLedger = widgetUpdates
+        val latestBalanceAt = BalanceCardStore(accountId).current(widgetDay).cacheTime
         card.persist(detail, listOf(tx), widgetDay, widgetDay, accountId)
         assertEquals(62.5, card.homeSnapshot(accountId)?.cardInfo?.balance)
         assertEquals(listOf(tx), card.snapshotFlow.value?.transactions)
         assertEquals(62.5f, BalanceCardStore(accountId).current(widgetDay).balance)
-        assertEquals(beforeLedger, widgetUpdates)
+        assertEquals(beforeLedger + 1, widgetUpdates)
+        assertEquals(latestBalanceAt, BalanceCardStore(accountId).current(widgetDay).cacheTime)
+        assertEquals(12.5f, BalanceCardStore(accountId).current(widgetDay).todaySpend)
 
         // An equal detail write does not replace StateFlow.value, but still supersedes the home read.
         val older = card.homeSource()
@@ -264,7 +273,7 @@ class KtorLmsAndCardTest {
         older.persistCard(fetched.copy(balance = 1.0), accountId)
         assertEquals(unchanged, card.homeSnapshot(accountId))
         assertEquals(62.5f, BalanceCardStore(accountId).current(widgetDay).balance)
-        assertEquals(beforeLedger + 1, afterEqual)
+        assertEquals(beforeLedger + 2, afterEqual)
         assertEquals(afterEqual, widgetUpdates)
 
         // Switching epoch invalidates snapshot visibility and blocks stale writes.
