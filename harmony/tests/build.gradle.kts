@@ -57,6 +57,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
         exclude("**/plugin/PluginSubscriptionStore.kt")
     }
     from("../../data/src/commonMain/kotlin") {
+        include("**/notification/ExamReminderPlan.kt", "**/notification/ExamReminders.kt")
         include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt")
         include("**/notification/CommunityWatch.kt", "**/notification/ReminderState.kt", "**/notification/ReminderRules.kt")
         include("**/notification/CampusReminderWork.kt", "**/notification/LmsReminder.kt", "**/notification/CampusCardReminder.kt")
