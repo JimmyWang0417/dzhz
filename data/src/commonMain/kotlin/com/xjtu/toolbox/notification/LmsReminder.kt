@@ -159,24 +159,28 @@ class LmsReminder(
         if (delivered) state.commitLmsDelivery(receipt)
     }
 
+    internal fun mergeDue(
+        todos: List<LmsTodo>, owner: String, notifications: List<LmsNotification>, observedAt: Instant = clock(),
+    ): List<LmsDue> = LmsDueStore.merge(todos, LmsDueStore.load(owner), observedAt, notifications)
+
     /** 待办包含测试，截止提醒只报作业。[notifications] 是这一轮取到的学堂消息，待办没给截止时用它补。 */
     fun checkDue(
         todos: List<LmsTodo>, owner: String, expectedGeneration: Int? = null,
         notifications: List<LmsNotification> = emptyList(),
     ): List<ReminderMessage> =
-        publishDue(LmsDueStore.merge(todos, LmsDueStore.load(owner), clock(), notifications), owner, expectedGeneration, emptySet())
+        publishDue(mergeDue(todos, owner, notifications), owner, expectedGeneration, emptySet())
 
     suspend fun checkFilteredDue(
         todos: List<LmsTodo>, owner: String, expectedGeneration: Int,
         current: () -> Boolean, notifications: List<LmsNotification> = emptyList(), lookup: suspend (Int) -> Set<Int>,
     ): List<ReminderMessage> {
-        val items = LmsDueStore.merge(todos, LmsDueStore.load(owner), clock(), notifications)
+        val items = mergeDue(todos, owner, notifications)
         val completed = completedDue(items, current, lookup)
         if (!current()) return emptyList()
         return publishDue(items, owner, expectedGeneration, completed)
     }
 
-    private fun publishDue(
+    internal fun publishDue(
         items: List<LmsDue>, owner: String, expectedGeneration: Int?, completed: Set<LmsDue>,
     ): List<ReminderMessage> =
         prepare(ReminderKind.LMS, owner, expectedGeneration) { seen, _ ->

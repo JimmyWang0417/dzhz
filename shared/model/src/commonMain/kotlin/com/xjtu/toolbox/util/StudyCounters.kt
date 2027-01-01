@@ -42,6 +42,10 @@ object LmsSubmitLog {
 
     fun all(account: String? = AccountContext.activeAccountId): List<LmsSubmitRecord> = read(account).values.toList()
 
+    fun clearAccount(account: String?) = synchronizedBlock(lock) {
+        store(account).clear()
+    }
+
     private fun read(account: String?): Map<String, LmsSubmitRecord> = synchronizedBlock(lock) {
         val scoped = store(account).getString(KEY)
         if (!scoped.isNullOrBlank()) {

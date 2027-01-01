@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.fields.ColorField
 import io.github.dzhz.ui.controls.PillButton
@@ -40,7 +41,18 @@ object CourseColors {
 
     val revision: Int get() = version
 
-    private fun store() = keyValueStore("course_colors" + AccountContext.safeSuffix())
+    private fun store(account: String? = AccountContext.activeAccountId) =
+        keyValueStore("course_colors" + AccountContext.scheduleSuffix(account))
+
+    fun forWidget(account: String?, names: Collection<String>): Map<String, Color> {
+        val prefs = store(account)
+        return prefs.withFreshSnapshot {
+            courseColorMap(names) { name ->
+                val key = name.trim()
+                if (prefs.contains(key)) Color(prefs.getInt(key, 0)) else null
+            }
+        }
+    }
 
     fun of(courseName: String): Color? {
         if (version < 0) return null

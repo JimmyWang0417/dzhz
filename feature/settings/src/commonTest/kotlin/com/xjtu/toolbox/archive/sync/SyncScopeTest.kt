@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive.sync
 
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.archive.ArchiveAccount
 import com.xjtu.toolbox.archive.ArchiveBinaryFile
 import com.xjtu.toolbox.archive.ArchiveBinaryPaths
@@ -30,6 +31,19 @@ class SyncScopeTest {
     private val b = ArchiveAccount("2210000002", "_2210000002", "UNDERGRADUATE", 1_000L)
     private val zip = JsonZipCodec()
     private val transport = FakeSyncTransport()
+
+    @Test
+    fun friendTimetableKeysStayWithTheirAccountAcrossSuffixFormats() {
+        val remote = "student-1"
+        val local = listOf(a)
+        val scope = SyncScope(AccountDevice(local), local, listOf(a.accountId, remote))
+        for (prefix in listOf("list", "overlay")) {
+            assertFalse(scope.ownsKey("friend_timetables", prefix + AccountContext.scheduleSuffix(remote)))
+            assertFalse(scope.ownsKey("friend_timetables", prefix + AccountContext.suffixFor(remote)))
+            assertTrue(scope.ownsKey("friend_timetables", prefix + AccountContext.scheduleSuffix(a.accountId)))
+            assertTrue(scope.ownsKey("friend_timetables", prefix + AccountContext.scheduleSuffix("student_1")))
+        }
+    }
 
     private fun engine(provider: SyncSnapshotProvider): UnifiedSyncEngine {
         var now = 1_760_000_000_000L

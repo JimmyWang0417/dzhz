@@ -43,7 +43,7 @@ object ArchiveRegistry {
     const val COUNTERS_MOVED_STORE = "daily_counters_moved"
 
     /** 端内私有、永不进档案的前缀（与 `WrittenAtKeys.kt` 保持一致）。 */
-    private val excludedPrefixes = listOf("plugin_kv_", "plugin_widget_", "home_care")
+    private val excludedPrefixes = listOf("plugin_kv_", "plugin_widget_", "mobile_schedule_", "home_care")
 
     /** 端内私有、永不进档案。 */
     private val excludedNames = setOf(
@@ -56,6 +56,7 @@ object ArchiveRegistry {
         WEBDAV_SYNC_STORE,
         WRITTEN_AT_STORE,
         COUNTERS_MOVED_STORE,
+        SharedArchiveImport.LEDGER_STORE,
     )
 
     private val appSettingsProfileSlotKeys = setOf(

@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.notification
 
 import com.xjtu.toolbox.library.LibrarySeatFact
-import com.xjtu.toolbox.library.isSeatedInside
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.datetime.atStartOfDayIn
@@ -33,11 +32,6 @@ object AutoQuietPolicy {
     private fun nextRefresh(nowMs: Long, confirmedAt: Long, attemptedAt: Long?): Long =
         maxOf(confirmedAt, attemptedAt?.takeIf { it <= nowMs } ?: confirmedAt) + LIBRARY_REFRESH_MS
 
-    fun libraryUntil(nowMs: Long, booking: LibrarySeatFact?, seatedAtDesk: Boolean): Long? {
-        if (booking == null || !booking.active || !isSeatedInside(booking.status, seatedAtDesk)) return null
-        return libraryUntil(nowMs, booking.at)
-    }
-
     /** A query can retain scan evidence for the same reservation, but only a new scan can renew it. */
     fun retainedDeskConfirmation(
         previous: LibrarySeatFact?,
@@ -60,6 +54,22 @@ object AutoQuietPolicy {
         // 已过 90 分钟就停止按在馆处理，但到闭馆前仍可重新确认，不能漏排下一次复查。
         if (!libraryVisitOpen(nowMs, confirmedAt)) return null
         return nextRefresh(nowMs, confirmedAt, attemptedAt).takeIf { it < libraryCloseAt(confirmedAt) }
+    }
+
+    /** The exclusive end of the current quiet window, evaluated before the platform checks screen state. */
+    fun bulletinUntil(
+        enabled: Boolean,
+        important: Boolean,
+        nowMs: Long,
+        scheduleUntil: Long?,
+        booking: LibrarySeatFact?,
+        deskConfirmedAt: Long? = null,
+        focusUntilMs: Long? = null,
+    ): Long? {
+        if (important || !enabled) return combineBulletinDeadlines(nowMs, important, null, focusUntilMs)
+        val libraryDeadline = libraryConfirmedAt(booking, deskConfirmedAt)?.let { libraryUntil(nowMs, it) }
+        val campusUntil = listOfNotNull(scheduleUntil, libraryDeadline).maxOrNull()
+        return combineBulletinDeadlines(nowMs, important, campusUntil, focusUntilMs)
     }
 
     fun combineBulletinDeadlines(

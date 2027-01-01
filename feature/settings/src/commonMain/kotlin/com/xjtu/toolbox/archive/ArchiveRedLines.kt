@@ -20,10 +20,11 @@ object ArchiveRedLines {
         "cas_gate",
         ArchiveRegistry.WEBDAV_CREDENTIALS_STORE,
         ArchiveRegistry.WEBDAV_SYNC_STORE,
+        SharedArchiveImport.LEDGER_STORE,
     )
 
     /** 前缀匹配：`cookies_*` / `sites_*` / `agent_config_secure*`。 */
-    private val prefixes: List<String> = listOf("cookies_", "sites_", "agent_config_secure", "plugin_sec_")
+    private val prefixes: List<String> = listOf("cookies_", "sites_", "agent_config_secure", "plugin_sec_", "mobile_schedule_")
 
     /** 后缀匹配：`*_fallback`（Android 侧 `<store>_fallback` 那份明文残留同名同形）。 */
     private val suffixes: List<String> = listOf("_fallback")

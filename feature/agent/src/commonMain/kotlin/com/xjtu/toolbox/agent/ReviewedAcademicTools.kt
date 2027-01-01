@@ -121,6 +121,23 @@ class AcademicQueries(
         })
         put("calculate", Query("计算器") { ScheduleAgentResult(agentCalculate(it.argStr("expression").orEmpty())) })
     }
+    /** Capabilities genuinely backed by this session's bound queries. */
+    val honoredCapabilities: Set<AgentCapability> get() = buildSet {
+        if ("app_setting" in available) add(AgentCapability.APP_SETTINGS)
+        if ("add_schedule_event" in available) add(AgentCapability.SCHEDULE_EVENT_WRITE)
+        if ("save_file" in available) add(AgentCapability.FILE_SAVE)
+        if ("read_current_page" in available) add(AgentCapability.PAGE_CONTEXT)
+    }
+
+    /** Whether a preview-card post module (`propose_post`) is registered for this session. */
+    val allowsPostProposal: Boolean by lazy {
+        modules.any { module ->
+            Json.parseToJsonElement(module.toolDefinitions).jsonArray.any {
+                AgentToolDeck.nameOf(it.jsonObject) == AgentPostCard.TOOL
+            }
+        }
+    }
+
     /** Hosts check capabilities before dispatch and deliver widgets through their caller’s sink. */
     suspend fun executeOrNull(name: String, args: JsonObject): ScheduleAgentResult? =
         available[name]?.run?.invoke(args)
@@ -172,9 +189,19 @@ class AcademicQueries(
     val disclosure: String get() = "可用工具有" + (available.values.map { it.title } + featureLabels).joinToString("、") + "。每次发送工具结果前请确认。"
 }
 
-internal interface ToolResultReview {
-    suspend fun beforeSend(history: List<JsonElement>)
-}
+// Background insights have no confirmation UI. Only public lookups can be exposed there.
+private val publicAcademicReads = setOf(
+    "get_calendar", "get_notifications", "get_empty_rooms", "search_yellow_page",
+    "search_school_courses", "find_faculty", "search_campus_guide", "calculate",
+)
+
+// Only built-in queries with read-only dispatch are eligible. New tools must opt in here.
+private val reviewedAcademicReads = publicAcademicReads + setOf(
+    "get_schedule", "get_exam_schedule", "get_grades", "get_textbooks",
+    "get_attendance", "get_fitness_score", "get_coupons", "get_library", "get_card_info",
+    "list_zyxf", "read_zyxf_file", "advisor_contact", PublicStudentInfoQuery.NAME,
+    "todo", "activity", "get_lms", "get_lms_activity", "app_guide",
+)
 
 private class AcademicToolSet(
     private val queries: AcademicQueries,
@@ -234,10 +261,13 @@ internal class ReviewedAcademicTools private constructor(
     private val academic: AcademicToolSet,
     queries: AcademicQueries,
     private val current: () -> Boolean,
-    private val approve: suspend (String) -> Boolean,
-    private val delegate: AgentTools = CompositeAgentTools(academic, queries.modules),
+    private val approve: (suspend (String) -> Boolean)?,
+    private val readOnly: Boolean = false,
+    private val delegate: AgentTools = if (readOnly) academic else CompositeAgentTools(academic, queries.modules),
 ) : AgentTools by delegate, ToolResultReview {
     private val boundQueries = queries.available.keys
+    private val switchesCampus = queries.switchLibraryCampus
+    private val allowedReads = if (approve == null) publicAcademicReads else reviewedAcademicReads
 
     constructor(
         queries: AcademicQueries,
@@ -246,10 +276,16 @@ internal class ReviewedAcademicTools private constructor(
         approve: suspend (String) -> Boolean,
     ) : this(AcademicToolSet(queries, navigate, current), queries, current, approve)
 
+    companion object {
+        fun readOnly(queries: AcademicQueries, current: () -> Boolean, approve: (suspend (String) -> Boolean)?) =
+            ReviewedAcademicTools(AcademicToolSet(queries, null, current), queries, current, approve, readOnly = true)
+    }
+
     override val toolDefinitions by lazy {
         JsonArray(Json.parseToJsonElement(delegate.toolDefinitions).jsonArray.filterNot {
             val name = AgentToolDeck.nameOf(it.jsonObject)
-            name in restrictedNames && name !in boundQueries
+            (name in restrictedNames && name !in boundQueries) ||
+                (readOnly && (name !in allowedReads || name == "get_library" && switchesCampus))
         }).toString()
     }
 
@@ -286,9 +322,49 @@ internal class ReviewedAcademicTools private constructor(
         if (results.isEmpty()) return
         academic.checkResults()
         checkOwner()
-        if (!approve(results.joinToString("\n\n"))) throw CancellationException("已取消发送查询结果")
+        val review = approve ?: return // The public-only catalog still runs ownership guards above.
+        if (!review(results.joinToString("\n\n"))) throw CancellationException("已取消发送查询结果")
         checkOwner()
         academic.checkResults()
         checkOwner()
+    }
+}
+
+/** Background insights can only use public lookups. Personal queries require a review for every send. */
+fun readOnlyAcademicTools(
+    queries: AcademicQueries,
+    current: () -> Boolean,
+): AgentTools = ReviewedAcademicTools.readOnly(queries, current, null)
+
+fun readOnlyAcademicTools(
+    queries: AcademicQueries,
+    current: () -> Boolean,
+    approve: suspend (String) -> Boolean,
+): AgentTools = ReviewedAcademicTools.readOnly(queries, current, approve)
+
+/** Direct card-button action entry point shared across hosts; model calls still go through [ReviewedAcademicTools]. */
+fun cardActionTools(
+    queries: () -> AcademicQueries?,
+    current: () -> Boolean,
+    publishPost: suspend (String) -> String,
+): AgentTools = object : AgentTools {
+    override val toolDefinitions: String = "[]"
+    override fun rateLimitKeyOf(toolName: String): String? = agentToolSite(toolName)
+    override suspend fun execute(name: String, argsJson: String): String {
+        if (!current()) throw StaleSessionOperation()
+        val bound = queries() ?: return ToolReply.notFound("tool", name)
+        val args = runCatching { com.xjtu.toolbox.util.AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }
+            .getOrElse { return ToolReply.badFormat("args", "json_object") }
+        val reply = when (name) {
+            AgentPostCard.TOOL -> {
+                if (!bound.allowsPostProposal) ToolReply.notFound("tool", name)
+                else publishPost(argsJson)
+            }
+            "add_schedule_event" -> bound.executeOrNull("add_schedule_event", args)?.text ?: ToolReply.notFound("tool", name)
+            "save_file" -> bound.executeOrNull("save_file", args)?.text ?: ToolReply.notFound("tool", name)
+            else -> ToolReply.notFound("tool", name)
+        }
+        if (!current()) throw StaleSessionOperation()
+        return reply
     }
 }

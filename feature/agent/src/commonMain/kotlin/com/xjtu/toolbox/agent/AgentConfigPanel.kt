@@ -79,6 +79,7 @@ internal fun ConfigPanel(
     var mcpServers by remember { mutableStateOf(config.mcpServers) }
     var apiFormat by remember { mutableStateOf(config.apiFormat) }
     var voiceInputEnabled by remember { mutableStateOf(config.voiceInputEnabled) }
+    var offlineVoice by remember { mutableStateOf(config.offlineVoice) }
     var offlineOcr by remember { mutableStateOf(config.offlineOcr) }
     var tellNow by remember { mutableStateOf(config.tellNow) }
     val uiPrefs = remember { keyValueStore("agent_config_ui") }
@@ -102,6 +103,7 @@ internal fun ConfigPanel(
             apiFormat = apiFormat,
             persona = persona.trim(),
             voiceInputEnabled = voiceInputEnabled,
+            offlineVoice = offlineVoice,
             offlineOcr = offlineOcr,
             tellNow = tellNow,
         ))
@@ -362,7 +364,8 @@ internal fun ConfigPanel(
             val searchOn = searchEngine != AgentConfig.SEARCH_OFF
             val localOcr = host.supportsOfflineOcr && offlineOcr
             val cloudOcrOn = if (host.supportsOfflineOcr) !offlineOcr else searchOn
-            val voiceOn = supportsVoice && voiceInputEnabled
+            val localVoice = host.supportsOfflineSpeech && offlineVoice
+            val cloudVoiceOn = supportsVoice && voiceInputEnabled && !localVoice
             // 聊天不走 DeepSeek 时要单独一把 Key。框一直在：哪怕两样都关了，也得让人能把填过的 Key 清掉
             val ownKey = provider != AgentConfig.PROVIDER_DEEPSEEK
             SmallTitle("联网与识别")
@@ -390,10 +393,19 @@ internal fun ConfigPanel(
                     if (supportsVoice) {
                         io.github.dzhz.ui.lists.SwitchPreference(
                             title = "语音输入",
-                            summary = "按住小岱或点麦克风说话，由 DeepSeek 识别成文字",
+                            summary = if (localVoice) "按住小岱或点麦克风说话，本机离线识别成文字" else "按住小岱或点麦克风说话，由 DeepSeek 识别成文字",
                             checked = voiceInputEnabled,
                             onCheckedChange = { voiceInputEnabled = it; saveNow() },
                         )
+                        if (host.supportsOfflineSpeech && voiceInputEnabled) {
+                            io.github.dzhz.ui.overlay.AppDropdownPreference(
+                                title = "语音识别方式",
+                                summary = if (localVoice) "本机离线识别，无需密钥" else "将录音发送给 DeepSeek 识别，需要 API Key",
+                                items = listOf("本机离线识别", "DeepSeek 云端识别"),
+                                selectedIndex = if (localVoice) 0 else 1,
+                                onSelectedIndexChange = { offlineVoice = it == 0; saveNow() },
+                            )
+                        }
                     }
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         // Key 不在这一端（浏览器）时只报状态，跟 API Key 那一行同理
@@ -419,12 +431,12 @@ internal fun ConfigPanel(
                             listOfNotNull(
                                 "联网搜索（每千次 5 元）".takeIf { searchOn },
                                 "扫描件识别（每千页 1.5 元）".takeIf { cloudOcrOn },
-                                "语音识别".takeIf { voiceOn },
+                                "语音识别".takeIf { cloudVoiceOn },
                             ).joinToString("、")
                         } else {
                             listOfNotNull(
                                 "联网搜索（每千次 5 元）与扫描件识别（每千页 1.5 元）".takeIf { searchOn },
-                                "语音识别".takeIf { voiceOn },
+                                "语音识别".takeIf { cloudVoiceOn },
                             ).joinToString("、")
                         }
                         Text(

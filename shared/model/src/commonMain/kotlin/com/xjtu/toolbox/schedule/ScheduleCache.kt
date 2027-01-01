@@ -43,6 +43,21 @@ object ScheduleCache {
     private fun startKey(termCode: String) = "start_date_$termCode"
     private fun weeksKey(termCode: String) = "term_weeks_$termCode"
 
+    private val fixedTimetableKeys = setOf(
+        HOLIDAY_KEY, CURRENT_TERM_KEY, CONFIRMED_TERM_KEY, LAST_TERM_KEY, TERM_LIST_KEY, ScheduleTermStore.CACHE_KEY,
+    )
+    private val termSuffix = Regex("""[0-9]{4}-[0-9]{4}-[0-9]{1,2}$""")
+
+    /** Only the timetable family may go into the portable offline schedule file. */
+    fun isTimetableKey(key: String): Boolean {
+        if (key in fixedTimetableKeys) return true
+        val term = termSuffix.find(key)?.value ?: return false
+        return key == rawKey(term) || key == optimizedScheduleKey(term) ||
+            key == startKey(term) || key == weeksKey(term) || key == examsKey(term) ||
+            key == textbookKey(term) || key == "credits_$term" || key == "unscheduled_$term" ||
+            key == "dismissed_$term"
+    }
+
     /** 按类型读一个键；过期、不存在、或读不回来（旧格式损坏）都返回 null。 */
     private inline fun <reified T> ScheduleCacheStore.read(key: String, ttlMs: Long): T? = readAs(key, ttlMs)
 

@@ -4,12 +4,21 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
+import com.xjtu.toolbox.platform.CollectionRows
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.platform.collectionSuffix
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.util.AppJson
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
@@ -42,54 +51,103 @@ object LmsDueStore {
     private val LmsDue.key get() = Triple(courseId, activityId, exam)
 
     private fun store(account: String): KeyValueStore =
-        keyValueStore("lms_due" + AccountContext.suffixFor(account.ifEmpty { null }))
+        keyValueStore("lms_due" + collectionSuffix(account.ifEmpty { null }))
 
     /** iOS 原先的存储名。账号只有字母数字时和 [store] 是同一份。 */
     private fun oldIosStore(account: String): KeyValueStore? = AccountContext.scheduleSuffix(account.ifEmpty { null })
-        .takeIf { it != AccountContext.suffixFor(account.ifEmpty { null }) }?.let { keyValueStore("lms_due$it") }
+        .takeIf { it != collectionSuffix(account.ifEmpty { null }) }?.let { keyValueStore("lms_due$it") }
 
-    fun load(account: String): List<LmsDue> = runCatching { readItems(account) }.getOrDefault(emptyList())
+    fun load(account: String): List<LmsDue> = runCatching {
+        readRaw(store(account), account)?.let(::decode).orEmpty()
+    }.getOrDefault(emptyList())
 
-    private fun readItems(account: String): List<LmsDue> {
-        val kv = store(account)
-        return (kv.getString(WITH_SOURCE) ?: kv.getString(KEY) ?: oldIosStore(account)?.getString(KEY))?.let(::decode).orEmpty()
-    }
+    private fun readRaw(kv: KeyValueStore, account: String?): String? =
+        kv.getString(WITH_SOURCE) ?: kv.getString(KEY) ?: account?.let(::oldIosStore)?.getString(KEY)
+
+    internal fun findIn(kv: KeyValueStore, courseId: Int, activityId: Int, exam: Boolean): LmsDue? =
+        kv.withFreshSnapshot {
+            val key = if (kv.contains(WITH_SOURCE)) WITH_SOURCE else KEY
+            val matches = if (kv is CollectionRows.Store && kv.supportsRows(key)) {
+                kv.editRows(key) {
+                    find(emptyList(), CollectionRows.dueId(courseId, activityId, exam))
+                        .map { AppJson.decodeFromJsonElement<LmsDue>(it) }
+                }
+            } else {
+                kv.getString(key)?.let(::decode).orEmpty().filter { it.key == Triple(courseId, activityId, exam) }
+            }
+            matches.maxByOrNull { it.fetchedAt }
+        }
 
     private fun decode(raw: String): List<LmsDue> = runCatching { AppJson.decodeFromString<List<LmsDue>>(raw) }
         .onFailure { Log.w(TAG, "作业截止缓存解析失败", it) } // l10n-ignore
         .getOrDefault(emptyList())
 
-    private fun <T> write(account: String, block: (KeyValueStore) -> T): T = synchronizedBlock(writeLock) {
-        val kv = store(account)
-        kv.withFreshSnapshot { block(kv) }
+    // 行存储导入的记录可能含有新版字段。按作业身份保留它们，但不能带回已被清空的截止来源等已知字段。
+    private val knownFields by lazy { Json(AppJson) { explicitNulls = true }.encodeToJsonElement(LmsDue()).jsonObject.keys }
+    private class Snapshot(
+        val items: List<LmsDue>,
+        val extra: Map<Triple<Int, Int, Boolean>, JsonObject> = emptyMap(),
+    )
+
+    private fun readForUpdate(kv: KeyValueStore, account: String?): Snapshot {
+        val raw = readRaw(kv, account) ?: return Snapshot(emptyList())
+        if (kv !is CollectionRows.Store || !kv.supportsRows(WITH_SOURCE)) return Snapshot(decode(raw))
+        val extra = mutableMapOf<Triple<Int, Int, Boolean>, JsonObject>()
+        val rows = runCatching { AppJson.parseToJsonElement(raw).jsonArray }
+            .onFailure { Log.w(TAG, "作业截止缓存解析失败", it) } // l10n-ignore
+            .getOrElse { return Snapshot(emptyList()) }
+        val items = rows.mapNotNull { row ->
+            if (row !is JsonObject) return@mapNotNull null
+            val item = runCatching { AppJson.decodeFromJsonElement<LmsDue>(row) }
+                .onFailure { Log.w(TAG, "作业截止记录解析失败", it) } // l10n-ignore
+                .getOrNull() ?: return@mapNotNull null
+            val unknown = row - knownFields
+            if (unknown.isNotEmpty()) extra[item.key] = JsonObject(unknown)
+            item
+        }
+        return Snapshot(items, extra)
     }
 
     /**
      * 与本机记录合并后存下，待办收纳跟着更新，返回合并后的全部。
      * 两处都写成才算完成，任一步失败都抛给调用方重试；空列表也要写，好清掉旧待办。
      */
-    fun save(items: List<LmsDue>, account: String): List<LmsDue> = write(account) { kv ->
-        val now = Clock.System.now()
+    fun save(items: List<LmsDue>, account: String): List<LmsDue> = synchronizedBlock(writeLock) {
+        saveTo(store(account), items, Clock.System.now(), account)
+    }
+
+    internal fun saveTo(
+        kv: KeyValueStore,
+        items: List<LmsDue>,
+        now: Instant,
+        account: String? = null,
+    ): List<LmsDue> = kv.withFreshSnapshot {
+        val current = readForUpdate(kv, account)
         val early = earlyConfirmations(kv, now)
-        val merged = mergeDue(readItems(account), items, now).map { item ->
+        val merged = mergeDue(current.items, items, now).map { item ->
             val at = early["${item.courseId}:${item.activityId}"]
             if (at == null || item.exam) item else item.confirmed(at)
         }
-        persist(kv, merged, account)
+        persist(kv, merged, account, current)
         merged
     }
 
     /** 在盒子里看到这份作业已经交了：只改这一份的提交状态，截止和它的来源不变。 */
-    fun confirmSubmitted(account: String, courseId: Int, activityId: Int) = write(account) { kv ->
-        val current = readItems(account)
+    fun confirmSubmitted(account: String, courseId: Int, activityId: Int) = synchronizedBlock(writeLock) {
+        val kv = store(account)
+        kv.withFreshSnapshot { confirmSubmitted(kv, account, courseId, activityId) }
+    }
+
+    private fun confirmSubmitted(kv: KeyValueStore, account: String, courseId: Int, activityId: Int) {
+        val current = readForUpdate(kv, account)
         val now = Clock.System.now()
-        if (current.none { it.courseId == courseId && it.activityId == activityId && !it.exam }) {
+        if (current.items.none { it.courseId == courseId && it.activityId == activityId && !it.exam }) {
             // 首次采集还没返回。只在本账号记下确认时间，不往日程或周报里插入空标题的作业
             val early = earlyConfirmations(kv, now) + ("$courseId:$activityId" to now.toEpochMilliseconds())
             kv.putStringDurably(EARLY_CONFIRMATIONS, AppJson.encodeToString(early))
         } else {
             // 可能上次截止已落盘、收纳写入失败，状态没变也要重新写
-            persist(kv, confirmSubmitted(current, courseId, activityId, now.toEpochMilliseconds()), account)
+            persist(kv, confirmSubmitted(current.items, courseId, activityId, now.toEpochMilliseconds()), account, current)
         }
     }
 
@@ -98,9 +156,12 @@ object LmsDueStore {
         oldIosStore(account)?.clear()
     }
 
-    private fun persist(kv: KeyValueStore, merged: List<LmsDue>, account: String) {
-        kv.putStringDurably(WITH_SOURCE, AppJson.encodeToString(merged))
-        InboxStore.setTodosDurably(InboxCategories.LMS, OwnInbox.lmsTodos(merged), account.ifEmpty { null })
+    private fun persist(kv: KeyValueStore, merged: List<LmsDue>, account: String?, current: Snapshot) {
+        val raw = if (current.extra.isEmpty()) AppJson.encodeToString(merged) else JsonArray(merged.map { item ->
+            JsonObject(current.extra[item.key].orEmpty() + AppJson.encodeToJsonElement(item).jsonObject)
+        }).toString()
+        kv.putStringDurably(WITH_SOURCE, raw)
+        if (account != null) InboxStore.setTodosDurably(InboxCategories.LMS, OwnInbox.lmsTodos(merged), account.ifEmpty { null })
     }
 
     private fun earlyConfirmations(kv: KeyValueStore, now: Instant): Map<String, Long> {

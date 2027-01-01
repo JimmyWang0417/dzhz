@@ -90,6 +90,7 @@
   "shell_tabs_duplicate_id": "Tab IDs must be unique",
   "match_camera_failed": "Unable to open camera",
   "match_camera_aim_qr": "Align with the QR code on their screen",
+  "game_merge_crashed": "Game crashed; please reopen it",
   "plugin_tab_installed": "Installed",
   "plugin_tab_subscriptions": "Subscriptions",
   "plugin_tab_market": "Market",

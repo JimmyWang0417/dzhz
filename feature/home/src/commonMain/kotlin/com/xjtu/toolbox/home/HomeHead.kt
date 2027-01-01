@@ -379,6 +379,7 @@ private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHea
         headline.line?.let { line ->
             val solo = headline.lead == null
             val from = if (solo) line.from(now, strings) else null
+            val editName = { state.editName(anchor) }
             HeadLine(
                 head, if (from != null) line.title() else line.text(tip, now, strings),
                 modifier = Modifier.morphSource(anchor),
@@ -386,7 +387,7 @@ private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHea
                 onClick = when (line) {
                     is HeadItem.Todo -> ({ host.openTodo(line) })
                     is HeadItem.Exam -> ({ host.onRoute(AppRoute.Schedule) })
-                    is HeadItem.AskName -> ({ state.editName(anchor) })
+                    is HeadItem.AskName -> editName
                     // 公告、小贴士要看正文、要能关掉，都在弹层里做
                     is HeadItem.Notice, HeadItem.Tip -> openSheet
                     is HeadItem.Hint, HeadItem.Empty -> if (solo) ({ host.onRoute(AppRoute.Schedule) }) else null
@@ -430,10 +431,13 @@ private fun HeadItem.text(tip: Tip?, now: LocalDateTime, strings: HomeStringsTab
         }
         strings.headLineItem(prefix, item.title)
     }
-    is HeadItem.Exam -> (when (val days = (exam.startAt.date.toEpochDays() - now.date.toEpochDays()).toInt()) {
-        0, 1, 2 -> strings.headExamSoon(HomeHero.dateLabel(exam.startAt.date, now.date), exam.title)
-        else -> strings.headExamDaysLater(days, exam.title)
-    }) + exam.weather?.let { " · $it" }.orEmpty()
+    is HeadItem.Exam -> {
+        val label = when (val days = (exam.startAt.date.toEpochDays() - now.date.toEpochDays()).toInt()) {
+            0, 1, 2 -> strings.headExamSoon(HomeHero.dateLabel(exam.startAt.date, now.date), exam.title)
+            else -> strings.headExamDaysLater(days, exam.title)
+        }
+        label + exam.weather?.let { " · $it" }.orEmpty()
+    }
     is HeadItem.Notice -> {
         val prefix = if (bulletin.isPoll) strings.bulletinKindPoll else if (urgent) bulletinLevelLabel(bulletin.level, strings) else strings.headNoticePrefix
         strings.headLineItem(prefix, bulletin.title)

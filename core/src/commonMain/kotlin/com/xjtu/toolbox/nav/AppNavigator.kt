@@ -19,6 +19,20 @@ class AppNavigator(
     val current: AppRoute
         get() = backStack.lastOrNull() as? AppRoute ?: AppRoute.Main
 
+    /** 固定页共用 Main 栈项。回调执行时区分底栏实例与同路由的详情页。 */
+    fun isVisibleRoute(
+        tabs: com.xjtu.toolbox.main.MainTabState,
+        route: AppRoute,
+        tabId: String?,
+        visible: Boolean,
+    ): Boolean {
+        if (!visible) return false
+        if (tabId == null) return current == route
+        if (current != AppRoute.Main || tabs.bar.isEmpty()) return false
+        val selected = tabs.bar.firstOrNull { it.id == tabs.selectedId } ?: tabs.bar.first()
+        return selected.id == tabId && selected.route == route
+    }
+
     /**
      * 跳转到 [route]。
      *

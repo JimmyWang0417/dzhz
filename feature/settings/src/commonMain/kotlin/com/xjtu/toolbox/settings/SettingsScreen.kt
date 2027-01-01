@@ -559,7 +559,7 @@ fun SettingsScreen(
 
     val aboutGroup: @Composable () -> Unit = {
         val copy = rememberCopyText()
-        SmallTitle(strings.groupAbout)
+        if (!LocalSettingsSubPage.current) SmallTitle(strings.groupAbout)
         SettingsCard {
             // 五击版本号解锁开发者选项（#843），与系统进入开发者选项的节奏一致：
             // 2 秒内点满 5 次触发；没有开发者选项的端（host.onDevOptionsUnlocked == null）不计数
@@ -742,7 +742,9 @@ fun SettingsScreen(
         PageLevelContent(groupLevel, onBack = { openGroupKey = null }) {
             Box(Modifier.fillMaxSize().underPageLevel(aboutLevel, customLevel)) {
                 groups.firstOrNull { it.key == shownGroupKey && !it.fullPage }?.let { group ->
-                    SettingsSubPage(title = group.title, onBack = { openGroupKey = null }) { group.body() }
+                    SettingsSubPage(title = group.title, onBack = { openGroupKey = null }) {
+                        CompositionLocalProvider(LocalSettingsSubPage provides true) { group.body() }
+                    }
                 }
             }
         }
@@ -934,6 +936,8 @@ fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composable Colu
         }
     }
 }
+
+private val LocalSettingsSubPage = staticCompositionLocalOf { false }
 
 private const val NO_PAGE = -1
 private const val CREDITS_PAGE = -2

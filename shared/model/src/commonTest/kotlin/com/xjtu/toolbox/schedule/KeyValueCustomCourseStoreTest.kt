@@ -37,6 +37,20 @@ class KeyValueCustomCourseStoreTest {
     )
 
     @Test
+    fun accountBoundStoreRejectsForeignReadsAndWrites() = runTest {
+        val prefs = MapPrefs()
+        val store = KeyValueCustomCourseStore(prefs, ownerAccountId = "a")
+        val own = course("mine")
+        val id = store.insert(own)
+        val foreign = own.copy(id = id, accountId = "b")
+        assertFailsWith<IllegalArgumentException> { store.insert(foreign) }
+        assertFailsWith<IllegalArgumentException> { store.saveTogether(listOf(foreign), emptyList()) }
+        assertFailsWith<IllegalArgumentException> { store.delete(foreign) }
+        assertFailsWith<IllegalArgumentException> { store.getAll("b") }
+        assertEquals(listOf(own.copy(id = id)), store.getAll("a"))
+    }
+
+    @Test
     fun badRowIsSkippedOthersSurviveAndOriginalIsKept() = runTest {
         val prefs = MapPrefs()
         val store = KeyValueCustomCourseStore(prefs)

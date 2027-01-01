@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.lms.LMS_MESSAGE_PAGE_SIZE
@@ -140,6 +141,92 @@ class LmsReminderTest {
         val current = state.generation(messages)
         state.setEnabled(due, false)
         assertTrue(!state.lmsCurrent(messages, state.generation(due) - 1, current))
+    }
+
+    private suspend fun dispatchLearning(
+        notices: List<LmsNotification> = emptyList(),
+        active: () -> String = { owner },
+        quiet: (String, ReminderMessage) -> Long? = { _, _ -> null },
+        todo: LmsTodo = homework,
+        lookup: suspend (Int) -> Set<Int>,
+    ) = CampusReminderWork(state).dispatch(
+        CampusWatch.LEARNING.taskId, null,
+        cache = { _, _ -> error("cache") }, holidays = { error("holidays") },
+        timetable = { _, _ -> error("timetable") },
+        learning = { _, _, read -> read({ listOf(todo) }, { _, _ -> notices }, lookup) },
+        grades = { _, _ -> error("grades") }, balance = { _, _ -> error("balance") },
+        active = { Account(accountId = active()) }, quietUntil = quiet,
+    )
+
+    @Test fun dispatchForwardsQuietDeadlineAndSkipsLookupsByDefault() = runBlocking {
+        var queries = 0
+        val output = dispatchLearning(quiet = { recipient, row ->
+            assertEquals(owner, recipient)
+            assertEquals(ReminderMessage.LMS, row.tag)
+            1_900_000_000_000L
+        }) { queries++; emptySet() }
+        assertEquals(0, queries)
+        assertTrue("\"quietUntil\":1900000000000" in output)
+    }
+
+    @Test fun dispatchHidesCompletedHomeworkButRetainsHistoryAndUncertainReminders() = runBlocking {
+        state.filterCompletedLms = true
+        val courses = mutableListOf<Int>()
+        assertEquals("", dispatchLearning { courses += it; setOf(1) })
+        assertEquals(listOf(2), courses)
+        assertEquals(1, LmsDueStore.load(owner).size)
+        val retry = dispatchLearning { error("offline") }
+        assertTrue(retry.isNotEmpty() && "quietUntil" !in retry)
+    }
+
+    @Test fun onlyMessagesSubscribedFiltersCompletedDeadlinesDuringDispatch() = runBlocking {
+        state.setEnabled(due, false)
+        state.filterCompletedLms = true
+        val notices = listOf(message(1, "homework_expiring").copy(courseId = 2, activityId = 1))
+        assertEquals("", dispatchLearning(notices) { setOf(1) })
+        assertTrue(dispatchLearning(notices) { emptySet() }.isNotEmpty())
+    }
+
+    @Test fun dispatchFiltersCompletedHomeworkWhoseDeadlineCameFromMessages() = runBlocking {
+        state.filterCompletedLms = true
+        val notice = message(1, "homework_expiring").copy(
+            courseId = homework.courseId, activityId = homework.id, deadline = homework.endTime,
+        )
+        val courses = mutableListOf<Int>()
+        val output = dispatchLearning(listOf(notice), todo = homework.copy(endTime = null)) {
+            courses += it
+            setOf(homework.id)
+        }
+        assertEquals(listOf(homework.courseId), courses)
+        assertEquals("", output)
+        val saved = LmsDueStore.load(owner).single()
+        assertEquals(notice.deadline, saved.deadline)
+        assertEquals(notice.timestamp, saved.deadlineNotificationAt)
+        assertTrue(!saved.submitted)
+    }
+
+    @Test fun dispatchRetainsNewerResubmissionDuringCompletionLookup() = runBlocking {
+        state.filterCompletedLms = true
+        val reopened = homework.copy(title = "退回重交")
+        val output = dispatchLearning {
+            val newer = LmsDueStore.merge(listOf(reopened), emptyList(), now + 1.hours)
+            LmsDueStore.save(newer, owner)
+            setOf(homework.id)
+        }
+        assertTrue("退回重交" in output)
+        assertEquals(reopened.title, LmsDueStore.load(owner).single().title)
+    }
+
+    @Test fun switchDuringCompletionLookupDoesNotWriteOrPublishForOldAccount() = runBlocking {
+        state.filterCompletedLms = true
+        var account = owner
+        val output = dispatchLearning(active = { account }, quiet = { _, _ -> error("stale notice") }) {
+            account = another
+            emptySet()
+        }
+        assertEquals(another, account)
+        assertEquals("", output)
+        assertTrue(LmsDueStore.load(owner).isEmpty())
     }
 
     @Test fun messagesCarryTheirRecipient() {

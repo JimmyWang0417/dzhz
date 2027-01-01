@@ -273,6 +273,7 @@
   "empty_term_title": "No classes this term",
   "empty_week_subtitle": "Week {week} is free",
   "empty_week_title": "No classes this week",
+  "err_account_switched": "Account switched",
   "err_demo_unavailable": "Not available in demo mode",
   "err_login_required_schedule": "Sign in to view your class schedule",
   "err_need_term_before_add": "Term info unavailable. Pull to refresh before adding.",

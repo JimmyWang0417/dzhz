@@ -104,5 +104,14 @@ class BalanceCardStore(account: String) {
         }
     }
 
+    /** 流水更新不代表余额也刷新了，保留上次成功查询的金额和时间。 */
+    fun updateSpending(today: LocalDate, summary: TodaySpendSummary, isCurrent: () -> Boolean) {
+        prefs.withFreshSnapshot {
+            val existing = read()
+            val next = existing.refresh(existing.balance, existing.cacheTime, today, summary)
+            if (isCurrent()) prefs.putString("summary", Json.encodeToString(next))
+        }
+    }
+
     fun clear() = prefs.withFreshSnapshot { prefs.remove("summary") }
 }

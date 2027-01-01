@@ -118,6 +118,16 @@ internal class QrAlignmentPattern(
 internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
 
     private val possibleCenters = mutableListOf<QrFinderPattern>()
+
+    /** 缺一角时 find 会失败，剩下两角仍可用于桌贴定位块修复。 */
+    fun candidates(): List<QrFinderPattern> {
+        try {
+            find(tryHarder = true)
+        } catch (_: QrNotFoundException) {
+            // Preserve the partial scan.
+        }
+        return possibleCenters
+    }
     private var hasSkipped = false
     private val crossCheckStateCount = IntArray(5)
 

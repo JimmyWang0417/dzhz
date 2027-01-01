@@ -124,7 +124,7 @@ internal class IosReplays(private val workspace: IosWorkspace, session: IosCampu
     }
 
     suspend fun states(activityId: Int): Map<String, String> =
-        manager.getAllTasks().filter { it.activityId == activityId }.sortedBy { it.createTime }.associate { it.videoUrl to it.status }
+        manager.replayDownloadStates(activityId)
 
     /** 下完的回放直接在 App 里播；没下完或不是自己的返回 null。 */
     fun playback(task: DownloadTask): VideoPlayRequest? {
@@ -175,6 +175,8 @@ private class IosReplayEngine(private val transfer: DownloadEngine) : DownloadEn
 private class IosReplayFiles(private val workspace: IosWorkspace) : DownloadFileSystem {
     private val accountRoot = iosDownloadsRoot(workspace.accountId)
     override val downloadRoot = "$accountRoot/$REPLAY_FOLDER"
+
+    override fun ownsPrivateDownload(path: String): Boolean = ownsVideo(path)
 
     fun ownsVideo(path: String): Boolean {
         if (!workspace.isCurrent() || !path.startsWith("$downloadRoot/") || !path.endsWith(".mp4")) return false

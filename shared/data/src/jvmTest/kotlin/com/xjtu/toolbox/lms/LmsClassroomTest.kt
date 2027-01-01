@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.util.AppJson
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlinx.coroutines.runBlocking
 import kotlin.test.assertEquals
@@ -95,5 +96,27 @@ class LmsClassroomTest {
         assertTrue(parseClassroomItems(json("""{"interactions":[]}"""), 7).isEmpty())
         assertFailsWith<IllegalStateException> { parseClassroomItems(json("""{"error":"login"}"""), 7) }
         assertFailsWith<IllegalStateException> { parseClassroomItems(json("""[{"unknown":42}]"""), 7) }
+    }
+
+    @Test fun classroomUsesFixedReadPathsAndCurrentIdentity() = runTest {
+        val paths = mutableListOf<String>()
+        var uid: Int? = 42
+        val api = LmsClassroomApi(get = { path ->
+            paths += path
+            if (path.endsWith("/is-ongoing")) json("true") else json("[]")
+        }, userId = { uid })
+        assertTrue(api.currentRollcalls(7).isEmpty())
+        assertTrue(api.rollcalls(7).isEmpty())
+        assertTrue(api.ongoingInteractions(7).isEmpty())
+        assertTrue(api.interactions(7).isEmpty())
+        uid = null
+        assertFailsWith<IllegalStateException> { api.rollcalls(7) }
+        assertFailsWith<IllegalArgumentException> { api.interactions(0) }
+        assertEquals(listOf(
+            "api/course/7/student-onprogress-rollcalls",
+            "api/course/7/student/42/rollcalls",
+            "api/courses/interaction/on-going",
+            "api/courses/7/interactions",
+        ), paths)
     }
 }

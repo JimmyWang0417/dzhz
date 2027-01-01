@@ -138,6 +138,9 @@ private val PaperInset: Color @Composable get() = LocalPosterColors.current.pape
  */
 class MealReportExport(val label: String, val export: suspend (ImageBitmap) -> Unit)
 
+fun mealReportShareExport(shareImage: suspend (ImageBitmap, String, String) -> Unit): MealReportExport =
+    MealReportExport(CampusStrings.current.cardSaveAndShare) { image -> shareImage(image, "meal-report.png", CampusStrings.current.cardShareMealReport) }
+
 /** 海报上的日期，`yyyy.MM.dd`。 */
 private fun LocalDate.dotted(): String =
     "$year." + month.number.toString().padStart(2, '0') + "." + day.toString().padStart(2, '0')

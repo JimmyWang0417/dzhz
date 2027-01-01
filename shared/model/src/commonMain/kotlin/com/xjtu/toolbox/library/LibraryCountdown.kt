@@ -25,6 +25,8 @@ data class LibraryBookingTimer(
     val kind: LibraryCountdownKind,
     val deadlineEpochMs: Long?,
     val observedAtEpochMs: Long,
+    /** 暂离起始时的时限，刷新跨过饭点时保持不变。 */
+    val leaveMinutes: Long? = null,
 )
 
 /** 图书馆倒计时时长、饭点窗口与纯 Kotlin 格式化规则（跨端与通知共用唯一口径）。 */
@@ -89,6 +91,7 @@ object LibraryCountdownRules {
         area = area,
         kind = LibraryCountdownKind.LEAVE,
         deadlineEpochMs = nowEpochMs + leaveDurationMinutes(minuteOfDay) * MINUTE_MS,
+        leaveMinutes = leaveDurationMinutes(minuteOfDay),
         observedAtEpochMs = nowEpochMs,
     )
 

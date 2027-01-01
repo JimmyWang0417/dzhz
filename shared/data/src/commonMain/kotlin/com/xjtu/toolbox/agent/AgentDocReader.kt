@@ -28,6 +28,9 @@ class OversizedDocument : IllegalArgumentException("文件过大，解开后超�
 interface AgentDocBackend {
     val zip: BoundedZip.Codec
 
+    /** 默认按文件内容复用识别结果，支持切换账号的宿主可在键中加入会话标识。 */
+    fun ocrCacheKey(bytes: ByteArray): String = AgentDocReader.contentKey(bytes)
+
     /** 没有 OCR 可用时，读不了老式 doc、ppt 的说明，写清用户能怎么办。 */
     val legacyOfficeNote: String get() = "老式 doc/ppt 要在小岱设置里开联网搜索并填 DeepSeek Key 才能识别；也可以另存为 docx、pptx 或 PDF 再读"
 
@@ -139,7 +142,7 @@ object AgentDocReader {
 
     private suspend fun legacyOffice(backend: AgentDocBackend, name: String, bytes: ByteArray, pages: String?, ocr: AgentOcrClient?): Doc {
         if (ocr == null) return Doc("result: needs_ocr; file: $name; ${backend.legacyOfficeNote}")
-        return when (val r = cachedOcr(ocr, contentKey(bytes), name, bytes)) {
+        return when (val r = cachedOcr(ocr, backend.ocrCacheKey(bytes), name, bytes)) {
             is AgentOcrClient.Result.Failed -> Doc(ToolReply.failed("ocr", r.reason))
             is AgentOcrClient.Result.Ok ->
                 if (ext(name) == "ppt") slides(name, r.pages, pages) else chunk(name, r.pages.joinToString("\n"), pages)

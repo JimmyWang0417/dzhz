@@ -5,6 +5,7 @@ import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.lms.l10n.LmsStrings
 import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,8 @@ class DownloadManager(
     private val fileSystem: DownloadFileSystem,
     /** 跑下载任务的作用域（Android 传 `Dispatchers.IO + SupervisorJob()`）。 */
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
+    /** Optional platform duration grant for the lifetime of an explicitly scheduled worker. */
+    private val runWorker: suspend (suspend () -> Unit) -> Unit = { it() },
 ) : DownloadsHost {
 
     /** 回放视频的保存目录，供界面展示用。别在 UI 里另写一份字符串，改了目录就会不一致。 */
@@ -64,9 +67,6 @@ class DownloadManager(
     /** 屏只认「有变化」这一个信号（见 [DownloadsHost.changes]）：把真进度流摊平成一发一发。 */
     override val changes: Flow<Unit> get() = progressFlow.map { }
 
-    /** 已经核对过「文件在不在」的已完成行（id + 路径）。 */
-    private val verified = HashSet<Pair<Long, String>>()
-
     init {
         scope.launch {
             lock.withLock {
@@ -79,15 +79,20 @@ class DownloadManager(
 
     /**
      * 记录说下完了、本机却没有文件（换机导入的存档、用户在文件管理里删了）：改成失败，详情页和这里都能重新下载。
-     * 每一行只查一次；导入存档后新进来的行在下一次 [snapshot] 时查。调用方持有 [lock]。
+     * 文件可能在进程存活期间被清理或截断，不能复用上次核对结果。调用方持有 [lock]。
      */
-    private suspend fun verifyCompleted() {
+    private suspend fun verifyCompleted(activityId: Int? = null) {
         store.getCompletedTasks().forEach { task ->
-            if (!verified.add(task.id to task.filePath)) return@forEach
-            if (fileSystem.fileSize(task.filePath) <= 0L) {
+            if (activityId != null && task.activityId != activityId) return@forEach
+            if (!hasCompleteFile(task)) {
                 store.updateStatus(task.id, DownloadStatus.FAILED, MISSING_FILE)
             }
         }
+    }
+
+    private suspend fun hasCompleteFile(task: DownloadTask): Boolean {
+        val size = fileSystem.fileSize(task.filePath)
+        return size > 0L && size >= maxOf(task.fileSize, task.downloadedSize)
     }
 
     /**
@@ -105,6 +110,12 @@ class DownloadManager(
     override suspend fun snapshot(): DownloadsSnapshot {
         lock.withLock { verifyCompleted() }
         return DownloadsSnapshot(tasks = getAllTasks(), stats = getDownloadStats())
+    }
+
+    /** Reopening a lesson must not advertise a deleted or truncated replay as downloaded. */
+    suspend fun replayDownloadStates(activityId: Int): Map<String, String> = lock.withLock {
+        verifyCompleted(activityId)
+        store.getAll().filter { it.activityId == activityId }.replayDownloadStates(activityId)
     }
 
     /**
@@ -136,7 +147,7 @@ class DownloadManager(
                     val existing = byKey[key]?.maxByOrNull { it.createTime }
                     when {
                         existing == null -> store.insert(newTask(item, key, courseDir, courseName, activityTitle, activityId, taken))
-                        existing.status == DownloadStatus.COMPLETED && fileSystem.fileSize(existing.filePath) > 0L -> existing.id
+                        existing.status == DownloadStatus.COMPLETED && hasCompleteFile(existing) -> existing.id
                         existing.status == DownloadStatus.DOWNLOADING || existing.status == DownloadStatus.PENDING -> existing.id
                         else -> existing.id.also { store.requeue(it, item.url) }
                     }
@@ -193,7 +204,22 @@ class DownloadManager(
         if (task.status != DownloadStatus.PENDING) store.updateStatus(taskId, DownloadStatus.PENDING)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             previous?.join()
-            semaphore.withPermit { executeDownload(taskId) }
+            semaphore.withPermit {
+                try {
+                    runWorker { executeDownload(taskId) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    // 租约申请可能在执行器启动前失败；释放阶段的异常不能覆盖已完成或暂停的状态。
+                    val pending = lock.withLock status@{
+                        val row = store.getById(taskId)
+                        if (row?.status != DownloadStatus.PENDING) return@status null
+                        store.updateStatus(taskId, DownloadStatus.FAILED, FriendlyError.of(failure, LmsStrings.of(AppLocale.current).actionDownload))
+                        row
+                    }
+                    if (pending != null) emitProgress(taskId, pending.downloadedSize, pending.fileSize, DownloadStatus.FAILED)
+                }
+            }
         }
         workers[taskId] = job
         job.invokeOnCompletion {
@@ -230,10 +256,8 @@ class DownloadManager(
 
             store.updateProgress(taskId, outcome.downloadedBytes, outcome.totalBytes)
             store.updateStatus(taskId, DownloadStatus.COMPLETED)
-            // 刚在本机下完的，文件一定在，不用再核对
-            lock.withLock { verified.add(taskId to task.filePath) }
             emitProgress(taskId, outcome.downloadedBytes, outcome.totalBytes, DownloadStatus.COMPLETED)
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             // 暂停 / 取消：状态由发起方写（pause 写 paused，cancel 删记录），这里只把取消原样抛出去，绝不能落到「失败」
             throw e
         } catch (e: Exception) {
@@ -306,9 +330,11 @@ class DownloadManager(
         emitProgress(taskId, -1, -1, DownloadStatus.CANCELLED)
         if (!deleteFile && task.status == DownloadStatus.COMPLETED) return
         // 旧版本可能有几行指着同一个文件：还有别的行用着就不删
-        if (store.existsByFilePath(task.filePath)) return
-        engine.discardPartial(task.filePath)
-        fileSystem.deleteFile(task.filePath)
+        lock.withLock {
+            if (store.existsByFilePath(task.filePath) || !fileSystem.ownsPrivateDownload(task.filePath)) return
+            engine.discardPartial(task.filePath)
+            if (fileSystem.ownsPrivateDownload(task.filePath)) fileSystem.deleteFile(task.filePath)
+        }
     }
 
     /** 计数那三个数（[snapshot] 与屏上那一行都读它）。 */

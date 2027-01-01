@@ -309,6 +309,9 @@ fun AccountProfileContent(
     topPadding: androidx.compose.ui.unit.Dp = 0.dp,
     /** 演示账号不显示投喂入口。 */
     sponsor: Boolean = false,
+    avatar: ImageBitmap? = null,
+    avatarVersion: Int = 0,
+    onAvatarClick: (() -> Unit)? = null,
     extra: @Composable ColumnScope.() -> Unit = {},
 ) {
     val strings = AccountStrings.current
@@ -319,7 +322,7 @@ fun AccountProfileContent(
                 .readableWidth()
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, top = topPadding + 12.dp, end = 16.dp, bottom = bottomPadding + 12.dp),
+                .padding(start = 16.dp, top = topPadding + 12.dp, end = 16.dp, bottom = bottomPadding + 56.dp),
             verticalArrangement = Arrangement.spacedBy(PROFILE_GAP),
         ) {
             ProfileHeroCard(
@@ -327,9 +330,10 @@ fun AccountProfileContent(
                 name = name,
                 subtitle = listOfNotNull(accountId.takeIf { it != name }, subtitle).joinToString("\n"),
                 tags = emptyList(),
-                avatar = null,
-                avatarVersion = 0,
+                avatar = avatar,
+                avatarVersion = avatarVersion,
                 onClick = { onNavigate(AppRoute.Accounts) },
+                onAvatarClick = onAvatarClick,
             )
             ProfileMenuGroup {
                 ProfileAccountsRow(Color(0xFF5C6BC0), accountCount, onNavigate)

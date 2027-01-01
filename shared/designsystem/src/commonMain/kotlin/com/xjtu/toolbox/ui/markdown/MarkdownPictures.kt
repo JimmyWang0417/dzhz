@@ -15,6 +15,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalWindowInfo
 import com.mikepenz.markdown.model.ImageData
 import com.mikepenz.markdown.model.ImageTransformer
+import com.xjtu.toolbox.platform.publicImageLoads
 import io.github.dzhz.ui.platform.BitmapLruCache
 import io.github.dzhz.ui.platform.decodeImageForWidth
 import kotlinx.coroutines.CancellationException
@@ -59,14 +60,14 @@ internal class ByteMarkdownPictures(
         val key = width?.let { "$it:$url" }
         if (key != null) cache[key]?.let { return it }
         return try {
-            val bytes = load(url) ?: return null
-            val image = decodeImageForWidth(bytes, width ?: Int.MAX_VALUE) ?: return null
+            val image = publicImageLoads.read(url, "$width:fit:default", load) {
+                decodeImageForWidth(it, width ?: Int.MAX_VALUE)
+            } ?: return null
             currentCoroutineContext().ensureActive()
             if (key != null) cache[key] = image
             image
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
+        } catch (failure: Throwable) {
+            if (failure is CancellationException || failure is Error) throw failure
             null
         }
     }

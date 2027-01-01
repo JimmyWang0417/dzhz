@@ -2,7 +2,6 @@
 
 package com.xjtu.toolbox.game
 
-import kotlin.math.abs
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -98,17 +97,5 @@ private object IosGameAudio : GameAudio {
 }
 
 private fun ByteArray.toNSData(): NSData = usePinned { NSData.create(bytes = it.addressOf(0), length = size.convert()) }
-
-/** 线性插值变调：[rate] > 1 变快变高，与桌面同一个算法。 */
-private fun resample(x: FloatArray, rate: Float): FloatArray {
-    if (x.isEmpty() || abs(rate - 1f) < 0.01f) return x
-    return FloatArray((x.size / rate).toInt()) { i ->
-        val p = i * rate
-        val k = p.toInt()
-        val a = x[k.coerceAtMost(x.lastIndex)]
-        val b = x[(k + 1).coerceAtMost(x.lastIndex)]
-        a + (b - a) * (p - k)
-    }
-}
 
 actual fun gameAudio(): GameAudio = IosGameAudio

@@ -98,6 +98,7 @@ internal sealed interface ArchiveImportStep {
         val key: String,
         val value: StoreValue,
         val at: Long?,
+        val fillOnly: Boolean = false,
     ) : ArchiveImportStep
 
     /** 删掉端内一个键（只有镜像档会产生这一笔）。 */
@@ -170,5 +171,13 @@ internal sealed interface ArchiveUndo {
     data class RemoveFile(val suffix: String, val relPath: String) : ArchiveUndo
 
     /** 撤销一族行的写入（端上给的撤销记录）。 */
-    data class Rows(val relPath: String, val undo: RowsUndo) : ArchiveUndo
+    data class Rows(val relPath: String, val undo: RowsUndo, val partition: String?) : ArchiveUndo {
+        fun restore(target: ArchiveImportTarget): Boolean =
+            (partition == null || target.rowAccountPartition() == partition) && target.undoRows(relPath, undo)
+    }
+}
+
+internal fun ArchiveImportTarget.writeRowsForImport(step: ArchiveImportStep.WriteRows): ArchiveUndo.Rows {
+    val partition = rowAccountPartition()
+    return ArchiveUndo.Rows(step.relPath, writeRows(step.relPath, step.add, step.replace), partition)
 }

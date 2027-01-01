@@ -178,6 +178,23 @@ object StoreArchive {
         // 没声明成集合的「集合」还原回逗号串，见 [declaredValue]
         val fromWeb = validated.manifest.createdBy == WEB_CREATED_BY
 
+        // A projection is never authoritative for the whole store, even in mirror mode.
+        source.readOptional(AppearanceImport.optionalPath)?.let { raw ->
+            val base = com.xjtu.toolbox.settings.SettingsStore.APP_SETTINGS_FILE
+            if (validated.records.any { it.base == base || it.snapshot.rawName == base } || base in validated.manifest.stores) {
+                return ArchivePlanOutcome.Failed(SettingsStrings.current.storeArchiveArchiveContainsDuplicateAppearanceSettings)
+            }
+            val extra = try {
+                AppearanceImport.optionalAdditions(raw, target.readStore(base)?.keys.orEmpty())
+            } catch (_: Exception) {
+                return ArchivePlanOutcome.Failed(SettingsStrings.current.storeArchiveCannotReadOptionalAppearanceSettings)
+            }
+            extra.keys.forEach { (key, value) ->
+                steps += ArchiveImportStep.PutKey(base, key, value, null, fillOnly = true)
+            }
+            diff = diff.copy(keysAdded = extra.keys.size)
+        }
+
         validated.records.forEach record@{ record ->
             val snapshot = record.snapshot
             if (ArchiveRegistry.isExcluded(record.base) || ArchiveRegistry.isExcluded(snapshot.rawName)) return@record
@@ -301,7 +318,7 @@ object StoreArchive {
                 if ((unmapped[family] ?: 0) > 0) return@forEach
                 val (suffix, name) = family
                 val local = runCatching { target.listFiles(suffix, name) }.getOrElse { emptyList<String>() }
-                local.filterNot { it in keep }.forEach { stale ->
+                local.filterNot { it in keep || (!source.includesBinaryFiles && ArchiveBinaryPaths.isBinaryRelPath(it)) }.forEach { stale ->
                     steps += ArchiveImportStep.RemoveFile(suffix, stale)
                     diff = diff.copy(filesDeleted = diff.filesDeleted + 1)
                 }
@@ -320,6 +337,18 @@ object StoreArchive {
     fun apply(plan: ArchiveImportPlan, target: ArchiveImportTarget): ImportResult = land(plan, target).also { reloadPersonalSettings() }
 
     private fun land(plan: ArchiveImportPlan, target: ArchiveImportTarget): ImportResult {
+        // Recheck after the confirmation dialog, before applying any part of the palette.
+        val additions = plan.steps.filterIsInstance<ArchiveImportStep.PutKey>().filter { it.fillOnly }
+        if (additions.isNotEmpty()) {
+            val local = try {
+                target.readStore(additions.first().rawName)?.keys.orEmpty()
+            } catch (_: Exception) {
+                return ImportResult.Failed(SettingsStrings.current.sharedArchiveImportCannotVerifyLocalAppearanceSettings)
+            }
+            if (additions.any { AppearanceImport.conflicts(it.key, it.value, local) }) {
+                return ImportResult.Failed(SettingsStrings.current.sharedArchiveImportLocalAppearanceSettingsChangedPreview)
+            }
+        }
         val tolerant = plan.mode == ArchiveImportMode.MERGE
         val undo = mutableListOf<ArchiveUndo>()
         var keysWritten = 0
@@ -340,6 +369,7 @@ object StoreArchive {
                     is ArchiveImportStep.PutKey -> {
                         val before = target.readStore(step.rawName)
                         val old = before?.keys?.get(step.key)
+                        check(!step.fillOnly || old == null)
                         undo += if (old == null) {
                             ArchiveUndo.RemoveKey(step.rawName, step.key)
                         } else {
@@ -405,7 +435,7 @@ object StoreArchive {
                     }
                     // 一族行一次写完（Android 是一个事务）：要么整族落地，要么这一族一行没动
                     is ArchiveImportStep.WriteRows ->
-                        undo += ArchiveUndo.Rows(step.relPath, target.writeRows(step.relPath, step.add, step.replace))
+                        undo += target.writeRowsForImport(step)
                 }
             }.isSuccess
 
@@ -417,7 +447,7 @@ object StoreArchive {
                 }
                 continue
             }
-            if (!tolerant) {
+            if (!tolerant || (step is ArchiveImportStep.PutKey && step.fillOnly)) {
                 val strings = SettingsStrings.current
                 val unrestored = rollback(undo, target)
                 val tail = if (unrestored == 0) {
@@ -559,7 +589,7 @@ object StoreArchive {
                         target.removeFile(op.suffix, op.relPath) ||
                             target.readFile(op.suffix, op.relPath) == null &&
                             target.readBinaryFile(op.suffix, op.relPath) == null
-                    is ArchiveUndo.Rows -> target.undoRows(op.relPath, op.undo)
+                    is ArchiveUndo.Rows -> op.restore(target)
                 }
             }.getOrDefault(false)
             if (!restored) unrestored++
@@ -607,9 +637,13 @@ object StoreArchive {
         val records = mutableListOf<ArchiveCodec.StoreRecord>()
         storePaths.forEach { path ->
             val json = source.readStore(path) ?: return Validated.Failed(strings.archiveValidateStoreUnreadable(path))
-            records += runCatching { ArchiveCodec.decodeStore(json) }.getOrElse {
+            val record = runCatching { ArchiveCodec.decodeStore(json) }.getOrElse {
                 return Validated.Failed(strings.archiveValidateStoreDecode(path, it.message ?: it::class.simpleName.orEmpty()))
             }
+            if (ArchivePaths.parseStorePath(path) != Pair(record.base, record.suffix)) {
+                return Validated.Failed(strings.archiveValidateStoreDecode(path, strings.archiveCodecInvalidStore(record.snapshot.rawName)))
+            }
+            records += record
         }
         return Validated.Ok(manifest, storePaths.sorted(), records)
     }

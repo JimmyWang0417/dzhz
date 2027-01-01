@@ -273,6 +273,7 @@
   "empty_term_title": "本学期没有课程",
   "empty_week_subtitle": "第 {week} 周，课表留白",
   "empty_week_title": "这周没课",
+  "err_account_switched": "账号已切换",
   "err_demo_unavailable": "演示模式下该功能暂不可用",
   "err_login_required_schedule": "查看学校课表需要登录",
   "err_need_term_before_add": "缺少学期信息，下拉刷新后再添加",

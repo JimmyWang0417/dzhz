@@ -24,7 +24,7 @@ object ScheduleColorSeen {
     /** 最多记多少个课名：够盖几个学期，又不至于把这个 store 越写越大。 */
     private const val LIMIT = 200
 
-    private fun store() = keyValueStore("course_colors_seen" + AccountContext.safeSuffix())
+    private fun store() = keyValueStore("course_colors_seen" + AccountContext.scheduleSuffix(AccountContext.activeAccountId))
 
     /** 一行一个课名（课名里不会有换行；Web 那份「字符串集合」是按逗号拆的，不能用）。 */
     fun names(): List<String> =

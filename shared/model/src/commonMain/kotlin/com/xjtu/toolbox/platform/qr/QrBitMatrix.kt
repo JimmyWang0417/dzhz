@@ -10,6 +10,8 @@ internal class QrBitMatrix(val width: Int, val height: Int) {
         require(width >= 1 && height >= 1) { "两边都得大于 0：${width}x$height" }
     }
 
+    fun copy() = QrBitMatrix(width, height).also { bits.copyInto(it.bits) }
+
     fun get(x: Int, y: Int): Boolean = ((bits[y * rowSize + (x / 32)] ushr (x and 0x1f)) and 1) != 0
 
     fun set(x: Int, y: Int) {

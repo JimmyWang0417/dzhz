@@ -111,17 +111,15 @@ fun rememberAppSettingsHost(
     credentialStore: CredentialStore,
     onNetworkModeChanged: suspend () -> Unit,
     fullName: () -> String = { "" },
-    agentModelPage: (@Composable (title: String, onBack: () -> Unit) -> Unit)? = null,
-    agentAppearanceSection: (@Composable () -> Unit)? = null,
-    agentReminderSection: (@Composable () -> Unit)? = null,
+    agentSections: AgentSettingsSections? = null,
 ): SettingsHost {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
-    return remember(credentialStore, context, scope, uriHandler, agentModelPage, agentAppearanceSection, agentReminderSection) {
+    return remember(credentialStore, context, scope, uriHandler, fullName, agentSections) {
         AppSettingsHost(
             context, credentialStore, scope, onNetworkModeChanged, fullName,
-            agentModelPage, agentAppearanceSection, agentReminderSection,
+            agentSections,
         ) { uriHandler.openUri(it) }
     }
 }
@@ -132,9 +130,7 @@ private class AppSettingsHost(
     private val scope: CoroutineScope,
     private val notifyNetworkModeChanged: suspend () -> Unit,
     private val readFullName: () -> String,
-    override val agentModelPage: (@Composable (title: String, onBack: () -> Unit) -> Unit)?,
-    override val agentAppearanceSection: (@Composable () -> Unit)?,
-    override val agentReminderSection: (@Composable () -> Unit)?,
+    override val agentSections: AgentSettingsSections?,
     private val openUri: (String) -> Unit,
 ) : SettingsHost {
     override val fullName: String get() = readFullName()

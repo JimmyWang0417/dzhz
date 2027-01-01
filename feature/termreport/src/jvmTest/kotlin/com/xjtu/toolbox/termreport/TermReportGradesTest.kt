@@ -13,6 +13,23 @@ import kotlinx.datetime.LocalDate
 
 class TermReportGradesTest {
 
+    @Test
+    fun clearingOneAccountKeepsOtherAccountsWithTheSamePrefix() {
+        val prefs = com.xjtu.toolbox.platform.keyValueStore("term_report_grades")
+        val a = "fixture-account-41"
+        val b = a + "2"
+        try {
+            for (owner in listOf(a, b)) prefs.putString("since:$owner", "2027-01")
+            TermReportGrades.clearAccount(a)
+            assertFalse("since:$a" in prefs.keys())
+            assertEquals("2027-01", prefs.getString("since:$b"))
+        } finally {
+            prefs.remove("since:$a")
+            prefs.remove("since:$b")
+        }
+    }
+
+
     private val term = KnownTerm("2025-2026-2", "26 春", "2026-02-23", "2026-07-05", 19)
     private val allWeeks = "1".repeat(16)
 

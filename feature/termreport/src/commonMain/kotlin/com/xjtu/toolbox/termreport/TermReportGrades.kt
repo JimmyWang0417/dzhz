@@ -153,8 +153,8 @@ object TermReportGrades {
 
     /** 删账号时清掉它的记录，键里带着学号。 */
     fun clearAccount(account: String) {
-        val own = listOf("graded:$account:", "notified:$account:", "since:$account")
-        store.keys().filter { key -> own.any(key::startsWith) }.forEach(store::remove)
+        val own = listOf("graded:$account:", "notified:$account:")
+        store.keys().filter { key -> key == "since:$account" || own.any(key::startsWith) }.forEach(store::remove)
     }
 
     /** 这一学期提醒到哪一步了：没提醒 / 已提醒「学期总结好了」 / 已提醒「成绩出齐了」。 */

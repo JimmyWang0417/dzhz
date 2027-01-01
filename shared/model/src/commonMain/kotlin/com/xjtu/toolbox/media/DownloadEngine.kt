@@ -48,6 +48,9 @@ interface DownloadFileSystem {
     /** 文件现有字节数；不存在 = 0（断点续传的起点）。 */
     suspend fun fileSize(path: String): Long
 
+    /** 仅可自动清理当前账号独占目录内、已明确请求删除的下载文件。 */
+    fun ownsPrivateDownload(path: String): Boolean = false
+
     /** 删掉一个文件（不存在算成功）。 */
     suspend fun deleteFile(path: String): Boolean
 }

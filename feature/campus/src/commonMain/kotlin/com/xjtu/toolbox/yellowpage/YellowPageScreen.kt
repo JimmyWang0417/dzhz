@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import io.github.dzhz.ui.motion.enterOnce
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,10 +26,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,12 +39,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.campus.l10n.CampusStrings
+import io.github.dzhz.ui.controls.LetterIndex
 import io.github.dzhz.ui.input.copyOnLongPress
+import io.github.xjtudzhz.pinyin.Pinyin
 import com.xjtu.toolbox.platform.rememberCopyText
 import com.xjtu.toolbox.platform.rememberPhoneDialer
 import io.github.dzhz.ui.feedback.EmptyState
@@ -94,8 +100,32 @@ fun YellowPageScreen(
             all.searchRanked(query) { listOf(it.name, it.phone) }
         } else {
             all.filter { it.categoryId == selectedCategory }
+                .sortedWith(departmentOrder)
         }
     }
+    val initials = remember(shown, query) {
+        if (query.isNotBlank() || shown.size < 10) emptyList()
+        else shown.map { departmentInitial(it.name) }
+    }
+    val letterStarts = remember(initials) {
+        buildMap<String, Int> {
+            initials.forEachIndexed { index, letter -> if (letter !in this) put(letter, index) }
+        }
+    }
+    val gridState = rememberLazyStaggeredGridState()
+    val categories = data?.categories.orEmpty()
+    val showCategories = query.isBlank() && categories.isNotEmpty()
+    val headerCount = if (showCategories) 3 else 2
+    val currentLetter by remember(initials, headerCount) {
+        derivedStateOf {
+            if (initials.isEmpty()) null
+            else {
+                val idx = (gridState.firstVisibleItemIndex - headerCount).coerceIn(0, initials.lastIndex)
+                initials[idx]
+            }
+        }
+    }
+    val showLetterIndex = letterStarts.size >= 3
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
@@ -121,66 +151,94 @@ fun YellowPageScreen(
                 )
             }
             // 宽屏机构卡分两三列（见 AdaptiveCardGrid）。卡片自带左右 16dp 外边距，列间距给 0。
-            else -> io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = page.top, bottom = 24.dp),
-                spacing = 10.dp,
-                horizontalSpacing = 0.dp,
-            ) {
-                fullLineItem {
-                    io.github.dzhz.ui.fields.SearchField(
-                        query = query,
-                        onQueryChange = { query = it },
-                        label = strings.yellowpageSearchLabel(data?.departments?.size ?: 0),
+            else -> Box(Modifier.fillMaxSize()) {
+                io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
+                    modifier = Modifier.fillMaxSize(),
+                    state = gridState,
+                    contentPadding = PaddingValues(top = page.top, bottom = 24.dp, end = if (showLetterIndex) 18.dp else 0.dp),
+                    spacing = 10.dp,
+                    horizontalSpacing = 0.dp,
+                ) {
+                    fullLineItem {
+                        io.github.dzhz.ui.fields.SearchField(
+                            query = query,
+                            onQueryChange = { query = it },
+                            label = strings.yellowpageSearchLabel(data?.departments?.size ?: 0),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .padding(top = 8.dp)
+                        )
+                    }
+                    if (showCategories) {
+                        fullLineItem {
+                            io.github.dzhz.ui.controls.AppChipTabRow(
+                                options = categories.map { it.id },
+                                selected = selectedCategory,
+                                onSelect = { selectedCategory = it },
+                                label = { id -> categories.firstOrNull { it.id == id }?.name.orEmpty() },
+                            )
+                        }
+                    }
+                    // 分类名胶囊上已经有了，这里只给数量和更新时间
+                    fullLineItem {
+                        Text(
+                            (if (query.isBlank()) "" else strings.yellowpageSearchPrefix) + strings.yellowpageCount(shown.size) +
+                                data?.updateTime?.takeIf { it.isNotBlank() }?.let { strings.yellowpageUpdatedAt(it) }.orEmpty(),
+                            style = DzhzTheme.type.note,
+                            color = pageMutedColor,
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                    }
+                    if (shown.isEmpty()) {
+                        fullLineItem {
+                            EmptyState(
+                                title = strings.yellowpageEmptyTitle,
+                                subtitle = strings.yellowpageEmptySubtitle,
+                                modifier = Modifier.fillMaxWidth().padding(top = 36.dp)
+                            )
+                        }
+                    } else {
+                        itemsIndexed(shown, key = { _, it -> it.id }) { _, department ->
+                            DepartmentCard(
+                                // 换分类：留下的挪位，新出现的淡入
+                                modifier = Modifier
+                                    .animateItem()
+                                    .enterOnce(),
+                                department = department,
+                                onDial = { number -> dial(number) }
+                            )
+                        }
+                    }
+                }
+                if (showLetterIndex) {
+                    LetterIndex(
+                        available = letterStarts.keys,
+                        current = currentLetter,
+                        onSelect = { letter ->
+                            val target = letterStarts[letter] ?: return@LetterIndex
+                            scope.launch { gridState.scrollToItem(headerCount + target) }
+                        },
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .padding(top = 8.dp)
+                            .align(Alignment.CenterEnd)
+                            .padding(top = page.top + 8.dp, bottom = 24.dp),
                     )
-                }
-                val categories = data?.categories.orEmpty()
-                if (query.isBlank() && categories.isNotEmpty()) {
-                    fullLineItem {
-                        io.github.dzhz.ui.controls.AppChipTabRow(
-                            options = categories.map { it.id },
-                            selected = selectedCategory,
-                            onSelect = { selectedCategory = it },
-                            label = { id -> categories.firstOrNull { it.id == id }?.name.orEmpty() },
-                        )
-                    }
-                }
-                // 分类名胶囊上已经有了，这里只给数量和更新时间
-                fullLineItem {
-                    Text(
-                        (if (query.isBlank()) "" else strings.yellowpageSearchPrefix) + strings.yellowpageCount(shown.size) +
-                            data?.updateTime?.takeIf { it.isNotBlank() }?.let { strings.yellowpageUpdatedAt(it) }.orEmpty(),
-                        style = DzhzTheme.type.note,
-                        color = pageMutedColor,
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                    )
-                }
-                if (shown.isEmpty()) {
-                    fullLineItem {
-                        EmptyState(
-                            title = strings.yellowpageEmptyTitle,
-                            subtitle = strings.yellowpageEmptySubtitle,
-                            modifier = Modifier.fillMaxWidth().padding(top = 36.dp)
-                        )
-                    }
-                } else {
-                    itemsIndexed(shown, key = { _, it -> it.id }) { i, department ->
-                        DepartmentCard(
-                            // 换分类：留下的挪位，新出现的淡入
-                            modifier = Modifier.animateItem().enterOnce(),
-                            department = department,
-                            onDial = { number -> dial(number) }
-                        )
-                    }
                 }
             }
         }
         }
     }
+}
+
+internal val departmentOrder = compareBy<YellowPageDepartment>(
+    { departmentInitial(it.name) == "#" }, { departmentInitial(it.name) }, { it.name },
+)
+
+internal fun departmentInitial(name: String): String {
+    val first = name.trim().firstOrNull() ?: return "#"
+    if (first in 'a'..'z' || first in 'A'..'Z') return first.uppercaseChar().toString()
+    val letter = Pinyin.readingsOf(first).firstOrNull()?.firstOrNull()
+    return if (letter != null && letter in 'a'..'z') letter.uppercaseChar().toString() else "#"
 }
 
 /** 一个机构：名字一行，号码排成一行可点的胶囊（点了拨号、长按复制）。 */

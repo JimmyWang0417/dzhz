@@ -163,8 +163,7 @@ internal fun Route.downloadRoutes(
             if (!session.authenticated) return@get call.respondLoginRequired()
             val manager = managerOf()
             runCatching {
-                val tasks = manager.getAllTasks()
-                val stats = manager.getDownloadStats()
+                val (tasks, stats) = manager.snapshot()
                 DownloadListData(
                     count = tasks.size,
                     downloading = stats.downloadingCount,
@@ -203,7 +202,7 @@ internal fun Route.downloadRoutes(
             if (!session.authenticated) return@get call.respondLoginRequired()
             val manager = managerOf()
             runCatching {
-                val tasks = manager.getAllTasks()
+                val tasks = manager.snapshot().tasks
                 DownloadProgressData(
                     downloading = tasks.count { it.status == DownloadStatus.DOWNLOADING },
                     active = tasks.count { it.isActive },

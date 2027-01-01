@@ -39,8 +39,8 @@ internal class CampusNetworkChanges(
         false // 偏好不可读，保留原路径。
     }
 
-    fun changed(online: Boolean, isCurrent: () -> Boolean) {
-        val previous = synchronizedBlock(guard) {
+    fun changed(online: Boolean, isCurrent: () -> Boolean): Job? {
+        val (previous, scheduled) = synchronizedBlock(guard) {
             val old = pending
             val revision = ++generation
             pending = if (!online) null else scope.launch {
@@ -61,9 +61,10 @@ internal class CampusNetworkChanges(
                     }
                 }
             }
-            old
+            old to pending
         }
         previous?.cancel()
+        return scheduled
     }
 }
 
