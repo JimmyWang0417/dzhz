@@ -21,7 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import com.xjtu.toolbox.account.activitySite
-import com.xjtu.toolbox.account.attendanceSite
+import com.xjtu.toolbox.account.attendance
 import com.xjtu.toolbox.account.checkins
 import com.xjtu.toolbox.account.judge
 import com.xjtu.toolbox.account.loginFromProfile
@@ -90,10 +90,7 @@ import com.xjtu.toolbox.agent.PidaiHero
 import com.xjtu.toolbox.agent.PidaiHideOrb
 import com.xjtu.toolbox.agent.PokeWhisper
 import com.xjtu.toolbox.agent.agentWelcomePlainHero
-import com.xjtu.toolbox.attendance.AttendanceRecordStore
 import com.xjtu.toolbox.attendance.AttendanceScreen
-import com.xjtu.toolbox.attendance.AttendanceSource
-import com.xjtu.toolbox.attendance.AttendanceWaterRecord
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.LoginType
@@ -266,7 +263,6 @@ import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.reflect.KClass
-import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import com.xjtu.toolbox.widget.BalanceCardStore
 import com.xjtu.toolbox.util.todayOnCampus
@@ -434,7 +430,7 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
         is AppRoute.DownloadManager -> KtorDownloadsPage(context, route)
 
         is AppRoute.Browser -> KtorBrowserPage(context, route)
-        AppRoute.OfficialServices -> KtorOfficialServicesPage(context)
+        is AppRoute.OfficialServices -> KtorOfficialServicesPage(context, route.find)
         AppRoute.WebVpnConverter -> WebVpnConverterScreen(
             codec = context.workspace.vpn,
             onOpenWithWebVpn = context::openWeb,
@@ -1084,46 +1080,6 @@ private fun KtorJudgePage(context: KtorPageContext) {
     }
 }
 
-private class KtorRecordingAttendanceSource(
-    private val delegate: AttendanceSource,
-    private val accountId: String,
-    private val postgraduate: Boolean,
-    private val isCurrent: () -> Boolean,
-    private val onRefreshWidget: () -> Unit,
-) : AttendanceSource by delegate {
-    override suspend fun getWaterRecords(
-        termBh: String?,
-        startDate: String,
-        endDate: String,
-    ): List<AttendanceWaterRecord> {
-        val records = delegate.getWaterRecords(termBh, startDate, endDate)
-        runCatching { persist(termBh, startDate, records) }
-        if (isCurrent()) runCatching(onRefreshWidget)
-        return records
-    }
-
-    private suspend fun persist(termBh: String?, startDate: String, records: List<AttendanceWaterRecord>) {
-        if (records.isEmpty() || !isCurrent()) return
-        val terms = delegate.getTermList()
-        val bh = termBh ?: delegate.getTermBh()
-        val termCode = AttendanceRecordStore.termCodeOf(terms, bh) ?: return
-        if (!isCurrent()) return
-        val cached = AttendanceRecordStore.load(postgraduate, termCode, accountId)
-        val fullScan = startDate.isBlank() || startDate == terms.firstOrNull { it.bh == bh }?.startDate
-        AttendanceRecordStore.save(
-            postgraduate,
-            AttendanceRecordStore.mergedShard(
-                termCode = termCode,
-                fresh = records,
-                cached = cached,
-                fullScan = fullScan,
-                now = Clock.System.now().toEpochMilliseconds(),
-            ),
-            accountId,
-        )
-    }
-}
-
 @Composable
 private fun KtorAttendancePage(context: KtorPageContext) {
     val demo = context.demo
@@ -1135,15 +1091,9 @@ private fun KtorAttendancePage(context: KtorPageContext) {
     KtorSiteGate(context, LoginType.ATTENDANCE) { workspace ->
         AttendanceScreen(
             source = remember(workspace) {
-                KtorRecordingAttendanceSource(
-                    delegate = com.xjtu.toolbox.attendance.AppAttendanceSource(
-                        workspace.accounts.attendanceSite(workspace.epoch),
-                    ),
-                    accountId = workspace.accountId,
-                    postgraduate = workspace.accountType == AccountType.POSTGRADUATE,
-                    isCurrent = workspace::isCurrent,
-                    onRefreshWidget = { workspace.platform.refreshWidgets("SmartCard") },
-                )
+                workspace.accounts.attendance(workspace.epoch, workspace.accountId) {
+                    if (workspace.isCurrent()) workspace.platform.refreshWidgets("SmartCard")
+                }
             },
             onBack = context.back,
             onOpenIclassface = openCheckins,
@@ -1927,7 +1877,7 @@ internal fun KtorEmbeddedBrowserView(
 }
 
 @Composable
-private fun KtorOfficialServicesPage(context: KtorPageContext) {
+private fun KtorOfficialServicesPage(context: KtorPageContext, find: String) {
     if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ktorPageOfficialServices, context)
     KtorSiteGate(context, LoginType.YWTB) { workspace ->
         val directory = workspace.directory ?: return@KtorSiteGate
@@ -1940,6 +1890,7 @@ private fun KtorOfficialServicesPage(context: KtorPageContext) {
         }
         OfficialServicesDirectoryScreen(
             vm = viewModel { OfficialServicesDirectoryViewModel(directory) },
+            find = find,
             onBack = context.back,
             onOpen = open,
             toVpnUrl = workspace.vpn::toVpnUrl,
