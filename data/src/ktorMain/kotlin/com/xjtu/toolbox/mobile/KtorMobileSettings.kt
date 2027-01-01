@@ -192,12 +192,12 @@ private class KtorSettingsHost(
         },
         showPreferences = !workspace.isDemo,
     )
-    override val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit)? = if (workspace.isDemo) null else ({ onBack ->
+    override val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit)? = if (workspace.isDemo) null else { onBack ->
         val pluginContext = remember(context, onBack) {
             KtorPageContext(context.workspace, onBack, context.open, context.navigator, context.tabs, context.tabId)
         }
         KtorPluginsPage(pluginContext)
-    })
+    }
     override val projectStoryPage: @Composable () -> Unit = {
         val installed by produceState<kotlinx.datetime.LocalDate?>(null, platform) {
             value = runCatching { platform.report.loadInstallDate() }.getOrNull()
@@ -583,7 +583,7 @@ internal fun KtorDataPrivacySection(
             }
         },
         individual = null,
-        cloudBackup = if (archive == null || owner == null) null else ({
+        cloudBackup = if (archive == null || owner == null) null else { ->
             val remoteHost = remember(archive, owner) {
                 archive.createRemoteBackupHost(
                     allowCredentials = false,
@@ -599,7 +599,7 @@ internal fun KtorDataPrivacySection(
             WebDavBackupPreference(remoteHost, scope) {
                 onAppearanceChanged()
             }
-        }),
+        },
         privacy = {
             SwitchPreference(
                 title = s.ktorSettingsWidgetExamTitle,

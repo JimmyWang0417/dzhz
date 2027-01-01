@@ -107,14 +107,14 @@ object QrFrameDecoder {
         val dx = b.x - a.x
         val dy = b.y - a.y
         val out = mutableListOf<Pair<Float, Float>>()
-        out += (a.x - dy) to (a.y + dx)
-        out += (a.x + dy) to (a.y - dx)
-        out += (b.x - dy) to (b.y + dx)
-        out += (b.x + dy) to (b.y - dx)
+        out += Pair(a.x - dy, a.y + dx)
+        out += Pair(a.x + dy, a.y - dx)
+        out += Pair(b.x - dy, b.y + dx)
+        out += Pair(b.x + dy, b.y - dx)
         val mx = (a.x + b.x) / 2f
         val my = (a.y + b.y) / 2f
-        out += (mx - dy / 2f) to (my + dx / 2f)
-        out += (mx + dy / 2f) to (my - dx / 2f)
+        out += Pair(mx - dy / 2f, my + dx / 2f)
+        out += Pair(mx + dy / 2f, my - dx / 2f)
         return out
     }
 

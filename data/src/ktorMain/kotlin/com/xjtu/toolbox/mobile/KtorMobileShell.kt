@@ -245,7 +245,7 @@ internal fun KtorMainShell(
     val type = workspace.accountType
     val agentEnabled = ktorSettings.agentEnabled
     val campusForOwner = remember(workspace) {
-        SavedPagesHost.open = if (demo || !loggedIn) null else ({ _ -> workspace.cache })
+        SavedPagesHost.open = if (demo || !loggedIn) null else { _ -> workspace.cache }
         val lookup: (String?) -> String? = { owner ->
             if (demo || owner != workspace.accountId || !workspace.isCurrent()) null
             else workspace.accounts.profileFor(workspace.epoch, workspace.accountId)?.value?.campusName
@@ -396,7 +396,7 @@ private fun KtorMainTabs(
         ),
         searchHost = MobileSearchHost(
             accountType = workspace.accountType,
-            openWithWebVpn = if (demo || !workspace.isLoggedIn) null else ({ url -> context.openWeb(workspace.vpn.toVpnUrl(url)) }),
+            openWithWebVpn = if (demo || !workspace.isLoggedIn) null else { url -> context.openWeb(workspace.vpn.toVpnUrl(url)) },
             extraServices = {
                 val plugins = rememberKtorPlugins(context)
                 val pluginRevision by KtorPluginsSignal.state.collectAsState()
