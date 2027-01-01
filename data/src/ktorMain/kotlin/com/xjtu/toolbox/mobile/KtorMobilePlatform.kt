@@ -463,6 +463,7 @@ internal interface KtorArchiveBridge {
 internal interface KtorMobilePlatform {
     val appVersion: String
     val appVersionCode: Int
+    val appDebug: Boolean get() = false
     val appPreview: Boolean
     val marketChannelEnabled: Boolean
     val accounts: KtorAccounts

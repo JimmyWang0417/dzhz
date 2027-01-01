@@ -614,14 +614,14 @@ internal fun KtorDataPrivacySection(
                 },
             )
             KtorDiagnosticsSection(
-                telemetryEndpoint = platform?.telemetryEndpoint,
-                telemetryDebug = false,
+                telemetryEndpoint = platform?.let(KtorTelemetryReporter::endpoint),
+                telemetryDebug = platform?.appDebug == true,
                 telemetryPreview = platform?.appPreview == true,
                 onTelemetryOptInChanged = { enabled ->
-                    val activePlatform = platform ?: return@KtorDiagnosticsSection
-                    scope.launch {
-                        runCatching { KtorTelemetryReporter.onOptInChanged(activePlatform, enabled) }
-                    }
+                    val activePlatform = platform ?: return@KtorDiagnosticsSection false
+                    val saved = KtorTelemetryReporter.saveDecision(activePlatform, enabled)
+                    if (saved) scope.launch { KtorTelemetryReporter.onForeground(activePlatform) }
+                    saved
                 },
             )
         },

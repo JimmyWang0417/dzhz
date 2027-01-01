@@ -22,6 +22,7 @@ import com.xjtu.toolbox.account.judge
 import com.xjtu.toolbox.account.paymentCode
 import com.xjtu.toolbox.account.ktorFitnessSource
 import com.xjtu.toolbox.account.reminderLmsTodos
+import com.xjtu.toolbox.card.allTransactions
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
@@ -96,8 +97,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.minus
 import kotlin.time.Clock
 
 @Composable
@@ -381,10 +384,29 @@ internal class KtorHomeState(pinned: List<String>?) {
                     },
                 )
                 try {
-                    if (force && workspace.isCurrent()) {
+                    // Rebuild the account's in-memory ledger on cold start. Do not persist raw
+                    // transactions in an exportable preferences partition or a reusable session.
+                    val cachedCard = workspace.card.homeSnapshot(workspace.accountId)
+                    if ((force || cachedCard?.transactionsComplete != true) && workspace.isCurrent() &&
+                        workspace.accounts.canRefreshSilently(workspace.epoch, workspace.accountId)
+                    ) {
                         val source = workspace.card.homeSource()
-                        val info = source.card()
-                        if (workspace.isCurrent()) source.persistCard(info, workspace.accountId)
+                        if (force || cachedCard == null) {
+                            val info = source.card()
+                            if (workspace.isCurrent()) source.persistCard(info, workspace.accountId)
+                        }
+                        if (workspace.isCurrent()) {
+                            val today = todayOnCampus()
+                            val from = today.minus(29, DateTimeUnit.DAY)
+                            try {
+                                val txs = source.allTransactions(from, today, maxPages = 10)
+                                if (workspace.isCurrent()) source.persistTransactions(txs, from, today, workspace.accountId)
+                            } catch (cancel: CancellationException) {
+                                throw cancel
+                            } catch (_: Exception) {
+                                // Keep a valid balance and any previous complete ledger.
+                            }
+                        }
                     }
                     val cardSnapshot = workspace.card.homeSnapshot(workspace.accountId)
                     if (cardSnapshot != null && workspace.isCurrent()) {

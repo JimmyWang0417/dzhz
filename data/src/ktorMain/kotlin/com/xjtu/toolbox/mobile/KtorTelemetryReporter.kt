@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.ktorCampusPublicClient
 import com.xjtu.toolbox.diagnostics.TelemetryPreferences
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.synchronizedBlock
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.Text
 import com.xjtu.toolbox.l10n.AppLocale
@@ -90,15 +91,22 @@ internal object KtorTelemetryReporter {
     private const val EVENT_OPT_OUT = "opt_out"
     private const val MAX_QUEUE = 32
 
-    private val mutex = Mutex()
+    private val uploadMutex = Mutex()
+    private val decisionLock = Any()
+    private val validId = Regex("^[a-f0-9]{32}$")
+
+    fun endpoint(platform: KtorMobilePlatform): String? =
+        platform.telemetryEndpoint?.trim()?.trimEnd('/')?.takeIf {
+            com.xjtu.toolbox.plugin.PluginRepoUrlParser.isSafePublicHttpsUrl(it)
+        }
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val store by lazy { keyValueStore(STORE_NAME) }
     private val campusZone = TimeZone.of("Asia/Shanghai")
 
     private fun preferences(platform: KtorMobilePlatform): TelemetryPreferences = TelemetryPreferences(
-        debug = false,
+        debug = platform.appDebug,
         preview = platform.appPreview,
-        endpoint = platform.telemetryEndpoint,
+        endpoint = endpoint(platform),
     )
 
     private fun todayKey(nowMs: Long): String =
@@ -106,7 +114,10 @@ internal object KtorTelemetryReporter {
 
     private fun loadPending(): List<KtorTelemetryEvent> = runCatching {
         val raw = store.getString(KEY_PENDING).orEmpty()
-        if (raw.isBlank()) emptyList() else json.decodeFromString<List<KtorTelemetryEvent>>(raw)
+        if (raw.isBlank()) emptyList() else json.decodeFromString<List<KtorTelemetryEvent>>(raw).mapNotNull { event ->
+            val id = event.id.replace("-", "")
+            if (validId.matches(id)) event.copy(id = id) else null
+        }
     }.getOrDefault(emptyList())
 
     private fun savePending(events: List<KtorTelemetryEvent>) {
@@ -114,10 +125,10 @@ internal object KtorTelemetryReporter {
         else store.putStringDurably(KEY_PENDING, json.encodeToString(events.takeLast(MAX_QUEUE)))
     }
 
-    private fun existingInstallId(): String? = store.getString(KEY_INSTALL_ID)?.takeIf { it.isNotBlank() }
+    private fun existingInstallId(): String? = store.getString(KEY_INSTALL_ID)?.replace("-", "")?.takeIf(validId::matches)
 
     private fun getOrCreateInstallId(): String =
-        existingInstallId() ?: Uuid.random().toString().also { store.putStringDurably(KEY_INSTALL_ID, it) }
+        existingInstallId() ?: Uuid.random().toHexString().also { store.putStringDurably(KEY_INSTALL_ID, it) }
 
     private fun consent(): String? = store.getString(KEY_CONSENT)?.takeIf {
         it == CONSENT_ENABLED || it == CONSENT_DISABLED
@@ -126,78 +137,57 @@ internal object KtorTelemetryReporter {
     fun needsConsent(platform: KtorMobilePlatform): Boolean =
         preferences(platform).isAvailable && consent() == null
 
-    suspend fun onConsentDecided(platform: KtorMobilePlatform, enabled: Boolean) {
-        val endpoint = platform.telemetryEndpoint?.trim()?.trimEnd('/').orEmpty()
-        if (endpoint.isEmpty()) return
+    // Persist the choice before the page can leave, independently of any pending upload.
+    fun saveDecision(platform: KtorMobilePlatform, enabled: Boolean): Boolean = synchronizedBlock(decisionLock) {
         val prefs = preferences(platform)
-        if (!prefs.isAvailable) return
-        mutex.withLock {
-            val nowMs = Clock.System.now().toEpochMilliseconds()
-            val id = getOrCreateInstallId()
+        if (enabled && !prefs.isAvailable) return@synchronizedBlock false
+        try {
+            if (!prefs.setOptIn(enabled)) return@synchronizedBlock false
+            val now = Clock.System.now()
+            getOrCreateInstallId()
+            val event = KtorTelemetryEvent(
+                id = Uuid.random().toHexString(),
+                name = if (enabled) EVENT_ACTIVE else EVENT_OPT_OUT,
+                occurredAt = now.toString(),
+            )
+            savePending(listOf(event))
+            if (enabled) store.putStringDurably(KEY_LAST_DAY, todayKey(now.toEpochMilliseconds()))
+            else store.remove(KEY_LAST_DAY)
             store.putStringDurably(KEY_CONSENT, if (enabled) CONSENT_ENABLED else CONSENT_DISABLED)
-            prefs.setOptIn(enabled)
-            if (enabled) {
-                val today = todayKey(nowMs)
-                val event = KtorTelemetryEvent(
-                    id = Uuid.random().toString(),
-                    name = EVENT_ACTIVE,
-                    occurredAt = Instant.fromEpochMilliseconds(nowMs).toString(),
-                )
-                savePending(listOf(event))
-                store.putStringDurably(KEY_LAST_DAY, today)
-            } else {
-                val event = KtorTelemetryEvent(
-                    id = Uuid.random().toString(),
-                    name = EVENT_OPT_OUT,
-                    occurredAt = Instant.fromEpochMilliseconds(nowMs).toString(),
-                )
-                savePending(listOf(event))
-                store.remove(KEY_LAST_DAY)
-            }
-            flushLocked(platform, endpoint, id)
+            true
+        } catch (_: Exception) {
+            prefs.setOptIn(false)
+            false
         }
-    }
-
-    suspend fun onOptInChanged(platform: KtorMobilePlatform, enabled: Boolean) {
-        onConsentDecided(platform, enabled)
     }
 
     suspend fun onForeground(platform: KtorMobilePlatform) {
-        val endpoint = platform.telemetryEndpoint?.trim()?.trimEnd('/').orEmpty()
-        if (endpoint.isEmpty()) return
+        val endpoint = endpoint(platform) ?: return
         val prefs = preferences(platform)
         if (!prefs.isAvailable) return
-        mutex.withLock {
-            when (consent()) {
-                CONSENT_ENABLED -> {
-                    if (!prefs.isEnabled) return@withLock
-                    val nowMs = Clock.System.now().toEpochMilliseconds()
-                    val today = todayKey(nowMs)
-                    if (store.getString(KEY_LAST_DAY) != today) {
-                        val event = KtorTelemetryEvent(
-                            id = Uuid.random().toString(),
-                            name = EVENT_ACTIVE,
-                            occurredAt = Instant.fromEpochMilliseconds(nowMs).toString(),
-                        )
-                        savePending(loadPending() + event)
-                        store.putStringDurably(KEY_LAST_DAY, today)
-                    }
-                    flushLocked(platform, endpoint, getOrCreateInstallId())
+        uploadMutex.withLock {
+            val pending = synchronizedBlock(decisionLock) {
+                val enabled = prefs.isEnabled
+                val expected = if (enabled) CONSENT_ENABLED else CONSENT_DISABLED
+                if (consent() != expected) return@synchronizedBlock null
+                val now = Clock.System.now()
+                val today = todayKey(now.toEpochMilliseconds())
+                if (enabled && store.getString(KEY_LAST_DAY) != today) {
+                    val event = KtorTelemetryEvent(Uuid.random().toHexString(), EVENT_ACTIVE, now.toString())
+                    savePending(loadPending() + event)
+                    store.putStringDurably(KEY_LAST_DAY, today)
                 }
-                CONSENT_DISABLED -> {
-                    val id = existingInstallId() ?: return@withLock
-                    if (loadPending().any { it.name == EVENT_OPT_OUT }) {
-                        flushLocked(platform, endpoint, id)
-                    }
-                }
-                else -> Unit // No choice made yet: generate nothing and send nothing.
-            }
+                val kind = if (enabled) EVENT_ACTIVE else EVENT_OPT_OUT
+                val events = loadPending().filter { it.name == kind }
+                if (events.isEmpty()) null else getOrCreateInstallId() to events
+            } ?: return@withLock
+            flush(platform, endpoint, pending.first, pending.second)
         }
     }
 
-    private suspend fun flushLocked(platform: KtorMobilePlatform, endpoint: String, installId: String) {
-        val events = loadPending()
-        if (events.isEmpty()) return
+    private suspend fun flush(
+        platform: KtorMobilePlatform, endpoint: String, installId: String, events: List<KtorTelemetryEvent>,
+    ) {
         val batch = KtorTelemetryBatch(
             schemaVersion = 1,
             platform = platform.platformTag,
@@ -209,6 +199,7 @@ internal object KtorTelemetryReporter {
         )
         val ok = try {
             withContext(Dispatchers.IO) {
+                if (events.any { it.name == EVENT_ACTIVE } && !preferences(platform).isEnabled) return@withContext false
                 val response = ktorCampusPublicClient.post("$endpoint/v1/events") {
                     header("User-Agent", "dzhz-${platform.platformTag}-telemetry/1")
                     contentType(ContentType.Application.Json)
@@ -223,7 +214,7 @@ internal object KtorTelemetryReporter {
         }
         if (ok) {
             val sentIds = events.mapTo(HashSet()) { it.id }
-            savePending(loadPending().filterNot { it.id in sentIds })
+            synchronizedBlock(decisionLock) { savePending(loadPending().filterNot { it.id in sentIds }) }
         }
     }
 }

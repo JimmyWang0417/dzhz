@@ -101,6 +101,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.officialservices.KtorDirectory
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.schedule.KtorScheduleHost
 import com.xjtu.toolbox.profile.CallNames
@@ -693,8 +694,12 @@ private fun KtorWindow(
                 eulaAccepted = true
             })
             !telemetryDecisionMade -> KtorTelemetryConsentDialog { allowed ->
-                telemetryDecisionMade = true
-                scope.launch { runCatching { KtorTelemetryReporter.onConsentDecided(platform, allowed) } }
+                if (KtorTelemetryReporter.saveDecision(platform, allowed)) {
+                    telemetryDecisionMade = true
+                    scope.launch { KtorTelemetryReporter.onForeground(platform) }
+                } else {
+                    showBriefMessage(DataStrings.current.ktorSaveFailedRetry)
+                }
             }
             else -> KtorAccountRoot(platform, appearanceTick, look, refreshAppearance, setBack)
         }
