@@ -162,15 +162,24 @@ class LmsReminder(
         if (delivered) state.commitLmsDelivery(receipt)
     }
 
-    /** 待办包含测试，截止提醒只报作业。 */
-    fun checkDue(todos: List<LmsTodo>, owner: String, expectedGeneration: Int? = null): List<ReminderMessage> =
-        publishDue(LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(owner), clock()), owner, expectedGeneration, emptySet())
+    internal fun mergeDue(todos: List<LmsTodo>, owner: String): List<LmsDue> =
+        LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(owner), clock())
+
+    /** 待办包含测试，截止提醒只报作业。完成状态只影响通知，不能删掉收纳和课表的历史。 */
+    fun checkDue(
+        todos: List<LmsTodo>, owner: String, expectedGeneration: Int? = null,
+        completed: Set<Pair<Int, Int>> = emptySet(),
+    ): List<ReminderMessage> {
+        val items = mergeDue(todos, owner)
+        val hidden = items.filterTo(mutableSetOf()) { !it.exam && Pair(it.courseId, it.activityId) in completed }
+        return publishDue(items, owner, expectedGeneration, hidden)
+    }
 
     suspend fun checkFilteredDue(
         todos: List<LmsTodo>, owner: String, expectedGeneration: Int,
         current: () -> Boolean, lookup: suspend (Int) -> Set<Int>,
     ): List<ReminderMessage> {
-        val items = LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(owner), clock())
+        val items = mergeDue(todos, owner)
         val completed = completedDue(items, current, lookup)
         if (!current()) return emptyList()
         return publishDue(items, owner, expectedGeneration, completed)
