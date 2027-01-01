@@ -69,7 +69,7 @@ class MobileHomeSummaryTest {
         val snap = CampusCardSnapshot(CardInfo(balance = 50.2), List(5) {
             Transaction(merchant = "食堂", amount = if (it == 0) -1.25 else 3.0)
         })
-        val stat = MobileHomeSummary.cardStat(snap)
+        val stat = MobileHomeSummary.cardStat(snap.cardInfo.balance, snap.transactions)
         assertEquals("¥50.20", stat.value)
         assertEquals("最近 食堂 -1.25", stat.detail)
         assertEquals(4, stat.lines.size)
@@ -92,7 +92,7 @@ class MobileHomeSummaryTest {
         val item = MobileHomeSummary.glances(true, 0f, 0f, examOnly).last()
         assertEquals("明天", item.label)
         assertNull(item.caption)
-        fun noHistory(balance: Double) = MobileHomeSummary.cardStat(CampusCardSnapshot(CardInfo(balance = balance), emptyList()))
+        fun noHistory(balance: Double) = MobileHomeSummary.cardStat(balance, emptyList())
         assertEquals("只剩这些了，记得充值", noHistory(19.99).detail)
         assertEquals("校园卡余额", noHistory(20.0).detail)
         assertTrue(noHistory(20.0).lines.isEmpty())
@@ -105,7 +105,7 @@ class MobileHomeSummaryTest {
             val card = MobileHomeCardCache.fromSnapshot(snapshot, today)
             val item = MobileHomeSummary.glances(true, card.balance, card.dailyRate, emptyMap(), card.hasBalance).single()
             assertEquals(HomeTone.ALERT, item.tone)
-            assertEquals(MobileHomeSummary.cardStat(snapshot).value, item.value)
+            assertEquals(MobileHomeSummary.cardStat(snapshot.cardInfo.balance, snapshot.transactions).value, item.value)
             assertEquals(item.value, yuanText(item.number!!.toFloat()))
         }
         val missing = MobileHomeCardCache.fromSnapshot(null, today)
@@ -117,7 +117,7 @@ class MobileHomeSummaryTest {
 
     @Test fun transactionMerchantFallsBackToTheSameLabelAsCardDetail() {
         val row = Transaction(description = "食堂消费-终端", amount = -1.0)
-        val stat = MobileHomeSummary.cardStat(CampusCardSnapshot(CardInfo(balance = 50.0), listOf(row)))
+        val stat = MobileHomeSummary.cardStat(50.0, listOf(row))
         assertEquals("最近 食堂 -1.00", stat.detail)
         assertEquals("食堂  -1.00", stat.lines.single().text)
     }

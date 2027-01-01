@@ -28,7 +28,7 @@ import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.feedback.FeedbackPromptSheet
 import com.xjtu.toolbox.home.HomeSignals
-import com.xjtu.toolbox.home.HomeStatsRefresher
+import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.home.HomeTab
 import com.xjtu.toolbox.nav.AppPageAsTab
 import com.xjtu.toolbox.nav.AppPageDeps
@@ -277,7 +277,7 @@ private suspend fun refreshHomeStats(
     focus: com.xjtu.toolbox.nav.AppRoute? = null,
 ) {
     com.xjtu.toolbox.dev.DemoOptions.normalOperation {
-        HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType, force = force, focus = focus)
+        HomeStats.refreshDue(context, loginState.sessionManager, loginState.accountType, force = force, focus = focus)
         com.xjtu.toolbox.auth.checkSessionGuard()
         HomeSignals.bumpStatsVersion()
     }

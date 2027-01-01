@@ -89,29 +89,29 @@ class HomeLoginRestTest {
         AccountContext.activeAccountId = account
         sessions.setCredentials(account, "synthetic")
         // 公开信息的卡片都当作刚取过，这一轮只剩要登录的
-        HomeStatsRefresher.publicRoutes.forEach { HomeStats.markFetched(app, it, account) }
+        HomeStatRoutes.PUBLIC.forEach { HomeStats.store(app, account).markFetched(it) }
         HomeStatsRefresher.firstRunInProcess = false
-        HomeStats.push(app, AppRoute.Attendance, "95%", "旧数据", accountId = account)
+        HomeStats.store(app, account).push(AppRoute.Attendance, HomeStat("95%", "旧数据"))
 
-        HomeStatsRefresher.refreshDue(app, sessions)
+        HomeStats.refreshDue(app, sessions)
 
         assertEquals("撞上一次就不该再替用户登别的站点", 1, logins.get())
-        val shown = HomeStats.collect(app, null)
+        val shown = HomeStats.collect(app)
         assertEquals("95%", shown[AppRoute.Attendance.id]?.value)
         assertEquals("点开完成短信验证后更新", shown[AppRoute.Attendance.id]?.detail)
         assertEquals("需要短信验证", shown[AppRoute.JwappScore.id]?.value)
 
         // 用户在前台登录成功：提示马上撤掉，旧数据还在；等着的卡片不等退避
         CasGate.recordSuccess(account)
-        assertEquals("旧数据", HomeStats.collect(app, null)[AppRoute.Attendance.id]?.detail)
+        assertEquals("旧数据", HomeStats.collect(app)[AppRoute.Attendance.id]?.detail)
         assertFalse(CasGate.needsVerification(account))
-        assertTrue(HomeStats.isVerificationPending(app, AppRoute.Attendance, account))
+        assertTrue(HomeStats.store(app, account).isVerificationPending(AppRoute.Attendance))
 
         // 补取时站点还在冷却：标记要留着，不然冷却过了还得等满半小时
         LoginType.entries.forEach { sessions.reportLoginFailure(it.siteKey()) }
-        HomeStatsRefresher.refreshDue(app, sessions)
+        HomeStats.refreshDue(app, sessions)
         assertEquals("冷却中不登录", 1, logins.get())
-        assertTrue(HomeStats.isVerificationPending(app, AppRoute.Attendance, account))
+        assertTrue(HomeStats.store(app, account).isVerificationPending(AppRoute.Attendance))
     }
 
     @Test fun pendingHomeworkIsNotCheckedOnceTheRoundIsWaitingForSms() = runBlocking {
@@ -125,14 +125,14 @@ class HomeLoginRestTest {
         AccountContext.activeAccountId = account
         sessions.setCredentials(account, "synthetic")
         // 思源那张卡刚取过，还有一份没交的作业；别的要登录的卡都到期了
-        (HomeStatsRefresher.publicRoutes + AppRoute.Lms()).forEach { HomeStats.markFetched(app, it, account) }
+        (HomeStatRoutes.PUBLIC + AppRoute.Lms()).forEach { HomeStats.store(app, account).markFetched(it) }
         LmsDueStore.save(
             listOf(LmsDue(courseId = 1, activityId = 1, title = "作业", deadline = Instant.now().plusSeconds(3600).toString())),
             account,
         )
         HomeStatsRefresher.firstRunInProcess = false
 
-        HomeStatsRefresher.refreshDue(app, sessions)
+        HomeStats.refreshDue(app, sessions)
 
         assertEquals("撞上一次就不该再替用户登别的站点", 1, logins.size)
         assertFalse(LoginType.LMS in logins)

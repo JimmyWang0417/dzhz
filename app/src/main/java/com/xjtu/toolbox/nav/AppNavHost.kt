@@ -60,7 +60,6 @@ import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.card.AppCampusCardSource
 import com.xjtu.toolbox.card.appCampusCardStore
 import com.xjtu.toolbox.card.CampusCardScreen
-import com.xjtu.toolbox.card.CouponEntryStat
 import com.xjtu.toolbox.community.CommunityRepo
 import com.xjtu.toolbox.community.CommunityScreen
 import com.xjtu.toolbox.community.GithubNetwork
@@ -93,7 +92,10 @@ import com.xjtu.toolbox.game.hop.rememberHopLandmarkImages
 import com.xjtu.toolbox.game.xiangqi.XiangqiScreen
 import com.xjtu.toolbox.iclassface.AppIclassfaceSource
 import com.xjtu.toolbox.iclassface.IclassfaceScreen
+import com.xjtu.toolbox.home.HomeStatRoutes
 import com.xjtu.toolbox.home.HomeStats
+import com.xjtu.toolbox.home.couponEntry
+import com.xjtu.toolbox.home.publishCoupons
 import com.xjtu.toolbox.jiaocai.AppJiaocaiScreen
 import com.xjtu.toolbox.jiaocai1.AndroidLocalPdfStore
 import com.xjtu.toolbox.jiaocai1.AndroidTextbookAgentLayout
@@ -248,7 +250,7 @@ private fun ProvideAgentInsights(loginState: AppLoginState, router: AppRouter) {
  * 和关掉一镜到底的独立页（那时独立页的栈顶就是 [from]）走同一条。
  */
 internal fun refreshHomeAfterLeaving(from: AppRoute) {
-    if (from !is AppRoute.Main && com.xjtu.toolbox.home.HomeStatsRefresher.hasCardFor(from)) {
+    if (from !is AppRoute.Main && HomeStatRoutes.has(from)) {
         com.xjtu.toolbox.home.HomeSignals.requestRefresh(force = false, from = from)
     }
 }
@@ -524,9 +526,7 @@ private class PageEnv(
                     },
                     couponStat = {
                         withContext(Dispatchers.IO) {
-                            HomeStats.pushed(cardContext, AppRoute.Coupon)?.let { stat ->
-                                CouponEntryStat(stat.value, stat.detail, stat.count ?: 0)
-                            }
+                            HomeStats.store(cardContext).couponEntry()
                         }
                     },
                     savedState = { createSavedStateHandle() },
@@ -543,11 +543,7 @@ private class PageEnv(
                 CouponScreen(
                     source = remember(site) { CouponApi(site) },
                     onBack = back,
-                    onSummary = { value, detail, count ->
-                        // 只查了一类时张数不全，沿用上次算全的那个数（后台刷新会再算准）
-                        val badge = count ?: HomeStats.pushed(couponContext, AppRoute.Coupon)?.count
-                        HomeStats.push(couponContext, AppRoute.Coupon, value, detail, count = badge)
-                    },
+                    onSummary = HomeStats.store(couponContext)::publishCoupons,
                 )
             }
         }
@@ -859,9 +855,10 @@ private class PageEnv(
                     onOpenWeb = { url -> router.open(AppRoute.Browser(url)) },
                     loadTermStart = sportsCalendar::start,
                     onScoreLoaded = { year, score ->
-                        val stat = com.xjtu.toolbox.home.fitnessHomeStat(year.name, score)
-                        HomeStats.push(fitnessContext, AppRoute.Fitness, stat.value, stat.detail, account, stat.lines)
-                        HomeStats.markFetched(fitnessContext, AppRoute.Fitness, account)
+                        HomeStats.store(fitnessContext, account).run {
+                            push(AppRoute.Fitness, com.xjtu.toolbox.home.fitnessHomeStat(year.name, score))
+                            markFetched(AppRoute.Fitness)
+                        }
                         com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
                     },
                 )

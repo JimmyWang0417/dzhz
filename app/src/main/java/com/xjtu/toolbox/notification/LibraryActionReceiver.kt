@@ -16,7 +16,7 @@ import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.withSessionGuard
 import com.xjtu.toolbox.dev.DemoOptions
-import com.xjtu.toolbox.home.HomeStatsRefresher
+import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.library.AppLibrarySession
 import com.xjtu.toolbox.library.LibraryApi
 import com.xjtu.toolbox.library.LibraryPages
@@ -61,7 +61,7 @@ class LibraryActionReceiver : BroadcastReceiver() {
         val generation = DemoOptions.generation
         DemoOptions.publishIfCurrent(generation) {
             if (!isActionCurrent(mode, account)) return@publishIfCurrent
-            if (!HomeStatsRefresher.isOnline(context)) {
+            if (!HomeStats.isOnline(context)) {
                 ReminderNotifier.notifyLibrary(context, account, action, null, status = AppStrings.current.notifLibNoNetwork)
                 return@publishIfCurrent
             }

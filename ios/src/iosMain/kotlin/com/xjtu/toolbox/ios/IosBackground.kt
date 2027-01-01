@@ -344,6 +344,8 @@ internal object IosRefreshRound {
             state,
             lastSync = { store.getLong(NOTICE_SYNCED, 0L) },
             saveSync = { store.putLong(NOTICE_SYNCED, it) },
+            // 首页的通知卡读这一份
+            cardRevision = { iosNowMs().toString() },
         ).refresh(
             force = false,
             publishIfCurrent = publish,

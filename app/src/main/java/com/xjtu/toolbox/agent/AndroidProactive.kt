@@ -5,7 +5,8 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.card.CampusCardCache
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.home.HomeSignals
-import com.xjtu.toolbox.home.HomeStats
+import com.xjtu.toolbox.notification.GradeCursorStore
+import com.xjtu.toolbox.notification.UnseenNotice
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.LocalAgenda
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -36,10 +37,10 @@ internal class AndroidProactiveSource(private val context: Context) : ProactiveS
             balance = CampusCardCache.cardPrefs(context).getFloat("card_balance_cache", -1f).takeIf { it >= 0f }?.toDouble(),
             nextCourseName = focus?.name,
             minutesToClass = focus?.let { Duration.between(LocalDateTime.now(CampusZoneId), it.startAt).toMinutes() },
-            newGradeCount = HomeStats.pendingNewScores(),
-            latestNotice = HomeStats.unseenNoticeTitle(context),
-            latestNoticeLink = HomeStats.unseenNoticeLink(context),
-            latestNoticeSource = HomeStats.unseenNoticeSource(context),
+            newGradeCount = GradeCursorStore.pending(),
+            latestNotice = UnseenNotice.title(context),
+            latestNoticeLink = UnseenNotice.link(context),
+            latestNoticeSource = UnseenNotice.source(context),
             libraryPendingAction = HomeSignals.libraryUrgentAction,
             examCountdown = ExamCountdown.next(exams, now),
             scheduleChange = ScheduleDiff.pending(scheduleDiffStore()),
@@ -56,8 +57,8 @@ internal class AndroidProactiveSource(private val context: Context) : ProactiveS
 
     override fun consumed(id: String) {
         when (id) {
-            "grade" -> HomeStats.setPendingNewScores(0)
-            "notice" -> HomeStats.clearUnseenNotice(context)
+            "grade" -> GradeCursorStore.setPending(0)
+            "notice" -> UnseenNotice.clear(context)
             "schedule_change" -> ScheduleDiff.setPending(scheduleDiffStore(), null)
             "attendance" -> HomeSignals.attendanceAlert = null
             "coupon" -> HomeSignals.couponAlert = null

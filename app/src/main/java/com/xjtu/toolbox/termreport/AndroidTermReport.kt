@@ -35,11 +35,13 @@ class AndroidTermReportEnv(context: Context) : SiteTermReportEnv() {
     override suspend fun customCourseCount(account: String?, termCode: String): Int =
         AppDatabase.getInstance(context).customCourseDao().countByTerm(account.orEmpty(), termCode)
 
-    override fun fitness(account: String?): HomeStat? = HomeStats.pushed(context, AppRoute.Fitness, account)
+    override fun fitness(account: String?): HomeStat? = HomeStats.store(context, account).pushed(AppRoute.Fitness)
 
     override fun saveFitness(stat: HomeStat, account: String?) {
-        HomeStats.push(context, AppRoute.Fitness, stat.value, stat.detail, account, stat.lines)
-        HomeStats.markFetched(context, AppRoute.Fitness, account)
+        HomeStats.store(context, account).run {
+            push(AppRoute.Fitness, stat)
+            markFetched(AppRoute.Fitness)
+        }
     }
 
     override fun installDate(): LocalDate? = installDate(context)
