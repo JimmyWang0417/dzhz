@@ -359,6 +359,8 @@ internal class KtorHomeState(pinned: List<String>?) {
             }
             if (!workspace.isCurrent()) return
             if (saved != null) remote = remote.withSavedSummaries(SAVED_KTOR_STAT_ROUTES, saved)
+            val library = workspace.library
+            if (library?.needsHomeRefresh() == true) remote = remote - AppRoute.Library.id
             if (!force && workspace.platform.isOnline() == false) return
             val nowMs = Clock.System.now().toEpochMilliseconds()
             val coolingDown = !force && lastCompletedAtMs > 0L && nowMs - lastCompletedAtMs in 0 until SILENT_COOLDOWN_MS
@@ -379,6 +381,17 @@ internal class KtorHomeState(pinned: List<String>?) {
                     epoch = workspace.epoch,
                     cache = workspace.cache,
                 )
+                if (library != null && (!coolingDown || library.needsHomeRefresh())) {
+                    try {
+                        library.readForHome { booking ->
+                            saveStat(AppRoute.Library, sources.libraryStat(booking))
+                        }
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        // Other home data can still be refreshed.
+                    }
+                }
                 try {
                     // Rebuild the account's in-memory ledger on cold start. Do not persist raw
                     // transactions in an exportable preferences partition or a reusable session.
@@ -424,23 +437,13 @@ internal class KtorHomeState(pinned: List<String>?) {
                 } catch (_: Exception) {
                 }
                 try {
-                    checkNotNull(workspace.library).readForHome().onSuccess { booking ->
-                        saveStat(AppRoute.Library, sources.libraryStat(booking))
-                    }
+                    saveStat(AppRoute.JwappScore, sources.scores())
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (_: Exception) {
                 }
                 try {
-                    val stat = sources.scores()
-                    if (stat != null && workspace.isCurrent()) saveStat(AppRoute.JwappScore, stat)
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                }
-                try {
-                    val stat = sources.degree()
-                    if (stat != null && workspace.isCurrent()) saveStat(AppRoute.DegreeProgress, stat)
+                    saveStat(AppRoute.DegreeProgress, sources.degree())
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (_: Exception) {
@@ -626,7 +629,7 @@ internal class KtorHomeState(pinned: List<String>?) {
                 out
             }
             if (workspace.isCurrent()) {
-                remote = latest
+                remote = if (library?.needsHomeRefresh() == true) latest - AppRoute.Library.id else latest
                 if (!coolingDown) lastCompletedAtMs = Clock.System.now().toEpochMilliseconds()
             }
         } finally {
