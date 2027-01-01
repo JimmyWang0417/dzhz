@@ -16,6 +16,9 @@ internal object SyncSessionMerger {
 
     fun isSessionConvo(relPath: String): Boolean = sessionIdOf(relPath) != null
 
+    /** 合并只管索引和对话正文，目录里别的文件不认。 */
+    fun isMergeable(relPath: String): Boolean = relPath == INDEX_REL || isSessionConvo(relPath)
+
     fun sessionIdOf(relPath: String): String? {
         if (!relPath.startsWith(CONVO_PREFIX) || !relPath.endsWith(".json")) return null
         val id = relPath.removePrefix(CONVO_PREFIX).removeSuffix(".json")

@@ -24,73 +24,94 @@ import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.theme.DzhzTheme
+import kotlinx.coroutines.delay
 
 /**
  * 投喂小岱：选几元，去爱发电付款。每次打开重新看本月还剩多少。
- * 读取时就按能投喂的样子排好，读完只换余量那一行；再次打开先显示上一次读到的，但要等这一次读完才能前往付款。
+ * 读取时就按能投喂的样子排好，读完只换余量那一行；没读准就隔一会儿重读，不闪回读取中，跨月时从头再读。
  */
 @Composable
 internal fun SponsorSheet(show: Boolean, source: String, onOpenUrl: (String) -> Unit, onDismiss: () -> Unit) {
     val strings = SettingsStrings.current
     var stock by remember { mutableStateOf<SponsorStock>(SponsorStock.Loading) }
     var yuan by rememberSaveable { mutableIntStateOf(5) }
-    var checking by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf("") } // 放在表单外面：重读时表单可能消失又出现，填的不能丢
     LaunchedEffect(show) {
         if (!show) return@LaunchedEffect
-        checking = true
-        stock = Sponsor.load()
-        checking = false
+        while (true) {
+            val month = Sponsor.month()
+            stock = SponsorStock.Loading
+            var settled = false
+            var failed = 0
+            while (Sponsor.month() == month) {
+                if (!settled) {
+                    val reading = Sponsor.load()
+                    stock = Sponsor.merge(stock, reading.stock)
+                    settled = reading.settled
+                }
+                delay(if (settled) 30_000 else Sponsor.retryDelay(failed++))
+            }
+        }
     }
 
     RoundSheet(show, onDismiss, title = strings.groupSponsor, halfFirst = false) {
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
             when (val now = stock) {
-                SponsorStock.SoldOut -> {
+                SponsorStock.Full -> {
                     Text(strings.sponsorFullMessage, color = DzhzTheme.colors.ink)
                     PillButton(CommonStrings.current.ok, onDismiss, Modifier.fillMaxWidth(), primary = true)
                 }
                 SponsorStock.Unknown -> {
                     SponsorIntro()
                     Text(strings.sponsorLeftUnknown, color = DzhzTheme.colors.ink)
-                    SponsorNote(strings.sponsorBrowserNote)
-                    PillButton(strings.sponsorGoButton, { onOpenUrl(Sponsor.itemUrl); onDismiss() }, Modifier.fillMaxWidth(), primary = true)
+                    PillButton(strings.sponsorItemButton, { onOpenUrl(Sponsor.ITEM_URL); onDismiss() }, Modifier.fillMaxWidth(), primary = true)
+                    PillButton(strings.sponsorBoardButton, { onOpenUrl(Sponsor.BOARD_URL); onDismiss() }, Modifier.fillMaxWidth())
                 }
                 // 同一处调用：读完时不重建，读取期间填的都留着
                 SponsorStock.Loading, is SponsorStock.Available ->
-                    SponsorForm(now as? SponsorStock.Available, checking, yuan, { yuan = it }, source, onOpenUrl, onDismiss)
+                    SponsorForm(now as? SponsorStock.Available, yuan, { yuan = it }, message, { message = it }, source, onOpenUrl, onDismiss)
             }
         }
     }
 }
 
-/** 填金额和称呼。[item] 为 `null` 表示还没读到过余量；[checking] 时可以先填，读完才能前往付款。 */
+/** 读取余量时可先填写称呼和留言，读完才能前往付款。 */
 @Composable
 private fun SponsorForm(
-    item: SponsorStock.Available?, checking: Boolean, yuan: Int, onYuan: (Int) -> Unit, source: String, onOpenUrl: (String) -> Unit, onDismiss: () -> Unit,
+    item: SponsorStock.Available?, yuan: Int, onYuan: (Int) -> Unit, message: String, onMessage: (String) -> Unit,
+    source: String, onOpenUrl: (String) -> Unit, onDismiss: () -> Unit,
 ) {
     val strings = SettingsStrings.current
     var name by remember { mutableStateOf(SponsorPrefs.name) }
     val most = item?.most ?: Sponsor.MAX_YUAN
-    val pay = yuan.coerceIn(1, most)
 
     SponsorIntro()
     when {
         item == null -> Text(strings.sponsorLeftLoading, color = DzhzTheme.colors.muted)
-        item.left == null -> Text(strings.sponsorLeftUnlimited, color = DzhzTheme.colors.ink)
-        else -> Text(strings.sponsorLeft(item.left), color = DzhzTheme.colors.ink)
+        item.exact && item.left != null -> Text(strings.sponsorLeft(item.left), color = DzhzTheme.colors.ink)
+        most > 0 -> Text(strings.sponsorLeftUnknown, color = DzhzTheme.colors.ink)
     }
-    if (most >= 2) AppSlider((1..most).map { "$it" }, pay - 1, { onYuan(it + 1) }, title = strings.sponsorAmountTitle, suffix = strings.sponsorAmountSuffix)
+    if (most == 0) {
+        SponsorNote(strings.sponsorNoStock)
+        PillButton(CommonStrings.current.ok, onDismiss, Modifier.fillMaxWidth(), primary = true)
+        return
+    }
+    val pay = yuan.coerceIn(1, most)
+    if (most == 1) Text(strings.sponsorAmountTitle + " 1" + strings.sponsorAmountSuffix, color = DzhzTheme.colors.ink)
+    else AppSlider((1..most).map { "$it" }, pay - 1, { onYuan(it + 1) }, title = strings.sponsorAmountTitle, suffix = strings.sponsorAmountSuffix)
     TextField(name, { text -> text.take(Sponsor.MAX_NAME).let { name = it; SponsorPrefs.name = it } }, Modifier.fillMaxWidth(), label = strings.sponsorNameLabel, singleLine = true)
+    TextField(message, { onMessage(it.take(Sponsor.MAX_MESSAGE)) }, Modifier.fillMaxWidth(), label = strings.sponsorMessageLabel, singleLine = false)
+    SponsorNote(strings.sponsorPublicNote)
     SponsorNote(strings.sponsorBrowserNote + strings.sponsorOrderMetaNote)
     PillButton(
         strings.sponsorGoButton,
         {
-            if (item != null && !checking) {
-                onOpenUrl(Sponsor.payUrl(item.sku, pay, name, source))
+            if (item != null) {
+                onOpenUrl(Sponsor.payUrl(item.sku, pay, name, source, message))
                 onDismiss()
             }
         },
-        Modifier.fillMaxWidth(), primary = true, phase = if (checking) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.sponsorReadingBusy,
+        Modifier.fillMaxWidth(), primary = true, phase = if (item == null) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.sponsorReadingBusy,
     )
 }
 

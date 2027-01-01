@@ -16,6 +16,7 @@ import com.xjtu.toolbox.agent.PidaiPageText
 import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.PidaiStageEnv
 import com.xjtu.toolbox.agent.ProactiveRules
+import com.xjtu.toolbox.agent.pidaiHome
 import com.xjtu.toolbox.agent.rememberAndroidAgentVoiceInput
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.nav.AppRoute
@@ -121,7 +122,7 @@ internal fun PidaiStageHost(
     demo: Boolean = false,
 ) = com.xjtu.toolbox.agent.PidaiStageHost(
     stage = stage,
-    top = top,
+    home = pidaiHome(top),
     open = open,
     demo = demo,
     // 看键盘要去哪，不看此刻多高：收起小岱时键盘还在往下走，按高度算会把边上那只藏一下再放出来

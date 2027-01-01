@@ -303,8 +303,6 @@
   "pidai_weekly_report_toggle": "[?Xiaodai?] Weekly Report",
   "pidai_weekly_report_desc": "Every Sunday evening, summarize weekly homework, next week's deadlines, and campus card spending from local cache",
   "pidai_proactive_budget_note": "Background briefs and scheduled tasks call the model at most {budget} times per day",
-  "pidai_brief_morning_title": "Morning Brief",
-  "pidai_brief_evening_title": "Evening Preview",
   "pidai_brief_weekly_title": "Weekly Summary",
   "pidai_brief_source": "[?Xiaodai?]",
   "pidai_brief_label_morning": "Morning Brief",

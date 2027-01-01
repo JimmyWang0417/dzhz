@@ -119,6 +119,15 @@ internal object SyncRowMerger {
         return hashes
     }
 
+    /** 旧基线只记到节次，同一行在那里是另一个键。 */
+    fun sectionKeys(files: List<ArchiveFile>): Set<String> {
+        val family = ArchiveRowFamilies.Family.CUSTOM_COURSES
+        val raw = files.firstOrNull { it.suffix.isEmpty() && it.relPath == family.relPath }?.content
+        return parseRowsByKey(family, raw).values.mapNotNullTo(mutableSetOf()) { row ->
+            ArchiveRowFamilies.courseSectionKey(row)?.let { SyncValueCodec.entryKey(family.relPath, it) }
+        }
+    }
+
     fun applyMutation(target: ArchiveImportTarget, m: RowMutation): Boolean {
         val family = ArchiveRowFamilies.of(m.relPath) ?: return true
         if (!target.supportsRowFamily(m.relPath)) return true

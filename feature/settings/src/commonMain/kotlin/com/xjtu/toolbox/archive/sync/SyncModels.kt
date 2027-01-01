@@ -17,6 +17,8 @@ data class SyncBundle(
     val binaryFiles: List<ArchiveBinaryFile> = emptyList(),
     val blobRefs: Map<String, SyncBlobRef> = emptyMap(),
     val blobBytes: Map<String, ByteArray> = emptyMap(),
+    /** 读云端时摘出来的、不归本机管的内容，不参与合并。 */
+    val held: SyncHeld = SyncHeld(),
 )
 
 data class MergeConfig(
