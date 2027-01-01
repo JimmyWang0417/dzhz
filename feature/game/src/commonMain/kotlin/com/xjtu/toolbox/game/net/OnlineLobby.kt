@@ -26,11 +26,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** 联机大厅：流程在这里（与棋种无关），界面在平台侧。 */
+/** 联机大厅：流程在这里（与棋种无关），手机上的界面是 `:core` 的 `MobileOnlineLobby`。 */
 
 enum class LobbyStage { CHOOSE, HOST_WAITING, JOIN_SCANNING, JOIN_CONNECTING, FAILED }
 
-/** 房主开着的房间。实现方是平台（Android = BLE 广播）。 */
+/** 房主开着的房间。实现方是平台（BLE 广播）。 */
 interface HostedRoom {
     /** 二维码内容，房间一创建就可用。 */
     val qrText: String
@@ -50,7 +50,7 @@ sealed class JoinAttempt {
     data class Success(val session: OnlineGameSession) : JoinAttempt()
 }
 
-/** 联机大厅的宿主能力（只有 Android 有实现，因为只有 Android 有 BLE）。 */
+/** 联机大厅的宿主能力：有蓝牙的端才有实现。 */
 interface OnlineLobbyHost {
     /** 现在能不能开房（蓝牙开着 + 权限齐）。 */
     fun canHost(): Boolean
@@ -70,7 +70,7 @@ interface OnlineLobbyHost {
     )
 }
 
-/** 平台提供的联机入口：一个 [OnlineLobbyHost] + 一段大厅界面。 */
+/** 联机入口：一个 [OnlineLobbyHost] + 一段大厅界面。 */
 interface OnlineLobby {
     val host: OnlineLobbyHost
 

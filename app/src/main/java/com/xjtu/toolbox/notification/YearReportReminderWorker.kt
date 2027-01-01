@@ -6,14 +6,10 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.xjtu.toolbox.termreport.YearReportSchedule
-import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.termreport.YearReportReminder
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.toInstant
 import java.util.concurrent.TimeUnit
 
 /**
@@ -38,17 +34,12 @@ object YearReportReminderScheduler {
 
     fun apply(context: Context) {
         val wm = WorkManager.getInstance(context.applicationContext)
-        val today = todayOnCampus()
         val now = System.currentTimeMillis()
-        fun nineAm(year: Int) = LocalDateTime(year, YearReportSchedule.UNLOCK_MONTH, YearReportSchedule.UNLOCK_DAY, 9, 0)
-            .toInstant(CampusTimeZone).toEpochMilliseconds()
-        val next = nineAm(today.year).takeIf { it > now } ?: nineAm(today.year + 1)
         wm.enqueueUniqueWork(
             SCHEDULED, ExistingWorkPolicy.KEEP,
-            OneTimeWorkRequestBuilder<YearReportReminderWorker>().setInitialDelay(next - now, TimeUnit.MILLISECONDS).build(),
+            OneTimeWorkRequestBuilder<YearReportReminderWorker>().setInitialDelay(YearReportReminder.nextCheckAt(now) - now, TimeUnit.MILLISECONDS).build(),
         )
-        val year = YearReportSchedule.availableYear(today)
-        if (today >= YearReportSchedule.unlockDate(year) && today <= LocalDate(year + 1, 1, 31)) {
+        if (YearReportReminder.windowOpen(todayOnCampus())) {
             wm.enqueueUniqueWork(CATCH_UP, ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<YearReportReminderWorker>().build())
         }
     }

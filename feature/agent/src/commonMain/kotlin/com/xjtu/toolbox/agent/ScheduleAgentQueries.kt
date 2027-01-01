@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.agent.l10n.AgentStrings
-import com.xjtu.toolbox.lms.LmsDeadlineCache
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.lms.lmsInstant
@@ -28,7 +27,7 @@ suspend fun cachedScheduleLmsLinks(
     accountId: String,
     current: () -> Boolean,
     now: Instant = Clock.System.now(),
-    loadDues: (String) -> List<LmsDue> = LmsDeadlineCache::load,
+    loadDues: (String) -> List<LmsDue>,
 ): ScheduleAgentQueries.LmsLinks? {
     checkAgentTurn(current)
     if (accountId.isBlank()) return null

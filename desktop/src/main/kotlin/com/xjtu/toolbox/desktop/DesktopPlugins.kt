@@ -23,6 +23,7 @@ import com.xjtu.toolbox.plugin.desktopPluginHttpEngine
 import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.BoundedZip
+import com.xjtu.toolbox.platform.JvmZipCodec
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.platform.dataRootDir
@@ -77,8 +78,6 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.PosixFilePermissions
-import java.util.zip.CRC32
-import java.util.zip.Inflater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -137,43 +136,6 @@ private fun PluginManifest.desktopGrants(granted: List<String>): List<String> =
     granted - desktopPluginEnvironment.missingCapabilities(type, granted).toSet()
 
 private val DESKTOP_SAFE_FILE_KEY = Regex("^[A-Za-z0-9._-]{1,128}$")
-
-private object JvmZipCodec : BoundedZip.Codec {
-    override fun crc32(previous: UInt, chunk: ByteArray, count: Int): UInt {
-        if (previous == 0u) {
-            val crc = CRC32()
-            crc.update(chunk, 0, count)
-            return crc.value.toUInt()
-        }
-        var crc = previous.inv()
-        for (i in 0 until count) {
-            crc = crc xor (chunk[i].toInt() and 0xFF).toUInt()
-            repeat(8) {
-                val mask = if (crc and 1u != 0u) 0xEDB88320u else 0u
-                crc = (crc shr 1) xor mask
-            }
-        }
-        return crc.inv()
-    }
-
-    override fun inflateRaw(input: ByteArray, offset: Int, length: Int, emit: (ByteArray, Int) -> Unit) {
-        val inflater = Inflater(true)
-        try {
-            inflater.setInput(input, offset, length)
-            val buffer = ByteArray(4096)
-            while (!inflater.finished()) {
-                val count = inflater.inflate(buffer)
-                if (count > 0) {
-                    emit(buffer, count)
-                } else if (inflater.needsInput() || inflater.needsDictionary()) {
-                    break
-                }
-            }
-        } finally {
-            inflater.end()
-        }
-    }
-}
 
 internal class DesktopPluginFiles(private val rootProvider: () -> File) : PluginFiles {
     fun directory(): File = rootProvider().apply { mkdirs() }

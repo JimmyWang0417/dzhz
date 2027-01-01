@@ -21,6 +21,7 @@ import com.xjtu.toolbox.library.AppLibrarySession
 import com.xjtu.toolbox.library.LibraryApi
 import com.xjtu.toolbox.library.LibraryPages
 import com.xjtu.toolbox.library.LibrarySeatFact
+import com.xjtu.toolbox.library.LibrarySeatStore
 import com.xjtu.toolbox.library.LibraryStatus
 import com.xjtu.toolbox.library.seatFact
 import kotlinx.coroutines.CancellationException
@@ -160,13 +161,15 @@ class LibraryActionWorker(
     }
 
     private suspend fun signIn(action: String, account: String, generation: Long, current: () -> Boolean): Outcome = try {
+        var askedAt = 0L
         fun publish(booking: com.xjtu.toolbox.library.MyBookingInfo?) = DemoOptions.publishIfCurrent(generation) {
-            if (current()) LibraryStatus.publish(applicationContext, booking, account)
+            if (current()) LibraryStatus.publish(applicationContext, booking, account, fetchedAtMs = askedAt)
         }
         val site = HeadlessSessions.site(LoginType.LIBRARY)
         if (site == null) Outcome.Failed(AppStrings.current.notifLibNeedAuth(libraryActionVerb(action)))
         else withContext(Dispatchers.IO + com.xjtu.toolbox.auth.SilentReAuth()) {
             val api = LibraryApi(AppLibrarySession(site))
+            askedAt = System.currentTimeMillis()
             val booking = api.fetchMyBooking().getOrThrow()
             val url = booking?.actionUrls?.get(action)
             blockedReason(action, inputData.getString(LibraryActionReceiver.KEY_SEAT), booking.seatFact(at = 0L), url != null)?.let {
@@ -179,6 +182,8 @@ class LibraryActionWorker(
             }
             com.xjtu.toolbox.auth.checkSessionGuard()
             val result = api.executeAction(url)
+            if (result.success) LibrarySeatStore.markActed(applicationContext, AccountContext.suffixFor(account))
+            askedAt = System.currentTimeMillis()
             val after = api.fetchMyBooking().onSuccess(::publish)
             // 提交了但没查到结果：不能当成功把通知撤掉
             if (result.success && !result.verified && after.isFailure) Outcome.Failed(AppStrings.current.notifLibUnconfirmed)

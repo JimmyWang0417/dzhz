@@ -23,7 +23,7 @@ class CampusReminderWorkTest {
 
     @BeforeTest @AfterTest fun clear() {
         prefs.clear()
-        com.xjtu.toolbox.lms.LmsDeadlineCache.clear(owner)
+        com.xjtu.toolbox.lms.LmsDueStore.clear(owner)
         GradeCursorStore.clearAccount(owner)
         InboxStore.clearAccount(owner)
     }

@@ -46,6 +46,8 @@ class KtorDeepSeekWebTools(
     private val baseUrl: String = AgentConfig.DEEPSEEK_BASE_URL,
     private val client: HttpClient = defaultClient,
     private val current: () -> Boolean = { true },
+    /** 本人是谁，网址里带了这些就先问（见 [pageApproval]）。 */
+    private val own: () -> OwnIdentity = { OwnIdentity() },
 ) : AgentTools {
 
     override val toolDefinitions: String by lazy {
@@ -81,7 +83,7 @@ class KtorDeepSeekWebTools(
     override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
         if (toolName != "web_fetch") return null
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrNull() ?: return null
-        return context.openPage(args["url"].safeStringOrNull().orEmpty().trim())
+        return pageApproval(args["url"].safeStringOrNull().orEmpty().trim(), own())
     }
 
     override suspend fun execute(name: String, argsJson: String): String {

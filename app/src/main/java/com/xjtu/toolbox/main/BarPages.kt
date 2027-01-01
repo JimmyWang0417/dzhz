@@ -111,7 +111,9 @@ internal fun CoursesTab(
                 com.xjtu.toolbox.schedule.ScheduleWallpaperEditor(courses, week, onDismiss)
             } else null,
             systemCalendarPanel = if (demo == null) { onIcs, onExport, onDismiss ->
-                com.xjtu.toolbox.settings.SystemCalendarAndroidExtras(onIcs, onExport, onDismiss)
+                val context = LocalContext.current
+                val calendar = remember(context) { com.xjtu.toolbox.calendar.SystemCalendar.access(context) }
+                com.xjtu.toolbox.schedule.SystemCalendarExtras(calendar, onIcs, onExport, onDismiss)
             } else null,
         )
     }

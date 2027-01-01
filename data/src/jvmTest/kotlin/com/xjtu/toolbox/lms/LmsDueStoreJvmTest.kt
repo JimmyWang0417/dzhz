@@ -19,7 +19,7 @@ import java.time.Instant
  */
 class LmsDueStoreJvmTest {
 
-    private val now = Instant.parse("2027-01-10T00:00:00Z")
+    private val now = kotlin.time.Instant.parse("2027-01-10T00:00:00Z")
 
     private fun due(
         courseId: Int = 1,
@@ -184,7 +184,7 @@ class LmsDueStoreJvmTest {
         var found: () -> Unit = {}
         suspend fun requery() = LmsDueCollector.requeryPending(
             account,
-            site = {
+            todos = {
                 asked++
                 found()
                 error("学堂登不上")

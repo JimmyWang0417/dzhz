@@ -9,8 +9,6 @@ import com.xjtu.toolbox.agent.AgentToolDeck
 import com.xjtu.toolbox.agent.CampusQueries
 import com.xjtu.toolbox.agent.FacultyAgentQuery
 import com.xjtu.toolbox.agent.ScheduleAgentResult
-import com.xjtu.toolbox.agent.ToolApproval
-import com.xjtu.toolbox.agent.ToolCallContext
 import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.agent.agentToolDefinitions
 import com.xjtu.toolbox.agent.yellowPageAgentQuery
@@ -67,13 +65,10 @@ internal class ServeAgentTools(
 
     override val toolDefinitions: String = serveAgentToolDefinitions()
 
-    /** 网页对话没有「等用户点头」这一步：这里唯一的写操作是记偏好，直接记，结果写在回复里。 */
-    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? = null
-
     override suspend fun run(name: String, args: JsonObject): String = when (name) {
         // 工具表里没画的档回 not_found：模型可能凭旧对话里的记忆调过来（那段历史是在别的端上生成的）
         !in NAMES -> ToolReply.notFound("tool", name)
-        "preference" -> memory.handleTool(args)
+        "preference" -> changePreference(args)
         else -> answer(queries, name, args)
     }
 }

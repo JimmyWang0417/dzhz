@@ -548,5 +548,18 @@
   "weekday_char_6": "Sat",
   "weekday_char_7": "Sun",
   "weeks_list": "Weeks {ranges}",
-  "weeks_list_sep": ", "
+  "weeks_list_sep": ", ",
+  "cal_show_title": "Show system calendar in schedule",
+  "cal_show_summary": "Shown in Today, Up Next, Week view, and Home. Read-only; never changes your system calendar",
+  "cal_show_revoked": "Calendar access is off; toggle on to re-authorize",
+  "cal_show_no_permission": "No calendar permission; cannot show system events",
+  "cal_show_allow_in_settings": "Allow calendar access in system settings",
+  "cal_show_widget_title": "Also show in schedule widget",
+  "cal_show_widget_summary": "Show system events in the home screen schedule widget",
+  "cal_show_agent_title": "Let [?Xiaodai?] read system calendar",
+  "cal_show_agent_summary": "When you ask about your schedule, today's or this week's system events are sent to your configured model service",
+  "cal_show_pick": "Calendars to Show",
+  "cal_section_io": "Import & Export",
+  "cal_import_ics_title": "Import Calendar File (ICS)",
+  "cal_import_ics_summary": "Saved as editable custom events for this term; all-day and multi-day events are skipped"
 }

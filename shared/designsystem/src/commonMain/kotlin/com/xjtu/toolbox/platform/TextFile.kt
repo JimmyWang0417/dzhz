@@ -39,3 +39,23 @@ internal fun saveTextMessage(name: String, success: Boolean): String {
 }
 
 internal fun textReadFailure(): String = CommonStrings.current.textFileReadFailed
+
+private const val MAX_TEXT_FILE_MB = 5
+internal const val MAX_TEXT_FILE_BYTES = MAX_TEXT_FILE_MB * 1024 * 1024
+
+internal class TextFileTooLarge : IllegalArgumentException(CommonStrings.current.textFileTooLarge(MAX_TEXT_FILE_MB))
+
+/** 一段段读完并按 UTF-8 解；[read] 填进缓冲区并返回字节数，读完返回负数。超过上限就停，选错成视频时不会占满内存。 */
+internal fun readTextFile(read: (ByteArray) -> Int): String {
+    val buffer = ByteArray(64 * 1024)
+    var data = ByteArray(buffer.size)
+    var size = 0
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) return data.decodeToString(0, size)
+        if (count > MAX_TEXT_FILE_BYTES - size) throw TextFileTooLarge()
+        if (size + count > data.size) data = data.copyOf(maxOf(data.size * 2, size + count))
+        buffer.copyInto(data, size, 0, count)
+        size += count
+    }
+}

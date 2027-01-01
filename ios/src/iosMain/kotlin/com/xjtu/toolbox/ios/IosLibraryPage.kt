@@ -12,6 +12,7 @@ import com.xjtu.toolbox.campus.reopenLibrary
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
+import com.xjtu.toolbox.library.LibraryBookingOrder
 import com.xjtu.toolbox.library.LibraryBookingTimer
 import com.xjtu.toolbox.library.LibraryCountdownKind
 import com.xjtu.toolbox.library.LibraryCountdownRules
@@ -45,14 +46,11 @@ internal fun IosLibraryPage(context: IosPageContext) {
         LibraryScreen(
             source = holder.source,
             onBack = context.back,
-            onBookingChanged = { booking, atDesk ->
-                // 公共页面每次重新显示都会再报一遍手里的旧预约，这期间首页可能已经查到更新的
-                if (holder.isNew(booking, atDesk)) {
-                    if (atDesk) workspace.publishIfCurrent {
-                        LibraryLog.recordStatus(session.accountId, booking?.area, booking?.seatId, booking?.statusText, desk = true)
-                    }
-                    publishIosLibrary(workspace, booking, iosNowMs())
+            onBookingChanged = { booking, atDesk, at ->
+                if (atDesk && status.accepts(at)) workspace.publishIfCurrent {
+                    LibraryLog.recordStatus(session.accountId, booking?.area, booking?.seatId, booking?.statusText, desk = true)
                 }
+                publishIosLibrary(workspace, booking, at)
             },
             reAuthenticate = { session.reopenLibrary() },
             showFirstUseHint = !hints.getBoolean("library_hint_shown", false),
@@ -60,23 +58,12 @@ internal fun IosLibraryPage(context: IosPageContext) {
             // 扫码页把座位放进 LibraryFocus，回到这一页时公共页面自己去取
             onScan = { context.open(AppRoute.QrScan) },
             initialTimer = remember(status) { status.timer },
-            onTimerChanged = { timer -> workspace.publishIfCurrent { status.saveTimer(timer) } },
+            onActed = { timer -> workspace.publishIfCurrent { status.acted(timer) } },
         )
     }
 }
 
-private class IosLibraryHolder(val source: LibrarySource) : ViewModel() {
-    /** 上次发布的预约，和是不是在座位前约的；null 是还没发布过。 */
-    private var published: Pair<MyBookingInfo?, Boolean>? = null
-
-    /** 和上次发布的不一样才返回 true，并记下这一份。 */
-    fun isNew(booking: MyBookingInfo?, atDesk: Boolean): Boolean {
-        val next = booking to atDesk
-        if (published == next) return false
-        published = next
-        return true
-    }
-}
+private class IosLibraryHolder(val source: LibrarySource) : ViewModel()
 
 /**
  * 某个账号最近一次查到的座位预约和倒计时，存在本机。
@@ -90,17 +77,20 @@ internal class IosLibraryStatus(accountId: String) {
 
     val timer: LibraryBookingTimer? get() = read<SavedTimer>(KEY_TIMER)?.toTimer()
 
-    /** 图书馆页里约座、离开之后调；记下时刻，好认出更早发出的查询。 */
-    fun saveTimer(timer: LibraryBookingTimer?) {
+    /** 图书馆页里约座、签到、离开成功之后调；记下时刻，好认出更早发出的查询。 */
+    fun acted(timer: LibraryBookingTimer?) {
         writeTimer(timer)
         store.putLong(KEY_LOCAL, iosNowMs())
     }
 
-    /**
-     * 记下 [askedAt] 时发起的那次查询的结果。之后用户又在页面里约了座或离开，这份就是旧的，丢掉并返回 false。
-     */
+    /** [askedAt] 发出的查询现在还作不作数。 */
+    fun accepts(askedAt: Long): Boolean =
+        LibraryBookingOrder.accepts(askedAt, store.getLong(KEY_ACCEPTED, 0L), store.getLong(KEY_LOCAL, 0L), iosNowMs())
+
+    /** 记下 [askedAt] 发出的那次查询的结果；已经不作数的整份丢掉，返回 false。 */
     fun save(booking: MyBookingInfo?, askedAt: Long): Boolean {
-        if (askedAt < store.getLong(KEY_LOCAL, 0L)) return false
+        if (!accepts(askedAt)) return false
+        store.putLong(KEY_ACCEPTED, askedAt)
         val now = iosNowMs()
         store.putString(KEY_SEAT, booking.seatFact(now)?.let { AppJson.encodeToString(it) })
         writeTimer(LibraryCountdownRules.reconcile(booking, timer, now))
@@ -117,6 +107,7 @@ internal class IosLibraryStatus(accountId: String) {
         const val KEY_SEAT = "seat"
         const val KEY_TIMER = "timer"
         const val KEY_LOCAL = "local_action_at"
+        const val KEY_ACCEPTED = "accepted_at"
     }
 }
 
@@ -141,9 +132,14 @@ private data class SavedTimer(
 
 /**
  * 拿到一份新的「我的预约」后统一往外发：本机记录、收纳里的待办、系统提醒。
- * [askedAt] 是这次查询发出的时刻。在主线程调。
+ * [askedAt] 是这次查询发出的时刻；已经不作数的不发。在主线程调。
  */
 internal fun publishIosLibrary(workspace: IosWorkspace, booking: MyBookingInfo?, askedAt: Long) {
+    if (saveIosLibrary(workspace, booking, askedAt)) IosSystem.onLibraryBooking(workspace, booking)
+}
+
+/** [publishIosLibrary] 里写本机的那一半，返回这份还作不作数。后台检查自己接着更新提醒，不能另开作业：时间一到就被取消了。 */
+internal fun saveIosLibrary(workspace: IosWorkspace, booking: MyBookingInfo?, askedAt: Long): Boolean {
     val accountId = workspace.accountId
     var accepted = false
     workspace.publishIfCurrent {
@@ -154,7 +150,7 @@ internal fun publishIosLibrary(workspace: IosWorkspace, booking: MyBookingInfo?,
             InboxStore.setTodos(InboxCategories.LIBRARY, todos, accountId)
         }
     }
-    if (accepted) IosSystem.onLibraryBooking(workspace, booking)
+    return accepted
 }
 
 /** 静默查一次预约并发出去。没查成抛异常，绝不当成「没有预约」。 */

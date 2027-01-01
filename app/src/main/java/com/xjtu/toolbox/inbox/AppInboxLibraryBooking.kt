@@ -10,6 +10,7 @@ import com.xjtu.toolbox.library.AppLibrarySession
 import com.xjtu.toolbox.library.LibraryApi
 import com.xjtu.toolbox.library.LibraryStatus
 import com.xjtu.toolbox.lms.LmsDueCollector
+import com.xjtu.toolbox.lms.requeryForUser
 import com.xjtu.toolbox.nav.AppRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,8 +19,10 @@ import kotlinx.coroutines.withContext
 fun appInboxLibraryBooking(context: Context, sessionManager: SessionManager?): suspend () -> Unit = booking@{
     val manager = sessionManager ?: return@booking
     runCatching {
-        LibraryApi(AppLibrarySession(manager.ensureSite(LoginType.LIBRARY, userInitiated = true))).fetchMyBooking().getOrThrow()
-    }.onSuccess { LibraryStatus.publish(context, it) }
+        val library = LibraryApi(AppLibrarySession(manager.ensureSite(LoginType.LIBRARY, userInitiated = true)))
+        val askedAt = System.currentTimeMillis()
+        LibraryStatus.publish(context, library.fetchMyBooking().getOrThrow(), fetchedAtMs = askedAt)
+    }
         // 查不到就留着上次的；用户取消了登录验证要让调用方知道，后面的不再登
         .onFailure { if (it is AuthenticationCancelled) throw it }
 }

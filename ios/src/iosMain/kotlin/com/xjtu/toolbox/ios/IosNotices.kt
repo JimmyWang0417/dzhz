@@ -9,14 +9,11 @@ import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,7 +34,7 @@ import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderRules
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.schedule.SystemCalendarSource
+import com.xjtu.toolbox.schedule.SystemCalendarSection
 import com.xjtu.toolbox.settings.LmsReminderFilterPreference
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
@@ -48,7 +45,6 @@ import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.lists.SwitchPreference
 import kotlinx.coroutines.launch
 import platform.UIKit.UIApplicationOpenNotificationSettingsURLString
-import platform.UIKit.UIApplicationOpenSettingsURLString
 import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /** 设置页「通知与提醒」和「系统日历」两组。开关与其他端存在同一处，默认值也一样。 */
@@ -57,7 +53,7 @@ internal fun IosNoticeSection(workspace: IosWorkspace) {
     // 演示账号不发通知、不读系统日历，开关摆着但按不动
     val usable = workspace.demo == null
     NoticeSwitches(usable)
-    SystemCalendarSwitches(usable)
+    SystemCalendarSection(IosCalendar, enabled = usable)
 }
 
 /** 一行后台提醒。社区两项只进消息收纳，不需要通知权限。 */
@@ -188,85 +184,6 @@ private fun Footnote(text: String) = Text(
     color = DzhzTheme.colors.muted,
     modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
 )
-
-/** 把系统日历合进日程显示。只读；往系统日历里写课表在日程页的「系统日历」里。 */
-@Composable
-private fun SystemCalendarSwitches(usable: Boolean) {
-    val preferences = IosCalendar.preferences
-    val scope = rememberCoroutineScope()
-    var granted by remember { mutableStateOf(IosCalendar.hasPermission()) }
-    var enabled by remember { mutableStateOf(preferences.enabled) }
-    var inWidget by remember { mutableStateOf(preferences.showInWidget) }
-    var withAgent by remember { mutableStateOf(preferences.shareWithAgent) }
-    var hidden by remember { mutableStateOf(preferences.hiddenCalendars) }
-    var calendars by remember { mutableStateOf<List<SystemCalendarSource>>(emptyList()) }
-    val shown = usable && enabled && granted
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { granted = IosCalendar.hasPermission() }
-    }
-    LaunchedEffect(shown) { calendars = if (shown) IosCalendar.sources() else emptyList() }
-
-    SmallTitle(IosStrings.current.noticeSectionCalendar)
-    SettingsCard {
-        SwitchPreference(
-            title = IosStrings.current.noticeShowCalendarTitle,
-            summary = if (enabled && !granted) IosStrings.current.noticeShowCalendarDenied else IosStrings.current.noticeShowCalendarSummary,
-            checked = enabled && granted,
-            enabled = usable,
-            startAction = { SettingsIcon(Icons.Default.Event, SettingsColors.Teal) },
-            onCheckedChange = { on ->
-                scope.launch {
-                    if (on && !IosCalendar.requestPermission()) {
-                        showBriefMessage(IosStrings.current.noticeCalendarAllowToast)
-                        if (IosCalendar.isBlocked()) openInSafari(UIApplicationOpenSettingsURLString)
-                        return@launch
-                    }
-                    granted = IosCalendar.hasPermission()
-                    enabled = on
-                    preferences.enabled = on
-                }
-            },
-        )
-        if (shown) {
-            SwitchPreference(
-                title = IosStrings.current.noticeWidgetCalendarTitle,
-                checked = inWidget,
-                startAction = { SettingsIcon(Icons.Default.Widgets, SettingsColors.Blue) },
-                onCheckedChange = {
-                    inWidget = it
-                    preferences.showInWidget = it
-                },
-            )
-            SwitchPreference(
-                title = IosStrings.current.noticeAgentCalendarTitle,
-                summary = IosStrings.current.noticeAgentCalendarSummary,
-                checked = withAgent,
-                startAction = { SettingsIcon(Icons.Default.SmartToy, SettingsColors.Blue) },
-                onCheckedChange = {
-                    withAgent = it
-                    preferences.shareWithAgent = it
-                },
-            )
-        }
-    }
-    if (calendars.size > 1) {
-        SmallTitle(IosStrings.current.noticeVisibleCalendars)
-        SettingsCard {
-            calendars.forEach { calendar ->
-                SwitchPreference(
-                    title = calendar.name,
-                    summary = calendar.account.ifBlank { null },
-                    checked = calendar.id !in hidden,
-                    onCheckedChange = { on ->
-                        hidden = if (on) hidden - calendar.id else hidden + calendar.id
-                        preferences.hiddenCalendars = hidden
-                    },
-                )
-            }
-        }
-    }
-}
 
 internal fun iosAgentReminderSettings(): List<com.xjtu.toolbox.agent.AgentSetting.Edit> {
     val rows = campusRows + communityRows

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.emptyroom.StudySeat
 import com.xjtu.toolbox.emptyroom.StudySeatHooks
 import com.xjtu.toolbox.emptyroom.StudySeatRules
 import com.xjtu.toolbox.emptyroom.StudySeatStore
@@ -12,7 +13,7 @@ fun agentSeatLine(account: String?): String =
     StudySeatStore.current(account)?.let { "my_seat: ${it.room}（${it.stay.text}）" }.orEmpty()
 
 /**
- * 记下 / 取消「我坐这儿」，执行前要用户点头（见 [AgentToolBase.approvalFor]）。
+ * 记下 / 取消「我坐这儿」。工具层经 [AgentToolBase.changeSeat] 调，做完能撤销。
  * 记在 [account] 名下；查课表要等网络，期间切了账号（[current] 为 false）就不写。
  */
 suspend fun RoomAgentQueries.changeSeat(
@@ -22,8 +23,11 @@ suspend fun RoomAgentQueries.changeSeat(
     account: String?,
     canRemind: Boolean = StudySeatHooks.canRemind(),
     current: () -> Boolean = { true },
+    /** 写之前那一刻记着的是哪间。 */
+    beforeWrite: (StudySeat?) -> Unit = {},
 ): String {
     if (action == AgentSeatAction.CLEAR) {
+        beforeWrite(StudySeatStore.current(account))
         val seat = StudySeatStore.clear(account) ?: return ToolReply.empty("my_seat")
         return "ok: cleared; room: ${seat.room}"
     }
@@ -35,6 +39,7 @@ suspend fun RoomAgentQueries.changeSeat(
     checkAgentTurn(current)
     val seat = StudySeatRules.mark(found.name, found.status, now, remind = canRemind)
         ?: return ToolReply.failed("study_seat", "${found.name} 正在上课")
+    beforeWrite(StudySeatStore.current(account))
     StudySeatStore.mark(seat, account)
     val until = seat.untilMinute
     val reminder = when {

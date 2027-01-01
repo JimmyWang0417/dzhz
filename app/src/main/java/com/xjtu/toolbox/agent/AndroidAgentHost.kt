@@ -81,14 +81,15 @@ internal class AndroidAgentHost(
             com.xjtu.toolbox.yellowpage.appYellowPageApi(context, demo.student.studentId)
         }
         val wechat = WeChatSearchTools()
+        val campus = AgentToolRegistry(
+            // 每次重建：env 里的 DataCache 绑的是创建时的账号（见 AgentViewModel）。
+            env = AndroidAgentToolEnv(context, loginState),
+            host = this,
+            allowInteractiveLogin = interactiveLogin,
+            ocrKey = config.webSearchKey,
+        )
         return CompositeAgentTools(
-            primary = AgentToolRegistry(
-                // 每次重建：env 里的 DataCache 绑的是创建时的账号（见 AgentViewModel）。
-                env = AndroidAgentToolEnv(context, loginState),
-                host = this,
-                allowInteractiveLogin = interactiveLogin,
-                ocrKey = config.webSearchKey,
-            ),
+            primary = campus,
             // 各 feature 自带的工具（只实现 :shared:model 的 AgentTools），在入口这里并进来
             extras = listOfNotNull(
                 WeatherAgentTools(refresh = interactiveLogin),
@@ -99,7 +100,7 @@ internal class AndroidAgentHost(
                 com.xjtu.toolbox.bus.BusAgentTools(com.xjtu.toolbox.bus.appBusApi),
                 loginState.sessionManager?.let { com.xjtu.toolbox.degree.DegreeAgentTools(com.xjtu.toolbox.degree.appDegreeSource(context, it)) },
                 loginState.sessionManager?.let { com.xjtu.toolbox.venue.venueAgentTools(it, interactiveLogin) },
-                config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it, localFetch = wechat::readArticle) },
+                config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it, localFetch = wechat::readArticle, own = campus::ownIdentity) },
                 wechat,
                 // 已启用且允许小岱调用的插件工具；定义来自 plugin.json，不加载 dex
                 com.xjtu.toolbox.plugin.PluginAgentTools(

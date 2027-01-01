@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.platform.collectionSuffix
 import com.xjtu.toolbox.platform.keyValueStore
 
 /** 按账号隔离的普通偏好存储；凭据与社区数据各有独立生命周期。 */
@@ -30,6 +31,8 @@ object AccountPreferences {
 
     /** 课程名称与自选配色共用同一个保留策略。 */
     fun stores(name: String, accountId: String): List<String> {
+        // 与 InboxStore 的读写和清理保持一致。行存储不能认领旧版替换字符后同名的收纳记录。
+        if (name == "inbox") return listOf(name + collectionSuffix(accountId))
         if (name !in losslessNames) return listOf(name + AccountContext.suffixFor(accountId))
         val suffix = AccountContext.scheduleSuffix(accountId)
         return if (name == "course_colors") listOf("course_colors$suffix", "course_colors_seen$suffix")

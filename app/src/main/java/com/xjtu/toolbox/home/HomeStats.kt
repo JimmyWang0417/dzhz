@@ -220,11 +220,11 @@ private class AndroidHomeStatsHost(
         override fun degree(): DegreeSource = appDegreeSource(context, manager)
 
         override suspend fun collectHomework(site: SiteChannel) {
-            LmsDueCollector.collect(LmsApi(site), accountId, isCurrent = this@AndroidHomeStatsHost::isCurrent)
+            LmsDueCollector.collect({ LmsApi(site).getTodos() }, accountId, isCurrent = this@AndroidHomeStatsHost::isCurrent)
         }
 
         override suspend fun homeworkChanged(open: suspend () -> SiteChannel): Boolean =
-            LmsDueCollector.requeryPending(accountId, site = { open() as SiteSession }, isCurrent = this@AndroidHomeStatsHost::isCurrent)
+            LmsDueCollector.requeryPending(accountId, todos = { LmsApi(open()).getTodos() }, isCurrent = this@AndroidHomeStatsHost::isCurrent)
 
         override fun onCouponAlert(text: String?) {
             HomeSignals.couponAlert = text

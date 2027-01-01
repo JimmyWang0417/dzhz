@@ -113,7 +113,7 @@ class SharedStudentInfoAgentTools(
             (public + personal).forEach { field ->
                 append("${field.caption}：${field.value}\n")
                 if (field.level == StudentFieldLevel.PERSONAL) {
-                    StudentInfoMasking.record(field.value, StudentInfoPrivacy.maskValue(field.value))
+                    StudentInfoMasking.record(field.value, StudentInfoPrivacy.maskValue(field.value), field.caption)
                 }
             }
             if (personal.isNotEmpty()) {
