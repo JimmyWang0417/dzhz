@@ -62,6 +62,9 @@ private class KtorCardMemory(
     private val lock = Mutex()
     private val cached = MutableStateFlow<CampusCardSnapshot?>(null)
     // 详情页先存卡面，流水返回后再传同一张卡。期间首页可能已经刷新余额。
+    // StateFlow 会合并相等值。即使余额相同，较新的写入也必须令旧请求失效。
+    @kotlin.concurrent.Volatile
+    private var writeRevision = 0L
     private var cardRevision = 0L
     private var detailWrite: Pair<CardInfo, Long>? = null
     val snapshots: StateFlow<CampusCardSnapshot?> = cached.asStateFlow()
@@ -91,8 +94,8 @@ private class KtorCardMemory(
 
     // 首页请求发出后，详情页可能已写入更近的数据。
     fun homeStore(): CampusCardStore {
-        val before = cached.value
-        val unchanged = { cached.value === before }
+        val before = writeRevision
+        val unchanged = { writeRevision == before }
         return object : CampusCardStore by this@KtorCardMemory {
             override suspend fun persistCard(card: CardInfo, accountId: String?) =
                 this@KtorCardMemory.persistCard(card, accountId, unchanged)
@@ -121,6 +124,7 @@ private class KtorCardMemory(
         lock.withLock {
             if (!validOwner(accountId) || accept?.invoke() == false) return@withLock
             val at = Clock.System.now().toEpochMilliseconds()
+            writeRevision++
             cardRevision++
             if (accept == null) detailWrite = card to cardRevision
             cached.value = current(accountId)?.copy(cardInfo = card)
@@ -156,6 +160,7 @@ private class KtorCardMemory(
             val previous = current(accountId) ?: return@withLock
             if (!accept()) return@withLock
             // An unavailable balance must not acquire a new timestamp from a successful ledger request.
+            writeRevision++
             cached.value = previous.withTransactions(transactions.toList(), from, to)
         }
     }
@@ -176,10 +181,12 @@ private class KtorCardMemory(
             if (accept == null && detail != null && detail.first === card && detail.second != cardRevision) {
                 val newer = current(accountId) ?: return@withLock
                 if (today in from..to && newer.cardInfo.account == card.account && newer.cardInfo.studentNo == card.studentNo) {
+                    writeRevision++
                     cached.value = newer.withTransactions(transactions.toList(), from, to)
                 }
                 return@withLock
             }
+            writeRevision++
             cardRevision++
             if (!coversCurrentCardPeriod(to, today)) {
                 cached.value = current(accountId)?.copy(cardInfo = card)

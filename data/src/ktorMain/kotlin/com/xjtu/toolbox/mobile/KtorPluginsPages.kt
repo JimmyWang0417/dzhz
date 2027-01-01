@@ -969,11 +969,11 @@ private fun KtorMarketTab(
                 }
             }
 
-            val stale = staleReason
+            val stale = loadError ?: staleReason
             if (stale != null && entries.isNotEmpty()) {
                 item(key = "stale") {
                     NoticeBar(
-                        loadError ?: stale,
+                        stale,
                         Modifier.animateItem().padding(start = 16.dp, end = 16.dp, top = 10.dp),
                     )
                 }

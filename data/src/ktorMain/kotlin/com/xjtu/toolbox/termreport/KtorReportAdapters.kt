@@ -60,6 +60,8 @@ interface ReportViewerSurface {
     @Composable
     fun Mount(html: String, annual: Boolean, modifier: Modifier, onLoad: () -> Unit)
 
+    fun setRendererGoneListener(listener: (() -> Unit)?)
+
     fun openContents()
 
     fun setPrivate(value: Boolean, result: (Boolean) -> Unit)

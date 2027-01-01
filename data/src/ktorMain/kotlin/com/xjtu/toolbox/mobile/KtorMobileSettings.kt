@@ -14,7 +14,9 @@ import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -495,11 +497,9 @@ internal fun KtorDataPrivacySection(
     var showClearCacheDialog by remember { mutableStateOf(false) }
     var widgetExamPlace by remember { mutableStateOf(ScheduleCards.showExamPlace()) }
 
-    var pendingEntries by remember { mutableStateOf<Map<String, String>?>(null) }
-    var mergePlan by remember { mutableStateOf<SharedArchivePlanOutcome.Planned?>(null) }
-    var mirrorPlan by remember { mutableStateOf<SharedArchivePlanOutcome.Planned?>(null) }
-    var importNote by remember { mutableStateOf<String?>(null) }
-    var importBusy by remember { mutableStateOf(false) }
+    var pending by remember(workspace, archive) { mutableStateOf<KtorArchiveSelection?>(null) }
+    val pickerScope = key(workspace, archive) { rememberCoroutineScope() }
+    var picking by remember(workspace, archive) { mutableStateOf(false) }
 
     suspend fun refreshCacheSize(): Long? {
         val activePlatform = platform ?: return null
@@ -514,14 +514,6 @@ internal fun KtorDataPrivacySection(
             return@LaunchedEffect
         }
         cacheSizeText = refreshCacheSize()?.let(::formatByteSize) ?: s.ktorSettingsCacheUnavailable
-    }
-
-    fun closeArchiveImport() {
-        pendingEntries = null
-        mergePlan = null
-        mirrorPlan = null
-        importNote = null
-        importBusy = false
     }
 
     DataPrivacySections(
@@ -558,14 +550,20 @@ internal fun KtorDataPrivacySection(
                     summary = s.ktorSettingsImportArchiveSummary,
                     startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
                     onClick = {
-                        scope.launch {
-                            val entries = withContext(Dispatchers.IO) {
-                                runCatching { archive.pickArchiveEntries() }.getOrNull()
-                            } ?: return@launch
-                            mergePlan = null
-                            mirrorPlan = null
-                            importNote = null
-                            pendingEntries = entries
+                        if (!picking && pending == null) {
+                            picking = true
+                            pickerScope.launch {
+                                try {
+                                    val entries = withContext(Dispatchers.IO) { archive.pickArchiveEntries() }
+                                    if (entries != null) pending = KtorArchiveSelection(entries)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    showFailure(s.ktorSettingsImportUnreadable)
+                                } finally {
+                                    picking = false
+                                }
+                            }
                         }
                     },
                 )
@@ -648,86 +646,84 @@ internal fun KtorDataPrivacySection(
         }
     }
 
-    val entries = pendingEntries
-    if (entries != null && archive != null) {
-        val isCurrentImport: () -> Boolean = workspace?.let { it::isCurrent } ?: { true }
-        LaunchedEffect(entries) {
-            val outcome = withContext(Dispatchers.IO) {
-                runCatching {
-                    SharedArchiveImport.plan(
-                        entries = entries,
-                        mode = ArchiveImportMode.MERGE,
-                        ledger = archive.importLedger(),
-                        skipCredentialStores = true,
-                        skipLocalPdfShelfRows = true,
-                        targetOf = { manifest -> archive.importTarget(manifest, isCurrentImport) },
-                    )
-                }.getOrNull()
-            }
-            when (outcome) {
-                is SharedArchivePlanOutcome.Planned -> mergePlan = outcome
-                is SharedArchivePlanOutcome.AlreadyImported -> importNote = s.ktorSettingsImportAlready
-                is SharedArchivePlanOutcome.Failed -> importNote = s.ktorSettingsImportFailed(outcome.reason)
-                null -> importNote = s.ktorSettingsImportUnreadable
+    val selection = pending
+    if (selection != null && archive != null) key(selection) {
+        val dialogScope = rememberCoroutineScope()
+        var mergePlan by remember { mutableStateOf<SharedArchivePlanOutcome.Planned?>(null) }
+        var mirrorPlan by remember { mutableStateOf<SharedArchivePlanOutcome.Planned?>(null) }
+        var importNote by remember { mutableStateOf<String?>(null) }
+        var importBusy by remember { mutableStateOf(false) }
+        var needMirror by remember { mutableStateOf(false) }
+        val isCurrentImport = { selection.open && (workspace?.isCurrent() ?: true) }
+
+        fun close() {
+            selection.close()
+            if (pending === selection) pending = null
+        }
+        DisposableEffect(selection) { onDispose { selection.close() } }
+
+        suspend fun preview(mode: ArchiveImportMode) {
+            selection.preview({ entries ->
+                withContext(Dispatchers.IO) {
+                    try {
+                        SharedArchiveImport.plan(
+                            entries = entries,
+                            mode = mode,
+                            ledger = archive.importLedger(),
+                            skipCredentialStores = true,
+                            skipLocalPdfShelfRows = true,
+                            targetOf = { manifest -> archive.importTarget(manifest, isCurrentImport) },
+                        )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }) { outcome ->
+                when (outcome) {
+                    is SharedArchivePlanOutcome.Planned ->
+                        if (mode == ArchiveImportMode.MIRROR) mirrorPlan = outcome else mergePlan = outcome
+                    is SharedArchivePlanOutcome.AlreadyImported -> importNote = s.ktorSettingsImportAlready
+                    is SharedArchivePlanOutcome.Failed -> importNote = s.ktorSettingsImportFailed(outcome.reason)
+                    null -> importNote = s.ktorSettingsImportUnreadable
+                }
             }
         }
+        LaunchedEffect(selection) { preview(ArchiveImportMode.MERGE) }
+        LaunchedEffect(selection, needMirror) { if (needMirror) preview(ArchiveImportMode.MIRROR) }
         ArchiveImportDialog(
             mergeDiff = mergePlan?.plan?.diff,
             mirrorDiff = mirrorPlan?.plan?.diff,
             note = importNote,
             busy = importBusy,
-            onNeedMirror = {
-                if (mirrorPlan == null) {
-                    scope.launch {
-                        val outcome = withContext(Dispatchers.IO) {
-                            runCatching {
-                                SharedArchiveImport.plan(
-                                    entries = entries,
-                                    mode = ArchiveImportMode.MIRROR,
-                                    ledger = archive.importLedger(),
-                                    skipCredentialStores = true,
-                                    skipLocalPdfShelfRows = true,
-                                    targetOf = { manifest -> archive.importTarget(manifest, isCurrentImport) },
-                                )
-                            }.getOrNull()
-                        }
-                        when (outcome) {
-                            is SharedArchivePlanOutcome.Planned -> mirrorPlan = outcome
-                            is SharedArchivePlanOutcome.AlreadyImported -> importNote = s.ktorSettingsImportAlready
-                            is SharedArchivePlanOutcome.Failed -> importNote = s.ktorSettingsImportFailed(outcome.reason)
-                            null -> importNote = s.ktorSettingsImportUnreadable
-                        }
-                    }
-                }
-            },
+            onNeedMirror = { needMirror = true },
             onImport = { mode ->
                 val chosen = if (mode == ArchiveImportMode.MIRROR) mirrorPlan else mergePlan
-                if (chosen == null || importBusy) return@ArchiveImportDialog
+                if (chosen == null || importBusy || pending !== selection || !isCurrentImport()) return@ArchiveImportDialog
                 importBusy = true
-                scope.launch {
-                    val outcome = withContext(Dispatchers.IO) {
-                        SharedArchiveImport.apply(chosen, isCurrentImport)
-                    }
-                    when (outcome) {
-                        is SharedArchiveImportOutcome.Imported -> {
-                            showBriefMessage(ArchiveImportPrompt.resultMessage(outcome.result))
-                            KtorSignals.scheduleChanged()
-                            platform?.refreshWidgets("schedule")
-                            onAppearanceChanged()
-                            closeArchiveImport()
+                dialogScope.launch {
+                    try {
+                        val outcome = withContext(Dispatchers.IO) {
+                            SharedArchiveImport.apply(chosen, isCurrentImport)
                         }
-                        is SharedArchiveImportOutcome.AlreadyImported -> {
-                            importNote = s.ktorSettingsImportAlready
-                            importBusy = false
+                        when (outcome) {
+                            is SharedArchiveImportOutcome.Imported -> {
+                                close()
+                                showBriefMessage(ArchiveImportPrompt.resultMessage(outcome.result))
+                                KtorSignals.scheduleChanged()
+                                platform?.refreshWidgets("schedule")
+                                onAppearanceChanged()
+                            }
+                            is SharedArchiveImportOutcome.AlreadyImported -> importNote = s.ktorSettingsImportAlready
+                            is SharedArchiveImportOutcome.Failed -> importNote = s.ktorSettingsImportFailed(outcome.reason)
                         }
-                        is SharedArchiveImportOutcome.Failed -> {
-                            importNote = s.ktorSettingsImportFailed(outcome.reason)
-                            importBusy = false
-                        }
+                    } finally {
+                        importBusy = false
                     }
                 }
             },
-            onCancel = ::closeArchiveImport,
+            onCancel = { if (!importBusy) close() },
         )
     }
 }

@@ -1687,8 +1687,10 @@ private fun KtorTextbookReaderPage(context: KtorPageContext, route: AppRoute.Jia
         shelf = bridge.shelf,
         onBack = context.back,
         onAskAgent = if (!ktorSettings.agentEnabled) null else ask@{ pageLabel, loadPage ->
+            if (!workspace.isCurrentAgentSession()) return@ask
             val bytes = loadPage()
-            val snapshotPath = if (bytes != null && bytes.isNotEmpty() && workspace.isCurrent()) {
+            if (!workspace.isCurrentAgentSession()) return@ask
+            val snapshotPath = if (bytes != null && bytes.isNotEmpty()) {
                 val dataUri = "data:image/jpeg;base64," + Base64.Default.encode(bytes)
                 workspace.agent.savePageSnapshot(dataUri)
             } else null

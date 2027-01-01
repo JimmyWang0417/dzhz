@@ -58,7 +58,7 @@ internal class KtorProactiveSource(
         val accountId = workspace.accountId
         val cache = workspace.schedule.cache(accountId)
         val holidays = workspace.schedule.holidays.peekCached(cache)
-        val agenda = TermAgenda.load(cache, custom = null, accountId = accountId, holidays = holidays)
+        val agenda = TermAgenda.load(cache, custom = workspace.schedule.customCourses, accountId = accountId, holidays = holidays)
         val exams = agenda?.let { ScheduleCache.readExams(cache, it.termCode) }.orEmpty()
         cachedFacts = ChatterFactsLoader.of(agenda, exams, holidays)
 

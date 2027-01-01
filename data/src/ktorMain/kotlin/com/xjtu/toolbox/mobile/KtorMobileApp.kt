@@ -323,6 +323,9 @@ internal class KtorWorkspace(
 
     fun isCurrent(): Boolean = demo != null || (!isGuest && accounts.ownsSession(epoch, accountId))
 
+    fun isCurrentAgentSession(): Boolean = scope.isActive && options.demo == isDemo &&
+        (if (isGuest) agent.isCurrentAccount() else isCurrent())
+
     /** 小岱在页面真正可见时才会取走内容，写入和取出时都要核对来源会话。 */
     fun openAgentPrompt(
         text: String,
@@ -332,11 +335,9 @@ internal class KtorWorkspace(
         images: List<String> = emptyList(),
         open: () -> Unit,
     ) {
-        fun current() = scope.isActive && options.demo == isDemo &&
-            (if (isGuest) agent.isCurrentAccount() else isCurrent())
-        if (!current()) return
+        if (!isCurrentAgentSession()) return
         AgentPendingPrompt.offer(
-            AgentPendingPrompt.Pending(text, snapshot, draftOnly, images, label, isCurrent = ::current),
+            AgentPendingPrompt.Pending(text, snapshot, draftOnly, images, label, isCurrent = ::isCurrentAgentSession),
         )
         open()
     }
