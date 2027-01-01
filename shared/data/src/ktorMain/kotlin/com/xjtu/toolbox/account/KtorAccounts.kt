@@ -67,6 +67,13 @@ internal class KtorAccounts(
             committed.value?.account?.accountId == accountId && AccountContext.activeAccountId == accountId &&
             !state.value.unavailable
 
+    /** 访客可接收公共页面结果，不具备任何登录会话。首次恢复及切换账号期间都不能交接。 */
+    internal fun ownsGuestSession(epoch: Long): Boolean {
+        val snapshot = state.value
+        return snapshot.ready && !snapshot.unavailable && snapshot.active == null && snapshot.epoch == epoch &&
+            AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == null && committed.value == null
+    }
+
     /** 已提交账号的会话本体；账号换了返回 null。 */
     internal fun sessionFor(epoch: Long, accountId: String): CampusSession? =
         committed.value?.takeIf { it.account.accountId == accountId && ownsSession(epoch, accountId) }

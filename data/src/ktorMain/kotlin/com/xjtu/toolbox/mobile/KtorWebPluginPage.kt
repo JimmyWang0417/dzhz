@@ -75,7 +75,7 @@ internal fun KtorWebPluginRoute(
                         WebVpnUrl.GATEWAY_ORIGIN, vpn::toVpnUrl, demo = active == null,
                     )
                     val previous = pluginPositions.take(route, session.record)
-                    val startUrl = previous ?: entry.url
+                    val startUrl = previous?.let { if (useVpn) vpn.toVpnUrl(it) else it } ?: entry.url
                     val pluginHandoff = if (active != null && (useVpn || declaredSites.isNotEmpty())) {
                         try {
                             accounts.preparePluginWebSession(

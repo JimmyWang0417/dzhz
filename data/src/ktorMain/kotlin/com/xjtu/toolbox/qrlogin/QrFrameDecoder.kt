@@ -33,11 +33,35 @@ object QrFrameDecoder {
         return if (repair) decodeWithRepairedFinder(matrix) else null
     }
 
+    /** 同一路相机串行送帧。只在画幅变化时重建两块缓冲，连续出现的同一码只交付一次。 */
+    internal class FrameReader {
+        private var pixels = IntArray(0)
+        private var luma = ByteArray(0)
+        private var previous: String? = null
+
+        fun read(width: Int, height: Int, repair: Boolean, fill: (IntArray) -> Unit): String? {
+            val count = width.toLong() * height
+            if (width <= 0 || height <= 0 || count > Int.MAX_VALUE) return null
+            if (pixels.size != count.toInt()) {
+                pixels = IntArray(count.toInt())
+                luma = ByteArray(pixels.size)
+            }
+            fill(pixels)
+            val text = decodeArgb(pixels, width, height, repair, luma)
+            val fresh = text?.takeUnless { it == previous }
+            previous = text
+            return fresh
+        }
+    }
+
     fun decodeArgb(pixels: IntArray, width: Int, height: Int, repair: Boolean = true): String? {
         if (width <= 0 || height <= 0) return null
         if (pixels.size < width.toLong() * height) return null
+        return decodeArgb(pixels, width, height, repair, ByteArray(width * height))
+    }
+
+    private fun decodeArgb(pixels: IntArray, width: Int, height: Int, repair: Boolean, luma: ByteArray): String? {
         return try {
-            val luma = ByteArray(width * height)
             for (i in luma.indices) {
                 val p = pixels[i]
                 val r = (p shr 16) and 0xff

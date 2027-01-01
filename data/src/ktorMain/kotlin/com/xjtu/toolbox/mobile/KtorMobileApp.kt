@@ -48,7 +48,6 @@ import com.xjtu.toolbox.agent.readAgentFitnessScore
 import com.xjtu.toolbox.agent.readAgentSchoolCourses
 import com.xjtu.toolbox.agent.readAgentZyxf
 import com.xjtu.toolbox.agent.yellowPageAgentQuery
-import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.account.scores
@@ -332,10 +331,7 @@ internal class KtorWorkspace(
     fun isCurrent(): Boolean {
         if (!scope.isActive || options.demo != isDemo) return false
         if (isDemo) return true
-        if (!isGuest) return accounts.ownsSession(epoch, accountId)
-        val state = accounts.state.value
-        return state.ready && !state.unavailable && state.active == null && state.epoch == epoch &&
-            AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == null
+        return if (isGuest) accounts.ownsGuestSession(epoch) else accounts.ownsSession(epoch, accountId)
     }
 
     fun isCurrentAgentSession(): Boolean = isCurrent() && (!isGuest || agent.isCurrentAccount())
